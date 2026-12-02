@@ -238,6 +238,74 @@ function sourceSegment(source: string, phrase: string): string {
   return source.slice(Math.max(0, index - 24), index + phrase.length + 24);
 }
 
+export function spokenName(source: string, lines: ExtractedLine[] = []): string | null {
+  return leadingCustomerName(source, lines);
+}
+
+const FOLLOW_FILLER = new Set([
+  "packet",
+  "wala",
+  "wali",
+  "wale",
+  "dal",
+  "dena",
+  "dijiye",
+  "please",
+  "pls",
+  "haa",
+  "haan",
+  "aur",
+  "and",
+  "the",
+  "ek",
+  "one",
+  "pcs",
+  "box",
+  "bottle",
+  "liye",
+  "mere",
+  "mera",
+  "meri",
+]);
+
+/** A follow-up that names a product already on the list updates that line. The other lines stay. */
+export function mergeFollowUp(stored: ExtractedLine[], follow: ExtractedLine[], answer: string): ExtractedLine[] {
+  if (stored.length === 0) return follow;
+  if (follow.length === 0) return stored;
+  const next = stored.map((line) => ({ ...line }));
+  for (const extra of follow) {
+    const index = next.findIndex((line) => sharesProductWord(line, extra) || sharesProductWord(line, { ...extra, phrase: answer }));
+    if (index < 0) {
+      next.push({ ...extra, gloss: specificGloss(extra, answer) ?? extra.gloss });
+      continue;
+    }
+    next[index] = {
+      ...next[index],
+      gloss: specificGloss(extra, answer) ?? next[index].gloss,
+    };
+  }
+  return next;
+}
+
+function sharesProductWord(left: ExtractedLine, right: ExtractedLine): boolean {
+  const a = productWords(`${left.gloss ?? ""} ${left.phrase}`);
+  const b = productWords(`${right.gloss ?? ""} ${right.phrase}`);
+  return a.some((word) => b.includes(word));
+}
+
+function productWords(text: string): string[] {
+  return norm(text)
+    .split(" ")
+    .filter((word) => word.length > 2 && !FOLLOW_FILLER.has(word) && !/^\d+$/.test(word));
+}
+
+function specificGloss(line: ExtractedLine, answer: string): string | null {
+  const blob = `${line.gloss ?? ""} ${line.phrase} ${answer}`.toLowerCase();
+  if (/sunflower|sun\s*flower|सूरजमुखी/.test(blob)) return "sunflower oil";
+  if (/mustard|sarson|सरसों/.test(blob)) return "mustard oil";
+  return line.gloss;
+}
+
 function leadingCustomerName(source: string, lines: ExtractedLine[]): string | null {
   const match = source
     .trim()

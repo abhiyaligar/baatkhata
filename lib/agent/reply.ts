@@ -87,6 +87,9 @@ export function languageMatches(text: string, expected: LanguageId): boolean {
 
 export function proseAgrees(body: string, facts: ReplyFacts): { ok: boolean; reason: string } {
   const text = fromDevanagariDigits(toAsciiDigits(body));
+  if (facts.purpose === "needs_name" && !/(naam|name|नाम)/i.test(text)) {
+    return { ok: false, reason: "The name question does not ask for a name." };
+  }
   if (facts.purpose === "owner_reorder" && facts.owner) {
     return ownerAgrees(text, facts.owner);
   }
@@ -361,6 +364,7 @@ function ownerSentence(facts: ReplyFacts, language: "hi" | "hinglish"): string {
 }
 
 export async function composeReply(facts: ReplyFacts): Promise<ComposedReply> {
+  if (facts.purpose === "needs_name") return askForName(facts);
   const blocked: ComposedMessage[] = [];
   let candidate = fallbackBody(facts);
   try {
@@ -393,6 +397,12 @@ export async function composeReply(facts: ReplyFacts): Promise<ComposedReply> {
     },
     blocked,
   };
+}
+
+async function askForName(facts: ReplyFacts): Promise<ComposedReply> {
+  const body = fallbackBody(facts);
+  const judged = await judge(body, facts);
+  return { sent: { ...judged, body, blocked: false }, blocked: [] };
 }
 
 function shorterFallback(facts: ReplyFacts): string {
