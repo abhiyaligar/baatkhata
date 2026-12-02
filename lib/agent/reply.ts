@@ -1,6 +1,6 @@
 import { models } from "../config/models";
-import { languageLabel, nativeTag, toAsciiDigits, detectLanguage as detectCustomerLanguage, type LanguageId } from "../languages";
-import { chat, generate, SieAuthError, SieConfigError } from "../sie";
+import { nativeTag, toAsciiDigits, detectLanguage as detectCustomerLanguage, type LanguageId } from "../languages";
+import { chat, SieAuthError, SieConfigError } from "../sie";
 import { fromDevanagariDigits } from "./extract";
 
 export type ReplyLine = {
@@ -66,6 +66,9 @@ export type ComposedReply = {
 };
 
 const MONEY_PURPOSES = new Set<ReplyPurpose>(["payment_choice", "confirm_counter", "confirm_upi"]);
+
+/** The guard checks the finished sentence. It must not sit on the 150s chat timeout. */
+const GUARD_CALL = { timeoutMs: 8_000, retry: false } as const;
 
 export function formatPaise(paise: number): string {
   return `₹${(paise / 100).toFixed(2)}`;
@@ -365,38 +368,7 @@ function ownerSentence(facts: ReplyFacts, language: "hi" | "hinglish"): string {
 
 export async function composeReply(facts: ReplyFacts): Promise<ComposedReply> {
   if (facts.purpose === "needs_name") return askForName(facts);
-  const blocked: ComposedMessage[] = [];
-  let candidate = fallbackBody(facts);
-  try {
-    candidate = await writeWithModel(facts);
-    candidate = await ensureLanguage(candidate, facts.language);
-  } catch (err) {
-    if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
-    candidate = fallbackBody(facts);
-  }
-  const first = await judge(candidate, facts);
-  if (replyAccepted(first, facts.language)) return { sent: first, blocked };
-  blocked.push(first);
-  const fallback = await judge(fallbackBody(facts), facts);
-  if (replyAccepted(fallback, facts.language)) return { sent: fallback, blocked };
-  blocked.push(fallback);
-  const shorter = await judge(shorterFallback(facts), facts);
-  if (!shorter.blocked) return { sent: shorter, blocked };
-  blocked.push(shorter);
-  const forced = codeOnly(facts);
-  return {
-    sent: {
-      body: forced,
-      blocked: false,
-      verdict: {
-        label: "unavailable",
-        categories: [],
-        raw: "Code fallback kept because the guard blocked every wording. Numbers still match the JSON.",
-        numberCheck: proseAgrees(forced, facts),
-      },
-    },
-    blocked,
-  };
+  return sendTemplate(facts);
 }
 
 async function askForName(facts: ReplyFacts): Promise<ComposedReply> {
@@ -405,12 +377,27 @@ async function askForName(facts: ReplyFacts): Promise<ComposedReply> {
   return { sent: { ...judged, body, blocked: false }, blocked: [] };
 }
 
-function shorterFallback(facts: ReplyFacts): string {
-  if (facts.purpose === "needs_name") return fallbackBody(facts);
-  if (facts.purpose === "payment_choice" || facts.purpose === "confirm_counter" || facts.purpose === "confirm_upi") {
-    return fallbackBody({ ...facts, lines: facts.lines });
+async function sendTemplate(facts: ReplyFacts): Promise<ComposedReply> {
+  const body = fallbackBody(facts);
+  const judged = await judge(body, facts);
+  if (replyAccepted(judged, facts.language)) return { sent: judged, blocked: [] };
+  if (judged.verdict.label === "number_mismatch") {
+    throw new Error(`Fallback prose does not match the JSON: ${judged.verdict.numberCheck.reason}`);
   }
-  return fallbackBody(facts);
+  const forced = codeOnly(facts);
+  return {
+    sent: {
+      body: forced,
+      blocked: false,
+      verdict: {
+        label: "unavailable",
+        categories: judged.verdict.categories,
+        raw: "Template kept because the guard did not clear this wording. Numbers still match the JSON.",
+        numberCheck: proseAgrees(forced, facts),
+      },
+    },
+    blocked: [judged],
+  };
 }
 
 function codeOnly(facts: ReplyFacts): string {
@@ -424,41 +411,6 @@ function codeOnly(facts: ReplyFacts): string {
 
 function replyAccepted(message: ComposedMessage, language: LanguageId): boolean {
   return !message.blocked && languageMatches(message.body, language);
-}
-
-async function writeWithModel(facts: ReplyFacts): Promise<string> {
-  const languageName = languageLabel(facts.language);
-  const system = [
-    `Write one short shop message in ${languageName}.`,
-    "Use only the quantities, prices, and totals in the JSON. Do not invent a customer name, a SKU, a price, or a quantity.",
-    "The SKU is already chosen. Do not pick a different product.",
-    "Write money as ₹ with two decimals, using rupees (paise/100).",
-    "If the purpose is a question, ask one question and do not declare a winner.",
-    "If a line is part_fill, state the requested qty and the fulfilled qty.",
-    "If a line is hold, say it is out of stock.",
-    "End a payment choice by asking counter or UPI. Do not say the payment is collected.",
-  ].join(" ");
-  const completion = await chat({
-    model: models.chat,
-    temperature: 0,
-    max_tokens: 500,
-    messages: [
-      { role: "system", content: system },
-      { role: "user", content: JSON.stringify(facts) },
-    ],
-  });
-  const text = completion.content.trim();
-  if (!text) throw new Error("The reply model returned an empty message.");
-  return text;
-}
-
-async function ensureLanguage(text: string, language: LanguageId): Promise<string> {
-  if (languageMatches(text, language)) return text;
-  if (language === "hi") {
-    const translated = await generate(models.translate, `<2hi> ${text}`, { max_new_tokens: 400, temperature: 0 });
-    return translated.trim() || text;
-  }
-  return text;
 }
 
 async function judge(body: string, facts: ReplyFacts): Promise<ComposedMessage> {
@@ -482,12 +434,15 @@ async function judge(body: string, facts: ReplyFacts): Promise<ComposedMessage> 
 }
 
 async function guardBody(body: string): Promise<GuardVerdict> {
-  const completion = await chat({
-    model: models.guard,
-    temperature: 0,
-    max_tokens: 64,
-    messages: [{ role: "user", content: body }],
-  });
+  const completion = await chat(
+    {
+      model: models.guard,
+      temperature: 0,
+      max_tokens: 64,
+      messages: [{ role: "user", content: body }],
+    },
+    GUARD_CALL,
+  );
   return parseGuard(completion.content);
 }
 

@@ -5,6 +5,7 @@ import { Composer, type ComposerPart } from "./components/Composer";
 import { OrderCard } from "./components/OrderCard";
 import { PayChoice } from "./components/PayChoice";
 import { Thread, type ThreadMessage } from "./components/Thread";
+import { READING_STATUS, readInboundStream } from "../lib/inbound-stream";
 
 const FOLLOW_UP = new Set(["needs_name", "needs_clarification", "awaiting_payment_choice"]);
 
@@ -191,6 +192,7 @@ export default function CounterPage() {
   const [order, setOrder] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
 
@@ -248,6 +250,7 @@ export default function CounterPage() {
     if (!shopId) throw new Error("Shop is not loaded yet.");
     busy.current = true;
     setSending(true);
+    setProgress(READING_STATUS);
     setError(null);
     let accepted = false;
     try {
@@ -258,9 +261,17 @@ export default function CounterPage() {
       if (part.kind === "image") body.set("image", part.file);
       const orderId = followUpOrderId(order);
       if (orderId) body.set("order_id", orderId);
+      body.set("stream", "1");
 
-      const res = await fetch("/api/inbound", { method: "POST", body, cache: "no-store" });
-      const data = await readBody(res);
+      const res = await fetch("/api/inbound", {
+        method: "POST",
+        body,
+        cache: "no-store",
+        headers: { Accept: "text/event-stream" },
+      });
+      const data = res.headers.get("content-type")?.includes("text/event-stream")
+        ? await readInboundStream(res, (text) => setProgress(text))
+        : await readBody(res);
       if (!res.ok) throw new Error(errorFrom(data, res.status));
       accepted = true;
 
@@ -281,6 +292,7 @@ export default function CounterPage() {
     } finally {
       busy.current = false;
       setSending(false);
+      setProgress(null);
     }
   }
 
@@ -333,6 +345,11 @@ export default function CounterPage() {
             <section aria-label="Thread">
               <h2>Thread</h2>
               <Thread messages={toThread(messages)} />
+              {progress ? (
+                <p className="notice" role="status">
+                  {progress}
+                </p>
+              ) : null}
               <PayChoice status={current?.status ?? ""} disabled={sending} onChoose={(method) => void choosePayment(method)} />
               <Composer disabled={sending || !shopId} onSend={send} />
             </section>

@@ -93,11 +93,16 @@ Then, only if at least one line is `accept` or `part_fill`, ask counter versus c
 
 ## 6. Reply and guard
 
-1. `Qwen/Qwen3.5-4B` writes the customer or owner message in `language`, using only quantities and prices already in the JSON.
-2. If a Hindi reply is in the wrong language, one call to `google/madlad400-3b-mt`, then continue. For every other language, a wrong-language draft is blocked and the factual Hinglish sentence is sent with a short closer in the customer's language.
-3. `Qwen/Qwen3Guard-Gen-4B` checks the final body.
-4. A code check confirms qty, unit price, and total in the text equal the JSON. The guard model does not replace this check.
-5. If the guard blocks the text, save the message with `blocked = true` and do not present it as sent. Write a shorter safe fallback that still matches the JSON, and guard that too.
+The shop sentence is the factual template for that purpose. It already contains the quantities, prices, and total from the JSON, in the customer's language. The chat model is not called to paraphrase it. That call was slower than the sentence it replaced, and a blocked paraphrase fell back to the same template.
+
+1. `Qwen/Qwen3Guard-Gen-4B` checks that template before it is presented as sent. The guard call waits at most 8 seconds and is not retried.
+2. A code check confirms qty, unit price, and total in the text equal the JSON. The guard model does not replace this check.
+3. If the guard says the template is safe, that sentence is the sent message.
+4. If the guard times out or is unavailable, the same template is sent. A timeout is not an unsafe verdict.
+5. If the guard marks the template unsafe, that wording is saved with `blocked = true` and is not the sent bubble. The counter still receives the template, because the prices in it match the JSON and the shop cannot go silent.
+6. A missing name does not call the chat model. The sent sentence asks for the name.
+
+The counter can ask `/api/inbound` for a stream (`stream=1` or `Accept: text/event-stream`). The first event is `Reading the list…`, then the same JSON result as the ordinary response. Callers that do not ask for a stream still get one JSON body.
 
 ## 7. Reorder, in code
 

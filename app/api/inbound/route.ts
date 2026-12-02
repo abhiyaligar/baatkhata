@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { openInboundStream } from "../../../lib/inbound-stream";
 import { handleInbound, httpFailure, type MediaFile } from "../../../lib/orders";
 
 export const dynamic = "force-dynamic";
@@ -17,8 +18,20 @@ export async function POST(request: Request) {
     if (present !== 1) {
       return NextResponse.json({ error: "Send exactly one of text, audio, or image." }, { status: 400 });
     }
-    const result = await handleInbound({ shopId, text, audio, image, orderId });
-    return NextResponse.json(result);
+    const input = { shopId, text, audio, image, orderId };
+    const accept = request.headers.get("accept") ?? "";
+    const stream = form.get("stream") === "1" || accept.includes("text/event-stream");
+    if (!stream) {
+      const result = await handleInbound(input);
+      return NextResponse.json(result);
+    }
+    return openInboundStream(async () => {
+      try {
+        return (await handleInbound(input)) as Record<string, unknown>;
+      } catch (err) {
+        throw new Error(httpFailure(err).body.error);
+      }
+    });
   } catch (err) {
     const failure = httpFailure(err);
     return NextResponse.json(failure.body, { status: failure.status });
