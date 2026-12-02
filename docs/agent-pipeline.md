@@ -122,4 +122,5 @@ The owner card shows avg daily, days of cover, suggested qty, confidence, and th
 ## Owner replies
 
 - Yes on a `pending_owner` draft → `confirmed`. This demo does not call a supplier API. Confirmation is the finished B2B action.
+- Mark delivered on a `confirmed` or `auto_created` draft → `delivered`, and a positive `stock_ledger` row with reason `delivery`.
 - No → `rejected`.

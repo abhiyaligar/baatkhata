@@ -32,6 +32,9 @@ One row in the demo.
 | shop_id | uuid not null | fk shops |
 | name | text not null | |
 | lead_time_days | integer not null | Check ≥ 0. |
+| phone | text | Nullable. |
+| notes | text | Nullable. |
+| active | boolean not null | Default true. |
 
 ## products
 
@@ -155,7 +158,7 @@ Seed one disabled row.
 | suggested_qty | numeric not null | |
 | confidence | numeric not null | |
 | explanation | text not null | The sentence on the owner card. |
-| status | text not null | `pending_owner`, `auto_created`, `rejected`, `confirmed`. |
+| status | text not null | `pending_owner`, `auto_created`, `rejected`, `confirmed`, `delivered`. |
 | autonomy_rule_id | uuid | Null when a person must confirm. |
 | created_at | timestamptz | |
 | resolved_at | timestamptz | |
@@ -187,6 +190,17 @@ Seed one disabled row.
 | action | text not null | For example `match_accept`, `reorder_auto_create`, `reorder_blocked`. |
 | detail | jsonb not null | |
 | created_at | timestamptz | |
+
+## shop_channels
+
+Which bot sends owner notes. Tokens are not stored here.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| shop_id | uuid pk | fk shops |
+| channel | text not null | `none`, `whatsapp`, or `telegram`. |
+| telegram_chat_id | text | Numeric chat id. Null unless Telegram is selected. |
+| updated_at | timestamptz | |
 
 ## Seed shape
 

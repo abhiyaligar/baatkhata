@@ -67,13 +67,16 @@ async function ensureSchema(pool: Pool): Promise<void> {
   const { rows } = await pool.query<{ exists: boolean }>(
     `SELECT to_regclass('public.products') IS NOT NULL AS exists`,
   );
-  if (rows[0]?.exists) {
+  if (!rows[0]?.exists) {
+    const sql = await readFile(path.join(ROOT, "db/migrations/001_init.sql"), "utf8");
+    console.log("schema: applying db/migrations/001_init.sql");
+    await pool.query(sql);
+  } else {
     console.log("schema: products table already present");
-    return;
   }
-  const sql = await readFile(path.join(ROOT, "db/migrations/001_init.sql"), "utf8");
-  console.log("schema: applying db/migrations/001_init.sql");
-  await pool.query(sql);
+  const ops = await readFile(path.join(ROOT, "db/migrations/002_owner_ops.sql"), "utf8");
+  console.log("schema: applying db/migrations/002_owner_ops.sql");
+  await pool.query(ops);
 }
 
 async function ensureSqlSeed(pool: Pool): Promise<void> {

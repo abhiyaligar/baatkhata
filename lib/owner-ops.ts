@@ -1,0 +1,369 @@
+import { getPool } from "./db";
+import { channelEnv, channelGap, parseChannel, parseTelegramChatId, type ShopChannel } from "./channels";
+import { HttpError } from "./orders";
+import { parseVendor } from "./vendors";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+type Row = Record<string, unknown>;
+
+function assertUuid(value: string, label: string): void {
+  if (!UUID_RE.test(value)) throw new HttpError(400, `${label} must be a uuid`);
+}
+
+async function query(sql: string, params: unknown[] = []): Promise<Row[]> {
+  const result = await getPool().query(sql, params);
+  return result.rows;
+}
+
+function iso(value: unknown): string | null {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string" && value) return new Date(value).toISOString();
+  return null;
+}
+
+function vendorDto(row: Row, products: Row[]): Record<string, unknown> {
+  return {
+    id: String(row.id),
+    shop_id: String(row.shop_id),
+    name: String(row.name),
+    lead_time_days: Number(row.lead_time_days ?? 0),
+    phone: row.phone ? String(row.phone) : null,
+    notes: row.notes ? String(row.notes) : null,
+    active: row.active !== false && row.active !== "f",
+    product_count: Number(row.product_count ?? 0),
+    open_drafts: Number(row.open_drafts ?? 0),
+    products: products.map((product) => ({
+      sku: String(product.sku),
+      name: String(product.name),
+      on_hand: Number(product.on_hand ?? 0),
+      price_paise: Math.round(Number(product.price_paise ?? 0)),
+    })),
+  };
+}
+
+async function productsFor(supplierId: string): Promise<Row[]> {
+  return query(
+    `SELECT sku, name, on_hand, price_paise FROM products
+     WHERE supplier_id = $1 AND active = true ORDER BY sku`,
+    [supplierId],
+  );
+}
+
+export async function listVendors(shopId: string): Promise<Array<Record<string, unknown>>> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(
+    `SELECT s.id, s.shop_id, s.name, s.lead_time_days, s.phone, s.notes, s.active,
+            (SELECT count(*)::int FROM products p WHERE p.supplier_id = s.id AND p.active = true) AS product_count,
+            (SELECT count(*)::int FROM reorder_drafts d
+              WHERE d.supplier_id = s.id AND d.status IN ('pending_owner', 'auto_created', 'confirmed')) AS open_drafts
+     FROM suppliers s
+     WHERE s.shop_id = $1
+     ORDER BY s.name ASC, s.id ASC`,
+    [shopId],
+  );
+  const listed = [];
+  for (const row of rows) {
+    listed.push(vendorDto(row, await productsFor(String(row.id))));
+  }
+  return listed;
+}
+
+export async function createVendor(shopId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  assertUuid(shopId, "shop_id");
+  let fields;
+  try {
+    fields = parseVendor(body, false);
+  } catch (err) {
+    throw new HttpError(400, err instanceof Error ? err.message : "Invalid vendor");
+  }
+  const rows = await query(
+    `INSERT INTO suppliers (shop_id, name, lead_time_days, phone, notes, active)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING id`,
+    [shopId, fields.name, fields.leadTimeDays, fields.phone ?? null, fields.notes ?? null, fields.active ?? true],
+  );
+  const [vendor] = (await listVendors(shopId)).filter((item) => item.id === String(rows[0].id));
+  return vendor;
+}
+
+export async function updateVendor(id: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  assertUuid(id, "vendor id");
+  const existing = await query(`SELECT id, shop_id FROM suppliers WHERE id = $1`, [id]);
+  if (existing.length === 0) throw new HttpError(404, "Vendor not found");
+  let fields;
+  try {
+    fields = parseVendor(body, true);
+  } catch (err) {
+    throw new HttpError(400, err instanceof Error ? err.message : "Invalid vendor");
+  }
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  const add = (column: string, value: unknown) => {
+    params.push(value);
+    sets.push(`${column} = $${params.length}`);
+  };
+  if (fields.name != null) add("name", fields.name);
+  if (fields.leadTimeDays != null) add("lead_time_days", fields.leadTimeDays);
+  if ("phone" in fields) add("phone", fields.phone);
+  if ("notes" in fields) add("notes", fields.notes);
+  if (fields.active != null) add("active", fields.active);
+  if (sets.length === 0) throw new HttpError(400, "No vendor fields to update");
+  params.push(id);
+  await query(`UPDATE suppliers SET ${sets.join(", ")} WHERE id = $${params.length}`, params);
+  const shopId = String(existing[0].shop_id);
+  const [vendor] = (await listVendors(shopId)).filter((item) => item.id === id);
+  return vendor;
+}
+
+export async function assignSku(vendorId: string, sku: string): Promise<Record<string, unknown>> {
+  assertUuid(vendorId, "vendor id");
+  const trimmed = sku.trim();
+  if (!trimmed) throw new HttpError(400, "sku is required");
+  const vendors = await query(`SELECT id, shop_id, active FROM suppliers WHERE id = $1`, [vendorId]);
+  if (vendors.length === 0) throw new HttpError(404, "Vendor not found");
+  if (vendors[0].active === false || vendors[0].active === "f") throw new HttpError(409, "Vendor is inactive");
+  const updated = await query(
+    `UPDATE products SET supplier_id = $1
+     WHERE shop_id = $2 AND sku = $3
+     RETURNING sku, name, supplier_id`,
+    [vendorId, vendors[0].shop_id, trimmed],
+  );
+  if (updated.length === 0) throw new HttpError(404, "Product not found in this shop");
+  return {
+    sku: String(updated[0].sku),
+    name: String(updated[0].name),
+    supplier_id: String(updated[0].supplier_id),
+  };
+}
+
+export async function listLedger(shopId: string): Promise<Array<Record<string, unknown>>> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(
+    `SELECT l.id, l.delta, l.reason, l.order_id, l.created_at, p.sku, p.name
+     FROM stock_ledger l
+     JOIN products p ON p.id = l.product_id
+     WHERE p.shop_id = $1
+     ORDER BY l.created_at DESC, l.id DESC
+     LIMIT 40`,
+    [shopId],
+  );
+  return rows.map((row) => ({
+    id: String(row.id),
+    sku: String(row.sku),
+    name: String(row.name),
+    delta: Number(row.delta ?? 0),
+    reason: String(row.reason),
+    order_id: row.order_id ? String(row.order_id) : null,
+    created_at: iso(row.created_at),
+  }));
+}
+
+export async function listActivity(shopId: string): Promise<Array<Record<string, unknown>>> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(
+    `SELECT id, actor, action, detail, created_at
+     FROM action_log WHERE shop_id = $1
+     ORDER BY created_at DESC, id DESC
+     LIMIT 40`,
+    [shopId],
+  );
+  return rows.map((row) => ({
+    id: String(row.id),
+    actor: String(row.actor),
+    action: String(row.action),
+    detail: row.detail ?? {},
+    created_at: iso(row.created_at),
+  }));
+}
+
+export async function getAutonomy(shopId: string): Promise<Record<string, unknown> | null> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(
+    `SELECT id, shop_id, enabled, supplier_id, max_paise, min_confidence
+     FROM autonomy_rules WHERE shop_id = $1
+     ORDER BY supplier_id NULLS FIRST, id
+     LIMIT 1`,
+    [shopId],
+  );
+  if (rows.length === 0) return null;
+  const row = rows[0];
+  return {
+    id: String(row.id),
+    shop_id: String(row.shop_id),
+    enabled: row.enabled === true || row.enabled === "t",
+    supplier_id: row.supplier_id ? String(row.supplier_id) : null,
+    max_paise: Number(row.max_paise),
+    min_confidence: Number(row.min_confidence),
+  };
+}
+
+export async function getChannel(shopId: string): Promise<Record<string, unknown>> {
+  assertUuid(shopId, "shop_id");
+  const shops = await query(`SELECT owner_phone FROM shops WHERE id = $1`, [shopId]);
+  if (shops.length === 0) throw new HttpError(404, "Shop not found");
+  const rows = await query(`SELECT channel, telegram_chat_id FROM shop_channels WHERE shop_id = $1`, [shopId]);
+  const channel = rows[0] ? parseChannel(rows[0].channel) : "none";
+  const env = channelEnv();
+  return {
+    shop_id: shopId,
+    channel,
+    telegram_chat_id: rows[0]?.telegram_chat_id ? String(rows[0].telegram_chat_id) : null,
+    owner_phone: String(shops[0].owner_phone ?? ""),
+    whatsapp: { configured: env.whatsapp && env.whatsappPhoneId, token_set: env.whatsapp, phone_number_id_set: env.whatsappPhoneId },
+    telegram: { configured: env.telegram },
+    gap: channelGap(channel),
+  };
+}
+
+export async function saveChannel(shopId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  assertUuid(shopId, "shop_id");
+  const shops = await query(`SELECT id FROM shops WHERE id = $1`, [shopId]);
+  if (shops.length === 0) throw new HttpError(404, "Shop not found");
+  let channel: ShopChannel;
+  let chatId: string | null;
+  try {
+    channel = parseChannel(body.channel);
+    chatId = parseTelegramChatId(body.telegram_chat_id);
+  } catch (err) {
+    throw new HttpError(400, err instanceof Error ? err.message : "Invalid channel");
+  }
+  if (channel === "telegram" && !chatId) {
+    throw new HttpError(400, "A Telegram chat id is required to send owner notes there.");
+  }
+  await query(
+    `INSERT INTO shop_channels (shop_id, channel, telegram_chat_id)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (shop_id) DO UPDATE
+       SET channel = EXCLUDED.channel, telegram_chat_id = EXCLUDED.telegram_chat_id, updated_at = now()`,
+    [shopId, channel, chatId],
+  );
+  return getChannel(shopId);
+}
+
+export async function probeChannel(shopId: string): Promise<Record<string, unknown>> {
+  const saved = await getChannel(shopId);
+  const channel = parseChannel(saved.channel);
+  const gap = channelGap(channel);
+  if (channel === "none") throw new HttpError(400, "Choose WhatsApp or Telegram first.");
+  if (gap) throw new HttpError(400, gap);
+  if (channel === "telegram") return probeTelegram();
+  return probeWhatsApp();
+}
+
+async function probeTelegram(): Promise<Record<string, unknown>> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim() ?? "";
+  const response = await fetch(`https://api.telegram.org/bot${token}/getMe`);
+  const body = (await response.json().catch(() => null)) as { ok?: boolean; result?: { username?: string } } | null;
+  if (!response.ok || !body?.ok) throw new HttpError(502, "Telegram did not accept the bot token.");
+  return { ok: true, channel: "telegram", username: body.result?.username ?? null };
+}
+
+async function probeWhatsApp(): Promise<Record<string, unknown>> {
+  const token = process.env.WHATSAPP_TOKEN?.trim() ?? "";
+  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() ?? "";
+  const response = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new HttpError(502, "WhatsApp did not accept the token.");
+  const body = (await response.json().catch(() => null)) as { display_phone_number?: string } | null;
+  return { ok: true, channel: "whatsapp", display_phone_number: body?.display_phone_number ?? null };
+}
+
+export async function notifyOwner(shopId: string): Promise<Record<string, unknown>> {
+  const saved = await getChannel(shopId);
+  const channel = parseChannel(saved.channel);
+  const gap = channelGap(channel);
+  if (channel === "none") throw new HttpError(400, "Choose WhatsApp or Telegram first.");
+  if (gap) throw new HttpError(400, gap);
+  const notes = await query(
+    `SELECT body FROM messages WHERE shop_id = $1 AND audience = 'owner' AND direction = 'out' AND blocked = false
+     ORDER BY created_at DESC LIMIT 1`,
+    [shopId],
+  );
+  if (notes.length === 0) throw new HttpError(404, "There is no owner note to send.");
+  const text = String(notes[0].body);
+  if (channel === "telegram") {
+    const token = process.env.TELEGRAM_BOT_TOKEN?.trim() ?? "";
+    const chatId = String(saved.telegram_chat_id ?? "");
+    const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text }),
+    });
+    if (!response.ok) throw new HttpError(502, "Telegram did not accept the note.");
+    return { ok: true, channel, sent: true };
+  }
+  const token = process.env.WHATSAPP_TOKEN?.trim() ?? "";
+  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() ?? "";
+  const to = String(saved.owner_phone ?? "").replace(/\D/g, "");
+  if (!to) throw new HttpError(400, "The shop has no owner phone for WhatsApp.");
+  const response = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      to,
+      type: "text",
+      text: { body: text },
+    }),
+  });
+  if (!response.ok) throw new HttpError(502, "WhatsApp did not accept the note.");
+  return { ok: true, channel, sent: true };
+}
+
+export async function receiveReorder(id: string, qtyInput?: number): Promise<Record<string, unknown>> {
+  assertUuid(id, "reorder id");
+  const rows = await query(
+    `SELECT d.id, d.shop_id, d.status, d.suggested_qty, d.product_id, p.sku
+     FROM reorder_drafts d JOIN products p ON p.id = d.product_id WHERE d.id = $1`,
+    [id],
+  );
+  if (rows.length === 0) throw new HttpError(404, "Reorder draft not found");
+  const status = String(rows[0].status);
+  if (status !== "confirmed" && status !== "auto_created") {
+    throw new HttpError(409, "Only a confirmed purchase can be marked delivered.");
+  }
+  const suggested = Number(rows[0].suggested_qty ?? 0);
+  const qty = qtyInput == null ? suggested : qtyInput;
+  if (!Number.isFinite(qty) || qty <= 0) throw new HttpError(400, "Delivery qty must be greater than 0.");
+  const shopId = String(rows[0].shop_id);
+  const productId = String(rows[0].product_id);
+  const sku = String(rows[0].sku);
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`SELECT id FROM products WHERE id = $1 FOR UPDATE`, [productId]);
+    const updated = await client.query(
+      `UPDATE reorder_drafts SET status = 'delivered', resolved_at = COALESCE(resolved_at, clock_timestamp())
+       WHERE id = $1 AND status = $2 RETURNING id`,
+      [id, status],
+    );
+    if (updated.rows.length === 0) throw new HttpError(409, "Only a confirmed purchase can be marked delivered.");
+    await client.query(`UPDATE products SET on_hand = on_hand + $1::numeric WHERE id = $2`, [qty, productId]);
+    await client.query(
+      `INSERT INTO stock_ledger (product_id, delta, reason) VALUES ($1, $2::numeric, 'delivery')`,
+      [productId, qty],
+    );
+    await client.query(
+      `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'reorder_delivered', $2::jsonb)`,
+      [shopId, JSON.stringify({ reorder_id: id, sku, qty, supplier_called: false })],
+    );
+    await client.query(
+      `INSERT INTO messages (shop_id, reorder_id, direction, audience, language, body, blocked, payload)
+       VALUES ($1, $2, 'out', 'owner', 'hinglish', $3, false, $4::jsonb)`,
+      [shopId, id, `${sku} delivery recorded. Qty ${qty}. Supplier ko call nahi kiya.`, JSON.stringify({ reorder_id: id, status: "delivered", qty })],
+    );
+    await client.query("COMMIT");
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      /* keep the original error */
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+  return { id, sku, qty, status: "delivered" };
+}

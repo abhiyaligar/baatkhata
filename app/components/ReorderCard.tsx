@@ -5,6 +5,7 @@ import { formatRupees, showValue } from "./OrderCard";
 export function ReorderCard({
   id,
   sku,
+  supplierName,
   explanation,
   confidence,
   suggestedQty,
@@ -13,9 +14,11 @@ export function ReorderCard({
   disabled,
   onYes,
   onNo,
+  onReceive,
 }: {
   id: string | null;
   sku: string;
+  supplierName?: string | null;
   explanation: string;
   confidence: unknown;
   suggestedQty: unknown;
@@ -24,6 +27,7 @@ export function ReorderCard({
   disabled: boolean;
   onYes: (id: string) => void;
   onNo: (id: string) => void;
+  onReceive?: (id: string) => void;
 }) {
   return (
     <article className="reorder-card" data-status={status}>
@@ -31,6 +35,8 @@ export function ReorderCard({
       <dl className="facts">
         <dt>SKU</dt>
         <dd>{sku || "—"}</dd>
+        <dt>Vendor</dt>
+        <dd>{supplierName || "—"}</dd>
         <dt>Confidence</dt>
         <dd>{showValue(confidence)}</dd>
         <dt>Suggested qty</dt>
@@ -47,6 +53,13 @@ export function ReorderCard({
           </button>
           <button type="button" className="secondary" disabled={disabled} onClick={() => onNo(id)}>
             No
+          </button>
+        </div>
+      ) : null}
+      {(status === "confirmed" || status === "auto_created") && id && onReceive ? (
+        <div className="row-actions">
+          <button type="button" disabled={disabled} onClick={() => onReceive(id)}>
+            Mark delivered
           </button>
         </div>
       ) : null}

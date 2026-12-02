@@ -833,9 +833,11 @@ export async function listOrders(shopId: string): Promise<Array<Record<string, u
 export async function getShop(shopId?: string | null): Promise<Record<string, unknown>> {
   const shop = shopId ? await loadShop(shopId) : await onlyShop();
   const products = await query(
-    `SELECT sku, name, aliases, unit, price_paise, on_hand, safety_days
-     FROM products WHERE shop_id = $1 AND active = true
-     ORDER BY sku ASC`,
+    `SELECT p.sku, p.name, p.aliases, p.unit, p.price_paise, p.on_hand, p.safety_days, s.name AS supplier_name
+     FROM products p
+     JOIN suppliers s ON s.id = p.supplier_id
+     WHERE p.shop_id = $1 AND p.active = true
+     ORDER BY p.sku ASC`,
     [shop.id],
   );
   return {
@@ -853,6 +855,7 @@ export async function getShop(shopId?: string | null): Promise<Record<string, un
       price_display: formatPaise(Math.round(Number(row.price_paise ?? 0))),
       on_hand: Number(row.on_hand ?? 0),
       safety_days: Number(row.safety_days ?? 0),
+      supplier_name: row.supplier_name ? String(row.supplier_name) : null,
     })),
   };
 }
@@ -861,9 +864,11 @@ export async function listReorders(shopId: string): Promise<Array<Record<string,
   assertUuid(shopId, "shop_id");
   const rows = await query(
     `SELECT d.id, d.shop_id, d.product_id, d.supplier_id, d.suggested_qty, d.confidence, d.explanation,
-            d.status, d.autonomy_rule_id, d.created_at, d.resolved_at, p.sku, p.name, p.price_paise
+            d.status, d.autonomy_rule_id, d.created_at, d.resolved_at, p.sku, p.name, p.price_paise,
+            s.name AS supplier_name
      FROM reorder_drafts d
      JOIN products p ON p.id = d.product_id
+     JOIN suppliers s ON s.id = d.supplier_id
      WHERE d.shop_id = $1
      ORDER BY d.created_at ASC, d.id ASC`,
     [shopId],
@@ -1583,6 +1588,7 @@ function reorderDto(row: Row): Record<string, unknown> {
     shop_id: String(row.shop_id),
     product_id: String(row.product_id),
     supplier_id: String(row.supplier_id),
+    supplier_name: row.supplier_name ? String(row.supplier_name) : null,
     sku: String(row.sku),
     name: String(row.name),
     suggested_qty: suggested,

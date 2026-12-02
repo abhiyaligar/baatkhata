@@ -1,22 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { formatRupees, showValue } from "../components/OrderCard";
-import { ReorderCard } from "../components/ReorderCard";
-import { htmlLang } from "../../lib/languages";
 import { OrdersDesk, type DeskOrder } from "./OrdersDesk";
+import {
+  ActivityPanel,
+  AutonomyPanel,
+  ChannelsPanel,
+  MessagesPanel,
+  ShelfPanel,
+  StockPanel,
+  VendorsPanel,
+  type ActivityRow,
+  type ChannelView,
+  type DraftView,
+  type LedgerRow,
+  type VendorView,
+} from "./panels";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-type Draft = {
-  key: string;
-  id: string | null;
-  sku: string;
-  explanation: string;
-  confidence: unknown;
-  suggestedQty: unknown;
-  costPaise: unknown;
-  status: string;
-};
+type Draft = DraftView;
 
 type OwnerMessage = {
   id: string;
@@ -154,6 +156,7 @@ function mapDraft(raw: Record<string, unknown>, index: number): Draft {
     key: id ?? `draft-${index}`,
     id,
     sku: typeof raw.sku === "string" ? raw.sku : "",
+    supplierName: typeof raw.supplier_name === "string" ? raw.supplier_name : null,
     explanation: typeof raw.explanation === "string" ? raw.explanation : "",
     confidence: raw.confidence,
     suggestedQty: raw.suggested_qty,
@@ -175,10 +178,60 @@ function mapOrder(raw: Record<string, unknown>): DeskOrder {
   };
 }
 
-function productKey(product: Record<string, unknown>, index: number): string {
-  const id = typeof product.id === "string" && product.id ? product.id : "";
-  const sku = typeof product.sku === "string" && product.sku ? product.sku : "";
-  return `${id || sku || "product"}-${index}`;
+function mapVendor(raw: Record<string, unknown>): VendorView {
+  const products = Array.isArray(raw.products) ? raw.products.flatMap((item) => {
+    const record = asRecord(item);
+    if (!record || typeof record.sku !== "string") return [];
+    return [{ sku: record.sku, name: typeof record.name === "string" ? record.name : record.sku, onHand: Number(record.on_hand ?? 0) }];
+  }) : [];
+  return {
+    id: typeof raw.id === "string" ? raw.id : "",
+    name: typeof raw.name === "string" ? raw.name : "",
+    leadTimeDays: Number(raw.lead_time_days ?? 0),
+    phone: typeof raw.phone === "string" ? raw.phone : null,
+    notes: typeof raw.notes === "string" ? raw.notes : null,
+    active: raw.active !== false,
+    productCount: Number(raw.product_count ?? 0),
+    openDrafts: Number(raw.open_drafts ?? 0),
+    products,
+  };
+}
+
+function mapLedger(raw: Record<string, unknown>): LedgerRow {
+  return {
+    id: typeof raw.id === "string" ? raw.id : "",
+    sku: typeof raw.sku === "string" ? raw.sku : "",
+    name: typeof raw.name === "string" ? raw.name : "",
+    delta: Number(raw.delta ?? 0),
+    reason: typeof raw.reason === "string" ? raw.reason : "",
+    createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
+  };
+}
+
+function mapActivity(raw: Record<string, unknown>): ActivityRow {
+  const detail = raw.detail;
+  return {
+    id: typeof raw.id === "string" ? raw.id : "",
+    actor: typeof raw.actor === "string" ? raw.actor : "",
+    action: typeof raw.action === "string" ? raw.action : "",
+    detail: detail && typeof detail === "object" ? JSON.stringify(detail) : String(detail ?? ""),
+    createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
+  };
+}
+
+function mapChannel(body: unknown): ChannelView | null {
+  const raw = asRecord(body);
+  if (!raw) return null;
+  const whatsapp = asRecord(raw.whatsapp);
+  const telegram = asRecord(raw.telegram);
+  return {
+    channel: typeof raw.channel === "string" ? raw.channel : "none",
+    telegramChatId: typeof raw.telegram_chat_id === "string" ? raw.telegram_chat_id : null,
+    ownerPhone: typeof raw.owner_phone === "string" ? raw.owner_phone : "",
+    whatsappConfigured: whatsapp?.configured === true,
+    telegramConfigured: telegram?.configured === true,
+    gap: typeof raw.gap === "string" ? raw.gap : null,
+  };
 }
 
 function whatsAppHref(phone: string, body: string): string | null {
@@ -212,6 +265,11 @@ export default function OwnerPage() {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [messages, setMessages] = useState<OwnerMessage[]>([]);
   const [orders, setOrders] = useState<DeskOrder[]>([]);
+  const [vendors, setVendors] = useState<VendorView[]>([]);
+  const [ledger, setLedger] = useState<LedgerRow[]>([]);
+  const [activity, setActivity] = useState<ActivityRow[]>([]);
+  const [channel, setChannel] = useState<ChannelView | null>(null);
+  const [supplierId, setSupplierId] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -221,6 +279,7 @@ export default function OwnerPage() {
   const [maxRupees, setMaxRupees] = useState("");
   const [minConfidence, setMinConfidence] = useState("");
   const lock = useRef(false);
+  const autonomyReady = useRef(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const shopRes = await fetch("/api/shop", { cache: "no-store", signal });
@@ -231,17 +290,32 @@ export default function OwnerPage() {
 
     const reorderParams = new URLSearchParams({ shop_id: id });
     const messageParams = new URLSearchParams({ shop_id: id, audience: "owner" });
-    const [reorderRes, messageRes, orderRes] = await Promise.all([
+    const [reorderRes, messageRes, orderRes, vendorRes, ledgerRes, activityRes, autonomyRes, channelRes] = await Promise.all([
       fetch(`/api/reorders?${reorderParams.toString()}`, { cache: "no-store", signal }),
       fetch(`/api/messages?${messageParams.toString()}`, { cache: "no-store", signal }),
       fetch(`/api/orders?${reorderParams.toString()}`, { cache: "no-store", signal }),
+      fetch(`/api/suppliers?${reorderParams.toString()}`, { cache: "no-store", signal }),
+      fetch(`/api/ledger?${reorderParams.toString()}`, { cache: "no-store", signal }),
+      fetch(`/api/activity?${reorderParams.toString()}`, { cache: "no-store", signal }),
+      fetch(`/api/autonomy?${reorderParams.toString()}`, { cache: "no-store", signal }),
+      fetch(`/api/channels?${reorderParams.toString()}`, { cache: "no-store", signal }),
     ]);
     const reorderBody = await readBody(reorderRes);
     const messageBody = await readBody(messageRes);
     const orderBody = await readBody(orderRes);
+    const vendorBody = await readBody(vendorRes);
+    const ledgerBody = await readBody(ledgerRes);
+    const activityBody = await readBody(activityRes);
+    const autonomyBody = await readBody(autonomyRes);
+    const channelBody = await readBody(channelRes);
     if (!reorderRes.ok) throw new Error(errorFrom(reorderBody, reorderRes.status));
     if (!messageRes.ok) throw new Error(errorFrom(messageBody, messageRes.status));
     if (!orderRes.ok) throw new Error(errorFrom(orderBody, orderRes.status));
+    if (!vendorRes.ok) throw new Error(errorFrom(vendorBody, vendorRes.status));
+    if (!ledgerRes.ok) throw new Error(errorFrom(ledgerBody, ledgerRes.status));
+    if (!activityRes.ok) throw new Error(errorFrom(activityBody, activityRes.status));
+    if (!autonomyRes.ok) throw new Error(errorFrom(autonomyBody, autonomyRes.status));
+    if (!channelRes.ok) throw new Error(errorFrom(channelBody, channelRes.status));
     if (signal?.aborted) return;
 
     setShopId(id);
@@ -251,6 +325,20 @@ export default function OwnerPage() {
     setDrafts(listFrom(reorderBody, ["drafts", "reorders"]).map(mapDraft));
     setMessages(listFrom(messageBody, ["messages"]).map(mapMessage));
     setOrders(listFrom(orderBody, ["orders"]).map(mapOrder));
+    setVendors(listFrom(vendorBody, ["vendors"]).map(mapVendor));
+    setLedger(listFrom(ledgerBody, ["ledger"]).map(mapLedger));
+    setActivity(listFrom(activityBody, ["activity"]).map(mapActivity));
+    setChannel(mapChannel(channelBody));
+    if (!autonomyReady.current) {
+      const rule = asRecord(autonomyBody);
+      if (rule) {
+        autonomyReady.current = true;
+        setEnabled(rule.enabled === true);
+        setSupplierId(typeof rule.supplier_id === "string" ? rule.supplier_id : "");
+        if (typeof rule.max_paise === "number") setMaxRupees(String(rule.max_paise / 100));
+        if (typeof rule.min_confidence === "number") setMinConfidence(String(rule.min_confidence));
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -348,7 +436,7 @@ export default function OwnerPage() {
         body: JSON.stringify({
           shop_id: shopId,
           enabled,
-          supplier_id: null,
+          supplier_id: supplierId || null,
           max_paise: Math.round(rupees * 100),
           min_confidence: confidence,
         }),
@@ -358,6 +446,176 @@ export default function OwnerPage() {
       setNotice("Saved.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save autonomy.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function createVendor(fields: { name: string; leadTimeDays: number; phone: string; notes: string }) {
+    if (lock.current || !shopId) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/suppliers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shop_id: shopId,
+          name: fields.name,
+          lead_time_days: fields.leadTimeDays,
+          phone: fields.phone || null,
+          notes: fields.notes || null,
+        }),
+      });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      setNotice("Vendor added.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add the vendor.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function saveVendor(id: string, fields: { name: string; leadTimeDays: number; phone: string; notes: string; active: boolean }) {
+    if (lock.current || !shopId) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/suppliers/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: fields.name,
+          lead_time_days: fields.leadTimeDays,
+          phone: fields.phone || null,
+          notes: fields.notes || null,
+          active: fields.active,
+        }),
+      });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      setNotice("Vendor saved.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the vendor.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function assignSku(id: string, sku: string) {
+    if (lock.current || !shopId) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/suppliers/${encodeURIComponent(id)}/assign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sku }),
+      });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      setNotice(`${sku} now uses this vendor.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not assign the SKU.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function receive(id: string) {
+    if (lock.current || !shopId) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/reorders/${encodeURIComponent(id)}/receive`, { method: "POST" });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      setNotice("Delivery recorded.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not record the delivery.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function saveChannel(next: string, telegramChatId: string) {
+    if (lock.current || !shopId) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/channels", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shop_id: shopId, channel: next, telegram_chat_id: telegramChatId }),
+      });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      setChannel(mapChannel(data));
+      setNotice("Channel saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the channel.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function probeChannel() {
+    if (lock.current || !shopId) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/channels/probe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shop_id: shopId }),
+      });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      setNotice("Connection check succeeded.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Connection check failed.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function notifyChannel() {
+    if (lock.current || !shopId) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/channels/notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shop_id: shopId }),
+      });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      setNotice("Latest owner note sent.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send the note.");
     } finally {
       lock.current = false;
       setBusy(false);
@@ -379,161 +637,66 @@ export default function OwnerPage() {
           <p className="empty">Loading…</p>
         ) : shopId ? (
           <>
-            <OrdersDesk orders={orders.filter((order) => order.id)} />
-            <Tabs defaultValue="stock">
-              <TabsList>
+            <Tabs defaultValue="orders">
+              <TabsList className="flex h-auto w-full flex-wrap justify-start">
+                <TabsTrigger value="orders">Orders</TabsTrigger>
                 <TabsTrigger value="stock">Stock</TabsTrigger>
                 <TabsTrigger value="shelf">Shelf</TabsTrigger>
+                <TabsTrigger value="vendors">Vendors</TabsTrigger>
+                <TabsTrigger value="messages">Messages</TabsTrigger>
+                <TabsTrigger value="autonomy">Autonomy</TabsTrigger>
+                <TabsTrigger value="activity">Activity</TabsTrigger>
+                <TabsTrigger value="channels">Channels</TabsTrigger>
               </TabsList>
-              <TabsContent value="stock">
-            <section className="panel" aria-labelledby="stock-heading">
-              <h2 id="stock-heading">Stock</h2>
-              {products.length === 0 ? (
-                <p className="empty">No products.</p>
-              ) : (
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th scope="col">Name</th>
-                        <th scope="col">SKU</th>
-                        <th scope="col">On hand</th>
-                        <th scope="col">Price</th>
-                        <th scope="col">Safety days</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {products.map((product, index) => (
-                        <tr key={productKey(product, index)}>
-                          <td>{showValue(product.name)}</td>
-                          <td>{showValue(product.sku)}</td>
-                          <td>{showValue(product.on_hand)}</td>
-                          <td>{formatRupees(product.price_paise)}</td>
-                          <td>{showValue(product.safety_days)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
+              <TabsContent value="orders">
+                <OrdersDesk orders={orders.filter((order) => order.id)} />
               </TabsContent>
-              <TabsContent value="shelf" className="grid gap-4">
-            <section className="panel" aria-labelledby="drafts-heading" aria-busy={busy}>
-              <div className="section-head">
-                <h2 id="drafts-heading">Reorder drafts</h2>
-                <button type="button" disabled={busy} onClick={() => void checkShelf()}>
-                  Check shelf
-                </button>
-              </div>
-              {drafts.length === 0 ? (
-                <p className="empty">No reorder drafts.</p>
-              ) : (
-                <div className="reorder-list">
-                  {drafts.map((draft, index) => (
-                    <ReorderCard
-                      key={`${draft.key}-${index}`}
-                      id={draft.id}
-                      sku={draft.sku}
-                      explanation={draft.explanation}
-                      confidence={draft.confidence}
-                      suggestedQty={draft.suggestedQty}
-                      costPaise={draft.costPaise}
-                      status={draft.status}
-                      disabled={busy}
-                      onYes={(id) => void decide(id, "confirm")}
-                      onNo={(id) => void decide(id, "reject")}
-                    />
-                  ))}
-                </div>
-              )}
-
-              <div className="subsection">
-                <h3>Owner messages</h3>
-                {messages.length === 0 ? (
-                  <p className="empty">No owner messages.</p>
-                ) : (
-                  <ul className="owner-messages">
-                    {messages.map((message, index) => {
-                      const outbound = message.direction === "out" || message.direction === "outbound";
-                      const href =
-                        ownerPhone && outbound && !message.blocked ? whatsAppHref(ownerPhone, message.body) : null;
-                      const who = outbound ? "Out" : message.direction === "in" || message.direction === "inbound" ? "In" : message.direction || "Message";
-                      const lang = htmlLang(message.language);
-                      return (
-                        <li
-                          key={`${message.id}-${index}`}
-                          className={message.blocked ? "owner-message blocked" : "owner-message"}
-                        >
-                          <header className="bubble-head">
-                            <span className="who">{who}</span>
-                            {message.blocked ? <span className="blocked-label">Blocked</span> : null}
-                          </header>
-                          <p {...(lang ? { lang } : {})}>{message.body}</p>
-                          {href ? (
-                            <p className="wa">
-                              <a href={href} target="_blank" rel="noreferrer noopener">
-                                Open in WhatsApp
-                              </a>
-                            </p>
-                          ) : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-            </section>
-
-            <section className="panel" aria-labelledby="autonomy-heading">
-              <h2 id="autonomy-heading">Autonomy</h2>
-              <form
-                className="autonomy"
-                onSubmit={(event) => {
-                  void saveAutonomy(event);
-                }}
-              >
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={enabled}
-                    disabled={busy}
-                    onChange={(event) => setEnabled(event.target.checked)}
-                  />
-                  Enabled
-                </label>
-                <label>
-                  Max rupees
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    inputMode="decimal"
-                    value={maxRupees}
-                    placeholder="200"
-                    disabled={busy}
-                    onChange={(event) => setMaxRupees(event.target.value)}
-                  />
-                </label>
-                <label>
-                  Min confidence
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    inputMode="decimal"
-                    value={minConfidence}
-                    placeholder="0.9"
-                    disabled={busy}
-                    onChange={(event) => setMinConfidence(event.target.value)}
-                  />
-                </label>
-                <p className="hint">Max amount is in rupees.</p>
-                <button type="submit" disabled={busy}>
-                  Save
-                </button>
-              </form>
-            </section>
+              <TabsContent value="stock">
+                <StockPanel products={products} ledger={ledger.filter((row) => row.id)} />
+              </TabsContent>
+              <TabsContent value="shelf">
+                <ShelfPanel
+                  drafts={drafts}
+                  busy={busy}
+                  onCheck={() => void checkShelf()}
+                  onYes={(id) => void decide(id, "confirm")}
+                  onNo={(id) => void decide(id, "reject")}
+                  onReceive={(id) => void receive(id)}
+                />
+              </TabsContent>
+              <TabsContent value="vendors">
+                <VendorsPanel
+                  vendors={vendors.filter((vendor) => vendor.id)}
+                  products={products}
+                  busy={busy}
+                  onCreate={createVendor}
+                  onSave={saveVendor}
+                  onAssign={assignSku}
+                />
+              </TabsContent>
+              <TabsContent value="messages">
+                <MessagesPanel messages={messages} ownerPhone={ownerPhone} hrefFor={whatsAppHref} />
+              </TabsContent>
+              <TabsContent value="autonomy">
+                <AutonomyPanel
+                  vendors={vendors}
+                  enabled={enabled}
+                  supplierId={supplierId}
+                  maxRupees={maxRupees}
+                  minConfidence={minConfidence}
+                  busy={busy}
+                  onEnabled={setEnabled}
+                  onSupplier={setSupplierId}
+                  onMax={setMaxRupees}
+                  onMin={setMinConfidence}
+                  onSubmit={(event) => void saveAutonomy(event)}
+                />
+              </TabsContent>
+              <TabsContent value="activity">
+                <ActivityPanel rows={activity.filter((row) => row.id)} />
+              </TabsContent>
+              <TabsContent value="channels">
+                <ChannelsPanel channel={channel} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />
               </TabsContent>
             </Tabs>
           </>

@@ -39,7 +39,7 @@ The five cases in [demo-cases.md](demo-cases.md) pass. Each case shows the messa
 
 - Promotions and discounts.
 - A real payment gateway, card charge, or live UPI collection.
-- The WhatsApp Business API. The demo thread is in the app. A `wa.me` link can open the same text on a phone.
+- The WhatsApp Business inbox as a replacement for the in-app customer thread. Owner notes can be sent through a configured WhatsApp or Telegram bot. Customer lists still arrive in the app. A `wa.me` link can open the same text on a phone.
 - Multiple shops, staff logins, GST filing, delivery tracking.
 - A general chatbot. If the message is not a shopping list or an answer to the agent's question, the agent asks for a list. It does not chat.
 

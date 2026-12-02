@@ -124,7 +124,76 @@ Drafts with `explanation`, `confidence`, `suggested_qty`, `status`, sku, and lin
 }
 ```
 
-Updates the seeded rule. Default remains off until the owner enables it. The shelf demo turns it on only for the cheap-SKU case, then the case script can turn it off again.
+Updates the seeded rule. Default remains off until the owner enables it. `supplier_id` null means any supplier. The shelf demo turns it on only for the cheap-SKU case, then the case script can turn it off again.
+
+## GET /api/autonomy?shop_id=
+
+The seeded rule: `enabled`, `supplier_id`, `max_paise`, `min_confidence`.
+
+## GET /api/suppliers?shop_id=
+
+Vendors for the shop, with lead time, phone, notes, product count, open drafts, and the SKUs they supply.
+
+## POST /api/suppliers
+
+```json
+{ "shop_id": "uuid", "name": "Sharma Wholesale", "lead_time_days": 2, "phone": null, "notes": null }
+```
+
+## PATCH /api/suppliers/:id
+
+Any of `name`, `lead_time_days`, `phone`, `notes`, `active`.
+
+## POST /api/suppliers/:id/assign
+
+```json
+{ "sku": "BRUSH" }
+```
+
+Moves that SKU to this vendor. The shelf check then uses this vendor's lead time.
+
+## POST /api/reorders/:id/receive
+
+Only for `confirmed` or `auto_created`. Optional `{ "qty": 4 }`. Default qty is the suggested qty. Adds a `delivery` ledger row and sets status `delivered`. It does not call a supplier.
+
+## GET /api/ledger?shop_id=
+
+Latest stock ledger rows: sku, delta, reason.
+
+## GET /api/activity?shop_id=
+
+Latest `action_log` rows.
+
+## GET /api/channels?shop_id=
+
+```json
+{
+  "channel": "none",
+  "telegram_chat_id": null,
+  "owner_phone": "919800000000",
+  "whatsapp": { "configured": false },
+  "telegram": { "configured": false },
+  "gap": null
+}
+```
+
+`configured` is true only when the server has the matching environment variable. The response never includes the token.
+
+## PUT /api/channels
+
+```json
+{ "shop_id": "uuid", "channel": "telegram", "telegram_chat_id": "12345" }
+```
+
+`channel` is `none`, `whatsapp`, or `telegram`.
+
+## POST /api/channels/probe
+
+Body `{ "shop_id": "uuid" }`. Checks `getMe` or the WhatsApp phone-number endpoint. A missing token is a 400 that names the environment variable.
+
+## POST /api/channels/notify
+
+Body `{ "shop_id": "uuid" }`. Sends the latest unblocked owner note on the selected channel.
 
 ## Health
 

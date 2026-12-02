@@ -1,0 +1,496 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ReorderCard } from "../components/ReorderCard";
+import { formatRupees, showValue } from "../components/OrderCard";
+import { htmlLang } from "../../lib/languages";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+
+export type DraftView = {
+  key: string;
+  id: string | null;
+  sku: string;
+  supplierName: string | null;
+  explanation: string;
+  confidence: unknown;
+  suggestedQty: unknown;
+  costPaise: unknown;
+  status: string;
+};
+
+export type VendorProduct = { sku: string; name: string; onHand: number };
+export type VendorView = {
+  id: string;
+  name: string;
+  leadTimeDays: number;
+  phone: string | null;
+  notes: string | null;
+  active: boolean;
+  productCount: number;
+  openDrafts: number;
+  products: VendorProduct[];
+};
+
+export type LedgerRow = { id: string; sku: string; name: string; delta: number; reason: string; createdAt: string };
+export type ActivityRow = { id: string; actor: string; action: string; detail: string; createdAt: string };
+export type ChannelView = {
+  channel: string;
+  telegramChatId: string | null;
+  ownerPhone: string;
+  whatsappConfigured: boolean;
+  telegramConfigured: boolean;
+  gap: string | null;
+};
+
+export function StockPanel({ products, ledger }: { products: Record<string, unknown>[]; ledger: LedgerRow[] }) {
+  return (
+    <div className="grid gap-4">
+      <section className="panel" aria-labelledby="stock-heading">
+        <h2 id="stock-heading">Stock</h2>
+        {products.length === 0 ? (
+          <p className="empty">No products.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">SKU</th>
+                  <th scope="col">Vendor</th>
+                  <th scope="col">On hand</th>
+                  <th scope="col">Price</th>
+                  <th scope="col">Safety days</th>
+                </tr>
+              </thead>
+              <tbody>
+                {products.map((product, index) => (
+                  <tr key={`${String(product.sku ?? "sku")}-${index}`}>
+                    <td>{showValue(product.name)}</td>
+                    <td>{showValue(product.sku)}</td>
+                    <td>{showValue(product.supplier_name)}</td>
+                    <td>{showValue(product.on_hand)}</td>
+                    <td>{formatRupees(product.price_paise)}</td>
+                    <td>{showValue(product.safety_days)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      <section className="panel" aria-labelledby="ledger-heading">
+        <h2 id="ledger-heading">Stock ledger</h2>
+        <p className="hint">Append-only. A hold is negative. A delivery is positive. On hand is the sum of these rows.</p>
+        {ledger.length === 0 ? (
+          <p className="empty">No ledger rows.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">When</th>
+                  <th scope="col">SKU</th>
+                  <th scope="col">Delta</th>
+                  <th scope="col">Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ledger.map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
+                    <td>{row.sku}</td>
+                    <td>{row.delta}</td>
+                    <td>{row.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+export function ShelfPanel({
+  drafts,
+  busy,
+  onCheck,
+  onYes,
+  onNo,
+  onReceive,
+}: {
+  drafts: DraftView[];
+  busy: boolean;
+  onCheck: () => void;
+  onYes: (id: string) => void;
+  onNo: (id: string) => void;
+  onReceive: (id: string) => void;
+}) {
+  return (
+    <section className="panel" aria-labelledby="drafts-heading" aria-busy={busy}>
+      <div className="section-head">
+        <h2 id="drafts-heading">Reorder drafts</h2>
+        <button type="button" disabled={busy} onClick={onCheck}>
+          Check shelf
+        </button>
+      </div>
+      <p className="hint">Yes confirms the purchase. It does not call the vendor. Mark delivered when the goods are in the shop.</p>
+      {drafts.length === 0 ? (
+        <p className="empty">No reorder drafts.</p>
+      ) : (
+        <div className="reorder-list">
+          {drafts.map((draft, index) => (
+            <ReorderCard
+              key={`${draft.key}-${index}`}
+              id={draft.id}
+              sku={draft.sku}
+              supplierName={draft.supplierName}
+              explanation={draft.explanation}
+              confidence={draft.confidence}
+              suggestedQty={draft.suggestedQty}
+              costPaise={draft.costPaise}
+              status={draft.status}
+              disabled={busy}
+              onYes={onYes}
+              onNo={onNo}
+              onReceive={onReceive}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function VendorsPanel({
+  vendors,
+  products,
+  busy,
+  onCreate,
+  onSave,
+  onAssign,
+}: {
+  vendors: VendorView[];
+  products: Record<string, unknown>[];
+  busy: boolean;
+  onCreate: (fields: { name: string; leadTimeDays: number; phone: string; notes: string }) => Promise<void>;
+  onSave: (id: string, fields: { name: string; leadTimeDays: number; phone: string; notes: string; active: boolean }) => Promise<void>;
+  onAssign: (id: string, sku: string) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [lead, setLead] = useState("2");
+  const [phone, setPhone] = useState("");
+  const [notes, setNotes] = useState("");
+  const [selected, setSelected] = useState<string>("");
+  const [sku, setSku] = useState("");
+  const current = vendors.find((vendor) => vendor.id === selected) ?? null;
+
+  return (
+    <div className="grid gap-4">
+      <Card>
+        <CardHeader>
+          <CardTitle>Vendors</CardTitle>
+          <CardDescription>Lead time is what the shelf check uses. Confirming a draft does not place a live supplier order.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3">
+          {vendors.length === 0 ? <p className="empty">No vendors.</p> : null}
+          {vendors.map((vendor) => (
+            <article key={vendor.id} className="reorder-card">
+              <header className="section-head">
+                <h3>{vendor.name}</h3>
+                <Badge variant={vendor.active ? "secondary" : "outline"}>{vendor.active ? "Active" : "Inactive"}</Badge>
+              </header>
+              <dl className="facts">
+                <dt>Lead time</dt>
+                <dd>{vendor.leadTimeDays} days</dd>
+                <dt>Phone</dt>
+                <dd>{vendor.phone || "—"}</dd>
+                <dt>Products</dt>
+                <dd>{vendor.productCount}</dd>
+                <dt>Open purchases</dt>
+                <dd>{vendor.openDrafts}</dd>
+              </dl>
+              {vendor.notes ? <p>{vendor.notes}</p> : null}
+              {vendor.products.length > 0 ? (
+                <p className="hint">{vendor.products.map((product) => product.sku).join(", ")}</p>
+              ) : null}
+              <button type="button" className="secondary" onClick={() => {
+                setSelected(vendor.id);
+                setName(vendor.name);
+                setLead(String(vendor.leadTimeDays));
+                setPhone(vendor.phone ?? "");
+                setNotes(vendor.notes ?? "");
+              }}>
+                Edit
+              </button>
+            </article>
+          ))}
+        </CardContent>
+      </Card>
+
+      <section className="panel">
+        <h2>{current ? `Edit ${current.name}` : "Add a vendor"}</h2>
+        <form
+          className="autonomy"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (current) {
+              void onSave(current.id, { name, leadTimeDays: Number(lead), phone, notes, active: current.active });
+              return;
+            }
+            void onCreate({ name, leadTimeDays: Number(lead), phone, notes }).then(() => {
+              setName("");
+              setPhone("");
+              setNotes("");
+            });
+          }}
+        >
+          <label>
+            Name
+            <input type="text" value={name} onChange={(event) => setName(event.target.value)} required disabled={busy} />
+          </label>
+          <label>
+            Lead time days
+            <input type="number" min="0" max="365" step="1" value={lead} onChange={(event) => setLead(event.target.value)} required disabled={busy} />
+          </label>
+          <label>
+            Phone
+            <input type="text" value={phone} onChange={(event) => setPhone(event.target.value)} disabled={busy} />
+          </label>
+          <label>
+            Notes
+            <input type="text" value={notes} onChange={(event) => setNotes(event.target.value)} disabled={busy} />
+          </label>
+          <button type="submit" disabled={busy}>{current ? "Save vendor" : "Add vendor"}</button>
+          {current ? (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void onSave(current.id, { name, leadTimeDays: Number(lead), phone, notes, active: !current.active })}
+            >
+              {current.active ? "Mark inactive" : "Mark active"}
+            </button>
+          ) : null}
+        </form>
+        {current ? (
+          <form
+            className="autonomy"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void onAssign(current.id, sku);
+            }}
+          >
+            <label>
+              Move a SKU to this vendor
+              <select value={sku} onChange={(event) => setSku(event.target.value)} disabled={busy}>
+                <option value="">Choose a SKU</option>
+                {products.map((product) => (
+                  <option key={String(product.sku)} value={String(product.sku)}>
+                    {String(product.sku)} · {String(product.name ?? "")}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="submit" disabled={busy || !sku}>Assign SKU</button>
+          </form>
+        ) : null}
+      </section>
+    </div>
+  );
+}
+
+export function MessagesPanel({
+  messages,
+  ownerPhone,
+  hrefFor,
+}: {
+  messages: Array<{ id: string; direction: string; body: string; blocked: boolean; language?: string }>;
+  ownerPhone: string | null;
+  hrefFor: (phone: string, body: string) => string | null;
+}) {
+  return (
+    <section className="panel" aria-labelledby="messages-heading">
+      <h2 id="messages-heading">Owner messages</h2>
+      {messages.length === 0 ? (
+        <p className="empty">No owner messages.</p>
+      ) : (
+        <ul className="owner-messages">
+          {messages.map((message, index) => {
+            const outbound = message.direction === "out" || message.direction === "outbound";
+            const href = ownerPhone && outbound && !message.blocked ? hrefFor(ownerPhone, message.body) : null;
+            const who = outbound ? "Out" : message.direction === "in" || message.direction === "inbound" ? "In" : message.direction || "Message";
+            const lang = htmlLang(message.language);
+            return (
+              <li key={`${message.id}-${index}`} className={message.blocked ? "owner-message blocked" : "owner-message"}>
+                <header className="bubble-head">
+                  <span className="who">{who}</span>
+                  {message.blocked ? <span className="blocked-label">Blocked</span> : null}
+                </header>
+                <p className="body" lang={lang ?? undefined}>{message.body}</p>
+                {href ? (
+                  <a href={href} target="_blank" rel="noreferrer">Open in WhatsApp</a>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export function AutonomyPanel({
+  vendors,
+  enabled,
+  supplierId,
+  maxRupees,
+  minConfidence,
+  busy,
+  onEnabled,
+  onSupplier,
+  onMax,
+  onMin,
+  onSubmit,
+}: {
+  vendors: VendorView[];
+  enabled: boolean;
+  supplierId: string;
+  maxRupees: string;
+  minConfidence: string;
+  busy: boolean;
+  onEnabled: (value: boolean) => void;
+  onSupplier: (value: string) => void;
+  onMax: (value: string) => void;
+  onMin: (value: string) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  return (
+    <section className="panel" aria-labelledby="autonomy-heading">
+      <h2 id="autonomy-heading">Autonomy</h2>
+      <form className="autonomy" onSubmit={onSubmit}>
+        <label className="check">
+          <input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => onEnabled(event.target.checked)} />
+          Enabled
+        </label>
+        <label>
+          Vendor
+          <select value={supplierId} disabled={busy} onChange={(event) => onSupplier(event.target.value)}>
+            <option value="">Any supplier</option>
+            {vendors.filter((vendor) => vendor.active).map((vendor) => (
+              <option key={vendor.id} value={vendor.id}>{vendor.name}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Max rupees
+          <input type="number" min="0" step="0.01" inputMode="decimal" value={maxRupees} placeholder="200" disabled={busy} onChange={(event) => onMax(event.target.value)} />
+        </label>
+        <label>
+          Min confidence
+          <input type="number" min="0" max="1" step="any" inputMode="decimal" value={minConfidence} placeholder="0.9" disabled={busy} onChange={(event) => onMin(event.target.value)} />
+        </label>
+        <p className="hint">Max amount is in rupees. Below 0.70 confidence never auto-creates, even when this is on.</p>
+        <button type="submit" disabled={busy}>Save</button>
+      </form>
+    </section>
+  );
+}
+
+export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
+  return (
+    <section className="panel" aria-labelledby="activity-heading">
+      <h2 id="activity-heading">Activity</h2>
+      <p className="hint">Agent and owner actions, including a reorder that was blocked from auto-create.</p>
+      {rows.length === 0 ? (
+        <p className="empty">No activity yet.</p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">When</th>
+                <th scope="col">Who</th>
+                <th scope="col">Action</th>
+                <th scope="col">Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td>{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
+                  <td>{row.actor}</td>
+                  <td>{row.action}</td>
+                  <td>{row.detail}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function ChannelsPanel({
+  channel,
+  busy,
+  onSave,
+  onProbe,
+  onNotify,
+}: {
+  channel: ChannelView | null;
+  busy: boolean;
+  onSave: (channel: string, telegramChatId: string) => Promise<void>;
+  onProbe: () => Promise<void>;
+  onNotify: () => Promise<void>;
+}) {
+  const [choice, setChoice] = useState(channel?.channel ?? "none");
+  const [chatId, setChatId] = useState(channel?.telegramChatId ?? "");
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (!channel || seeded.current) return;
+    seeded.current = true;
+    setChoice(channel.channel);
+    setChatId(channel.telegramChatId ?? "");
+  }, [channel]);
+  const shownChoice = choice || "none";
+  return (
+    <section className="panel" aria-labelledby="channels-heading">
+      <h2 id="channels-heading">WhatsApp or Telegram</h2>
+      <p className="hint">
+        Customer lists still arrive on the counter. This only sends owner notes. Tokens stay in the server environment
+        (`TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`) and are never saved in the shop.
+      </p>
+      <form
+        className="autonomy"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void onSave(shownChoice, chatId);
+        }}
+      >
+        <label>
+          Channel
+          <select value={shownChoice} disabled={busy} onChange={(event) => setChoice(event.target.value)}>
+            <option value="none">In the app only</option>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="telegram">Telegram</option>
+          </select>
+        </label>
+        <label>
+          Telegram chat id
+          <input type="text" value={chatId} onChange={(event) => setChatId(event.target.value)} placeholder="123456789" disabled={busy} />
+        </label>
+        <p className="hint">
+          WhatsApp token: {channel?.whatsappConfigured ? "configured" : "not set"}. Telegram token: {channel?.telegramConfigured ? "configured" : "not set"}.
+          {channel?.gap ? ` ${channel.gap}` : ""}
+        </p>
+        <button type="submit" disabled={busy}>Save channel</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void onProbe()}>Check connection</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void onNotify()}>Send latest note</button>
+      </form>
+    </section>
+  );
+}

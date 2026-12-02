@@ -18,6 +18,8 @@ One Next.js App Router process. Route handlers are the API. There is no second s
 | `lib/rules/reorder.ts` | Days of cover, qty, confidence. Pure function, unit-tested without SIE. |
 | `lib/rules/autonomy.ts` | Whether a draft may be created. Pure function. |
 | `lib/orders.ts` | Transactions: order, lines, ledger, on_hand, messages, log. |
+| `lib/owner-ops.ts` | Vendors, ledger list, activity, channel preference, delivery receipt. |
+| `lib/channels.ts` | Channel names and which bot secrets are present. Tokens are not returned. |
 | `app/api/**` | HTTP. See [api.md](api.md). |
 
 On process start, if `fixtures/` files are missing under `UPLOAD_DIR`, copy them. The disk is not mounted during `docker build`, so this copy runs at boot.
