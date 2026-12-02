@@ -1,0 +1,120 @@
+# Agent pipeline
+
+SIE base URL: `https://api.superlinked.com`. Auth header from `SIE_API_KEY`. Model ids live in one module, suggested path `lib/config/models.ts`, so a weak Hindi result is a one-line change.
+
+The chat model does not pick the SKU and does not decide whether money or stock moves.
+
+```mermaid
+flowchart TD
+  inbound[Text voice or photo] --> specialist[Whisper or GLM-OCR]
+  specialist --> extract[Qwen structured lines]
+  extract --> shortlist[bge-m3 plus pgvector]
+  shortlist --> rerank[Qwen reranker]
+  rerank --> unsure{Score and gap}
+  unsure -->|Too close or too low| ask[Ask one question]
+  unsure -->|Clear match| rules[Stock rules in code]
+  rules --> short{Enough on hand?}
+  short -->|No| hold[Part-fill or hold]
+  short -->|Yes| pay[Counter or contactless]
+  pay --> guard[Guard then save JSON]
+  guard --> shelf[Days of cover]
+  shelf --> reorder{Below safety?}
+  reorder -->|Yes and inside cap| po[Create PO and tell owner]
+  reorder -->|Yes otherwise| draft[Draft and wait for yes]
+  reorder -->|No| stopNode[No reorder]
+```
+
+## 1. Specialist read
+
+| Input | Model id | Endpoint | Notes |
+| --- | --- | --- | --- |
+| Voice | `openai/whisper-large-v3-turbo` | `POST /v1/extract/{model}` | Hindi-capable. Do not use Parakeet. |
+| Photo | `zai-org/GLM-OCR` | `POST /v1/extract/{model}` | Store the OCR text on the order. |
+| Text | none | | The raw text is the transcript. |
+
+If a handwritten Devanagari chit comes back empty, swap only the photo step to `Qwen/Qwen3.5-4B` image input. Leave the rest of the pipeline.
+
+## 2. Structured lines
+
+Model: `Qwen/Qwen3.5-4B`, chat with a JSON schema.
+
+```json
+{
+  "customer_name": null,
+  "language": "hi",
+  "lines": [{ "phrase": "Maggi 12 wala box", "qty": 1, "unit": "box" }]
+}
+```
+
+- `customer_name` is null when the message has no name.
+- `language` is `hi` or `hinglish`.
+- `qty` defaults to 1 only when the message clearly implies one item and no number. If the quantity itself is ambiguous, ask. Do not invent a number for a line like "lots of rice".
+
+## 3. Shortlist
+
+Model: `BAAI/bge-m3` via `POST /v1/encode/{model}` with `output_types: ["dense"]`.
+
+- Encode every product alias once at seed time. Store the vector on `products.embedding`.
+- Encode the customer phrase at request time.
+- Take the top 8 by pgvector cosine distance.
+- `bge-m3` dense size is 1024. If the first encode response has a different size, set the column to that size before seeding. Do not guess twice.
+- Swap model, if Hindi ranks poorly: `Qwen/Qwen3-Embedding-4B`.
+
+## 4. Rerank
+
+Model: `Qwen/Qwen3-Reranker-0.6B` via `POST /v1/score/{model}` on those 8.
+
+- Swap model: `Qwen/Qwen3-Reranker-4B`.
+- Do not pick a reranker that the SIE model list marks as unavailable on Serverless.
+
+Thresholds, from [product-decisions.md](product-decisions.md):
+
+- Top score ≥ 0.75 and gap to second ≥ 0.12 → accept that SKU.
+- Two scores ≥ 0.55 and gap < 0.12 → ask which one. Do not pick.
+- Top score < 0.55 → no match. Ask for another name.
+
+One question at a time. If several lines need a question, ask about the first and keep the others pending.
+
+## 5. Stock, in code
+
+For each accepted SKU:
+
+- On hand ≥ qty → decision `accept`, fulfilled qty = requested qty.
+- On hand > 0 and < qty → decision `part_fill`, fulfilled qty = on hand. The message states both numbers.
+- On hand = 0 → decision `hold`, fulfilled qty = 0. The message says it is out of stock.
+
+Then, only if at least one line is `accept` or `part_fill`, ask counter versus contactless.
+
+- Counter → order status `held_for_counter`. Stock falls by fulfilled qty in the same transaction, because the shop is holding the goods.
+- Contactless → order status `upi_draft` and a mock link `upi://pay?pa={shop.upi_vpa}&am={rupees}&cu=INR&tn={order_id}`. Stock falls the same way. The link is not a collected payment.
+- If every line is `hold`, `ask`, or `no_match`, do not ask for payment. Status stays `needs_clarification` or `rejected` as appropriate.
+
+`products.on_hand` and a `stock_ledger` row update in one transaction.
+
+## 6. Reply and guard
+
+1. `Qwen/Qwen3.5-4B` writes the customer or owner message in `language`, using only quantities and prices already in the JSON.
+2. If the reply language is wrong, one call to `google/madlad400-3b-mt`, then continue.
+3. `Qwen/Qwen3Guard-Gen-4B` checks the final body.
+4. A code check confirms qty, unit price, and total in the text equal the JSON. The guard model does not replace this check.
+5. If the guard blocks the text, save the message with `blocked = true` and do not present it as sent. Write a shorter safe fallback that still matches the JSON, and guard that too.
+
+## 7. Reorder, in code
+
+After the stock transaction:
+
+- `avg_daily` = sum of `sales_daily.qty` over the last 7 days / 7.
+- `days_cover` = `on_hand / avg_daily` (no reorder when avg is 0).
+- Suggest a reorder when `days_cover < lead_time_days + safety_days`.
+- `suggested_qty` = ceil(`avg_daily * (lead_time_days + safety_days) - on_hand`).
+- `confidence` = count of those 7 days with `is_observed = true` / 7.
+- Confidence < 0.70 → status `pending_owner`. Never auto-create.
+- Auto-create only when an `autonomy_rules` row is enabled, the line cost in paise is ≤ `max_paise`, confidence ≥ `min_confidence`, and the SKU already has sales. Status `auto_created`. Still write an owner message and an `action_log` row.
+- Otherwise status `pending_owner`.
+
+The owner card shows avg daily, days of cover, suggested qty, confidence, and the sentence that explains them. A button runs this function. Stock does not wait for that button. Accepted orders already reduced qty.
+
+## Owner replies
+
+- Yes on a `pending_owner` draft → `confirmed`. This demo does not call a supplier API. Confirmation is the finished B2B action.
+- No → `rejected`.

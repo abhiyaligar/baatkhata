@@ -1,0 +1,200 @@
+# Database schema
+
+Postgres 16 on Render. Enable `vector` before the tables that use it. Money is `integer` paise. Ids are `uuid` with `gen_random_uuid()`. Timestamps are `timestamptz` default `now()`.
+
+The migration files, when written, belong in `db/migrations/` and must match this document. Apply them with `psql` and the **external** database URL (`sslmode=require`). See [infrastructure.md](infrastructure.md).
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+```
+
+If the first `bge-m3` encode response is not 1024 dimensions, change `vector(1024)` to that size before seeding. Do not seed twice into the wrong width.
+
+## shops
+
+One row in the demo.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| name | text not null | |
+| owner_phone | text not null | Used in the `wa.me` link. |
+| owner_language | text not null | `hi` or `hinglish`. Default `hi`. |
+| upi_vpa | text not null | Mock VPA only. |
+| created_at | timestamptz | |
+
+## suppliers
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| shop_id | uuid not null | fk shops |
+| name | text not null | |
+| lead_time_days | integer not null | Check ≥ 0. |
+
+## products
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| shop_id | uuid not null | fk shops |
+| supplier_id | uuid not null | fk suppliers |
+| sku | text not null | Unique per shop. |
+| name | text not null | Display name. |
+| aliases | text[] not null | Hindi and Hinglish nicknames. |
+| unit | text not null | `pcs`, `kg`, `box`, and similar. |
+| price_paise | integer not null | Check ≥ 0. |
+| on_hand | numeric not null | Check ≥ 0. Must equal the sum of `stock_ledger.delta` for this product. |
+| safety_days | integer not null | Check ≥ 0. |
+| embedding | vector(1024) | Null until seed encodes aliases. |
+| active | boolean not null | Default true. |
+
+Unique `(shop_id, sku)`.
+
+## customers
+
+Created only after a message includes a name. Do not insert a placeholder name.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| shop_id | uuid not null | fk shops |
+| name | text not null | |
+| phone | text | Nullable. |
+| language | text not null | |
+
+## orders
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| shop_id | uuid not null | fk shops |
+| customer_id | uuid | Nullable fk customers. |
+| status | text not null | See list below. |
+| pay_method | text | `counter`, `upi`, or null. |
+| subtotal_paise | integer not null | Sum of fulfilled line totals. |
+| total_paise | integer not null | Same as subtotal. No tax and no promo in this demo. |
+| upi_link | text | Null unless status is `upi_draft`. |
+| input_format | text not null | `text`, `voice`, `image`. |
+| language | text | |
+| raw_text | text not null | Transcript or OCR text. |
+| upload_path | text | Relative path under `/var/data/uploads`. Null for typed text. |
+| created_at | timestamptz | |
+
+`status` is one of:
+
+`needs_name`, `needs_clarification`, `awaiting_payment_choice`, `held_for_counter`, `upi_draft`, `rejected`.
+
+A short line is not a separate order status. The line's `decision` is `part_fill` or `hold`, and the order stays `awaiting_payment_choice` until the customer answers. Counter then becomes `held_for_counter`. Contactless becomes `upi_draft`. Stock moves only on that payment step, and only by `fulfilled_qty`.
+
+## order_lines
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| order_id | uuid not null | fk orders |
+| product_id | uuid | Null when decision is `ask` or `no_match`. |
+| raw_phrase | text not null | |
+| qty | numeric not null | Requested. |
+| fulfilled_qty | numeric not null | Default 0. |
+| price_paise | integer | Null until a SKU is accepted. |
+| line_total_paise | integer | `fulfilled_qty * price_paise`. |
+| match_confidence | numeric | Null when there is no candidate. |
+| match_reason | text not null | Short, shown in the UI. |
+| decision | text not null | `accept`, `part_fill`, `hold`, `ask`, `no_match`. |
+
+## stock_ledger
+
+Append-only. Do not update rows.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| product_id | uuid not null | fk products |
+| delta | numeric not null | Negative when an order holds goods. |
+| reason | text not null | `order_hold`, `seed`, `delivery`. |
+| order_id | uuid | Nullable fk orders. |
+| created_at | timestamptz | |
+
+## sales_daily
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| shop_id | uuid not null | fk shops |
+| product_id | uuid not null | fk products |
+| day | date not null | |
+| qty | numeric not null | |
+| is_observed | boolean not null | False means the day is missing, not zero sales. |
+
+Primary key `(shop_id, product_id, day)`.
+
+Reorder confidence uses the last 7 days: observed days divided by 7. See [agent-pipeline.md](agent-pipeline.md).
+
+## autonomy_rules
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| shop_id | uuid not null | fk shops |
+| supplier_id | uuid | Null means any supplier. |
+| enabled | boolean not null | Default false. |
+| max_paise | integer not null | |
+| min_confidence | numeric not null | |
+
+Seed one disabled row.
+
+## reorder_drafts
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| shop_id | uuid not null | fk shops |
+| product_id | uuid not null | fk products |
+| supplier_id | uuid not null | fk suppliers |
+| suggested_qty | numeric not null | |
+| confidence | numeric not null | |
+| explanation | text not null | The sentence on the owner card. |
+| status | text not null | `pending_owner`, `auto_created`, `rejected`, `confirmed`. |
+| autonomy_rule_id | uuid | Null when a person must confirm. |
+| created_at | timestamptz | |
+| resolved_at | timestamptz | |
+
+## messages
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| shop_id | uuid not null | fk shops |
+| order_id | uuid | Nullable fk orders. |
+| reorder_id | uuid | Nullable fk reorder_drafts. |
+| direction | text not null | `in` or `out`. |
+| audience | text not null | `customer` or `owner`. |
+| language | text | |
+| body | text not null | |
+| guard_verdict | jsonb | Null on inbound. |
+| blocked | boolean not null | Default false. |
+| payload | jsonb not null | The structured JSON saved with the message. |
+| created_at | timestamptz | |
+
+## action_log
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| shop_id | uuid not null | fk shops |
+| actor | text not null | `agent` or `owner`. |
+| action | text not null | For example `match_accept`, `reorder_auto_create`, `reorder_blocked`. |
+| detail | jsonb not null | |
+| created_at | timestamptz | |
+
+## Seed shape
+
+- 1 shop, 1 or 2 suppliers, about 40 products with Hindi and Hinglish aliases.
+- 14 days of `sales_daily`.
+- One toothbrush (or the same idea under a clear SKU) below safety stock with 7 observed days, so a reorder draft is due.
+- One SKU with fewer than 70% observed days, so autonomy must refuse it even if a rule is enabled.
+- Two oil SKUs that share the vague alias "oil", so the photo case can ask.
+- One alias "Maggi 12 wala box" that maps to a single SKU, so the voice case can match.
+
+Embedding happens in the seed script after SIE is configured. The SQL seed can leave `embedding` null and a following script fills it.

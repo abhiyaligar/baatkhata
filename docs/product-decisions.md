@@ -1,0 +1,48 @@
+# Product decisions
+
+These are locked. A later session may change one if the user asks. Until then, do not swap the stack, the shop type, or the scope.
+
+## Product
+
+- One kirana. Customers are B2C. The owner restocks from a supplier. That is the B2B side. Do not also build a distributor desk or an insurance claim agent.
+- Working name: **BaatKhata**. The repo stays `infrathon` until the user renames it.
+- Languages: Hinglish and Hindi.
+- Inputs: text, voice, photo. PDF is not required.
+- Pay-at-counter versus contactless is the last question, after matching and stock.
+- No promotions. No real payment capture. Contactless is a mock `upi://pay` link.
+- WhatsApp in the demo is an in-app thread plus a `wa.me` link.
+
+## How work is done
+
+- Coding runs on a Cursor Cloud Agent using a Grok model, on the Premium weekly usage pool.
+- GitHub is already connected. The agent uses its own branch and a pull request.
+- Do not install the app toolchain on Windows as the main plan.
+- Do not use Docker Cloud Sandboxes or Render Sandboxes.
+
+## Runtime
+
+- One Next.js app, shipped as a Docker image.
+- Host: Render web service, Singapore, plan `0.5c-512mb`.
+- Files: 1 GB persistent disk at `/var/data/uploads` on that service.
+- Database: Render Postgres named `baatkhata`, Singapore, PostgreSQL 16 (or newer if the dashboard's current offer is still 13+), plan `0.1c-256mb`, 1 GB storage.
+- Vectors: pgvector on that database. No Pinecone, no Supabase.
+- Models: SIE Serverless only. No OpenAI or Anthropic key for the app.
+- No user accounts. One seeded shop. Judges open the URL.
+
+## Behaviour numbers
+
+Starting points, to be tuned on the seed catalogue before the demo. Keep them in one config module.
+
+- Accept a match when the top rerank score is at least **0.75** and at least **0.12** above second place.
+- Ask which SKU when two candidates are both at least **0.55** and closer than **0.12**.
+- No match when the top score is under **0.55**.
+- Reorder confidence = observed sales days / 7. Below **0.70**, draft only. Never auto-create.
+- Autonomy default: **off**.
+
+## Allowed to change later without a new product
+
+- The display name.
+- Exact match thresholds, after the seed catalogue is embedded.
+- The OCR model, if handwritten Hindi comes back empty. The swap is documented in [agent-pipeline.md](agent-pipeline.md).
+- The embed or rerank model id, if Hindi aliases rank poorly. Same file, one-line swap.
+- Disk size upward, if the create form's minimum is above 1 GB.
