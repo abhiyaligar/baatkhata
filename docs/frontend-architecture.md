@@ -53,7 +53,7 @@ Keep these small and dumb. Data fetching stays in the route or a single client c
 
 ## Language
 
-The agent reply is already in Hindi or Hinglish. The chrome (buttons, headings) can be English. Do not translate prices in the client.
+The agent reply is in the customer's language. The chrome (buttons, headings) can be English. Do not translate prices in the client. A bubble is right-to-left only when its own text is mostly Arabic script.
 
 ## Layout
 

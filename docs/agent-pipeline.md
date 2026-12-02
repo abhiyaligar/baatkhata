@@ -47,7 +47,7 @@ Model: `Qwen/Qwen3.5-4B`, chat with a JSON schema.
 ```
 
 - `customer_name` is null when the message has no name.
-- `language` is `hi` or `hinglish`.
+- `language` is detected from the script and a few distinctive words. It is one of the ids in `lib/languages.ts` (Hindi, Hinglish, Kannada, Kanglish, Telugu, Telgish, and the rest of the scheduled languages). The model does not choose it.
 - `qty` defaults to 1 only when the message clearly implies one item and no number. If the quantity itself is ambiguous, ask. Do not invent a number for a line like "lots of rice".
 
 ## 3. Shortlist
@@ -94,7 +94,7 @@ Then, only if at least one line is `accept` or `part_fill`, ask counter versus c
 ## 6. Reply and guard
 
 1. `Qwen/Qwen3.5-4B` writes the customer or owner message in `language`, using only quantities and prices already in the JSON.
-2. If the reply language is wrong, one call to `google/madlad400-3b-mt`, then continue.
+2. If a Hindi reply is in the wrong language, one call to `google/madlad400-3b-mt`, then continue. For every other language, a wrong-language draft is blocked and the factual Hinglish sentence is sent with a short closer in the customer's language.
 3. `Qwen/Qwen3Guard-Gen-4B` checks the final body.
 4. A code check confirms qty, unit price, and total in the text equal the JSON. The guard model does not replace this check.
 5. If the guard blocks the text, save the message with `blocked = true` and do not present it as sent. Write a shorter safe fallback that still matches the JSON, and guard that too.

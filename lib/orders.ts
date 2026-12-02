@@ -4,6 +4,7 @@ import * as autonomyRules from "./rules/autonomy";
 import * as reorderRules from "./rules/reorder";
 import * as stockRules from "./rules/stock";
 import { extractOrder, fromDevanagariDigits, type ExtractedLine, type Extraction } from "./agent/extract";
+import { isLanguageId, type LanguageId } from "./languages";
 import { CatalogueError, matchPhrase, type MatchCandidate, type PhraseMatch } from "./agent/match";
 import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
 
@@ -377,7 +378,7 @@ async function draftsFromLines(shopId: string, lines: ExtractedLine[]): Promise<
       drafts.push(emptyDraft(line.phrase, "ask", "quantity unclear", 0));
       continue;
     }
-    const matched = await matchPhrase(shopId, line.phrase, query);
+    const matched = await matchPhrase(shopId, matchText(line), query);
     drafts.push(draftFromMatch(line, matched));
   }
   return applyStockToDrafts(drafts);
@@ -443,7 +444,7 @@ async function resolvePending(shopId: string, line: DraftLine, answer: string): 
     const qty = await readQty(answer);
     if (qty == null) return line;
     const matched = await matchPhrase(shopId, line.rawPhrase, query);
-    return draftFromMatch({ phrase: line.rawPhrase, qty, unit: null, qtyUnclear: false }, matched);
+    return draftFromMatch({ phrase: line.rawPhrase, gloss: null, qty, unit: null, qtyUnclear: false }, matched);
   }
   const chosen = chooseCandidate(answer, line.candidates);
   if (chosen) {
@@ -465,7 +466,7 @@ async function resolvePending(shopId: string, line: DraftLine, answer: string): 
   const phrase = line.decision === "no_match" ? answer.trim() : `${line.rawPhrase} ${answer.trim()}`;
   const matched = await matchPhrase(shopId, phrase, query);
   const draft = draftFromMatch(
-    { phrase: line.rawPhrase, qty: line.qty > 0 ? line.qty : 1, unit: null, qtyUnclear: false },
+    { phrase: line.rawPhrase, gloss: null, qty: line.qty > 0 ? line.qty : 1, unit: null, qtyUnclear: false },
     matched,
   );
   return { ...draft, rawPhrase: line.rawPhrase };
@@ -527,7 +528,7 @@ async function saveSettled(
     format: "text" | "voice" | "image";
     text: string;
     uploadPath: string | null;
-    language: "hi" | "hinglish";
+    language: LanguageId;
     customerName: string | null;
     extraction: Extraction;
     drafts: DraftLine[];
@@ -776,7 +777,7 @@ export async function listMessages(shopId: string, audience: string): Promise<Ar
   assertUuid(shopId, "shop_id");
   if (audience !== "customer" && audience !== "owner") throw new HttpError(400, "audience must be customer or owner");
   const rows = await query(
-    `SELECT id, direction, audience, body, blocked, payload, order_id, reorder_id, created_at
+    `SELECT id, direction, audience, language, body, blocked, payload, order_id, reorder_id, created_at
      FROM messages WHERE shop_id = $1 AND audience = $2
      ORDER BY created_at ASC, id ASC`,
     [shopId, audience],
@@ -785,6 +786,7 @@ export async function listMessages(shopId: string, audience: string): Promise<Ar
     id: String(row.id),
     direction: String(row.direction),
     audience: String(row.audience),
+    language: row.language ? String(row.language) : null,
     body: String(row.body),
     blocked: Boolean(row.blocked),
     payload: row.payload ?? {},
@@ -1411,7 +1413,7 @@ function inboundBody(order: OrderDto | null, reply: ComposedReply): Record<strin
   };
 }
 
-function baseFacts(language: "hi" | "hinglish", purpose: ReplyPurpose, lines: ReplyLine[], totalPaise: number): ReplyFacts {
+function baseFacts(language: LanguageId, purpose: ReplyPurpose, lines: ReplyLine[], totalPaise: number): ReplyFacts {
   return { language, purpose, lines, totalPaise };
 }
 
@@ -1560,8 +1562,14 @@ function reorderDto(row: Row): Record<string, unknown> {
   };
 }
 
-function languageOf(order: Row): "hi" | "hinglish" {
-  return order.language === "hi" ? "hi" : "hinglish";
+function languageOf(order: Row): LanguageId {
+  return typeof order.language === "string" && isLanguageId(order.language) ? order.language : "hinglish";
+}
+
+function matchText(line: ExtractedLine): string {
+  const gloss = line.gloss?.trim();
+  if (gloss && gloss.toLowerCase() !== line.phrase.toLowerCase()) return `${gloss}. ${line.phrase}`;
+  return line.phrase;
 }
 
 function assertUuid(value: string, label: string): void {

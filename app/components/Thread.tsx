@@ -1,3 +1,5 @@
+import { htmlLang, readingDirection } from "../../lib/languages";
+
 export type ThreadMessage = {
   id: string;
   direction: string;
@@ -10,11 +12,6 @@ function side(direction: string): "in" | "out" | "unknown" {
   if (direction === "in" || direction === "inbound") return "in";
   if (direction === "out" || direction === "outbound") return "out";
   return "unknown";
-}
-
-function messageLang(language: string | undefined): "hi" | undefined {
-  if (language === "hi" || language === "hinglish") return "hi";
-  return undefined;
 }
 
 export function Thread({
@@ -33,7 +30,8 @@ export function Thread({
       {messages.map((message, index) => {
         const place = side(message.direction);
         const who = place === "in" ? "Customer" : place === "out" ? "Shop" : message.direction || "Message";
-        const lang = messageLang(message.language);
+        const lang = htmlLang(message.language);
+        const dir = readingDirection(message.body);
         const className = ["bubble", place, message.blocked ? "blocked" : ""].filter(Boolean).join(" ");
         return (
           <article
@@ -46,7 +44,7 @@ export function Thread({
               <span className="who">{who}</span>
               {message.blocked ? <span className="blocked-label">Blocked</span> : null}
             </header>
-            <p className="body" {...(lang ? { lang } : {})}>
+            <p className="body" {...(lang ? { lang } : {})} {...(dir ? { dir } : {})}>
               {message.body}
             </p>
           </article>

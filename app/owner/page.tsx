@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { formatRupees, showValue } from "../components/OrderCard";
 import { ReorderCard } from "../components/ReorderCard";
+import { htmlLang } from "../../lib/languages";
 
 type Draft = {
   key: string;
@@ -422,7 +423,7 @@ export default function OwnerPage() {
                       const href =
                         ownerPhone && outbound && !message.blocked ? whatsAppHref(ownerPhone, message.body) : null;
                       const who = outbound ? "Out" : message.direction === "in" || message.direction === "inbound" ? "In" : message.direction || "Message";
-                      const lang = message.language === "hi" || message.language === "hinglish" ? "hi" : undefined;
+                      const lang = htmlLang(message.language);
                       return (
                         <li
                           key={`${message.id}-${index}`}
