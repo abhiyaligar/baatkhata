@@ -1,12 +1,19 @@
 /**
  * SIE client. Business rules do not live here.
- * Base URL is https://api.superlinked.com. Auth is Bearer SIE_API_KEY.
- * A missing key throws before any fetch. There is no fake success.
+ * Base URL defaults to https://api.superlinked.com. Override with SIE_BASE_URL.
+ * Auth is Bearer SIE_API_KEY. A missing key throws before any fetch.
  */
 
-const SIE_BASE = "https://api.superlinked.com";
+const DEFAULT_SIE_BASE = "https://api.superlinked.com";
 const ATTEMPT_TIMEOUT_MS = 150_000;
 const DEADLINE_MS = 4 * 60 * 1000;
+
+/** Trim trailing slashes. Empty or missing SIE_BASE_URL uses the public default. */
+export function sieBaseUrl(): string {
+  const fromEnv = process.env.SIE_BASE_URL?.trim();
+  if (!fromEnv) return DEFAULT_SIE_BASE;
+  return fromEnv.replace(/\/+$/, "");
+}
 
 export class SieConfigError extends Error {
   constructor(message = "SIE_API_KEY is not set. Refusing to call SIE.") {
@@ -198,7 +205,7 @@ export async function extract(
   const payload: Json = { items };
   if (params && Object.keys(params).length > 0) payload.params = params;
   const result = await sieFetch(
-    `${SIE_BASE}/v1/extract/${encodeURIComponent(model)}`,
+    `${sieBaseUrl()}/v1/extract/${encodeURIComponent(model)}`,
     payload,
     options,
   );
@@ -214,7 +221,7 @@ export async function encode(
   options?: SieCallOptions,
 ): Promise<number[][]> {
   const result = await sieFetch(
-    `${SIE_BASE}/v1/encode/${encodeURIComponent(model)}`,
+    `${sieBaseUrl()}/v1/encode/${encodeURIComponent(model)}`,
     {
       items: texts.map((text) => ({ text })),
       params: { output_types: ["dense"] },
@@ -256,7 +263,7 @@ export async function score(
   options?: SieCallOptions,
 ): Promise<ScoreRow[]> {
   const result = await sieFetch(
-    `${SIE_BASE}/v1/score/${encodeURIComponent(model)}`,
+    `${sieBaseUrl()}/v1/score/${encodeURIComponent(model)}`,
     {
       query: { text: query },
       items: items.map((item) => ({ id: item.id, text: item.text })),
@@ -299,7 +306,7 @@ export async function chat(
     max_tokens: body.max_tokens ?? 512,
   };
   if (body.response_format) payload.response_format = body.response_format;
-  const result = await sieFetch(`${SIE_BASE}/v1/chat/completions`, payload, options);
+  const result = await sieFetch(`${sieBaseUrl()}/v1/chat/completions`, payload, options);
   const record = (result ?? {}) as Json;
   const choices = Array.isArray(record.choices) ? record.choices : [];
   const choice = (choices[0] ?? {}) as Json;
@@ -321,7 +328,7 @@ export async function generate(
 ): Promise<string> {
   const safeModel = model.replace(/\//g, "__");
   const result = await sieFetch(
-    `${SIE_BASE}/v1/generate/${encodeURIComponent(safeModel)}`,
+    `${sieBaseUrl()}/v1/generate/${encodeURIComponent(safeModel)}`,
     {
       prompt,
       max_new_tokens: params.max_new_tokens ?? 256,
