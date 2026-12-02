@@ -364,6 +364,7 @@ function ownerSentence(facts: ReplyFacts, language: "hi" | "hinglish"): string {
 }
 
 export async function composeReply(facts: ReplyFacts): Promise<ComposedReply> {
+  if (facts.purpose === "needs_name") return askForName(facts);
   const blocked: ComposedMessage[] = [];
   let candidate = fallbackBody(facts);
   try {
@@ -396,6 +397,12 @@ export async function composeReply(facts: ReplyFacts): Promise<ComposedReply> {
     },
     blocked,
   };
+}
+
+async function askForName(facts: ReplyFacts): Promise<ComposedReply> {
+  const body = fallbackBody(facts);
+  const judged = await judge(body, facts);
+  return { sent: { ...judged, body, blocked: false }, blocked: [] };
 }
 
 function shorterFallback(facts: ReplyFacts): string {

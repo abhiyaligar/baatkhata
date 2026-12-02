@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mergeFollowUp, sanitizeExtraction, spokenName } from "../lib/agent/extract";
-import { proseAgrees } from "../lib/agent/reply";
+import { fallbackBody, proseAgrees } from "../lib/agent/reply";
 
 const list = "chotu mere liye 2 parle biscute 5 rupay ke aur 3 brush aur ek packet oil";
 
@@ -67,9 +67,12 @@ describe("spoken customer name", () => {
     ]);
   });
 
-  it("rejects a name question that does not ask for a name", () => {
+  it("asks for the customer's name and does not ask which product", () => {
     const facts = { language: "hinglish" as const, purpose: "needs_name" as const, lines: [], totalPaise: 0 };
+    const body = fallbackBody(facts);
+    expect(body).toBe("Aapka naam kya hai? Naam ke bina order nahi banega.");
+    expect(body.toLowerCase()).not.toMatch(/product|chunna/);
     expect(proseAgrees("Koi bhi product chunna hai?", facts).ok).toBe(false);
-    expect(proseAgrees("Aapka naam kya hai? Naam ke bina order nahi banega.", facts).ok).toBe(true);
+    expect(proseAgrees(body, facts).ok).toBe(true);
   });
 });
