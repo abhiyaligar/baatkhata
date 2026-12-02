@@ -799,6 +799,37 @@ export async function listMessages(shopId: string, audience: string): Promise<Ar
   }));
 }
 
+export async function listOrders(shopId: string): Promise<Array<Record<string, unknown>>> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(
+    `SELECT o.id, o.status, o.pay_method, o.language, o.total_paise, o.input_format, o.raw_text, o.created_at,
+            c.name AS customer_name,
+            (SELECT count(*)::int FROM order_lines l WHERE l.order_id = o.id) AS line_count
+     FROM orders o
+     LEFT JOIN customers c ON c.id = o.customer_id
+     WHERE o.shop_id = $1
+     ORDER BY o.created_at DESC, o.id DESC
+     LIMIT 50`,
+    [shopId],
+  );
+  return rows.map((row) => {
+    const total = Number(row.total_paise ?? 0);
+    return {
+      id: String(row.id),
+      status: String(row.status),
+      pay_method: row.pay_method ? String(row.pay_method) : null,
+      language: row.language ? String(row.language) : null,
+      customer_name: row.customer_name ? String(row.customer_name) : null,
+      total_paise: total,
+      total_display: formatPaise(total),
+      line_count: Number(row.line_count ?? 0),
+      input_format: String(row.input_format),
+      raw_text: String(row.raw_text ?? ""),
+      created_at: iso(row.created_at),
+    };
+  });
+}
+
 export async function getShop(shopId?: string | null): Promise<Record<string, unknown>> {
   const shop = shopId ? await loadShop(shopId) : await onlyShop();
   const products = await query(

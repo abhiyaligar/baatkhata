@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { formatRupees, showValue } from "../components/OrderCard";
 import { ReorderCard } from "../components/ReorderCard";
 import { htmlLang } from "../../lib/languages";
+import { OrdersDesk, type DeskOrder } from "./OrdersDesk";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 type Draft = {
   key: string;
@@ -160,6 +162,19 @@ function mapDraft(raw: Record<string, unknown>, index: number): Draft {
   };
 }
 
+function mapOrder(raw: Record<string, unknown>): DeskOrder {
+  return {
+    id: typeof raw.id === "string" ? raw.id : "",
+    status: typeof raw.status === "string" ? raw.status : "",
+    customerName: typeof raw.customer_name === "string" ? raw.customer_name : null,
+    totalDisplay: typeof raw.total_display === "string" ? raw.total_display : "₹0.00",
+    totalPaise: typeof raw.total_paise === "number" ? raw.total_paise : Number(raw.total_paise ?? 0),
+    lineCount: typeof raw.line_count === "number" ? raw.line_count : Number(raw.line_count ?? 0),
+    rawText: typeof raw.raw_text === "string" ? raw.raw_text : "",
+    createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
+  };
+}
+
 function productKey(product: Record<string, unknown>, index: number): string {
   const id = typeof product.id === "string" && product.id ? product.id : "";
   const sku = typeof product.sku === "string" && product.sku ? product.sku : "";
@@ -196,6 +211,7 @@ export default function OwnerPage() {
   const [products, setProducts] = useState<Record<string, unknown>[]>([]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [messages, setMessages] = useState<OwnerMessage[]>([]);
+  const [orders, setOrders] = useState<DeskOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -215,14 +231,17 @@ export default function OwnerPage() {
 
     const reorderParams = new URLSearchParams({ shop_id: id });
     const messageParams = new URLSearchParams({ shop_id: id, audience: "owner" });
-    const [reorderRes, messageRes] = await Promise.all([
+    const [reorderRes, messageRes, orderRes] = await Promise.all([
       fetch(`/api/reorders?${reorderParams.toString()}`, { cache: "no-store", signal }),
       fetch(`/api/messages?${messageParams.toString()}`, { cache: "no-store", signal }),
+      fetch(`/api/orders?${reorderParams.toString()}`, { cache: "no-store", signal }),
     ]);
     const reorderBody = await readBody(reorderRes);
     const messageBody = await readBody(messageRes);
+    const orderBody = await readBody(orderRes);
     if (!reorderRes.ok) throw new Error(errorFrom(reorderBody, reorderRes.status));
     if (!messageRes.ok) throw new Error(errorFrom(messageBody, messageRes.status));
+    if (!orderRes.ok) throw new Error(errorFrom(orderBody, orderRes.status));
     if (signal?.aborted) return;
 
     setShopId(id);
@@ -231,6 +250,7 @@ export default function OwnerPage() {
     setProducts(productsFrom(shopBody));
     setDrafts(listFrom(reorderBody, ["drafts", "reorders"]).map(mapDraft));
     setMessages(listFrom(messageBody, ["messages"]).map(mapMessage));
+    setOrders(listFrom(orderBody, ["orders"]).map(mapOrder));
   }, []);
 
   useEffect(() => {
@@ -245,6 +265,14 @@ export default function OwnerPage() {
       });
     return () => controller.abort();
   }, [load]);
+
+  useEffect(() => {
+    if (!shopId) return;
+    const timer = window.setInterval(() => {
+      load().catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [load, shopId]);
 
   async function checkShelf() {
     if (lock.current || !shopId) return;
@@ -351,6 +379,13 @@ export default function OwnerPage() {
           <p className="empty">Loading…</p>
         ) : shopId ? (
           <>
+            <OrdersDesk orders={orders.filter((order) => order.id)} />
+            <Tabs defaultValue="stock">
+              <TabsList>
+                <TabsTrigger value="stock">Stock</TabsTrigger>
+                <TabsTrigger value="shelf">Shelf</TabsTrigger>
+              </TabsList>
+              <TabsContent value="stock">
             <section className="panel" aria-labelledby="stock-heading">
               <h2 id="stock-heading">Stock</h2>
               {products.length === 0 ? (
@@ -382,7 +417,8 @@ export default function OwnerPage() {
                 </div>
               )}
             </section>
-
+              </TabsContent>
+              <TabsContent value="shelf" className="grid gap-4">
             <section className="panel" aria-labelledby="drafts-heading" aria-busy={busy}>
               <div className="section-head">
                 <h2 id="drafts-heading">Reorder drafts</h2>
@@ -498,6 +534,8 @@ export default function OwnerPage() {
                 </button>
               </form>
             </section>
+              </TabsContent>
+            </Tabs>
           </>
         ) : null}
       </main>
