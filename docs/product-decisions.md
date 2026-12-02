@@ -6,7 +6,7 @@ These are locked. A later session may change one if the user asks. Until then, d
 
 - One kirana. Customers are B2C. The owner restocks from a supplier. That is the B2B side. Do not also build a distributor desk or an insurance claim agent.
 - Working name: **BaatKhata**. The repo stays `infrathon` until the user renames it.
-- Languages: Hinglish and Hindi.
+- Languages: the 22 scheduled languages of India, plus the Latin-script mixes shopkeepers receive (Hinglish, Kanglish, Telgish, Malayalish, Tanglish, Kokanish, and the other `*lish` forms). Hindi and Hinglish stay the owner’s default.
 - Inputs: text, voice, photo. PDF is not required.
 - Pay-at-counter versus contactless is the last question, after matching and stock.
 - No promotions. No real payment capture. Contactless is a mock `upi://pay` link.

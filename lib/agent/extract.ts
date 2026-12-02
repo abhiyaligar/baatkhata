@@ -1,8 +1,10 @@
 import { models } from "../config/models";
+import { detectLanguage, isLanguageId, toAsciiDigits, type LanguageId } from "../languages";
 import { chat, SieRequestError } from "../sie";
 
 export type ExtractedLine = {
   phrase: string;
+  gloss: string | null;
   qty: number | null;
   unit: string | null;
   qtyUnclear: boolean;
@@ -10,7 +12,7 @@ export type ExtractedLine = {
 
 export type Extraction = {
   customer_name: string | null;
-  language: "hi" | "hinglish";
+  language: LanguageId;
   lines: ExtractedLine[];
 };
 
@@ -24,10 +26,11 @@ const LINE_SCHEMA = {
   additionalProperties: false,
   properties: {
     phrase: { type: "string" },
+    gloss: { type: "string" },
     qty: nullable("number"),
     unit: nullable("string"),
   },
-  required: ["phrase", "qty", "unit"],
+  required: ["phrase", "gloss", "qty", "unit"],
 } as const;
 
 export const EXTRACTION_SCHEMA = {
@@ -35,10 +38,9 @@ export const EXTRACTION_SCHEMA = {
   additionalProperties: false,
   properties: {
     customer_name: nullable("string"),
-    language: { type: "string", enum: ["hi", "hinglish"] },
     lines: { type: "array", items: LINE_SCHEMA },
   },
-  required: ["customer_name", "language", "lines"],
+  required: ["customer_name", "lines"],
 } as const;
 
 const VAGUE_QTY =
@@ -55,11 +57,14 @@ export async function extractOrder(
   if (!text) {
     return { customer_name: null, language: "hinglish", lines: [] };
   }
+  const forModel = toAsciiDigits(text);
   const instruction = [
-    "Extract a kirana shopping list. Reply with JSON only.",
+    "Extract a kirana shopping list from messy Indian language or code-mixed text. Reply with JSON only.",
+    "The list may be Hindi, Hinglish, Kannada, Kanglish, Telugu, Telgish, Malayalam, Malayalish, Tamil, Tanglish, Marathi, Bengali, Gujarati, Punjabi, Odia, Assamese, Urdu, Nepali, Konkani, Kokanish, or another Indian language.",
     "customer_name is null unless the message explicitly gives a person's name. Never invent a name from a product.",
-    "language is hi when the message is Hindi in Devanagari, otherwise hinglish.",
-    "lines are the products asked for. phrase is the product words, not the person's name.",
+    "lines are the products asked for. One product per line. Split on commas and on words such as aur, and, और. Never put two products in one line.",
+    "phrase keeps the customer's own words for that one product, not the person's name.",
+    "gloss is the same product in Latin letters, such as colgate red or atta 5kg. When the customer already wrote Latin, copy those product words into gloss.",
     "qty is the count the customer asked to buy. A pack size such as '12' in 'Maggi 12 wala box' or '5kg' in 'atta 5kg' is part of the phrase, not the qty.",
     "qty is 1 only when the message clearly means one item and gives no count.",
     "qty is null when the amount is vague, such as 'lots of rice' or 'thoda'. Do not invent a number.",
@@ -72,7 +77,7 @@ export async function extractOrder(
     max_tokens: 900,
     messages: [
       { role: "system", content: `${instruction}\n\nRequired JSON schema:\n${JSON.stringify(EXTRACTION_SCHEMA, null, 2)}` },
-      { role: "user", content: text },
+      { role: "user", content: forModel },
     ],
     response_format: {
       type: "json_schema",
@@ -97,7 +102,7 @@ function parseJson(content: string): unknown {
 
 export function sanitizeExtraction(raw: unknown, source: string, allowBareName: boolean): Extraction {
   const record = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const language = languageOf(source, record.language);
+  const language = languageOf(source);
   const linesIn = Array.isArray(record.lines) ? record.lines.slice(0, 30) : [];
   const lines = linesIn
     .map((line) => sanitizeLine(line, source))
@@ -109,7 +114,87 @@ export function sanitizeExtraction(raw: unknown, source: string, allowBareName: 
   if (!customerName && allowBareName) {
     customerName = bareName(source, lines);
   }
-  return { customer_name: customerName, language, lines };
+  return { customer_name: customerName, language, lines: expandMergedLines(lines) };
+}
+
+/** The model sometimes glues two products into one line. Split those and drop the duplicate. */
+export function expandMergedLines(lines: ExtractedLine[]): ExtractedLine[] {
+  const expanded = lines.flatMap((line) => splitMergedLine(line));
+  const seen = new Set<string>();
+  const unique: ExtractedLine[] = [];
+  for (const line of expanded) {
+    const key = `${norm(line.gloss || line.phrase).replace(/ /g, "")}|${line.qty ?? ""}|${line.qtyUnclear}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(line);
+  }
+  return unique;
+}
+
+function splitMergedLine(line: ExtractedLine): ExtractedLine[] {
+  if (line.qtyUnclear) return [line];
+  const glossParts = itemParts(line.gloss ?? "");
+  const phraseParts = itemParts(line.phrase);
+  const useGloss = glossParts.length >= 2;
+  const parts = useGloss ? glossParts : phraseParts;
+  if (parts.length < 2) return [line];
+  const phrases = phraseParts.length === parts.length ? phraseParts : null;
+  return parts.map((part, index) => {
+    const phrase = phrases?.[index] ?? part;
+    const gloss = useGloss ? part : line.gloss;
+    const qty = leadingQty(phrase) ?? leadingQty(part) ?? (index === 0 ? line.qty : 1);
+    return {
+      phrase: phrase.slice(0, 240),
+      gloss: gloss ? gloss.slice(0, 240) : null,
+      qty,
+      unit: line.unit,
+      qtyUnclear: false,
+    };
+  });
+}
+
+function itemParts(text: string): string[] {
+  const parts = text
+    .split(/\s+(?:aur|and|और|आणि)\s+|[,;]/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length < 2) return [];
+  if (!parts.every(looksLikeItem)) return [];
+  return parts;
+}
+
+function looksLikeItem(text: string): boolean {
+  if (text.length < 3) return false;
+  if (/\d/.test(toAsciiDigits(text))) return true;
+  const words = text.split(/\s+/).filter((word) => word.length > 2 && /[A-Za-z\p{L}]/u.test(word));
+  return words.length >= 2;
+}
+
+function leadingQty(text: string): number | null {
+  const ascii = toAsciiDigits(text).trim();
+  if (/^\d+\s*(?:kg|g|gm|ml|l)\b/i.test(ascii)) return null;
+  const match = ascii.match(/^(\d{1,2})(?:\s+|\s*$)/);
+  if (!match) return null;
+  const qty = Number(match[1]);
+  return qty > 0 ? qty : null;
+}
+
+function statedQty(phrase: string, source: string): number | null {
+  return leadingQty(phrase) ?? qtyBeforePhrase(source, phrase);
+}
+
+function qtyBeforePhrase(source: string, phrase: string): number | null {
+  const ascii = toAsciiDigits(source);
+  const needle = toAsciiDigits(phrase).slice(0, 24).trim().toLowerCase();
+  if (needle.length < 3) return null;
+  const index = ascii.toLowerCase().indexOf(needle);
+  if (index < 0) return null;
+  const before = ascii.slice(Math.max(0, index - 6), index);
+  if (/(?:kg|g|gm|ml|l)\s*$/i.test(before)) return null;
+  const match = before.match(/(\d{1,2})\s*$/);
+  if (!match) return null;
+  const qty = Number(match[1]);
+  return qty > 0 ? qty : null;
 }
 
 function sanitizeLine(raw: unknown, source: string): ExtractedLine | null {
@@ -117,17 +202,28 @@ function sanitizeLine(raw: unknown, source: string): ExtractedLine | null {
   const record = raw as Record<string, unknown>;
   const phrase = typeof record.phrase === "string" ? record.phrase.trim() : "";
   if (!phrase) return null;
+  const gloss = latinGloss(record.gloss);
   const unit = typeof record.unit === "string" && record.unit.trim() ? record.unit.trim().slice(0, 32) : null;
   const qtyRaw = typeof record.qty === "number" ? record.qty : typeof record.qty === "string" ? Number(record.qty) : null;
   const vague = VAGUE_QTY.test(phrase) || VAGUE_QTY.test(sourceSegment(source, phrase));
-  const hasDigit = /\d/.test(fromDevanagariDigits(sourceSegment(source, phrase))) || /\d/.test(phrase);
+  const hasDigit = /\d/.test(toAsciiDigits(sourceSegment(source, phrase))) || /\d/.test(toAsciiDigits(phrase));
+  const kept = phrase.slice(0, 240);
+  const keptGloss = gloss ? gloss.slice(0, 240) : null;
   if (vague && !hasDigit) {
-    return { phrase: phrase.slice(0, 240), qty: null, unit, qtyUnclear: true };
+    return { phrase: kept, gloss: keptGloss, qty: null, unit, qtyUnclear: true };
   }
+  const stated = statedQty(kept, source);
   if (qtyRaw == null || !Number.isFinite(qtyRaw) || qtyRaw <= 0) {
-    return { phrase: phrase.slice(0, 240), qty: 1, unit, qtyUnclear: false };
+    return { phrase: kept, gloss: keptGloss, qty: stated ?? 1, unit, qtyUnclear: false };
   }
-  return { phrase: phrase.slice(0, 240), qty: qtyRaw, unit, qtyUnclear: false };
+  return { phrase: kept, gloss: keptGloss, qty: stated ?? qtyRaw, unit, qtyUnclear: false };
+}
+
+function latinGloss(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!/[A-Za-z]/.test(trimmed)) return null;
+  return trimmed;
 }
 
 function sourceSegment(source: string, phrase: string): string {
@@ -161,13 +257,11 @@ function bareName(source: string, lines: ExtractedLine[]): string | null {
   return text;
 }
 
-export function languageOf(source: string, hinted: unknown): "hi" | "hinglish" {
-  const dev = (source.match(/\p{Script=Devanagari}/gu) ?? []).length;
-  const lat = (source.match(/[A-Za-z]/g) ?? []).length;
-  if (dev >= 6 && dev > lat) return "hi";
-  if (lat >= 6 && lat >= dev) return "hinglish";
-  if (hinted === "hi" || hinted === "hinglish") return hinted;
-  return dev > lat ? "hi" : "hinglish";
+export function languageOf(source: string, hinted?: unknown): LanguageId {
+  const detected = detectLanguage(source);
+  if (detected !== "unknown") return detected;
+  if (typeof hinted === "string" && isLanguageId(hinted)) return hinted;
+  return "hinglish";
 }
 
 function norm(value: string): string {
@@ -175,5 +269,5 @@ function norm(value: string): string {
 }
 
 export function fromDevanagariDigits(value: string): string {
-  return value.replace(/[०-९]/g, (digit) => String("०१२३४५६७८९".indexOf(digit)));
+  return toAsciiDigits(value);
 }

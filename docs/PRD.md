@@ -2,7 +2,7 @@
 
 ## Problem
 
-A kirana shopkeeper receives shopping lists as Hinglish texts, Hindi voice notes, and photos of handwritten chits. They retype every line into a bill, match nicknames to products from memory, and guess at night what to reorder. The rules (what is in stock, what a messy name means, when to hold an order) live in their head.
+A kirana shopkeeper receives shopping lists as texts, voice notes, and photos of handwritten chits, in Hindi, Hinglish, and the other scheduled Indian languages and their Latin mixes. They retype every line into a bill, match nicknames to products from memory, and guess at night what to reorder. The rules (what is in stock, what a messy name means, when to hold an order) live in their head.
 
 ## Users
 
@@ -16,7 +16,7 @@ There is one seeded shop in the demo. There is no signup.
 ### Counter
 
 1. Accept a list as text, a voice file, or a photo.
-2. Read it in Hinglish or Hindi.
+2. Detect the language from the script and distinctive words, then read the list.
 3. Turn it into typed lines: phrase, quantity, unit. Extract a customer name only if one was said.
 4. Match each phrase to a catalogue SKU and show confidence. If two SKUs are too close, ask. If none is close enough, say so.
 5. Apply stock. Accept, part-fill, or hold the line, and explain why.
@@ -50,6 +50,6 @@ Khatabook and Vyapar bill and track stock from a form. WhatsApp Business shows a
 ## README opener (copy when the README is written)
 
 - Workflow: the shopkeeper retypes WhatsApp lists and guesses the night reorder.
-- Input: text, a voice note, and a photo, in Hinglish and Hindi.
+- Input: text, a voice note, and a photo, in the scheduled Indian languages and their Latin mixes. Hindi and Hinglish remain the owner default.
 - Action: a held counter order or a UPI draft, plus a restock draft or an auto PO inside the owner's cap.
 - Proof: `scripts/run-cases.ts` on the five fixtures. JSON matches the message. The stock ledger shows the delta. One reorder is blocked.

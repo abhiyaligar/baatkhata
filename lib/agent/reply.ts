@@ -1,4 +1,5 @@
 import { models } from "../config/models";
+import { languageLabel, nativeTag, toAsciiDigits, detectLanguage as detectCustomerLanguage, type LanguageId } from "../languages";
 import { chat, generate, SieAuthError, SieConfigError } from "../sie";
 import { fromDevanagariDigits } from "./extract";
 
@@ -27,7 +28,7 @@ export type ReplyPurpose =
   | "owner_reorder";
 
 export type ReplyFacts = {
-  language: "hi" | "hinglish";
+  language: LanguageId;
   purpose: ReplyPurpose;
   lines: ReplyLine[];
   totalPaise: number;
@@ -75,24 +76,17 @@ export function formatQty(qty: number): string {
   return String(Math.round(qty * 1000) / 1000);
 }
 
-export function detectLanguage(text: string): "hi" | "hinglish" | "unknown" {
-  const dev = (text.match(/\p{Script=Devanagari}/gu) ?? []).length;
-  const lat = (text.match(/[A-Za-z]/g) ?? []).length;
-  if (dev === 0 && lat === 0) return "unknown";
-  if (dev >= 8 && dev >= lat * 0.45) return "hi";
-  if (lat >= 8 && lat > dev) return "hinglish";
-  if (dev > lat) return "hi";
-  if (lat > dev) return "hinglish";
-  return "unknown";
+export function detectLanguage(text: string): LanguageId | "unknown" {
+  return detectCustomerLanguage(text);
 }
 
-export function languageMatches(text: string, expected: "hi" | "hinglish"): boolean {
+export function languageMatches(text: string, expected: LanguageId): boolean {
   const detected = detectLanguage(text);
   return detected === "unknown" || detected === expected;
 }
 
 export function proseAgrees(body: string, facts: ReplyFacts): { ok: boolean; reason: string } {
-  const text = fromDevanagariDigits(body);
+  const text = fromDevanagariDigits(toAsciiDigits(body));
   if (facts.purpose === "owner_reorder" && facts.owner) {
     return ownerAgrees(text, facts.owner);
   }
@@ -255,7 +249,10 @@ function roundCover(value: number): number {
 
 export function fallbackBody(facts: ReplyFacts): string {
   if (facts.language === "hi") return hindiFallback(facts);
-  return hinglishFallback(facts);
+  if (facts.language === "hinglish") return hinglishFallback(facts);
+  const tag = nativeTag(facts.language);
+  const base = hinglishFallback({ ...facts, language: "hinglish" });
+  return tag ? `${base} ${tag}` : base;
 }
 
 function hinglishFallback(facts: ReplyFacts): string {
@@ -374,10 +371,10 @@ export async function composeReply(facts: ReplyFacts): Promise<ComposedReply> {
     candidate = fallbackBody(facts);
   }
   const first = await judge(candidate, facts);
-  if (!first.blocked) return { sent: first, blocked };
+  if (replyAccepted(first, facts.language)) return { sent: first, blocked };
   blocked.push(first);
   const fallback = await judge(fallbackBody(facts), facts);
-  if (!fallback.blocked) return { sent: fallback, blocked };
+  if (replyAccepted(fallback, facts.language)) return { sent: fallback, blocked };
   blocked.push(fallback);
   const shorter = await judge(shorterFallback(facts), facts);
   if (!shorter.blocked) return { sent: shorter, blocked };
@@ -415,8 +412,12 @@ function codeOnly(facts: ReplyFacts): string {
   return body;
 }
 
+function replyAccepted(message: ComposedMessage, language: LanguageId): boolean {
+  return !message.blocked && languageMatches(message.body, language);
+}
+
 async function writeWithModel(facts: ReplyFacts): Promise<string> {
-  const languageName = facts.language === "hi" ? "Hindi in Devanagari" : "Hinglish in Latin script";
+  const languageName = languageLabel(facts.language);
   const system = [
     `Write one short shop message in ${languageName}.`,
     "Use only the quantities, prices, and totals in the JSON. Do not invent a customer name, a SKU, a price, or a quantity.",
@@ -441,25 +442,13 @@ async function writeWithModel(facts: ReplyFacts): Promise<string> {
   return text;
 }
 
-async function ensureLanguage(text: string, language: "hi" | "hinglish"): Promise<string> {
+async function ensureLanguage(text: string, language: LanguageId): Promise<string> {
   if (languageMatches(text, language)) return text;
   if (language === "hi") {
     const translated = await generate(models.translate, `<2hi> ${text}`, { max_new_tokens: 400, temperature: 0 });
     return translated.trim() || text;
   }
-  const rewritten = await chat({
-    model: models.chat,
-    temperature: 0,
-    max_tokens: 500,
-    messages: [
-      {
-        role: "system",
-        content: "Rewrite the message into Hinglish using Latin script. Keep every digit, ₹ amount, SKU, and UPI link exactly the same. Do not add products or prices.",
-      },
-      { role: "user", content: text },
-    ],
-  });
-  return rewritten.content.trim() || text;
+  return text;
 }
 
 async function judge(body: string, facts: ReplyFacts): Promise<ComposedMessage> {
