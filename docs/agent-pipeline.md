@@ -46,7 +46,7 @@ Model: `Qwen/Qwen3.5-4B`, chat with a JSON schema.
 }
 ```
 
-- `customer_name` is null when the message has no name.
+- `customer_name` is null when the message has no name. A name before "mere liye" counts, as in "chotu mere liye 2 biscuits".
 - `language` is detected from the script and a few distinctive words. It is one of the ids in `lib/languages.ts` (Hindi, Hinglish, Kannada, Kanglish, Telugu, Telgish, and the rest of the scheduled languages). The model does not choose it.
 - `qty` defaults to 1 only when the message clearly implies one item and no number. If the quantity itself is ambiguous, ask. Do not invent a number for a line like "lots of rice".
 

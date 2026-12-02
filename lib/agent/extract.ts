@@ -47,7 +47,9 @@ const VAGUE_QTY =
   /(\blots?\b|\bsome\b|\bthoda\b|\bthodi\b|\bbahut\b|\bkuch\b|\bkaafi\b|\bkaffi\b|\bzyada\b|\badhik\b|\bmany\b|\bfew\b|थोड़ा|थोडा|बहुत|कुछ|काफी|काफ़ी|ज्यादा|अधिक)/i;
 
 const NAME_CUE =
-  /(\bnaam\b|\bname\b|मेरा नाम|मेरा|मैं|main\s+\p{L}|\bmera\b|\bmeri\b|\bi am\b|\bthis is\b|\bbol raha\b|\bbol rahi\b)/iu;
+  /(\bnaam\b|\bname\b|मेरा नाम|मेरा|मैं|main\s+\p{L}|\bmera\b|\bmere\b|\bmeri\b|\bi am\b|\bthis is\b|\bbol raha\b|\bbol rahi\b|(?:mere|mera|meri|मेरे|मेरा|मेरी)\s+(?:liye|lie|lye|लिए)|(?:ke|के)\s+(?:liye|लिए))/iu;
+
+const ADDRESS = new Set(["bhai", "bhaiya", "yaar", "dost", "bro", "sir", "madam", "uncle", "aunty", "ji", "please", "pls"]);
 
 export async function extractOrder(
   rawText: string,
@@ -62,6 +64,7 @@ export async function extractOrder(
     "Extract a kirana shopping list from messy Indian language or code-mixed text. Reply with JSON only.",
     "The list may be Hindi, Hinglish, Kannada, Kanglish, Telugu, Telgish, Malayalam, Malayalish, Tamil, Tanglish, Marathi, Bengali, Gujarati, Punjabi, Odia, Assamese, Urdu, Nepali, Konkani, Kokanish, or another Indian language.",
     "customer_name is null unless the message explicitly gives a person's name. Never invent a name from a product.",
+    "A name written before mere liye or ke liye is the customer, as in 'chotu mere liye 2 biscuits'.",
     "lines are the products asked for. One product per line. Split on commas and on words such as aur, and, और. Never put two products in one line.",
     "phrase keeps the customer's own words for that one product, not the person's name.",
     "gloss is the same product in Latin letters, such as colgate red or atta 5kg. When the customer already wrote Latin, copy those product words into gloss.",
@@ -110,6 +113,9 @@ export function sanitizeExtraction(raw: unknown, source: string, allowBareName: 
   let customerName = typeof record.customer_name === "string" ? record.customer_name.trim() : null;
   if (customerName && !nameIsReal(customerName, source, lines, allowBareName)) {
     customerName = null;
+  }
+  if (!customerName) {
+    customerName = leadingCustomerName(source, lines);
   }
   if (!customerName && allowBareName) {
     customerName = bareName(source, lines);
@@ -230,6 +236,22 @@ function sourceSegment(source: string, phrase: string): string {
   const index = source.toLowerCase().indexOf(phrase.toLowerCase().slice(0, 24));
   if (index < 0) return source;
   return source.slice(Math.max(0, index - 24), index + phrase.length + 24);
+}
+
+function leadingCustomerName(source: string, lines: ExtractedLine[]): string | null {
+  const match = source
+    .trim()
+    .match(/^(\p{L}[\p{L}'.-]{0,39})\s*,?\s+(?:mere|mera|meri|मेरे|मेरा|मेरी)\s+(?:liye|lie|lye|लिए)\b/iu);
+  if (!match) return null;
+  const name = match[1].replace(/\s+/g, " ").trim();
+  if (name.length < 2 || ADDRESS.has(name.toLowerCase())) return null;
+  const nameNorm = norm(name);
+  for (const line of lines) {
+    const phrase = norm(line.phrase);
+    if (!phrase) continue;
+    if (phrase === nameNorm || phrase.startsWith(`${nameNorm} `)) return null;
+  }
+  return name;
 }
 
 function nameIsReal(name: string, source: string, lines: ExtractedLine[], allowBareName: boolean): boolean {
