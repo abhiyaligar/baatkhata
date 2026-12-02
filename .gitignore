@@ -6,9 +6,11 @@ __pycache__/
 .venv/
 venv/
 node_modules/
+.next/
 dist/
 build/
 *.log
+*.tsbuildinfo
 .idea/
 .vscode/
 .DS_Store

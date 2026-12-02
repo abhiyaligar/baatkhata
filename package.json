@@ -5,7 +5,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "mkdir -p .next/standalone/.next && rm -rf .next/standalone/.next/static && cp -a .next/static .next/standalone/.next/static && if [ -d public ]; then rm -rf .next/standalone/public && cp -a public .next/standalone/public; fi && HOSTNAME=0.0.0.0 node .next/standalone/server.js",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "seed": "tsx scripts/seed.ts",
+    "cases": "tsx scripts/run-cases.ts"
   },
   "dependencies": {
     "next": "^16.4.6",
@@ -18,6 +20,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }

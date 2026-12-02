@@ -26,9 +26,9 @@ The product docs live in this folder. Application code, schema, UI, and API rout
 | Docs | This folder. |
 | GitHub repo `abhiyaligar/infrathon` | Exists. Private. Must be public before submit. |
 | Application code, schema migration, Dockerfile, UI, API | On `main` (PRs #1–#5 merged). |
-| Fixtures / proof script | Partial: case-01 and case-04 text only. Voice, photo, `run-cases.ts` still needed. |
-| Product embeddings | Still null in seed. Need an embed step before live matching. |
-| SIE account and `SIE_API_KEY` | Not set in this environment. |
+| Fixtures / proof script | case-01..04 plus `expected.md`, `scripts/seed.ts`, `scripts/run-cases.ts` on the seed/scripts branch. |
+| Product embeddings | Filled by `npm run seed` after DATABASE_URL + SIE_API_KEY are available. |
+| SIE account and `SIE_API_KEY` | Add in Cursor secrets / agent env. Optional `SIE_BASE_URL`. |
 | Render Postgres and web service | Blueprint in `render.yaml`. Services not created yet. |
 | Luma registration | Not confirmed in this repo. |
 

@@ -14,15 +14,17 @@ Every line should match one in-stock SKU. The agent asks counter versus contactl
 
 ## case-02.wav
 
-Case 2 must be a Hindi voice note saying Maggi 12 wala box (`case-02.wav`).
+Hindi/Hinglish voice note saying Maggi 12 wala box. Generated with `espeak-ng` for the demo; replace with a real phone recording if Whisper needs it.
 
 The matched SKU is the one whose alias is that phrase. `raw_text` on the order is the Whisper transcript, not this hint.
 
 ## case-03.jpg
 
-Case 3 must be a photo whose only ambiguous line is the word oil (`case-03.jpg`).
+Photo of a short list. One line is only the word oil. The catalogue has two oils. The decision on that line is `ask`. The message asks which oil and does not name a winner. Stock does not change for that line.
 
-The catalogue has two oils. The decision on that line is `ask`. The message asks which oil and does not name a winner. Stock does not change for that line.
+## expected.md
+
+SKU ids and decisions for `scripts/run-cases.ts`.
 
 ## case-04.txt
 

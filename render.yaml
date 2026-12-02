@@ -20,8 +20,12 @@ services:
           property: connectionString
       - key: SIE_API_KEY
         sync: false
+      - key: SIE_BASE_URL
+        sync: false
       - key: UPLOAD_DIR
         value: /var/data/uploads
+      - key: NEXT_PUBLIC_SHOP_ID
+        sync: false
 
 databases:
   - name: baatkhata
