@@ -14,22 +14,27 @@ export type Extraction = {
   lines: ExtractedLine[];
 };
 
+/** SIE rejects JSON Schema type arrays. Nullable fields use anyOf. */
+function nullable(type: "string" | "number") {
+  return { anyOf: [{ type }, { type: "null" }] };
+}
+
 const LINE_SCHEMA = {
   type: "object",
   additionalProperties: false,
   properties: {
     phrase: { type: "string" },
-    qty: { type: ["number", "null"] },
-    unit: { type: ["string", "null"] },
+    qty: nullable("number"),
+    unit: nullable("string"),
   },
   required: ["phrase", "qty", "unit"],
 } as const;
 
-const EXTRACTION_SCHEMA = {
+export const EXTRACTION_SCHEMA = {
   type: "object",
   additionalProperties: false,
   properties: {
-    customer_name: { type: ["string", "null"] },
+    customer_name: nullable("string"),
     language: { type: "string", enum: ["hi", "hinglish"] },
     lines: { type: "array", items: LINE_SCHEMA },
   },
