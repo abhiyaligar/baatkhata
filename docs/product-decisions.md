@@ -10,7 +10,7 @@ These are locked. A later session may change one if the user asks. Until then, d
 - Inputs: text, voice, photo. PDF is not required.
 - Pay-at-counter versus contactless is the last question, after matching and stock.
 - No promotions. No real payment capture. Contactless is a mock `upi://pay` link.
-- WhatsApp in the demo is an in-app thread plus a `wa.me` link.
+- WhatsApp in the demo is an in-app thread plus a `wa.me` link. The owner can also point owner notes at WhatsApp or Telegram. Those bot tokens live in the server environment and are not stored in Postgres.
 
 ## How work is done
 

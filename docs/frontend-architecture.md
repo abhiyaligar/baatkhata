@@ -23,12 +23,16 @@ There is no login. The seeded `shop_id` is a public config value, `NEXT_PUBLIC_S
 
 ## Owner page `/owner`
 
-- Table of products: name, sku, on hand, price, safety days.
-- Cards for reorder drafts. Each card shows the explanation sentence, confidence, suggested qty, line cost, and status.
-- `pending_owner` cards have Yes and No.
-- Autonomy form: enabled, max rupees (the UI converts to paise), min confidence. Saving calls `PUT /api/autonomy`. The control starts off.
-- Button "Check shelf" calls `POST /api/reorders/run`.
-- Owner messages listed under the cards, including the `wa.me` link built from `owner_phone` and the message body.
+Tabs, so the owner can track the shop without leaving the page. The client does not recompute prices, confidence, or stock.
+
+- **Orders.** Newest customer orders: name, status, line count, total, and the original list. Refreshes on its own. Each row opens `/orders/[id]`.
+- **Stock.** Products: name, sku, vendor, on hand, price, safety days. Under that, the latest stock ledger rows (reason `order_hold`, `seed`, or `delivery`).
+- **Shelf.** Reorder cards. Each card shows the explanation sentence (average daily sales, days of cover, suggested qty, confidence), the vendor, line cost, and status. `pending_owner` cards have Yes and No. Yes sets `confirmed` and does not call a supplier. Confirmed and auto-created cards have Mark delivered, which adds a `delivery` ledger row. Button "Check shelf" calls `POST /api/reorders/run`.
+- **Vendors.** Name, lead time, phone, notes, the SKUs they supply, and open purchases. The owner can add a vendor, edit one, or move a SKU.
+- **Messages.** Owner messages, including the `wa.me` link built from `owner_phone` and the message body.
+- **Autonomy.** Enabled, vendor (or any supplier), max rupees (the UI converts to paise), min confidence. Saving calls `PUT /api/autonomy`. The seeded rule starts off.
+- **Activity.** Recent `action_log` rows, including a reorder blocked from auto-create.
+- **Channels.** Choose in-app only, WhatsApp, or Telegram for owner notes. Tokens are read from `TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, and `WHATSAPP_PHONE_NUMBER_ID`. The page shows whether each secret is set. It never displays or stores the secret.
 
 ## Order page `/orders/[id]`
 
@@ -57,7 +61,7 @@ The agent reply is in the customer's language. The chrome (buttons, headings) ca
 
 ## Layout
 
-One column on a narrow screen, thread above the order card. On a wide screen, thread and order card side by side. The owner page is a simple stack: stock, then drafts, then autonomy. No marketing homepage.
+One column on a narrow screen, thread above the order card. On a wide screen, thread and order card side by side. The owner page is a row of tabs. No marketing homepage.
 
 ## Files
 
@@ -69,4 +73,4 @@ One column on a narrow screen, thread above the order card. On a wide screen, th
 | `app/components/` | The components above. |
 | `app/globals.css` | Plain, readable styles. No component library is required. |
 
-Do not add a chat widget, a prompt box for free conversation, or a settings page beyond autonomy.
+Do not add a chat widget or a prompt box for free conversation. Owner settings are the Autonomy and Channels tabs.
