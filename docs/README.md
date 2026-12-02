@@ -4,7 +4,7 @@ Read this file first. These documents are the source of truth for the hackathon 
 
 Working name: **BaatKhata**. One kirana shop. A counter agent turns a messy shopping list into a held order. A shelf agent drafts restock orders for the owner. Both share one catalogue, one stock count, and one confidence idea.
 
-The repo today is documentation plus [Infer-a-Thon.md](../Infer-a-Thon.md). Application code has not been written.
+The product docs live in this folder. Application code, schema, UI, and API routes are on `main` from merged specialist PRs. Live SIE and Render credentials are still pending.
 
 ## Read in this order
 
@@ -25,9 +25,11 @@ The repo today is documentation plus [Infer-a-Thon.md](../Infer-a-Thon.md). Appl
 | Product shape and tech choices | Decided. See product-decisions.md. |
 | Docs | This folder. |
 | GitHub repo `abhiyaligar/infrathon` | Exists. Private. Must be public before submit. |
-| Application code, schema migration, fixtures, Dockerfile | Not started. |
-| SIE account and `SIE_API_KEY` | Not created. |
-| Render Postgres and web service | Not created. |
+| Application code, schema migration, Dockerfile, UI, API | On `main` (PRs #1–#5 merged). |
+| Fixtures / proof script | Partial: case-01 and case-04 text only. Voice, photo, `run-cases.ts` still needed. |
+| Product embeddings | Still null in seed. Need an embed step before live matching. |
+| SIE account and `SIE_API_KEY` | Not set in this environment. |
+| Render Postgres and web service | Blueprint in `render.yaml`. Services not created yet. |
 | Luma registration | Not confirmed in this repo. |
 
 ## Rules for any later coding session
