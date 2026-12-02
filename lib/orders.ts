@@ -1,0 +1,1591 @@
+import { thresholds } from "./config/thresholds";
+import * as dbModule from "./db";
+import * as autonomyRules from "./rules/autonomy";
+import * as reorderRules from "./rules/reorder";
+import * as stockRules from "./rules/stock";
+import { extractOrder, fromDevanagariDigits, type ExtractedLine, type Extraction } from "./agent/extract";
+import { CatalogueError, matchPhrase, type MatchCandidate, type PhraseMatch } from "./agent/match";
+import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
+
+export type { MediaFile };
+import {
+  composeReply,
+  fallbackBody,
+  formatPaise,
+  guardFixed,
+  type ComposedReply,
+  type ReplyFacts,
+  type ReplyLine,
+  type ReplyPurpose,
+} from "./agent/reply";
+import { isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "./sie";
+
+export { CatalogueError, ReadInputError, SieAuthError, SieConfigError, SieRequestError };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "HttpError";
+    this.status = status;
+  }
+}
+
+type Row = Record<string, unknown>;
+type Querier = {
+  query: (sql: string, params?: unknown[]) => Promise<{ rows: Row[] }>;
+};
+type TxClient = Querier & { release: () => void };
+
+type Decision = "accept" | "part_fill" | "hold" | "ask" | "no_match";
+type OrderStatus =
+  | "needs_name"
+  | "needs_clarification"
+  | "awaiting_payment_choice"
+  | "held_for_counter"
+  | "upi_draft"
+  | "rejected";
+
+type Candidate = {
+  productId: string;
+  sku: string;
+  name: string;
+  aliases: string[];
+  score: number;
+};
+
+type DraftLine = {
+  id?: string;
+  productId: string | null;
+  rawPhrase: string;
+  qty: number;
+  fulfilledQty: number;
+  pricePaise: number | null;
+  lineTotalPaise: number | null;
+  matchConfidence: number | null;
+  matchReason: string;
+  decision: Decision;
+  sku: string | null;
+  productName: string | null;
+  candidates: Candidate[];
+};
+
+type OrderDto = {
+  id: string;
+  status: OrderStatus;
+  pay_method: string | null;
+  language: string | null;
+  raw_text: string;
+  upload_path: string | null;
+  subtotal_paise: number;
+  subtotal_display: string;
+  total_paise: number;
+  total_display: string;
+  upi_link: string | null;
+  lines: Array<Record<string, unknown>>;
+};
+
+type ShopRow = {
+  id: string;
+  name: string;
+  ownerPhone: string;
+  ownerLanguage: "hi" | "hinglish";
+  upiVpa: string;
+};
+
+export function httpFailure(err: unknown): { status: number; body: { error: string } } {
+  if (err instanceof HttpError) return { status: err.status, body: { error: scrub(err.message) } };
+  if (err instanceof CatalogueError) return { status: 503, body: { error: err.message } };
+  if (err instanceof ReadInputError) return { status: 400, body: { error: err.message } };
+  if (err instanceof SieConfigError) return { status: 500, body: { error: err.message } };
+  if (err instanceof SieAuthError) return { status: 502, body: { error: err.message } };
+  if (err instanceof SieRequestError) {
+    const status = err.status >= 400 && err.status < 500 ? err.status : 502;
+    return { status, body: { error: scrub(err.message) } };
+  }
+  const message = err instanceof Error ? err.message : "Internal error";
+  return { status: 500, body: { error: scrub(message) } };
+}
+
+function scrub(message: string): string {
+  return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database]").replace(/Bearer\s+\S+/gi, "Bearer [secret]").slice(0, 500);
+}
+
+function pool(): Querier & { connect: () => Promise<TxClient> } {
+  const mod = dbModule as unknown as Record<string, unknown>;
+  const getter = mod.getPool ?? mod.getDb ?? mod.createPool;
+  if (typeof getter === "function") return (getter as () => Querier & { connect: () => Promise<TxClient> })();
+  const candidate = mod.pool ?? mod.db;
+  if (candidate && typeof (candidate as Querier).query === "function") {
+    return candidate as Querier & { connect: () => Promise<TxClient> };
+  }
+  throw new HttpError(500, "lib/db.ts must export getPool() returning a pg Pool. The order pipeline does not open DATABASE_URL itself.");
+}
+
+async function query(sql: string, params: unknown[] = []): Promise<Row[]> {
+  const result = await pool().query(sql, params);
+  return result.rows;
+}
+
+async function rowsOf(client: Querier, sql: string, params: unknown[] = []): Promise<Row[]> {
+  const result = await client.query(sql, params);
+  return result.rows;
+}
+
+async function withTransaction<T>(fn: (client: Querier) => Promise<T>): Promise<T> {
+  const client = await pool().connect();
+  try {
+    await client.query("BEGIN");
+    const value = await fn(client);
+    await client.query("COMMIT");
+    return value;
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      /* the original error is the one to surface */
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+function applyStock(onHand: number, qty: number): { decision: "accept" | "part_fill" | "hold"; fulfilledQty: number } {
+  const fn = (stockRules as { decideStock?: (onHand: number, qty: number) => unknown }).decideStock;
+  if (typeof fn !== "function") throw new HttpError(500, "lib/rules/stock.ts must export decideStock(onHand, qty).");
+  const result = fn(Math.max(0, onHand), qty) as { decision?: string; fulfilledQty?: number; fulfilled_qty?: number };
+  if (result.decision !== "accept" && result.decision !== "part_fill" && result.decision !== "hold") {
+    throw new HttpError(500, "decideStock returned an unknown decision.");
+  }
+  const fulfilledQty = Number(result.fulfilledQty ?? result.fulfilled_qty ?? 0);
+  return { decision: result.decision, fulfilledQty: Number.isFinite(fulfilledQty) ? fulfilledQty : 0 };
+}
+
+type ReorderPlan = {
+  shouldReorder: boolean;
+  avgDaily: number;
+  daysCover: number | null;
+  suggestedQty: number;
+  confidence: number;
+  explanation: string;
+};
+
+function planReorder(input: {
+  onHand: number;
+  dailyQty: Array<{ qty: number; isObserved: boolean }>;
+  leadTimeDays: number;
+  safetyDays: number;
+  unitPricePaise: number;
+}): ReorderPlan {
+  const fn = (reorderRules as { planReorder?: (input: unknown) => unknown }).planReorder;
+  if (typeof fn !== "function") throw new HttpError(500, "lib/rules/reorder.ts must export planReorder(...).");
+  const result = fn(input) as Record<string, unknown>;
+  const cover = result.daysCover;
+  return {
+    shouldReorder: Boolean(result.shouldReorder),
+    avgDaily: Number(result.avgDaily ?? 0),
+    daysCover: cover == null ? null : Number(cover),
+    suggestedQty: Number(result.suggestedQty ?? 0),
+    confidence: Number(result.confidence ?? 0),
+    explanation: typeof result.explanation === "string" ? result.explanation : "",
+  };
+}
+
+function mayAutoCreate(input: {
+  enabled: boolean;
+  lineCostPaise: number;
+  maxPaise: number;
+  confidence: number;
+  minConfidence: number;
+  hasSales: boolean;
+}): { allowed: boolean; reason: string | null } {
+  const fn = (autonomyRules as { mayAutoCreate?: (input: unknown) => unknown }).mayAutoCreate;
+  if (typeof fn !== "function") throw new HttpError(500, "lib/rules/autonomy.ts must export mayAutoCreate(...).");
+  const result = fn(input);
+  let allowed = false;
+  let reason: string | null = null;
+  if (typeof result === "boolean") {
+    allowed = result;
+  } else if (result && typeof result === "object") {
+    const record = result as Record<string, unknown>;
+    reason = typeof record.reason === "string" ? record.reason : typeof record.reasonCode === "string" ? record.reasonCode : typeof record.code === "string" ? record.code : null;
+    const flag = record.allowed ?? record.ok ?? record.create ?? record.autoCreate ?? record.may;
+    allowed = typeof flag === "boolean" ? flag : !reason ? false : false;
+    if (typeof flag !== "boolean" && reason) allowed = false;
+  }
+  if (allowed && input.confidence < thresholds.reorderMinConfidence) {
+    return { allowed: false, reason: "low_confidence" };
+  }
+  if (!allowed && input.confidence < thresholds.reorderMinConfidence) {
+    return { allowed: false, reason: reason ?? "low_confidence" };
+  }
+  return { allowed, reason };
+}
+
+export async function handleInbound(input: {
+  shopId: string;
+  text: string | null;
+  audio: MediaFile | null;
+  image: MediaFile | null;
+  orderId: string | null;
+}): Promise<Record<string, unknown>> {
+  const shop = await loadShop(input.shopId);
+  await ensureUploadFixtures().catch(() => undefined);
+  if (input.orderId) assertUuid(input.orderId, "order_id");
+  try {
+    const read = await readInbound({ text: input.text, audio: input.audio, image: input.image });
+    if (!read.text.trim()) return saveUnreadable(shop, read.format, read.uploadPath, "");
+    if (!input.orderId) return startOrder(shop, read.format, read.text, read.uploadPath);
+    const existing = await loadOrderRow(input.orderId);
+    if (!existing || String(existing.shop_id) !== shop.id) throw new HttpError(404, "Order not found");
+    const status = String(existing.status) as OrderStatus;
+    if (status === "needs_name") return continueName(shop, existing, read.text);
+    if (status === "needs_clarification") return continueClarification(shop, existing, read.text);
+    throw new HttpError(409, "This order is not waiting for an answer.");
+  } catch (err) {
+    if (err instanceof SieConfigError || err instanceof SieAuthError || err instanceof HttpError || err instanceof ReadInputError || err instanceof CatalogueError) {
+      throw err;
+    }
+    if (err instanceof MediaReadError) return saveUnreadable(shop, err.format, err.uploadPath, "");
+    if (isSieOutage(err)) return saveUnreadable(shop, input.audio ? "voice" : input.image ? "image" : "text", null, input.text ?? "");
+    throw err;
+  }
+}
+
+async function startOrder(shop: ShopRow, format: "text" | "voice" | "image", text: string, uploadPath: string | null): Promise<Record<string, unknown>> {
+  let extraction: Extraction;
+  try {
+    extraction = await extractOrder(text);
+  } catch (err) {
+    if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
+    if (isSieOutage(err)) return saveUnreadable(shop, format, uploadPath, text);
+    throw err;
+  }
+  if (!extraction.customer_name) {
+    return saveNeedsName(shop, format, text, uploadPath, extraction);
+  }
+  const drafts = await draftsFromExtraction(shop.id, extraction);
+  return saveSettled(shop, {
+    orderId: null,
+    format,
+    text,
+    uploadPath,
+    language: extraction.language,
+    customerName: extraction.customer_name,
+    extraction,
+    drafts,
+  });
+}
+
+async function continueName(shop: ShopRow, order: Row, text: string): Promise<Record<string, unknown>> {
+  let extraction: Extraction;
+  try {
+    extraction = await extractOrder(text, { allowBareName: true });
+  } catch (err) {
+    if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
+    if (isSieOutage(err)) return saveUnreadable(shop, "text", null, text, String(order.id));
+    throw err;
+  }
+  if (!extraction.customer_name) {
+    const facts = baseFacts(languageOf(order), "needs_name", [], 0);
+    const reply = await composeReply(facts);
+    await withTransaction(async (client) => {
+      await insertThreadOn(client, String(order.id), shop.id, text, extraction, reply, {
+        status: "needs_name",
+        total_paise: 0,
+        lines: [],
+        line_ids: [],
+      });
+    });
+    const dto = await getOrder(String(order.id));
+    return inboundBody(dto, reply);
+  }
+  const stored = await storedExtraction(String(order.id));
+  const lines = extraction.lines.length > 0 ? extraction.lines : stored?.lines ?? [];
+  const language = languageOf(order);
+  if (lines.length === 0) {
+    const facts = baseFacts(language, "ask_list", [], 0);
+    const reply = await composeReply(facts);
+    await withTransaction(async (client) => {
+      const customerId = await customerIdFor(client, shop.id, extraction.customer_name as string, language);
+      await rowsOf(client, `UPDATE orders SET customer_id = $2, status = 'needs_clarification', language = $3 WHERE id = $1`, [
+        order.id,
+        customerId,
+        language,
+      ]);
+      await insertThreadOn(client, String(order.id), shop.id, text, extraction, reply, null);
+    });
+    return inboundBody(await getOrder(String(order.id)), reply);
+  }
+  const drafts = await draftsFromLines(shop.id, lines);
+  return saveSettled(shop, {
+    orderId: String(order.id),
+    format: String(order.input_format) as "text" | "voice" | "image",
+    text,
+    uploadPath: null,
+    language,
+    customerName: extraction.customer_name,
+    extraction,
+    drafts,
+    keepRaw: true,
+  });
+}
+
+async function continueClarification(shop: ShopRow, order: Row, text: string): Promise<Record<string, unknown>> {
+  const drafts = await loadDrafts(String(order.id));
+  const pending = drafts.find((line) => line.decision === "ask" || line.decision === "no_match");
+  if (!pending) {
+    return saveSettled(shop, {
+      orderId: String(order.id),
+      format: "text",
+      text,
+      uploadPath: null,
+      language: languageOf(order),
+      customerName: null,
+      extraction: { customer_name: null, language: languageOf(order), lines: [] },
+      drafts,
+      keepRaw: true,
+    });
+  }
+  const resolved = await resolvePending(shop.id, pending, text);
+  const next = drafts.map((line) => (line.id === pending.id ? { ...resolved, id: line.id } : line));
+  const restocked = await applyStockToDrafts(next);
+  return saveSettled(shop, {
+    orderId: String(order.id),
+    format: "text",
+    text,
+    uploadPath: null,
+    language: languageOf(order),
+    customerName: null,
+    extraction: { customer_name: null, language: languageOf(order), lines: [] },
+    drafts: restocked,
+    keepRaw: true,
+  });
+}
+
+async function draftsFromExtraction(shopId: string, extraction: Extraction): Promise<DraftLine[]> {
+  return draftsFromLines(shopId, extraction.lines);
+}
+
+async function draftsFromLines(shopId: string, lines: ExtractedLine[]): Promise<DraftLine[]> {
+  const drafts: DraftLine[] = [];
+  for (const line of lines) {
+    if (line.qtyUnclear || line.qty == null) {
+      drafts.push(emptyDraft(line.phrase, "ask", "quantity unclear", 0));
+      continue;
+    }
+    const matched = await matchPhrase(shopId, line.phrase, query);
+    drafts.push(draftFromMatch(line, matched));
+  }
+  return applyStockToDrafts(drafts);
+}
+
+function draftFromMatch(line: ExtractedLine, matched: PhraseMatch): DraftLine {
+  const candidates = candidatesOf(matched.candidates);
+  const qty = line.qty ?? 1;
+  if (matched.kind === "no_match" || !matched.product) {
+    return {
+      rawPhrase: line.phrase,
+      qty,
+      fulfilledQty: 0,
+      pricePaise: null,
+      lineTotalPaise: null,
+      matchConfidence: matched.confidence,
+      matchReason: matched.kind === "ask" ? matched.reason : matched.reason,
+      decision: matched.kind === "ask" ? "ask" : "no_match",
+      productId: null,
+      sku: null,
+      productName: null,
+      candidates,
+    };
+  }
+  return {
+    rawPhrase: line.phrase,
+    qty,
+    fulfilledQty: 0,
+    pricePaise: matched.product.pricePaise,
+    lineTotalPaise: 0,
+    matchConfidence: matched.confidence,
+    matchReason: matched.reason,
+    decision: "accept",
+    productId: matched.product.id,
+    sku: matched.product.sku,
+    productName: matched.product.name,
+    candidates,
+  };
+}
+
+async function applyStockToDrafts(lines: DraftLine[]): Promise<DraftLine[]> {
+  const ids = lines.map((line) => line.productId).filter((id): id is string => Boolean(id));
+  const onHand = new Map<string, number>();
+  if (ids.length > 0) {
+    const rows = await query(`SELECT id, on_hand, price_paise, sku, name FROM products WHERE id = ANY($1::uuid[])`, [ids]);
+    for (const row of rows) onHand.set(String(row.id), Number(row.on_hand ?? 0));
+  }
+  return lines.map((line) => {
+    if (line.decision === "ask" || line.decision === "no_match" || !line.productId) return line;
+    const stock = applyStock(onHand.get(line.productId) ?? 0, line.qty);
+    const price = line.pricePaise;
+    return {
+      ...line,
+      decision: stock.decision,
+      fulfilledQty: stock.fulfilledQty,
+      lineTotalPaise: price == null ? null : Math.round(stock.fulfilledQty * price),
+    };
+  });
+}
+
+async function resolvePending(shopId: string, line: DraftLine, answer: string): Promise<DraftLine> {
+  if (line.matchReason.includes("quantity unclear")) {
+    const qty = await readQty(answer);
+    if (qty == null) return line;
+    const matched = await matchPhrase(shopId, line.rawPhrase, query);
+    return draftFromMatch({ phrase: line.rawPhrase, qty, unit: null, qtyUnclear: false }, matched);
+  }
+  const chosen = chooseCandidate(answer, line.candidates);
+  if (chosen) {
+    const product = await loadProduct(chosen.productId);
+    if (product) {
+      return {
+        ...line,
+        productId: product.id,
+        sku: product.sku,
+        productName: product.name,
+        pricePaise: product.pricePaise,
+        matchConfidence: chosen.score,
+        matchReason: `customer chose ${product.name}`,
+        decision: "accept",
+        candidates: line.candidates,
+      };
+    }
+  }
+  const phrase = line.decision === "no_match" ? answer.trim() : `${line.rawPhrase} ${answer.trim()}`;
+  const matched = await matchPhrase(shopId, phrase, query);
+  const draft = draftFromMatch(
+    { phrase: line.rawPhrase, qty: line.qty > 0 ? line.qty : 1, unit: null, qtyUnclear: false },
+    matched,
+  );
+  return { ...draft, rawPhrase: line.rawPhrase };
+}
+
+function chooseCandidate(answer: string, candidates: Candidate[]): Candidate | null {
+  const text = norm(fromDevanagariDigits(answer));
+  if (text.length < 2) return null;
+  const hits = candidates.filter((candidate) => {
+    const names = [candidate.name, candidate.sku, ...candidate.aliases].map(norm).filter((name) => name.length >= 3);
+    return names.some((name) => text.includes(name) || (name.includes(text) && text.length >= 3));
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+async function readQty(answer: string): Promise<number | null> {
+  const digit = fromDevanagariDigits(answer).match(/(\d+(?:\.\d+)?)/);
+  if (digit) {
+    const qty = Number(digit[1]);
+    if (Number.isFinite(qty) && qty > 0 && qty <= 10000) return qty;
+  }
+  try {
+    const extracted = await extractOrder(answer);
+    const qty = extracted.lines.find((line) => line.qty != null && !line.qtyUnclear)?.qty ?? null;
+    return qty;
+  } catch (err) {
+    if (err instanceof SieConfigError || err instanceof SieAuthError || isSieOutage(err)) throw err;
+    return null;
+  }
+}
+
+async function saveNeedsName(
+  shop: ShopRow,
+  format: "text" | "voice" | "image",
+  text: string,
+  uploadPath: string | null,
+  extraction: Extraction,
+): Promise<Record<string, unknown>> {
+  const facts = baseFacts(extraction.language, "needs_name", [], 0);
+  const reply = await composeReply(facts);
+  const orderId = await withTransaction(async (client) => {
+    const inserted = await rowsOf(
+      client,
+      `INSERT INTO orders (shop_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
+       VALUES ($1, 'needs_name', 0, 0, $2, $3, $4, $5) RETURNING id`,
+      [shop.id, format, extraction.language, text, uploadPath],
+    );
+    const id = String(inserted[0].id);
+    await insertThreadOn(client, id, shop.id, text, extraction, reply, null);
+    return id;
+  });
+  return inboundBody(await getOrder(orderId), reply);
+}
+
+async function saveSettled(
+  shop: ShopRow,
+  input: {
+    orderId: string | null;
+    format: "text" | "voice" | "image";
+    text: string;
+    uploadPath: string | null;
+    language: "hi" | "hinglish";
+    customerName: string | null;
+    extraction: Extraction;
+    drafts: DraftLine[];
+    keepRaw?: boolean;
+  },
+): Promise<Record<string, unknown>> {
+  const status = input.drafts.length === 0 ? "needs_clarification" : statusFor(input.drafts);
+  const totals = totalsOf(input.drafts);
+  const pending = input.drafts.find((line) => line.decision === "ask" || line.decision === "no_match");
+  const purpose: ReplyPurpose = input.drafts.length === 0 ? "ask_list" : purposeFor(status, pending);
+  const facts = baseFacts(input.language, purpose, input.drafts.map(replyLine), totals.total);
+  if (pending && (purpose === "ask_which" || purpose === "ask_qty" || purpose === "ask_rename")) {
+    facts.ask = { phrase: pending.rawPhrase, options: purpose === "ask_which" ? askOptions(pending) : undefined };
+  }
+  const reply = await composeReply(facts);
+  const orderId = await withTransaction(async (client) => {
+    let id = input.orderId;
+    const customerId = input.customerName ? await customerIdFor(client, shop.id, input.customerName, input.language) : null;
+    if (!id) {
+      const inserted = await rowsOf(
+        client,
+        `INSERT INTO orders (shop_id, customer_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+        [shop.id, customerId, status, totals.subtotal, totals.total, input.format, input.language, input.text, input.uploadPath],
+      );
+      id = String(inserted[0].id);
+    } else {
+      await rowsOf(
+        client,
+        `UPDATE orders SET customer_id = COALESCE($2, customer_id), status = $3, subtotal_paise = $4, total_paise = $5, language = $6
+         WHERE id = $1`,
+        [id, customerId, status, totals.subtotal, totals.total, input.language],
+      );
+      if (input.drafts.length > 0 && input.drafts.every((line) => line.id)) {
+        for (const line of input.drafts) await updateLine(client, line);
+      } else if (input.drafts.length > 0) {
+        await rowsOf(client, `DELETE FROM order_lines WHERE order_id = $1`, [id]);
+        for (const line of input.drafts) line.id = await insertLine(client, id, line);
+      }
+    }
+    if (!id) throw new HttpError(500, "Order id was not created");
+    if (!input.orderId) {
+      for (const line of input.drafts) line.id = await insertLine(client, id, line);
+    }
+    await logMatches(client, shop.id, input.drafts);
+    const dto = orderDtoFrom(id, status, null, input.language, input.keepRaw ? "" : input.text, input.uploadPath, totals, input.drafts);
+    if (input.keepRaw) {
+      const existing = await getOrder(id);
+      if (existing) {
+        dto.raw_text = existing.raw_text;
+        dto.upload_path = existing.upload_path;
+      }
+    }
+    await insertThreadOn(client, id, shop.id, input.text, input.extraction, reply, {
+      ...dto,
+      line_ids: input.drafts.map((line) => line.id).filter((lineId): lineId is string => Boolean(lineId)),
+      pending_lines: input.drafts
+        .filter((line) => line.decision === "ask" || line.decision === "no_match")
+        .map((line) => ({
+          line_id: line.id ?? null,
+          phrase: line.rawPhrase,
+          reason: line.matchReason,
+          candidates: line.candidates,
+        })),
+    });
+    return id;
+  });
+  return inboundBody(await getOrder(orderId), reply);
+}
+
+function statusFor(lines: DraftLine[]): OrderStatus {
+  if (lines.some((line) => line.decision === "ask" || line.decision === "no_match")) return "needs_clarification";
+  if (lines.some((line) => line.decision === "accept" || line.decision === "part_fill")) return "awaiting_payment_choice";
+  return "rejected";
+}
+
+function purposeFor(status: OrderStatus, pending: DraftLine | undefined): ReplyPurpose {
+  if (status === "awaiting_payment_choice") return "payment_choice";
+  if (status === "rejected") return "rejected_stock";
+  if (!pending) return "ask_list";
+  if (pending.matchReason.includes("quantity unclear")) return "ask_qty";
+  if (pending.decision === "no_match") return "ask_rename";
+  return "ask_which";
+}
+
+function askOptions(line: DraftLine): string[] {
+  const ranked = [...line.candidates].sort((a, b) => b.score - a.score);
+  const top = ranked[0];
+  const second = ranked[1];
+  if (!top) return [];
+  if (second && second.score + 1e-9 >= thresholds.askScore && top.score - second.score + 1e-9 < thresholds.acceptGap) {
+    return [top.name, second.name];
+  }
+  if (top.score + 1e-9 < thresholds.acceptScore) return [top.name];
+  return [top.name];
+}
+
+async function saveUnreadable(
+  shop: ShopRow,
+  format: "text" | "voice" | "image",
+  uploadPath: string | null,
+  text: string,
+  orderId?: string,
+): Promise<Record<string, unknown>> {
+  const language = shop.ownerLanguage;
+  const body = fallbackBody(baseFacts(language, "unreadable", [], 0));
+  const verdict = {
+    label: "unavailable",
+    categories: [],
+    raw: "Guard skipped because SIE could not read the inbound message. No lines were invented.",
+    numberCheck: { ok: true, reason: "ok" },
+  };
+  const id = await withTransaction(async (client) => {
+    let idValue = orderId ?? null;
+    if (!idValue) {
+      const inserted = await rowsOf(
+        client,
+        `INSERT INTO orders (shop_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
+         VALUES ($1, 'rejected', 0, 0, $2, $3, $4, $5) RETURNING id`,
+        [shop.id, format, language, text, uploadPath],
+      );
+      idValue = String(inserted[0].id);
+    }
+    await insertMessage(client, {
+      shopId: shop.id,
+      orderId: idValue,
+      direction: "in",
+      audience: "customer",
+      language,
+      body: text || "(unreadable)",
+      blocked: false,
+      payload: { unreadable: true },
+      verdict: null,
+    });
+    await insertMessage(client, {
+      shopId: shop.id,
+      orderId: idValue,
+      direction: "out",
+      audience: "customer",
+      language,
+      body,
+      blocked: false,
+      payload: { unreadable: true, total_paise: 0, lines: [] },
+      verdict,
+    });
+    return idValue;
+  });
+  const order = await getOrder(id);
+  return {
+    order_id: id,
+    status: order?.status ?? "rejected",
+    language,
+    message: body,
+    blocked: false,
+    order,
+  };
+}
+
+export async function payOrder(orderId: string, method: "counter" | "upi"): Promise<Record<string, unknown>> {
+  assertUuid(orderId, "order id");
+  if (method !== "counter" && method !== "upi") throw new HttpError(400, "method must be counter or upi");
+  const existing = await loadOrderRow(orderId);
+  if (!existing) throw new HttpError(404, "Order not found");
+  if (String(existing.status) !== "awaiting_payment_choice") {
+    throw new HttpError(409, "Payment was already recorded for this order");
+  }
+  const shop = await loadShop(String(existing.shop_id));
+  const drafts = await loadDrafts(orderId);
+  const totals = totalsOf(drafts);
+  const status: OrderStatus = method === "counter" ? "held_for_counter" : "upi_draft";
+  const link = method === "upi" ? buildUpiLink(shop.upiVpa, totals.total, orderId) : null;
+  const facts = baseFacts(languageOf(existing), method === "counter" ? "confirm_counter" : "confirm_upi", drafts.map(replyLine), totals.total);
+  facts.upiLink = link;
+  const reply = await composeReply(facts);
+  await withTransaction(async (client) => {
+    const locked = await rowsOf(client, `SELECT id, status FROM orders WHERE id = $1 FOR UPDATE`, [orderId]);
+    if (locked.length === 0) throw new HttpError(404, "Order not found");
+    if (String(locked[0].status) !== "awaiting_payment_choice") {
+      throw new HttpError(409, "Payment was already recorded for this order");
+    }
+    const unique = [
+      ...new Set(
+        drafts.filter((line) => line.productId && line.fulfilledQty > 0).map((line) => line.productId as string),
+      ),
+    ].sort();
+    if (unique.length > 0) {
+      await rowsOf(client, `SELECT id FROM products WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [unique]);
+    }
+    for (const line of drafts) {
+      if (!line.productId || line.fulfilledQty <= 0) continue;
+      const updated = await rowsOf(
+        client,
+        `UPDATE products SET on_hand = on_hand - $1::numeric WHERE id = $2 AND on_hand >= $1::numeric RETURNING id`,
+        [line.fulfilledQty, line.productId],
+      );
+      if (updated.length === 0) throw new HttpError(409, "Stock changed before payment. The order was not charged again.");
+      await rowsOf(
+        client,
+        `INSERT INTO stock_ledger (product_id, delta, reason, order_id) VALUES ($1, $2::numeric, 'order_hold', $3)`,
+        [line.productId, -line.fulfilledQty, orderId],
+      );
+    }
+    await rowsOf(
+      client,
+      `UPDATE orders SET status = $2, pay_method = $3, upi_link = $4, subtotal_paise = $5, total_paise = $6 WHERE id = $1`,
+      [orderId, status, method, link, totals.subtotal, totals.total],
+    );
+    const dto = await orderDtoIn(client, orderId);
+    await saveReply(client, shop.id, orderId, languageOf(existing), reply, {
+      ...(dto ?? {}),
+      line_ids: drafts.map((line) => line.id).filter((lineId): lineId is string => Boolean(lineId)),
+    });
+  });
+  const touched = [...new Set(drafts.filter((line) => line.productId && line.fulfilledQty > 0).map((line) => line.productId as string))];
+  let reorders: Array<Record<string, unknown>> = [];
+  try {
+    reorders = await refreshReorders(shop, touched);
+  } catch (err) {
+    if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
+    console.error("reorder after payment failed", err instanceof Error ? err.message : err);
+  }
+  const order = await getOrder(orderId);
+  return { order, message: reply.sent.body, blocked: false, reorders };
+}
+
+export function buildUpiLink(vpa: string, totalPaise: number, orderId: string): string {
+  const rupees = totalPaise / 100;
+  const amount = Number.isInteger(rupees) ? String(rupees) : rupees.toFixed(2);
+  const pa = encodeURIComponent(vpa).replace(/%40/g, "@");
+  return `upi://pay?pa=${pa}&am=${amount}&cu=INR&tn=${encodeURIComponent(orderId)}`;
+}
+
+export async function getOrder(orderId: string): Promise<OrderDto | null> {
+  if (!UUID_RE.test(orderId)) return null;
+  const rows = await query(
+    `SELECT id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link
+     FROM orders WHERE id = $1`,
+    [orderId],
+  );
+  if (rows.length === 0) return null;
+  const lines = await orderedLines(orderId);
+  return dtoFromRow(rows[0], lines);
+}
+
+export async function listMessages(shopId: string, audience: string): Promise<Array<Record<string, unknown>>> {
+  assertUuid(shopId, "shop_id");
+  if (audience !== "customer" && audience !== "owner") throw new HttpError(400, "audience must be customer or owner");
+  const rows = await query(
+    `SELECT id, direction, audience, body, blocked, payload, order_id, reorder_id, created_at
+     FROM messages WHERE shop_id = $1 AND audience = $2
+     ORDER BY created_at ASC, id ASC`,
+    [shopId, audience],
+  );
+  return rows.map((row) => ({
+    id: String(row.id),
+    direction: String(row.direction),
+    audience: String(row.audience),
+    body: String(row.body),
+    blocked: Boolean(row.blocked),
+    payload: row.payload ?? {},
+    order_id: row.order_id ? String(row.order_id) : null,
+    reorder_id: row.reorder_id ? String(row.reorder_id) : null,
+    created_at: iso(row.created_at),
+  }));
+}
+
+export async function getShop(shopId?: string | null): Promise<Record<string, unknown>> {
+  const shop = shopId ? await loadShop(shopId) : await onlyShop();
+  const products = await query(
+    `SELECT sku, name, aliases, unit, price_paise, on_hand, safety_days
+     FROM products WHERE shop_id = $1 AND active = true
+     ORDER BY sku ASC`,
+    [shop.id],
+  );
+  return {
+    id: shop.id,
+    name: shop.name,
+    owner_language: shop.ownerLanguage,
+    owner_phone: shop.ownerPhone,
+    upi_vpa: shop.upiVpa,
+    products: products.map((row) => ({
+      sku: String(row.sku),
+      name: String(row.name),
+      aliases: textArray(row.aliases),
+      unit: String(row.unit),
+      price_paise: Math.round(Number(row.price_paise ?? 0)),
+      price_display: formatPaise(Math.round(Number(row.price_paise ?? 0))),
+      on_hand: Number(row.on_hand ?? 0),
+      safety_days: Number(row.safety_days ?? 0),
+    })),
+  };
+}
+
+export async function listReorders(shopId: string): Promise<Array<Record<string, unknown>>> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(
+    `SELECT d.id, d.shop_id, d.product_id, d.supplier_id, d.suggested_qty, d.confidence, d.explanation,
+            d.status, d.autonomy_rule_id, d.created_at, d.resolved_at, p.sku, p.name, p.price_paise
+     FROM reorder_drafts d
+     JOIN products p ON p.id = d.product_id
+     WHERE d.shop_id = $1
+     ORDER BY d.created_at ASC, d.id ASC`,
+    [shopId],
+  );
+  return rows.map(reorderDto);
+}
+
+export async function runReorders(shopId: string): Promise<Array<Record<string, unknown>>> {
+  const shop = await loadShop(shopId);
+  await refreshReorders(shop, null);
+  return listReorders(shop.id);
+}
+
+export async function confirmReorder(id: string): Promise<Record<string, unknown>> {
+  return resolveReorder(id, "confirmed", "reorder_confirmed");
+}
+
+export async function rejectReorder(id: string): Promise<Record<string, unknown>> {
+  return resolveReorder(id, "rejected", "reorder_rejected");
+}
+
+async function resolveReorder(id: string, status: "confirmed" | "rejected", action: string): Promise<Record<string, unknown>> {
+  assertUuid(id, "reorder id");
+  const rows = await query(
+    `SELECT d.id, d.shop_id, d.status, p.sku FROM reorder_drafts d JOIN products p ON p.id = d.product_id WHERE d.id = $1`,
+    [id],
+  );
+  if (rows.length === 0) throw new HttpError(404, "Reorder draft not found");
+  if (String(rows[0].status) !== "pending_owner") throw new HttpError(409, "Reorder is not waiting for the owner");
+  const shop = await loadShop(String(rows[0].shop_id));
+  const body = status === "confirmed"
+    ? shop.ownerLanguage === "hi"
+      ? `${rows[0].sku} के ड्राफ्ट पर हाँ दर्ज हो गया। सप्लायर को कॉल नहीं किया।`
+      : `${rows[0].sku} draft confirmed. Supplier ko call nahi kiya.`
+    : shop.ownerLanguage === "hi"
+      ? `${rows[0].sku} का ड्राफ्ट रद्द किया।`
+      : `${rows[0].sku} draft rejected.`;
+  const facts = baseFacts(shop.ownerLanguage, "unreadable", [], 0);
+  let reply: ComposedReply;
+  try {
+    reply = await guardFixed(body, facts);
+  } catch (err) {
+    if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
+    reply = {
+      sent: { body, blocked: false, verdict: { label: "unavailable", categories: [], raw: "template", numberCheck: { ok: true, reason: "ok" } } },
+      blocked: [],
+    };
+  }
+  const message = reply.sent.body.includes("Supplier") || reply.sent.body.includes("सप्लायर") || reply.sent.body.includes("draft") || reply.sent.body.includes("ड्राफ्ट")
+    ? reply.sent.body
+    : body;
+  await withTransaction(async (client) => {
+    const updated = await rowsOf(
+      client,
+      `UPDATE reorder_drafts SET status = $2, resolved_at = clock_timestamp()
+       WHERE id = $1 AND status = 'pending_owner' RETURNING id`,
+      [id, status],
+    );
+    if (updated.length === 0) throw new HttpError(409, "Reorder is not waiting for the owner");
+    await rowsOf(
+      client,
+      `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', $2, $3::jsonb)`,
+      [shop.id, action, JSON.stringify({ reorder_id: id, sku: rows[0].sku, supplier_called: false })],
+    );
+    await insertMessage(client, {
+      shopId: shop.id,
+      orderId: null,
+      reorderId: id,
+      direction: "out",
+      audience: "owner",
+      language: shop.ownerLanguage,
+      body: message,
+      blocked: false,
+      payload: { reorder_id: id, status, supplier_called: false },
+      verdict: reply.sent.verdict,
+    });
+  });
+  const [reorder] = (await listReorders(shop.id)).filter((item) => item.id === id);
+  return { reorder, message, blocked: false };
+}
+
+export async function updateAutonomy(input: {
+  shopId: string;
+  enabled: boolean;
+  supplierId: string | null;
+  maxPaise: number;
+  minConfidence: number;
+}): Promise<Record<string, unknown>> {
+  assertUuid(input.shopId, "shop_id");
+  if (input.supplierId) assertUuid(input.supplierId, "supplier_id");
+  if (!Number.isInteger(input.maxPaise) || input.maxPaise < 0) throw new HttpError(400, "max_paise must be an integer number of paise");
+  if (!Number.isFinite(input.minConfidence) || input.minConfidence < 0 || input.minConfidence > 1) {
+    throw new HttpError(400, "min_confidence must be between 0 and 1");
+  }
+  const rows = await query(
+    `UPDATE autonomy_rules
+     SET enabled = $2, supplier_id = $3, max_paise = $4, min_confidence = $5
+     WHERE shop_id = $1
+     RETURNING id, shop_id, enabled, supplier_id, max_paise, min_confidence`,
+    [input.shopId, input.enabled, input.supplierId, input.maxPaise, input.minConfidence],
+  );
+  if (rows.length === 0) throw new HttpError(404, "Autonomy rule not found");
+  const row = rows[0];
+  return {
+    id: String(row.id),
+    shop_id: String(row.shop_id),
+    enabled: Boolean(row.enabled),
+    supplier_id: row.supplier_id ? String(row.supplier_id) : null,
+    max_paise: Number(row.max_paise),
+    min_confidence: Number(row.min_confidence),
+  };
+}
+
+async function refreshReorders(shop: ShopRow, productIds: string[] | null): Promise<Array<Record<string, unknown>>> {
+  const params: unknown[] = [shop.id];
+  let filter = "";
+  if (productIds) {
+    if (productIds.length === 0) return [];
+    params.push(productIds);
+    filter = `AND p.id = ANY($2::uuid[])`;
+  }
+  const products = await query(
+    `SELECT p.id, p.sku, p.on_hand, p.price_paise, p.safety_days, p.supplier_id, s.lead_time_days
+     FROM products p JOIN suppliers s ON s.id = p.supplier_id
+     WHERE p.shop_id = $1 AND p.active = true ${filter}
+     ORDER BY p.sku`,
+    params,
+  );
+  const endRow = await query(
+    `SELECT to_char(COALESCE(MAX(day), CURRENT_DATE), 'YYYY-MM-DD') AS end_day FROM sales_daily WHERE shop_id = $1`,
+    [shop.id],
+  );
+  const days = last7(String(endRow[0]?.end_day ?? new Date().toISOString().slice(0, 10)));
+  const sales = await query(
+    `SELECT product_id, to_char(day, 'YYYY-MM-DD') AS day, qty, is_observed
+     FROM sales_daily WHERE shop_id = $1 AND day BETWEEN $2::date AND $3::date`,
+    [shop.id, days[0], days[6]],
+  );
+  const sold = await query(`SELECT DISTINCT product_id FROM sales_daily WHERE shop_id = $1 AND qty > 0`, [shop.id]);
+  const soldIds = new Set(sold.map((row) => String(row.product_id)));
+  const rules = await query(
+    `SELECT id, supplier_id, enabled, max_paise, min_confidence FROM autonomy_rules WHERE shop_id = $1`,
+    [shop.id],
+  );
+  const created: Array<Record<string, unknown>> = [];
+  for (const product of products) {
+    const dailyQty = days.map((day) => {
+      const row = sales.find((item) => String(item.product_id) === String(product.id) && String(item.day) === day);
+      return row ? { qty: Number(row.qty ?? 0), isObserved: bool(row.is_observed) } : { qty: 0, isObserved: false };
+    });
+    const plan = planReorder({
+      onHand: Number(product.on_hand ?? 0),
+      dailyQty,
+      leadTimeDays: Number(product.lead_time_days ?? 0),
+      safetyDays: Number(product.safety_days ?? 0),
+      unitPricePaise: Math.round(Number(product.price_paise ?? 0)),
+    });
+    if (!plan.shouldReorder || plan.suggestedQty <= 0) continue;
+    const explanation = explanationWithNumbers(plan);
+    const lineCost = Math.round(plan.suggestedQty * Number(product.price_paise ?? 0));
+    const rule = pickRule(rules, product.supplier_id ? String(product.supplier_id) : null);
+    const supplierOk = rule ? rule.supplier_id == null || rule.supplier_id === String(product.supplier_id) : false;
+    const decision = mayAutoCreate({
+      enabled: Boolean(rule?.enabled) && supplierOk,
+      lineCostPaise: lineCost,
+      maxPaise: Number(rule?.max_paise ?? 0),
+      confidence: plan.confidence,
+      minConfidence: Number(rule?.min_confidence ?? 1),
+      hasSales: soldIds.has(String(product.id)),
+    });
+    const auto = decision.allowed;
+    const status = auto ? "auto_created" : "pending_owner";
+    const open = await query(
+      `SELECT id, status FROM reorder_drafts
+       WHERE shop_id = $1 AND product_id = $2 AND status IN ('pending_owner', 'auto_created')
+       ORDER BY created_at DESC LIMIT 1`,
+      [shop.id, product.id],
+    );
+    if (open.length > 0 && String(open[0].status) === "auto_created") continue;
+    const facts = baseFacts(shop.ownerLanguage, "owner_reorder", [], lineCost);
+    facts.owner = {
+      sku: String(product.sku),
+      suggestedQty: plan.suggestedQty,
+      daysCover: plan.daysCover,
+      avgDaily: plan.avgDaily,
+      confidence: plan.confidence,
+      lineCostPaise: lineCost,
+      autoCreated: auto,
+    };
+    let reply: ComposedReply;
+    try {
+      reply = await composeReply(facts);
+    } catch (err) {
+      if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
+      reply = {
+        sent: {
+          body: fallbackBody(facts),
+          blocked: false,
+          verdict: { label: "unavailable", categories: [], raw: "template", numberCheck: { ok: true, reason: "ok" } },
+        },
+        blocked: [],
+      };
+    }
+    const draftId = await withTransaction(async (client) => {
+      let id: string;
+      if (open.length > 0) {
+        id = String(open[0].id);
+        await rowsOf(
+          client,
+          `UPDATE reorder_drafts
+           SET suggested_qty = $2, confidence = $3, explanation = $4, status = $5, autonomy_rule_id = $6, supplier_id = $7
+           WHERE id = $1`,
+          [id, plan.suggestedQty, plan.confidence, explanation, status, auto ? rule?.id ?? null : null, product.supplier_id],
+        );
+      } else {
+        const inserted = await rowsOf(
+          client,
+          `INSERT INTO reorder_drafts (shop_id, product_id, supplier_id, suggested_qty, confidence, explanation, status, autonomy_rule_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+          [shop.id, product.id, product.supplier_id, plan.suggestedQty, plan.confidence, explanation, status, auto ? rule?.id ?? null : null],
+        );
+        id = String(inserted[0].id);
+      }
+      const sentence = auto
+        ? "Auto-created inside the owner cap."
+        : blockedSentence(decision.reason, plan.confidence);
+      await rowsOf(client, `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'agent', $2, $3::jsonb)`, [
+        shop.id,
+        auto ? "reorder_auto_create" : "reorder_blocked",
+        JSON.stringify({
+          sku: product.sku,
+          reorder_id: id,
+          reason: decision.reason,
+          confidence: plan.confidence,
+          line_cost_paise: lineCost,
+          sentence,
+        }),
+      ]);
+      await saveReply(client, shop.id, null, shop.ownerLanguage, reply, {
+        sku: product.sku,
+        suggested_qty: plan.suggestedQty,
+        confidence: plan.confidence,
+        explanation,
+        line_cost_paise: lineCost,
+        status,
+      }, id);
+      return id;
+    });
+    created.push({ id: draftId, sku: product.sku, status });
+  }
+  if (created.length === 0) return [];
+  const ids = new Set(created.map((item) => item.id));
+  return (await listReorders(shop.id)).filter((item) => ids.has(String(item.id)));
+}
+
+function pickRule(rules: Row[], supplierId: string | null): { id: string; supplier_id: string | null; enabled: boolean; max_paise: number; min_confidence: number } | null {
+  const parsed = rules.map((row) => ({
+    id: String(row.id),
+    supplier_id: row.supplier_id ? String(row.supplier_id) : null,
+    enabled: Boolean(row.enabled),
+    max_paise: Number(row.max_paise ?? 0),
+    min_confidence: Number(row.min_confidence ?? 1),
+  }));
+  const matching = parsed.filter((rule) => rule.supplier_id == null || rule.supplier_id === supplierId);
+  return matching.find((rule) => rule.enabled) ?? matching[0] ?? null;
+}
+
+function explanationWithNumbers(plan: ReorderPlan): string {
+  const cover = plan.daysCover == null ? "0" : String(Math.round(plan.daysCover * 100) / 100);
+  const qty = String(plan.suggestedQty);
+  const base = plan.explanation.trim();
+  if (base && base.includes(qty) && /cover|दिन/i.test(base)) return base;
+  return `${base} Days of cover ${cover}. Suggested qty ${qty}. Avg daily ${plan.avgDaily}. Confidence ${plan.confidence}.`.trim();
+}
+
+function blockedSentence(reason: string | null, confidence: number): string {
+  if (confidence < thresholds.reorderMinConfidence) {
+    return "Blocked from auto-create because confidence is under 0.7.";
+  }
+  if (reason === "low_confidence") {
+    return "Blocked from auto-create because confidence is under the owner's minimum.";
+  }
+  if (reason === "over_cap") return "Blocked from auto-create because the line cost is over the cap.";
+  if (reason === "no_sales") return "Blocked from auto-create because the SKU has no sales.";
+  if (reason === "disabled") return "Blocked from auto-create because the autonomy rule is disabled.";
+  return "Blocked from auto-create.";
+}
+
+function last7(endIso: string): string[] {
+  const [year, month, day] = endIso.split("-").map(Number);
+  const end = new Date(Date.UTC(year, (month || 1) - 1, day || 1));
+  const days: string[] = [];
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const date = new Date(end);
+    date.setUTCDate(end.getUTCDate() - offset);
+    days.push(date.toISOString().slice(0, 10));
+  }
+  return days;
+}
+
+async function loadShop(shopId: string): Promise<ShopRow> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(`SELECT id, name, owner_phone, owner_language, upi_vpa FROM shops WHERE id = $1`, [shopId]);
+  if (rows.length === 0) throw new HttpError(404, "Shop not found");
+  return shopFrom(rows[0]);
+}
+
+async function onlyShop(): Promise<ShopRow> {
+  const fromEnv = process.env.NEXT_PUBLIC_SHOP_ID?.trim();
+  if (fromEnv) return loadShop(fromEnv);
+  const rows = await query(`SELECT id, name, owner_phone, owner_language, upi_vpa FROM shops ORDER BY created_at ASC LIMIT 2`);
+  if (rows.length === 0) throw new HttpError(404, "Shop not found");
+  if (rows.length > 1) throw new HttpError(400, "shop_id is required");
+  return shopFrom(rows[0]);
+}
+
+function shopFrom(row: Row): ShopRow {
+  const language = row.owner_language === "hinglish" ? "hinglish" : "hi";
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    ownerPhone: String(row.owner_phone ?? ""),
+    ownerLanguage: language,
+    upiVpa: String(row.upi_vpa ?? ""),
+  };
+}
+
+async function loadOrderRow(orderId: string): Promise<Row | null> {
+  const rows = await query(`SELECT id, shop_id, status, language, input_format, raw_text, upload_path, customer_id FROM orders WHERE id = $1`, [orderId]);
+  return rows[0] ?? null;
+}
+
+async function loadProduct(id: string): Promise<{ id: string; sku: string; name: string; pricePaise: number; onHand: number } | null> {
+  const rows = await query(`SELECT id, sku, name, price_paise, on_hand FROM products WHERE id = $1`, [id]);
+  if (rows.length === 0) return null;
+  return {
+    id: String(rows[0].id),
+    sku: String(rows[0].sku),
+    name: String(rows[0].name),
+    pricePaise: Math.round(Number(rows[0].price_paise ?? 0)),
+    onHand: Number(rows[0].on_hand ?? 0),
+  };
+}
+
+async function storedExtraction(orderId: string): Promise<Extraction | null> {
+  const rows = await query(
+    `SELECT payload FROM messages
+     WHERE order_id = $1 AND direction = 'in' AND payload ? 'extraction'
+     ORDER BY created_at ASC LIMIT 1`,
+    [orderId],
+  );
+  const payload = rows[0]?.payload as { extraction?: Extraction } | undefined;
+  return payload?.extraction ?? null;
+}
+
+async function customerIdFor(client: Querier, shopId: string, name: string, language: string): Promise<string> {
+  const existing = await rowsOf(
+    client,
+    `SELECT id FROM customers WHERE shop_id = $1 AND lower(name) = lower($2) ORDER BY id ASC LIMIT 1`,
+    [shopId, name],
+  );
+  if (existing.length > 0) return String(existing[0].id);
+  const inserted = await rowsOf(
+    client,
+    `INSERT INTO customers (shop_id, name, language) VALUES ($1, $2, $3) RETURNING id`,
+    [shopId, name, language],
+  );
+  return String(inserted[0].id);
+}
+
+async function insertLine(client: Querier, orderId: string, line: DraftLine): Promise<string> {
+  const inserted = await rowsOf(
+    client,
+    `INSERT INTO order_lines (
+       order_id, product_id, raw_phrase, qty, fulfilled_qty, price_paise, line_total_paise, match_confidence, match_reason, decision
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+    [
+      orderId,
+      line.productId,
+      line.rawPhrase,
+      line.qty,
+      line.fulfilledQty,
+      line.pricePaise,
+      line.lineTotalPaise,
+      line.matchConfidence,
+      line.matchReason,
+      line.decision,
+    ],
+  );
+  return String(inserted[0].id);
+}
+
+async function updateLine(client: Querier, line: DraftLine): Promise<void> {
+  await rowsOf(
+    client,
+    `UPDATE order_lines SET product_id = $2, raw_phrase = $3, qty = $4, fulfilled_qty = $5, price_paise = $6,
+       line_total_paise = $7, match_confidence = $8, match_reason = $9, decision = $10 WHERE id = $1`,
+    [
+      line.id,
+      line.productId,
+      line.rawPhrase,
+      line.qty,
+      line.fulfilledQty,
+      line.pricePaise,
+      line.lineTotalPaise,
+      line.matchConfidence,
+      line.matchReason,
+      line.decision,
+    ],
+  );
+}
+
+async function logMatches(client: Querier, shopId: string, lines: DraftLine[]): Promise<void> {
+  for (const line of lines) {
+    const action = line.decision === "accept" ? "match_accept" : line.decision === "part_fill" ? "stock_part_fill" : line.decision === "hold" ? "stock_hold" : line.decision === "ask" ? "match_ask" : "match_none";
+    await rowsOf(client, `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'agent', $2, $3::jsonb)`, [
+      shopId,
+      action,
+      JSON.stringify({ sku: line.sku, phrase: line.rawPhrase, decision: line.decision, confidence: line.matchConfidence, reason: line.matchReason }),
+    ]);
+  }
+}
+
+async function orderedLines(orderId: string): Promise<DraftLine[]> {
+  const rows = await query(
+    `SELECT l.id, l.product_id, l.raw_phrase, l.qty, l.fulfilled_qty, l.price_paise, l.line_total_paise,
+            l.match_confidence, l.match_reason, l.decision, p.sku, p.name
+     FROM order_lines l LEFT JOIN products p ON p.id = l.product_id
+     WHERE l.order_id = $1`,
+    [orderId],
+  );
+  const drafts = rows.map(draftFromRow);
+  const payloadRows = await query(
+    `SELECT payload FROM messages WHERE order_id = $1 AND direction = 'out' AND payload ? 'line_ids'
+     ORDER BY created_at DESC LIMIT 1`,
+    [orderId],
+  );
+  const ids = (payloadRows[0]?.payload as { line_ids?: string[] } | undefined)?.line_ids ?? [];
+  if (ids.length === 0) return drafts;
+  const byId = new Map(drafts.map((line) => [line.id, line]));
+  const ordered = ids.map((id) => byId.get(id)).filter((line): line is DraftLine => Boolean(line));
+  const rest = drafts.filter((line) => line.id && !ids.includes(line.id));
+  return [...ordered, ...rest];
+}
+
+async function loadDrafts(orderId: string): Promise<DraftLine[]> {
+  const drafts = await orderedLines(orderId);
+  const payloadRows = await query(
+    `SELECT payload FROM messages
+     WHERE order_id = $1 AND direction = 'out' AND payload ? 'pending_lines'
+     ORDER BY created_at DESC LIMIT 1`,
+    [orderId],
+  );
+  const pending = (payloadRows[0]?.payload as { pending_lines?: Array<{ line_id?: string | null; candidates?: Candidate[] }> } | undefined)?.pending_lines ?? [];
+  const byId = new Map(pending.filter((item) => item.line_id).map((item) => [String(item.line_id), item.candidates ?? []]));
+  return drafts.map((line) => (line.id && byId.has(line.id) ? { ...line, candidates: byId.get(line.id) ?? [] } : line));
+}
+
+function draftFromRow(row: Row): DraftLine {
+  return {
+    id: String(row.id),
+    productId: row.product_id ? String(row.product_id) : null,
+    rawPhrase: String(row.raw_phrase),
+    qty: Number(row.qty ?? 0),
+    fulfilledQty: Number(row.fulfilled_qty ?? 0),
+    pricePaise: row.price_paise == null ? null : Math.round(Number(row.price_paise)),
+    lineTotalPaise: row.line_total_paise == null ? null : Math.round(Number(row.line_total_paise)),
+    matchConfidence: row.match_confidence == null ? null : Number(row.match_confidence),
+    matchReason: String(row.match_reason ?? ""),
+    decision: String(row.decision) as Decision,
+    sku: row.sku ? String(row.sku) : null,
+    productName: row.name ? String(row.name) : null,
+    candidates: [],
+  };
+}
+
+async function insertThreadOn(
+  client: Querier,
+  orderId: string,
+  shopId: string,
+  text: string,
+  extraction: Extraction,
+  reply: ComposedReply,
+  payload: object | null,
+): Promise<void> {
+  await insertMessage(client, {
+    shopId,
+    orderId,
+    direction: "in",
+    audience: "customer",
+    language: extraction.language,
+    body: text,
+    blocked: false,
+    payload: { extraction },
+    verdict: null,
+  });
+  await saveReply(client, shopId, orderId, extraction.language, reply, payload ?? { total_paise: 0, lines: [], line_ids: [] });
+}
+
+async function saveReply(
+  client: Querier,
+  shopId: string,
+  orderId: string | null,
+  language: string,
+  reply: ComposedReply,
+  payload: unknown,
+  reorderId: string | null = null,
+): Promise<void> {
+  const audience = reorderId || (payload && typeof payload === "object" && "suggested_qty" in (payload as object)) ? "owner" : "customer";
+  for (const blocked of reply.blocked) {
+    await insertMessage(client, {
+      shopId,
+      orderId,
+      reorderId,
+      direction: "out",
+      audience,
+      language,
+      body: blocked.body,
+      blocked: true,
+      payload,
+      verdict: blocked.verdict,
+    });
+  }
+  await insertMessage(client, {
+    shopId,
+    orderId,
+    reorderId,
+    direction: "out",
+    audience,
+    language,
+    body: reply.sent.body,
+    blocked: false,
+    payload,
+    verdict: reply.sent.verdict,
+  });
+}
+
+async function insertMessage(
+  client: Querier,
+  message: {
+    shopId: string;
+    orderId: string | null;
+    reorderId?: string | null;
+    direction: "in" | "out";
+    audience: "customer" | "owner";
+    language: string | null;
+    body: string;
+    blocked: boolean;
+    payload: unknown;
+    verdict: unknown;
+  },
+): Promise<void> {
+  await rowsOf(
+    client,
+    `INSERT INTO messages (
+       shop_id, order_id, reorder_id, direction, audience, language, body, guard_verdict, blocked, payload, created_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, clock_timestamp())`,
+    [
+      message.shopId,
+      message.orderId,
+      message.reorderId ?? null,
+      message.direction,
+      message.audience,
+      message.language,
+      message.body,
+      message.verdict == null ? null : JSON.stringify(message.verdict),
+      message.blocked,
+      JSON.stringify(message.payload ?? {}),
+    ],
+  );
+}
+
+function inboundBody(order: OrderDto | null, reply: ComposedReply): Record<string, unknown> {
+  return {
+    order_id: order?.id ?? null,
+    status: order?.status ?? null,
+    language: order?.language ?? null,
+    message: reply.sent.body,
+    blocked: false,
+    order,
+  };
+}
+
+function baseFacts(language: "hi" | "hinglish", purpose: ReplyPurpose, lines: ReplyLine[], totalPaise: number): ReplyFacts {
+  return { language, purpose, lines, totalPaise };
+}
+
+function replyLine(line: DraftLine): ReplyLine {
+  return {
+    rawPhrase: line.rawPhrase,
+    sku: line.sku,
+    name: line.productName,
+    qty: line.qty,
+    fulfilledQty: line.fulfilledQty,
+    pricePaise: line.pricePaise,
+    lineTotalPaise: line.lineTotalPaise,
+    decision: line.decision,
+  };
+}
+
+function totalsOf(lines: DraftLine[]): { subtotal: number; total: number } {
+  const subtotal = lines.reduce((sum, line) => sum + (line.lineTotalPaise ?? 0), 0);
+  return { subtotal, total: subtotal };
+}
+
+function emptyDraft(phrase: string, decision: Decision, reason: string, qty: number): DraftLine {
+  return {
+    rawPhrase: phrase,
+    qty,
+    fulfilledQty: 0,
+    pricePaise: null,
+    lineTotalPaise: null,
+    matchConfidence: null,
+    matchReason: reason,
+    decision,
+    productId: null,
+    sku: null,
+    productName: null,
+    candidates: [],
+  };
+}
+
+function candidatesOf(candidates: MatchCandidate[]): Candidate[] {
+  return candidates.map((candidate) => ({
+    productId: candidate.product.id,
+    sku: candidate.product.sku,
+    name: candidate.product.name,
+    aliases: candidate.product.aliases,
+    score: candidate.score,
+  }));
+}
+
+function orderDtoFrom(
+  id: string,
+  status: OrderStatus,
+  payMethod: string | null,
+  language: string | null,
+  rawText: string,
+  uploadPath: string | null,
+  totals: { subtotal: number; total: number },
+  lines: DraftLine[],
+): OrderDto {
+  return {
+    id,
+    status,
+    pay_method: payMethod,
+    language,
+    raw_text: rawText,
+    upload_path: uploadPath,
+    subtotal_paise: totals.subtotal,
+    subtotal_display: formatPaise(totals.subtotal),
+    total_paise: totals.total,
+    total_display: formatPaise(totals.total),
+    upi_link: null,
+    lines: lines.map(lineJson),
+  };
+}
+
+async function orderDtoIn(client: Querier, orderId: string): Promise<OrderDto | null> {
+  const rows = await rowsOf(
+    client,
+    `SELECT id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link FROM orders WHERE id = $1`,
+    [orderId],
+  );
+  if (rows.length === 0) return null;
+  const lineRows = await rowsOf(
+    client,
+    `SELECT l.id, l.product_id, l.raw_phrase, l.qty, l.fulfilled_qty, l.price_paise, l.line_total_paise,
+            l.match_confidence, l.match_reason, l.decision, p.sku, p.name
+     FROM order_lines l LEFT JOIN products p ON p.id = l.product_id WHERE l.order_id = $1`,
+    [orderId],
+  );
+  return dtoFromRow(rows[0], lineRows.map(draftFromRow));
+}
+
+function dtoFromRow(row: Row, lines: DraftLine[]): OrderDto {
+  const subtotal = Math.round(Number(row.subtotal_paise ?? 0));
+  const total = Math.round(Number(row.total_paise ?? 0));
+  return {
+    id: String(row.id),
+    status: String(row.status) as OrderStatus,
+    pay_method: row.pay_method ? String(row.pay_method) : null,
+    language: row.language ? String(row.language) : null,
+    raw_text: String(row.raw_text ?? ""),
+    upload_path: row.upload_path ? String(row.upload_path) : null,
+    subtotal_paise: subtotal,
+    subtotal_display: formatPaise(subtotal),
+    total_paise: total,
+    total_display: formatPaise(total),
+    upi_link: row.upi_link ? String(row.upi_link) : null,
+    lines: lines.map(lineJson),
+  };
+}
+
+function lineJson(line: DraftLine): Record<string, unknown> {
+  return {
+    raw_phrase: line.rawPhrase,
+    sku: line.sku,
+    qty: line.qty,
+    fulfilled_qty: line.fulfilledQty,
+    price_paise: line.pricePaise,
+    price_display: line.pricePaise == null ? null : formatPaise(line.pricePaise),
+    line_total_paise: line.lineTotalPaise,
+    line_total_display: line.lineTotalPaise == null ? null : formatPaise(line.lineTotalPaise),
+    match_confidence: line.matchConfidence,
+    match_reason: line.matchReason,
+    decision: line.decision,
+  };
+}
+
+function reorderDto(row: Row): Record<string, unknown> {
+  const suggested = Number(row.suggested_qty ?? 0);
+  const price = Math.round(Number(row.price_paise ?? 0));
+  const lineCost = Math.round(suggested * price);
+  return {
+    id: String(row.id),
+    shop_id: String(row.shop_id),
+    product_id: String(row.product_id),
+    supplier_id: String(row.supplier_id),
+    sku: String(row.sku),
+    name: String(row.name),
+    suggested_qty: suggested,
+    confidence: Number(row.confidence ?? 0),
+    explanation: String(row.explanation ?? ""),
+    status: String(row.status),
+    line_cost_paise: lineCost,
+    line_cost_display: formatPaise(lineCost),
+    created_at: iso(row.created_at),
+    resolved_at: row.resolved_at ? iso(row.resolved_at) : null,
+  };
+}
+
+function languageOf(order: Row): "hi" | "hinglish" {
+  return order.language === "hi" ? "hi" : "hinglish";
+}
+
+function assertUuid(value: string, label: string): void {
+  if (!UUID_RE.test(value)) throw new HttpError(400, `${label} must be a uuid`);
+}
+
+function textArray(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map(String);
+  return [];
+}
+
+function bool(value: unknown): boolean {
+  return value === true || value === "t" || value === "true" || value === 1;
+}
+
+function iso(value: unknown): string {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string") {
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) return date.toISOString();
+  }
+  return new Date(0).toISOString();
+}
+
+function norm(value: string): string {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim();
+}

@@ -1,0 +1,230 @@
+import { models } from "../config/models";
+import { thresholds } from "../config/thresholds";
+import { encode, score } from "../sie";
+
+export type CatalogProduct = {
+  id: string;
+  sku: string;
+  name: string;
+  aliases: string[];
+  unit: string;
+  pricePaise: number;
+  onHand: number;
+  supplierId: string;
+};
+
+export type MatchCandidate = {
+  product: CatalogProduct;
+  score: number;
+};
+
+export type PhraseMatch = {
+  kind: "matched" | "ask" | "no_match";
+  product: CatalogProduct | null;
+  confidence: number | null;
+  reason: string;
+  candidates: MatchCandidate[];
+};
+
+type QueryRows = (sql: string, params?: unknown[]) => Promise<Array<Record<string, unknown>>>;
+
+export class CatalogueError extends Error {
+  status = 503;
+  constructor(message: string) {
+    super(message);
+    this.name = "CatalogueError";
+  }
+}
+
+/**
+ * Embed the phrase, take the top 8 by pgvector cosine distance, rerank those 8.
+ * The chat model is not asked to pick a SKU.
+ */
+export async function matchPhrase(shopId: string, phrase: string, query: QueryRows): Promise<PhraseMatch> {
+  const counts = await query(
+    `SELECT count(*)::int AS products, count(embedding)::int AS embedded
+     FROM products WHERE shop_id = $1 AND active = true`,
+    [shopId],
+  );
+  const products = Number(counts[0]?.products ?? 0);
+  const embedded = Number(counts[0]?.embedded ?? 0);
+  if (products === 0) {
+    throw new CatalogueError("The catalogue is empty. Run the seed script.");
+  }
+  if (embedded === 0) {
+    throw new CatalogueError("Product embeddings are missing. Run the seed encode script.");
+  }
+
+  let vector: number[];
+  try {
+    const encoded = await encode(models.embed, [phrase]);
+    vector = encoded[0] ?? [];
+  } catch (err) {
+    throw err;
+  }
+  if (vector.length === 0) {
+    throw new CatalogueError("The embedding model returned an empty vector.");
+  }
+  const literal = `[${vector.map((value) => {
+    if (!Number.isFinite(value)) throw new CatalogueError("The embedding model returned a non-finite value.");
+    return value.toString();
+  }).join(",")}]`;
+
+  let rows: Array<Record<string, unknown>>;
+  try {
+    rows = await query(
+      `SELECT id, sku, name, aliases, unit, price_paise, on_hand, supplier_id
+       FROM products
+       WHERE shop_id = $1 AND active = true AND embedding IS NOT NULL
+       ORDER BY embedding <=> $2::vector
+       LIMIT 8`,
+      [shopId, literal],
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "";
+    if (/dimension|vector/i.test(message)) {
+      throw new CatalogueError(
+        "Embedding width does not match products.embedding. Seed with the same model and do not guess a second width.",
+      );
+    }
+    throw err;
+  }
+  const shortlist = rows.map(readProduct);
+  if (shortlist.length === 0) {
+    return {
+      kind: "no_match",
+      product: null,
+      confidence: null,
+      reason: `no match for "${phrase}"`,
+      candidates: [],
+    };
+  }
+
+  const scored = await score(
+    models.rerank,
+    phrase,
+    shortlist.map((product) => ({
+      id: product.id,
+      text: `${product.name}. Aliases: ${product.aliases.join(", ")}. Unit ${product.unit}. SKU ${product.sku}.`,
+    })),
+  );
+  const byId = new Map(shortlist.map((product) => [product.id, product]));
+  const candidates = scored
+    .map((row) => {
+      const product = row.itemId ? byId.get(row.itemId) : undefined;
+      if (!product || !Number.isFinite(row.score)) return null;
+      return { product, score: row.score };
+    })
+    .filter((row): row is MatchCandidate => row !== null);
+  if (candidates.length === 0) {
+    return {
+      kind: "no_match",
+      product: null,
+      confidence: null,
+      reason: `no match for "${phrase}"`,
+      candidates: [],
+    };
+  }
+  const normalized = normalizeScores(candidates);
+  return classifyScores(phrase, normalized);
+}
+
+export function classifyScores(phrase: string, candidates: MatchCandidate[]): PhraseMatch {
+  const ranked = [...candidates].sort((a, b) => b.score - a.score);
+  const top = ranked[0];
+  const second = ranked[1];
+  if (!top) {
+    return { kind: "no_match", product: null, confidence: null, reason: `no match for "${phrase}"`, candidates: [] };
+  }
+  const gap = second ? top.score - second.score : Number.POSITIVE_INFINITY;
+  const close = second ? gap + 1e-9 < thresholds.acceptGap : false;
+  if (top.score + 1e-9 < thresholds.askScore) {
+    return {
+      kind: "no_match",
+      product: null,
+      confidence: top.score,
+      reason: `no match for "${phrase}"`,
+      candidates: ranked,
+    };
+  }
+  if (top.score + 1e-9 >= thresholds.acceptScore && !close) {
+    return {
+      kind: "matched",
+      product: top.product,
+      confidence: top.score,
+      reason: matchReason(phrase, top.product),
+      candidates: ranked,
+    };
+  }
+  const options = second && second.score + 1e-9 >= thresholds.askScore ? [top, second] : [top];
+  const names = options.map((row) => row.product.name).join(" and ");
+  return {
+    kind: "ask",
+    product: null,
+    confidence: top.score,
+    reason: `close: ${names}`,
+    candidates: ranked,
+  };
+}
+
+function normalizeScores(candidates: MatchCandidate[]): MatchCandidate[] {
+  const outside = candidates.some((row) => row.score < 0 || row.score > 1);
+  if (!outside) return candidates;
+  return candidates.map((row) => ({ ...row, score: 1 / (1 + Math.exp(-row.score)) }));
+}
+
+export function matchReason(phrase: string, product: CatalogProduct): string {
+  const alias = bestAlias(phrase, product);
+  if (alias) return `alias ${alias}`;
+  return `name ${product.name}`;
+}
+
+function bestAlias(phrase: string, product: CatalogProduct): string | null {
+  const phraseNorm = norm(phrase);
+  let best: { alias: string; score: number } | null = null;
+  for (const alias of product.aliases) {
+    const aliasNorm = norm(alias);
+    if (!aliasNorm) continue;
+    let score = 0;
+    if (phraseNorm === aliasNorm) score = 1000 + aliasNorm.length;
+    else if (phraseNorm.includes(aliasNorm) || aliasNorm.includes(phraseNorm)) score = Math.min(phraseNorm.length, aliasNorm.length);
+    else score = sharedTokens(phraseNorm, aliasNorm);
+    if (!best || score > best.score) best = { alias, score };
+  }
+  if (!best || best.score <= 0) return product.aliases[0] ?? null;
+  return best.alias;
+}
+
+function sharedTokens(a: string, b: string): number {
+  const left = new Set(a.split(" ").filter(Boolean));
+  let n = 0;
+  for (const token of b.split(" ")) if (left.has(token)) n += 1;
+  return n;
+}
+
+function norm(value: string): string {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim();
+}
+
+function readProduct(row: Record<string, unknown>): CatalogProduct {
+  return {
+    id: String(row.id),
+    sku: String(row.sku),
+    name: String(row.name),
+    aliases: textArray(row.aliases),
+    unit: String(row.unit ?? ""),
+    pricePaise: Math.round(Number(row.price_paise ?? 0)),
+    onHand: Number(row.on_hand ?? 0),
+    supplierId: String(row.supplier_id),
+  };
+}
+
+function textArray(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map(String);
+  if (typeof value === "string" && value.startsWith("{") && value.endsWith("}")) {
+    const body = value.slice(1, -1).trim();
+    if (!body) return [];
+    return body.split(",").map((part) => part.trim().replace(/^"|"$/g, "")).filter(Boolean);
+  }
+  return [];
+}
