@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeExtraction } from "../lib/agent/extract";
+import { mergeFollowUp, sanitizeExtraction, spokenName } from "../lib/agent/extract";
+import { proseAgrees } from "../lib/agent/reply";
 
 const list = "chotu mere liye 2 parle biscute 5 rupay ke aur 3 brush aur ek packet oil";
 
 const lines = [
-  { phrase: "2 parle biscute 5 rupay ke", gloss: "parle biscute", qty: 2, unit: "pcs" },
-  { phrase: "3 brush", gloss: "brush", qty: 3, unit: "pcs" },
-  { phrase: "ek packet oil", gloss: "packet oil", qty: 1, unit: "packet" },
+  { phrase: "2 parle biscute 5 rupay ke", gloss: "parle biscute", qty: 2, unit: "pcs", qtyUnclear: false },
+  { phrase: "3 brush", gloss: "brush", qty: 3, unit: "pcs", qtyUnclear: false },
+  { phrase: "ek packet oil", gloss: "packet oil", qty: 1, unit: "packet", qtyUnclear: false },
 ];
 
 describe("spoken customer name", () => {
@@ -39,5 +40,36 @@ describe("spoken customer name", () => {
       false,
     );
     expect(product.customer_name).toBeNull();
+  });
+
+  it("reads the name back from the original list", () => {
+    expect(spokenName(list, lines)).toBe("chotu");
+  });
+
+  it("keeps the biscuit and brush when the follow-up names sunflower oil", () => {
+    const merged = mergeFollowUp(
+      lines,
+      [
+        {
+          phrase: "Oil Sunflower Wala Dal Na",
+          gloss: "Oil Sunflower Wala Dal Na",
+          qty: 1,
+          unit: null,
+          qtyUnclear: false,
+        },
+      ],
+      "Haa Aur Oil Sunflower Wala Dal Na",
+    );
+    expect(merged.map((line) => [line.phrase, line.gloss, line.qty])).toEqual([
+      ["2 parle biscute 5 rupay ke", "parle biscute", 2],
+      ["3 brush", "brush", 3],
+      ["ek packet oil", "sunflower oil", 1],
+    ]);
+  });
+
+  it("rejects a name question that does not ask for a name", () => {
+    const facts = { language: "hinglish" as const, purpose: "needs_name" as const, lines: [], totalPaise: 0 };
+    expect(proseAgrees("Koi bhi product chunna hai?", facts).ok).toBe(false);
+    expect(proseAgrees("Aapka naam kya hai? Naam ke bina order nahi banega.", facts).ok).toBe(true);
   });
 });

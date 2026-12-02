@@ -3,7 +3,7 @@ import * as dbModule from "./db";
 import * as autonomyRules from "./rules/autonomy";
 import * as reorderRules from "./rules/reorder";
 import * as stockRules from "./rules/stock";
-import { extractOrder, fromDevanagariDigits, type ExtractedLine, type Extraction } from "./agent/extract";
+import { extractOrder, fromDevanagariDigits, mergeFollowUp, spokenName, type ExtractedLine, type Extraction } from "./agent/extract";
 import { isLanguageId, type LanguageId } from "./languages";
 import { CatalogueError, matchPhrase, type MatchCandidate, type PhraseMatch } from "./agent/match";
 import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
@@ -290,7 +290,11 @@ async function continueName(shop: ShopRow, order: Row, text: string): Promise<Re
     if (isSieOutage(err)) return saveUnreadable(shop, "text", null, text, String(order.id));
     throw err;
   }
-  if (!extraction.customer_name) {
+  const stored = await storedExtraction(String(order.id));
+  const storedLines = stored?.lines ?? [];
+  const customerName =
+    extraction.customer_name ?? spokenName(String(order.raw_text ?? ""), storedLines) ?? spokenName(text, extraction.lines);
+  if (!customerName) {
     const facts = baseFacts(languageOf(order), "needs_name", [], 0);
     const reply = await composeReply(facts);
     await withTransaction(async (client) => {
@@ -304,14 +308,13 @@ async function continueName(shop: ShopRow, order: Row, text: string): Promise<Re
     const dto = await getOrder(String(order.id));
     return inboundBody(dto, reply);
   }
-  const stored = await storedExtraction(String(order.id));
-  const lines = extraction.lines.length > 0 ? extraction.lines : stored?.lines ?? [];
+  const lines = mergeFollowUp(storedLines, extraction.lines, text);
   const language = languageOf(order);
   if (lines.length === 0) {
     const facts = baseFacts(language, "ask_list", [], 0);
     const reply = await composeReply(facts);
     await withTransaction(async (client) => {
-      const customerId = await customerIdFor(client, shop.id, extraction.customer_name as string, language);
+      const customerId = await customerIdFor(client, shop.id, customerName, language);
       await rowsOf(client, `UPDATE orders SET customer_id = $2, status = 'needs_clarification', language = $3 WHERE id = $1`, [
         order.id,
         customerId,
@@ -328,8 +331,8 @@ async function continueName(shop: ShopRow, order: Row, text: string): Promise<Re
     text,
     uploadPath: null,
     language,
-    customerName: extraction.customer_name,
-    extraction,
+    customerName,
+    extraction: { ...extraction, customer_name: customerName },
     drafts,
     keepRaw: true,
   });

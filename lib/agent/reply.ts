@@ -87,6 +87,9 @@ export function languageMatches(text: string, expected: LanguageId): boolean {
 
 export function proseAgrees(body: string, facts: ReplyFacts): { ok: boolean; reason: string } {
   const text = fromDevanagariDigits(toAsciiDigits(body));
+  if (facts.purpose === "needs_name" && !/(naam|name|नाम)/i.test(text)) {
+    return { ok: false, reason: "The name question does not ask for a name." };
+  }
   if (facts.purpose === "owner_reorder" && facts.owner) {
     return ownerAgrees(text, facts.owner);
   }
