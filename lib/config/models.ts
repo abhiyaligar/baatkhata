@@ -1,12 +1,25 @@
-/** SIE Serverless model ids. Change a weak Hindi result here, not at the call site. */
+/**
+ * SIE model ids. A weak Hindi result is a one-line change here.
+ * Swap embed to "Qwen/Qwen3-Embedding-4B" if Hindi ranks poorly.
+ * Swap rerank to "Qwen/Qwen3-Reranker-4B" if the 0.6B reranker is unavailable.
+ * Photo fallback to the chat model is applied in lib/agent/read.ts when OCR is empty.
+ */
+export const whisper = "openai/whisper-large-v3-turbo";
+export const ocr = "zai-org/GLM-OCR";
+export const chat = "Qwen/Qwen3.5-4B";
+export const embed = "BAAI/bge-m3";
+export const rerank = "Qwen/Qwen3-Reranker-0.6B";
+export const translate = "google/madlad400-3b-mt";
+export const guard = "Qwen/Qwen3Guard-Gen-4B";
+
 export const models = {
-  whisper: "openai/whisper-large-v3-turbo",
-  ocr: "zai-org/GLM-OCR",
-  chat: "Qwen/Qwen3.5-4B",
-  embed: "BAAI/bge-m3",
-  rerank: "Qwen/Qwen3-Reranker-0.6B",
-  translate: "google/madlad400-3b-mt",
-  guard: "Qwen/Qwen3Guard-Gen-4B",
+  whisper,
+  ocr,
+  chat,
+  embed,
+  rerank,
+  translate,
+  guard,
 } as const;
 
 export type SieModelRole = keyof typeof models;
