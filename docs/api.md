@@ -171,13 +171,13 @@ Latest `action_log` rows.
   "channel": "none",
   "telegram_chat_id": null,
   "owner_phone": "919800000000",
-  "whatsapp": { "configured": false },
-  "telegram": { "configured": false },
+  "whatsapp": { "configured": false, "token_set": false, "phone_number_id_set": false, "verify_token_set": false },
+  "telegram": { "configured": false, "webhook_secret_set": false },
   "gap": null
 }
 ```
 
-`configured` is true only when the server has the matching environment variable. The response never includes the token.
+`configured` is true only when the server has the matching environment variable. `verify_token_set` / `webhook_secret_set` reflect webhook handshake secrets. The response never includes the token.
 
 ## PUT /api/channels
 
@@ -194,6 +194,30 @@ Body `{ "shop_id": "uuid" }`. Checks `getMe` or the WhatsApp phone-number endpoi
 ## POST /api/channels/notify
 
 Body `{ "shop_id": "uuid" }`. Sends the latest unblocked owner note on the selected channel.
+
+## Bot webhooks (live inbound)
+
+Customer shopping lists can arrive from Telegram or WhatsApp Cloud API. Both routes map into the same order agent as `POST /api/inbound` (text, voice, or photo). The seeded shop is used (`NEXT_PUBLIC_SHOP_ID` when set). Replies are sent back on the same chat. Follow-ups (name, clarification, counter vs UPI) stay tied to that chat.
+
+Bot tokens are environment variables only. They are never stored in Postgres or returned by the API. A missing token is a **503** whose `error` names the variable.
+
+### GET/POST /api/webhooks/whatsapp
+
+**Verify (Meta):** `GET` with `hub.mode=subscribe`, `hub.verify_token`, and `hub.challenge`. The server compares `hub.verify_token` to `WHATSAPP_VERIFY_TOKEN` and returns the challenge as plain text.
+
+**Receive:** `POST` JSON from the WhatsApp Cloud API. Supported message types: `text`, `audio` / `voice`, `image`. Other callbacks are acknowledged with `{ "ok": true, "ignored": true }`.
+
+Required env: `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` (for the GET handshake).
+
+Configure the Meta app webhook callback URL to `https://<host>/api/webhooks/whatsapp` and subscribe to `messages`.
+
+### POST /api/webhooks/telegram
+
+Telegram does not use a GET challenge. Set the bot webhook to `https://<host>/api/webhooks/telegram` (for example `setWebhook`). Supported updates: text, voice/audio, and photo.
+
+Optional: set `TELEGRAM_WEBHOOK_SECRET` and pass the same value as `secret_token` to `setWebhook`. The route then requires header `X-Telegram-Bot-Api-Secret-Token`.
+
+Required env: `TELEGRAM_BOT_TOKEN`.
 
 ## Health
 

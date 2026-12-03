@@ -1,0 +1,159 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { paymentMethodFromText } from "../lib/bot-inbound";
+import { channelEnv, missingBotEnv, requireEnv } from "../lib/channels";
+import { describeTelegramUpdate, telegramSecretOk } from "../lib/webhooks/telegram";
+import { describeWhatsAppPayload, verifyWhatsAppChallenge } from "../lib/webhooks/whatsapp";
+
+const ENV_KEYS = [
+  "TELEGRAM_BOT_TOKEN",
+  "TELEGRAM_WEBHOOK_SECRET",
+  "WHATSAPP_TOKEN",
+  "WHATSAPP_PHONE_NUMBER_ID",
+  "WHATSAPP_VERIFY_TOKEN",
+] as const;
+
+const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
+
+function stashEnv() {
+  for (const key of ENV_KEYS) saved[key] = process.env[key];
+}
+
+function restoreEnv() {
+  for (const key of ENV_KEYS) {
+    const value = saved[key];
+    if (value == null) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
+afterEach(() => {
+  restoreEnv();
+});
+
+describe("bot webhook parsing", () => {
+  it("reads telegram text updates", () => {
+    const parsed = describeTelegramUpdate({
+      message: { chat: { id: 42 }, text: "  Maggi 2  " },
+    });
+    expect(parsed).toMatchObject({ remoteId: "42", text: "Maggi 2", voiceFileId: null, photoFileId: null });
+  });
+
+  it("prefers telegram photo over caption text", () => {
+    const parsed = describeTelegramUpdate({
+      message: {
+        chat: { id: -100 },
+        caption: "list",
+        photo: [
+          { file_id: "small", file_size: 10 },
+          { file_id: "large", file_size: 99 },
+        ],
+      },
+    });
+    expect(parsed).toMatchObject({ remoteId: "-100", text: null, photoFileId: "large" });
+  });
+
+  it("reads whatsapp text and voice payloads", () => {
+    expect(
+      describeWhatsAppPayload({
+        object: "whatsapp_business_account",
+        entry: [
+          {
+            changes: [
+              {
+                field: "messages",
+                value: { messages: [{ from: "919800000001", type: "text", text: { body: "atta 5kg" } }] },
+              },
+            ],
+          },
+        ],
+      }),
+    ).toMatchObject({ remoteId: "919800000001", text: "atta 5kg", mediaId: null });
+
+    expect(
+      describeWhatsAppPayload({
+        entry: [
+          {
+            changes: [
+              {
+                value: {
+                  messages: [{ from: "9198", type: "voice", voice: { id: "media-1", mime_type: "audio/ogg" } }],
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    ).toMatchObject({ remoteId: "9198", mediaId: "media-1", mediaKind: "audio" });
+  });
+
+  it("ignores delivery receipts", () => {
+    expect(
+      describeWhatsAppPayload({
+        entry: [{ changes: [{ field: "messages", value: { statuses: [{ id: "wamid" }] } }] }],
+      }),
+    ).toBeNull();
+    expect(describeTelegramUpdate({ update_id: 1 })).toBeNull();
+  });
+});
+
+describe("webhook secrets and missing env", () => {
+  it("names the missing telegram token", () => {
+    stashEnv();
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    expect(missingBotEnv("telegram")).toMatch(/TELEGRAM_BOT_TOKEN/);
+    expect(() => requireEnv("TELEGRAM_BOT_TOKEN")).toThrow(/TELEGRAM_BOT_TOKEN/);
+  });
+
+  it("names missing whatsapp secrets in order", () => {
+    stashEnv();
+    delete process.env.WHATSAPP_TOKEN;
+    delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+    expect(missingBotEnv("whatsapp")).toMatch(/WHATSAPP_TOKEN/);
+    process.env.WHATSAPP_TOKEN = "tok";
+    expect(missingBotEnv("whatsapp")).toMatch(/WHATSAPP_PHONE_NUMBER_ID/);
+  });
+
+  it("verifies the whatsapp challenge against WHATSAPP_VERIFY_TOKEN", () => {
+    stashEnv();
+    delete process.env.WHATSAPP_VERIFY_TOKEN;
+    expect(verifyWhatsAppChallenge(new URLSearchParams("hub.mode=subscribe&hub.challenge=abc&hub.verify_token=x")).ok).toBe(
+      false,
+    );
+    process.env.WHATSAPP_VERIFY_TOKEN = "secret";
+    const ok = verifyWhatsAppChallenge(
+      new URLSearchParams("hub.mode=subscribe&hub.challenge=12345&hub.verify_token=secret"),
+    );
+    expect(ok).toEqual({ ok: true, challenge: "12345" });
+    expect(
+      verifyWhatsAppChallenge(new URLSearchParams("hub.mode=subscribe&hub.challenge=12345&hub.verify_token=wrong")).ok,
+    ).toBe(false);
+  });
+
+  it("checks the telegram webhook secret only when configured", () => {
+    stashEnv();
+    delete process.env.TELEGRAM_WEBHOOK_SECRET;
+    expect(telegramSecretOk(null)).toBe(true);
+    process.env.TELEGRAM_WEBHOOK_SECRET = "hook-secret";
+    expect(telegramSecretOk("hook-secret")).toBe(true);
+    expect(telegramSecretOk("nope")).toBe(false);
+  });
+
+  it("exposes verify flags without returning secrets", () => {
+    stashEnv();
+    process.env.WHATSAPP_VERIFY_TOKEN = "v";
+    process.env.TELEGRAM_WEBHOOK_SECRET = "s";
+    const env = channelEnv();
+    expect(env.whatsappVerify).toBe(true);
+    expect(env.telegramWebhookSecret).toBe(true);
+    expect(JSON.stringify(env)).not.toMatch(/hook-secret|\"v\"/);
+  });
+});
+
+describe("paymentMethodFromText", () => {
+  it("maps counter and upi answers", () => {
+    expect(paymentMethodFromText("counter")).toBe("counter");
+    expect(paymentMethodFromText("UPI")).toBe("upi");
+    expect(paymentMethodFromText("gpay please")).toBe("upi");
+    expect(paymentMethodFromText("Maggi 2")).toBeNull();
+  });
+});

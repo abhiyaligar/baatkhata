@@ -1,0 +1,148 @@
+import type { MediaFile } from "../agent/read";
+import { missingBotEnv, requireEnv } from "../channels";
+
+export type TelegramInbound = {
+  remoteId: string;
+  text: string | null;
+  audio: MediaFile | null;
+  image: MediaFile | null;
+};
+
+type TelegramFile = { file_id: string; mime_type?: string; file_name?: string; file_size?: number };
+type TelegramPhoto = { file_id: string; file_size?: number; width?: number; height?: number };
+type TelegramMessage = {
+  chat?: { id?: number | string };
+  text?: string;
+  caption?: string;
+  voice?: TelegramFile;
+  audio?: TelegramFile;
+  photo?: TelegramPhoto[];
+  document?: TelegramFile;
+};
+
+type TelegramUpdate = {
+  message?: TelegramMessage;
+  edited_message?: TelegramMessage;
+};
+
+/** When TELEGRAM_WEBHOOK_SECRET is set, require the matching Telegram header. */
+export function telegramSecretOk(headerValue: string | null): boolean {
+  const expected = process.env.TELEGRAM_WEBHOOK_SECRET?.trim() ?? "";
+  if (!expected) return true;
+  return Boolean(headerValue && headerValue === expected);
+}
+
+export function describeTelegramUpdate(body: unknown): {
+  remoteId: string;
+  text: string | null;
+  voiceFileId: string | null;
+  voiceMime: string | null;
+  photoFileId: string | null;
+} | null {
+  if (!body || typeof body !== "object") return null;
+  const update = body as TelegramUpdate;
+  const message = update.message ?? update.edited_message;
+  const chatId = message?.chat?.id;
+  if (chatId == null || !message) return null;
+
+  const voice = message.voice ?? message.audio ?? audioDocument(message.document);
+  const photo = largestPhoto(message.photo);
+  const text = trimOrNull(message.text);
+  const caption = trimOrNull(message.caption);
+
+  if (photo) {
+    return {
+      remoteId: String(chatId),
+      text: null,
+      voiceFileId: null,
+      voiceMime: null,
+      photoFileId: photo.file_id,
+    };
+  }
+  if (voice) {
+    return {
+      remoteId: String(chatId),
+      text: null,
+      voiceFileId: voice.file_id,
+      voiceMime: voice.mime_type || "audio/ogg",
+      photoFileId: null,
+    };
+  }
+  if (!text && !caption) return null;
+  return {
+    remoteId: String(chatId),
+    text: text ?? caption,
+    voiceFileId: null,
+    voiceMime: null,
+    photoFileId: null,
+  };
+}
+
+export async function loadTelegramInbound(body: unknown): Promise<TelegramInbound | null> {
+  const described = describeTelegramUpdate(body);
+  if (!described) return null;
+  if (described.text) {
+    return { remoteId: described.remoteId, text: described.text, audio: null, image: null };
+  }
+  if (described.voiceFileId) {
+    const audio = await downloadTelegramFile(
+      described.voiceFileId,
+      described.voiceMime || "audio/ogg",
+      "voice.ogg",
+    );
+    return { remoteId: described.remoteId, text: null, audio, image: null };
+  }
+  if (described.photoFileId) {
+    const image = await downloadTelegramFile(described.photoFileId, "image/jpeg", "photo.jpg");
+    return { remoteId: described.remoteId, text: null, audio: null, image };
+  }
+  return null;
+}
+
+export async function downloadTelegramFile(fileId: string, mime: string, filename: string): Promise<MediaFile> {
+  const gap = missingBotEnv("telegram");
+  if (gap) throw new Error(gap);
+  const token = requireEnv("TELEGRAM_BOT_TOKEN");
+  const metaRes = await fetch(`https://api.telegram.org/bot${token}/getFile`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ file_id: fileId }),
+  });
+  const meta = (await metaRes.json().catch(() => null)) as { ok?: boolean; result?: { file_path?: string } } | null;
+  if (!metaRes.ok || !meta?.ok || !meta.result?.file_path) {
+    throw new Error("Telegram did not return a downloadable file.");
+  }
+  const fileRes = await fetch(`https://api.telegram.org/file/bot${token}/${meta.result.file_path}`);
+  if (!fileRes.ok) throw new Error("Telegram file download failed.");
+  const bytes = Buffer.from(await fileRes.arrayBuffer());
+  return { bytes, filename, mime };
+}
+
+export async function sendTelegramText(chatId: string, text: string): Promise<void> {
+  const gap = missingBotEnv("telegram");
+  if (gap) throw new Error(gap);
+  const token = requireEnv("TELEGRAM_BOT_TOKEN");
+  const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4000) }),
+  });
+  if (!response.ok) throw new Error("Telegram did not accept the reply.");
+}
+
+function largestPhoto(photos: TelegramPhoto[] | undefined): TelegramPhoto | null {
+  if (!Array.isArray(photos) || photos.length === 0) return null;
+  return photos.reduce((best, item) => ((item.file_size ?? 0) >= (best.file_size ?? 0) ? item : best));
+}
+
+function audioDocument(doc: TelegramFile | undefined): TelegramFile | null {
+  if (!doc?.file_id) return null;
+  const mime = (doc.mime_type || "").toLowerCase();
+  if (mime.startsWith("audio/") || mime.includes("ogg") || mime.includes("mpeg")) return doc;
+  return null;
+}
+
+function trimOrNull(value: string | undefined): string | null {
+  const trimmed = value?.trim() ?? "";
+  return trimmed ? trimmed : null;
+}
