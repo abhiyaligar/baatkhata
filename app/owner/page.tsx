@@ -22,6 +22,7 @@ import {
   type VendorView,
 } from "./panels";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import "../glass-theme.css";
 import "./owner.css";
 
 type Draft = DraftView;
@@ -319,27 +320,33 @@ function Header({
   loggingOut?: boolean;
 }) {
   return (
-    <header className="od-nav">
-      <p className="od-brand">
-        <span className="od-brand-mark" aria-hidden="true" />
-        BaatKhata
-        {shopName ? <span className="muted"> · {shopName}</span> : null}
-      </p>
-      <nav className="od-nav-links" aria-label="Demo">
-        <a href="/">Counter</a>
-        <a href="/owner" aria-current="page">
-          Owner
-        </a>
-        {unlocked && onLogout ? (
-          <button type="button" className="od-nav-btn" onClick={onLogout} disabled={loggingOut}>
-            {loggingOut ? "Signing out…" : "Log out"}
-          </button>
-        ) : null}
-      </nav>
-      <div className="od-nav-tools">
+    <header className="bk-mast">
+      <div className="bk-brand-block">
+        <p className="bk-brand">
+          <span className="bk-brand-mark" aria-hidden="true" />
+          BaatKhata
+          {shopName ? <span className="muted"> · {shopName}</span> : null}
+        </p>
+        <div className="bk-meta" aria-label="Sections">
+          <a href="/">Counter</a>
+          <span aria-hidden="true">·</span>
+          <a href="/owner" aria-current="page">
+            Owner
+          </a>
+          {unlocked && onLogout ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <button type="button" className="linkish" onClick={onLogout} disabled={loggingOut}>
+                {loggingOut ? "Signing out…" : "Log out"}
+              </button>
+            </>
+          ) : null}
+        </div>
+      </div>
+      <div className="bk-tools">
         <button
           type="button"
-          className="od-icon-btn"
+          className="bk-icon-btn"
           aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
           onClick={onToggleDark}
         >
@@ -347,18 +354,15 @@ function Header({
         </button>
         <button
           type="button"
-          className="od-icon-btn"
+          className="bk-icon-btn"
           aria-label={`${alertCount} stock alerts`}
           title="Stock alerts"
           onClick={onAlerts}
           disabled={!onAlerts}
         >
           🔔
-          {alertCount > 0 ? <span className="od-dot" /> : null}
+          {alertCount > 0 ? <span className="bk-dot" /> : null}
         </button>
-        <span className="od-avatar" aria-hidden="true">
-          {shopName?.slice(0, 1)?.toUpperCase() || "B"}
-        </span>
       </div>
     </header>
   );
@@ -398,7 +402,7 @@ export default function OwnerPage() {
 
   useEffect(() => {
     try {
-      const stored = window.localStorage.getItem("baatkhata-owner-theme");
+      const stored = window.localStorage.getItem("baatkhata-theme") ?? window.localStorage.getItem("baatkhata-owner-theme");
       if (stored === "dark") setDark(true);
     } catch {
       /* ignore */
@@ -409,7 +413,7 @@ export default function OwnerPage() {
     setDark((prev) => {
       const next = !prev;
       try {
-        window.localStorage.setItem("baatkhata-owner-theme", next ? "dark" : "light");
+        window.localStorage.setItem("baatkhata-theme", next ? "dark" : "light");
       } catch {
         /* ignore */
       }
@@ -899,8 +903,8 @@ export default function OwnerPage() {
   };
 
   return (
-    <div className={`owner-desk${dark ? " dark" : ""}`}>
-      <div className="od-shell">
+    <div className={`bk-app owner-desk${dark ? " dark" : ""}`}>
+      <div className="bk-shell od-shell">
         <Header
           shopName={shopName}
           unlocked={unlocked}
@@ -912,17 +916,22 @@ export default function OwnerPage() {
           loggingOut={busy && unlocked}
         />
         <main className="stack">
-          <div className="od-hero">
+          <div className="bk-hero od-hero">
             <div>
               <h1>{unlocked ? tabTitle[tab] ?? "Overview" : "Overview"}</h1>
-              <p>Soft desk for stock, shelf drafts, vendors, and live counter orders — with a dark mode for late nights.</p>
+              <p>Stock, shelf drafts, vendors, and live counter orders — same glass theme, pointed edges, dark mode.</p>
             </div>
             {unlocked ? (
-              <div className="od-hero-actions">
-                <button type="button" className="od-pill" disabled={busy || loading} onClick={() => void load()}>
+              <div className="bk-hero-actions od-hero-actions">
+                <button type="button" className="bk-btn od-pill" disabled={busy || loading} onClick={() => void load()}>
                   Refresh
                 </button>
-                <button type="button" className="od-pill od-pill-primary" disabled={busy || !shopId} onClick={() => void checkShelf()}>
+                <button
+                  type="button"
+                  className="bk-btn bk-btn-primary od-pill od-pill-primary"
+                  disabled={busy || !shopId}
+                  onClick={() => void checkShelf()}
+                >
                   {busy ? "Working…" : "Check shelf"}
                 </button>
               </div>
@@ -939,8 +948,8 @@ export default function OwnerPage() {
             <p className="empty">Set OWNER_PIN on the server, then refresh to unlock this desk.</p>
           ) : null}
           {auth === "locked" ? (
-            <form className="od-card od-lock" onSubmit={(event) => void submitPin(event)}>
-              <h2 style={{ margin: 0, letterSpacing: "-0.03em" }}>Owner PIN</h2>
+            <form className="bk-card bk-auth od-card od-lock" onSubmit={(event) => void submitPin(event)}>
+              <h2>Owner PIN</h2>
               <p className="hint">Unlock the desk. The counter stays on customer login.</p>
               <label>
                 PIN
@@ -955,7 +964,7 @@ export default function OwnerPage() {
                   required
                 />
               </label>
-              <button type="submit" className="od-pill od-pill-primary" disabled={busy || !pin.trim()}>
+              <button type="submit" className="bk-btn bk-btn-primary od-pill od-pill-primary" disabled={busy || !pin.trim()}>
                 {busy ? "Unlocking…" : "Unlock desk"}
               </button>
             </form>

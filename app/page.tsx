@@ -6,6 +6,7 @@ import { OrderCard } from "./components/OrderCard";
 import { PayChoice } from "./components/PayChoice";
 import { Thread, type ThreadMessage } from "./components/Thread";
 import { READING_STATUS, readInboundStream } from "../lib/inbound-stream";
+import "./glass-theme.css";
 
 const FOLLOW_UP = new Set(["needs_name", "needs_clarification", "awaiting_payment_choice"]);
 
@@ -196,40 +197,56 @@ function mapChat(raw: Record<string, unknown>): ChatTab | null {
 }
 
 function Header({
-  current,
   shopName,
   customer,
+  dark,
+  onToggleDark,
   onLogout,
   loggingOut,
 }: {
-  current: "counter" | "owner" | "order";
   shopName: string | null;
   customer: Customer | null;
+  dark: boolean;
+  onToggleDark: () => void;
   onLogout?: () => void;
   loggingOut?: boolean;
 }) {
   return (
-    <header className="topbar">
-      <p className="brand">
-        BaatKhata
-        {shopName ? <span className="muted"> · {shopName}</span> : null}
-      </p>
-      <nav aria-label="Demo">
-        <a href="/" aria-current={current === "counter" ? "page" : undefined}>
-          Counter
-        </a>
-        <a href="/owner" aria-current={current === "owner" ? "page" : undefined}>
-          Owner
-        </a>
-        {customer ? (
-          <>
-            <span className="muted">{customer.email}</span>
-            <button type="button" className="linkish" disabled={loggingOut} onClick={onLogout}>
-              Log out
-            </button>
-          </>
-        ) : null}
-      </nav>
+    <header className="bk-mast">
+      <div className="bk-brand-block">
+        <p className="bk-brand">
+          <span className="bk-brand-mark" aria-hidden="true" />
+          BaatKhata
+          {shopName ? <span className="muted"> · {shopName}</span> : null}
+        </p>
+        <div className="bk-meta" aria-label="Sections">
+          <a href="/" aria-current="page">
+            Counter
+          </a>
+          <span aria-hidden="true">·</span>
+          <a href="/owner">Owner</a>
+          {customer ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{customer.email}</span>
+              <span aria-hidden="true">·</span>
+              <button type="button" className="linkish" disabled={loggingOut} onClick={onLogout}>
+                {loggingOut ? "Signing out…" : "Log out"}
+              </button>
+            </>
+          ) : null}
+        </div>
+      </div>
+      <div className="bk-tools">
+        <button
+          type="button"
+          className="bk-icon-btn"
+          aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+          onClick={onToggleDark}
+        >
+          {dark ? "☀" : "☾"}
+        </button>
+      </div>
     </header>
   );
 }
@@ -257,29 +274,16 @@ function AuthPanel({
   }
 
   return (
-    <form className="owner-lock auth-panel" onSubmit={(event) => void handleSubmit(event)}>
-      <p className="notice">
-        Sign in with email and password to open your private counter chats. Other customers&apos; threads stay hidden.
+    <form className="bk-card bk-auth" onSubmit={(event) => void handleSubmit(event)}>
+      <h2>{mode === "signup" ? "Create account" : "Welcome back"}</h2>
+      <p className="hint">
+        Email and password only. Each customer sees only their own private chat tabs.
       </p>
-      <div className="auth-mode" role="tablist" aria-label="Account">
-        <button
-          type="button"
-          className={mode === "login" ? undefined : "secondary"}
-          role="tab"
-          aria-selected={mode === "login"}
-          disabled={busy}
-          onClick={() => onMode("login")}
-        >
+      <div className="bk-mode" role="tablist" aria-label="Account">
+        <button type="button" role="tab" aria-selected={mode === "login"} disabled={busy} onClick={() => onMode("login")}>
           Log in
         </button>
-        <button
-          type="button"
-          className={mode === "signup" ? undefined : "secondary"}
-          role="tab"
-          aria-selected={mode === "signup"}
-          disabled={busy}
-          onClick={() => onMode("signup")}
-        >
+        <button type="button" role="tab" aria-selected={mode === "signup"} disabled={busy} onClick={() => onMode("signup")}>
           Sign up
         </button>
       </div>
@@ -326,7 +330,7 @@ function AuthPanel({
           {error}
         </p>
       ) : null}
-      <button type="submit" disabled={busy}>
+      <button type="submit" className="bk-btn bk-btn-primary" disabled={busy}>
         {busy ? "Please wait…" : mode === "signup" ? "Create account" : "Log in"}
       </button>
     </form>
@@ -350,7 +354,28 @@ export default function CounterPage() {
   const [creatingChat, setCreatingChat] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [dark, setDark] = useState(false);
   const busy = useRef(false);
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem("baatkhata-theme") === "dark") setDark(true);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  function toggleDark() {
+    setDark((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("baatkhata-theme", next ? "dark" : "light");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
 
   const refreshThread = useCallback(
     async (shop: string, chatId: string, preferredOrderId?: string, signal?: AbortSignal) => {
@@ -618,93 +643,108 @@ export default function CounterPage() {
   const current = orderFields(order);
 
   return (
-    <div className="page">
-      <Header
-        current="counter"
-        shopName={shopName}
-        customer={customer}
-        onLogout={() => void logout()}
-        loggingOut={loggingOut}
-      />
-      <main>
-        <h1>Counter</h1>
-        {error ? (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {loading ? (
-          <p className="empty">Loading…</p>
-        ) : !authConfigured ? (
-          <p className="error" role="alert">
-            Customer sign-in is not configured. Set SESSION_SECRET on the server.
-          </p>
-        ) : !customer ? (
-          <AuthPanel
-            mode={authMode}
-            onMode={setAuthMode}
-            onSubmit={submitAuth}
-            busy={authBusy}
-            error={null}
-          />
-        ) : shopId ? (
-          <div className="stack">
-            <div className="chat-tabs" role="tablist" aria-label="Your chats">
-              {chats.map((chat) => (
-                <button
-                  key={chat.id}
-                  type="button"
-                  role="tab"
-                  className={chat.id === activeChatId ? undefined : "secondary"}
-                  aria-selected={chat.id === activeChatId}
-                  disabled={sending}
-                  onClick={() => setActiveChatId(chat.id)}
-                >
-                  {chat.title}
-                </button>
-              ))}
-              <button type="button" className="secondary" disabled={sending || creatingChat} onClick={() => void createChat()}>
-                {creatingChat ? "Opening…" : "New chat"}
-              </button>
+    <div className={`bk-app${dark ? " dark" : ""}`}>
+      <div className="bk-shell">
+        <Header
+          shopName={shopName}
+          customer={customer}
+          dark={dark}
+          onToggleDark={toggleDark}
+          onLogout={() => void logout()}
+          loggingOut={loggingOut}
+        />
+        <main className="stack">
+          <div className="bk-hero">
+            <div>
+              <h1>{customer ? "Counter" : "Sign in"}</h1>
+              <p>
+                {customer
+                  ? "Private chat tabs for your lists. Pointed glass panels, same theme as the owner desk."
+                  : "Create an account or log in. No OTP — email and password only."}
+              </p>
             </div>
-            {activeChatId ? (
-              <div className="split">
-                <section aria-label="Thread">
-                  <h2>Thread</h2>
-                  <Thread messages={toThread(messages)} />
-                  {progress ? (
-                    <p className="notice" role="status">
-                      {progress}
-                    </p>
-                  ) : null}
-                  <PayChoice
-                    status={current?.status ?? ""}
-                    disabled={sending}
-                    onChoose={(method) => void choosePayment(method)}
-                  />
-                  <Composer disabled={sending || !shopId || !activeChatId} onSend={send} />
-                </section>
-                <aside aria-label="Current order">
-                  {current ? (
-                    <OrderCard
-                      id={current.id}
-                      status={current.status}
-                      payMethod={current.payMethod}
-                      lines={current.lines}
-                      totalPaise={current.totalPaise}
-                      upiLink={current.upiLink}
-                    />
-                  ) : (
-                    <p className="empty">No order yet in this chat.</p>
-                  )}
-                </aside>
+            {customer ? (
+              <div className="bk-hero-actions">
+                <button type="button" className="bk-btn" disabled={sending || creatingChat} onClick={() => void createChat()}>
+                  {creatingChat ? "Opening…" : "New chat"}
+                </button>
               </div>
-            ) : (
-              <p className="empty">Create a chat tab to start ordering.</p>
-            )}
+            ) : null}
           </div>
-        ) : null}
-      </main>
+          {error ? (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          {loading ? (
+            <p className="empty">Loading…</p>
+          ) : !authConfigured ? (
+            <p className="error" role="alert">
+              Customer sign-in is not configured. Set SESSION_SECRET on the server.
+            </p>
+          ) : !customer ? (
+            <AuthPanel mode={authMode} onMode={setAuthMode} onSubmit={submitAuth} busy={authBusy} error={null} />
+          ) : shopId ? (
+            <div className="stack">
+              <div className="bk-tabs" role="tablist" aria-label="Your chats">
+                {chats.map((chat) => (
+                  <button
+                    key={chat.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={chat.id === activeChatId}
+                    disabled={sending}
+                    onClick={() => setActiveChatId(chat.id)}
+                  >
+                    {chat.title}
+                  </button>
+                ))}
+                <button type="button" disabled={sending || creatingChat} onClick={() => void createChat()}>
+                  {creatingChat ? "Opening…" : "+ New"}
+                </button>
+              </div>
+              {activeChatId ? (
+                <div className="bk-split">
+                  <section className="bk-card bk-thread" aria-label="Thread">
+                    <h2 style={{ margin: "0 0 0.75rem", letterSpacing: "-0.03em" }}>Thread</h2>
+                    <Thread messages={toThread(messages)} />
+                    {progress ? (
+                      <p className="notice" role="status">
+                        {progress}
+                      </p>
+                    ) : null}
+                    <PayChoice
+                      status={current?.status ?? ""}
+                      disabled={sending}
+                      onChoose={(method) => void choosePayment(method)}
+                    />
+                    <div style={{ marginTop: "0.85rem" }}>
+                      <Composer disabled={sending || !shopId || !activeChatId} onSend={send} />
+                    </div>
+                  </section>
+                  <aside className="bk-card" aria-label="Current order">
+                    <h2 style={{ margin: "0 0 0.75rem", letterSpacing: "-0.03em" }}>Order</h2>
+                    {current ? (
+                      <OrderCard
+                        id={current.id}
+                        status={current.status}
+                        payMethod={current.payMethod}
+                        lines={current.lines}
+                        totalPaise={current.totalPaise}
+                        upiLink={current.upiLink}
+                      />
+                    ) : (
+                      <p className="empty">No order yet in this chat.</p>
+                    )}
+                  </aside>
+                </div>
+              ) : (
+                <p className="empty">Create a chat tab to start ordering.</p>
+              )}
+            </div>
+          ) : null}
+        </main>
+      </div>
     </div>
   );
 }

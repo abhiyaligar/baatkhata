@@ -21,8 +21,8 @@
   --od-danger: #dc2626;
   --od-shadow: 0 18px 40px rgba(24, 32, 64, 0.08), 0 2px 8px rgba(24, 32, 64, 0.04);
   --od-shadow-sm: 0 8px 20px rgba(24, 32, 64, 0.06);
-  --od-radius: 1.5rem;
-  --od-radius-sm: 999px;
+  --od-radius: 0;
+  --od-radius-sm: 0;
   --od-glass: rgba(255, 255, 255, 0.55);
   --od-nav: rgba(255, 255, 255, 0.72);
   --od-pill: #161822;
@@ -97,7 +97,7 @@
 .owner-desk .od-brand-mark {
   width: 1.7rem;
   height: 1.7rem;
-  border-radius: 0.65rem;
+  border-radius: 0;
   background: linear-gradient(135deg, #3b6eff, #7aa0ff 45%, #ff8a65);
   box-shadow: 0 8px 16px rgba(59, 110, 255, 0.28);
 }
@@ -148,7 +148,7 @@
   position: relative;
   width: 2.4rem;
   height: 2.4rem;
-  border-radius: 999px;
+  border-radius: 0;
   border: 1px solid var(--od-line);
   background: var(--od-surface-solid);
   color: var(--od-ink);
@@ -169,7 +169,7 @@
   right: 0.4rem;
   width: 0.45rem;
   height: 0.45rem;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--od-danger);
   box-shadow: 0 0 0 2px var(--od-surface-solid);
   animation: od-pulse 1.6s ease-in-out infinite;
@@ -178,7 +178,7 @@
 .owner-desk .od-avatar {
   width: 2.4rem;
   height: 2.4rem;
-  border-radius: 999px;
+  border-radius: 0;
   border: 1px solid var(--od-line);
   background: linear-gradient(145deg, #dbe4ff, #fff1e8);
   color: #1e3a8a;
@@ -328,7 +328,7 @@
   gap: 0.25rem;
   margin-left: 0.45rem;
   padding: 0.15rem 0.45rem;
-  border-radius: 999px;
+  border-radius: 0;
   font-size: 0.75rem;
   font-weight: 700;
   vertical-align: middle;
@@ -365,7 +365,7 @@
 
 .owner-desk .od-bar {
   height: 0.85rem;
-  border-radius: 999px;
+  border-radius: 0;
   background: color-mix(in oklab, var(--od-blue) 12%, transparent);
   overflow: hidden;
 }
@@ -402,7 +402,7 @@
   gap: 0.55rem;
   align-items: center;
   padding: 0.7rem 0.85rem;
-  border-radius: 1.1rem;
+  border-radius: 0;
   border: 1px solid var(--od-line);
   background: var(--od-glass);
   backdrop-filter: blur(18px);
@@ -427,7 +427,7 @@
 .owner-desk .od-chip {
   display: inline-flex;
   align-items: center;
-  border-radius: 999px;
+  border-radius: 0;
   padding: 0.15rem 0.5rem;
   background: var(--od-amber-soft);
   color: #b45309;
@@ -459,7 +459,7 @@
 
 .owner-desk .od-progress-track {
   height: 0.55rem;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--od-line);
   overflow: hidden;
 }
@@ -492,7 +492,7 @@
 
 .owner-desk .od-spark span {
   flex: 1;
-  border-radius: 999px 999px 4px 4px;
+  border-radius: 0;
   background: linear-gradient(180deg, #86efac, #16a34a);
   transform-origin: bottom;
   animation: od-grow 0.7s var(--od-ease) both;
@@ -553,7 +553,7 @@
   gap: 0.75rem;
   align-items: center;
   padding: 0.55rem 0.65rem;
-  border-radius: 0.9rem;
+  border-radius: 0;
   background: color-mix(in oklab, var(--od-surface-solid) 70%, transparent);
   border: 1px solid var(--od-line);
 }
@@ -561,7 +561,7 @@
 .owner-desk .od-badge {
   display: inline-flex;
   align-items: center;
-  border-radius: 999px;
+  border-radius: 0;
   padding: 0.2rem 0.55rem;
   font-size: 0.75rem;
   font-weight: 700;
@@ -603,7 +603,7 @@
 .owner-desk select,
 .owner-desk textarea {
   border: 1px solid var(--od-line);
-  border-radius: 0.9rem;
+  border-radius: 0;
   padding: 0.65rem 0.8rem;
   background: var(--od-surface-solid);
   color: var(--od-ink);
@@ -684,7 +684,7 @@
   color: var(--od-danger);
   background: rgba(220, 38, 38, 0.08);
   border: 1px solid rgba(220, 38, 38, 0.18);
-  border-radius: 0.9rem;
+  border-radius: 0;
   padding: 0.65rem 0.85rem;
 }
 
@@ -703,7 +703,7 @@
   color: #1d4ed8;
   background: var(--od-blue-soft);
   border: 1px solid rgba(59, 110, 255, 0.2);
-  border-radius: 0.9rem;
+  border-radius: 0;
   padding: 0.65rem 0.85rem;
 }
 
@@ -749,7 +749,7 @@
 .owner-desk .order-card {
   background: var(--od-surface-solid);
   border: 1px solid var(--od-line);
-  border-radius: 1.15rem;
+  border-radius: 0;
   box-shadow: var(--od-shadow-sm);
 }
 

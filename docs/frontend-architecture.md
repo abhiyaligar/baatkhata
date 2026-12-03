@@ -25,7 +25,7 @@ There are no staff accounts. Customers sign up with email + password (`SESSION_S
 
 ## Owner page `/owner`
 
-Soft glass dashboard (Plus Jakarta Sans) with light/dark mode. Home overview shows funnel KPIs, shelf pulse, system status, and quick jumps. Tabs keep the rest of the desk without leaving the page. The client does not recompute prices, confidence, or stock.
+Shared soft-glass theme (Plus Jakarta Sans, pointed edges, light/dark mode) across Counter login and Owner. No floating rounded navbar — flat masthead with text links. Owner Home overview shows funnel KPIs, shelf pulse, system status, and quick jumps. Tabs keep the rest of the desk without leaving the page. The client does not recompute prices, confidence, or stock.
 
 - **Orders.** Newest customer orders: name, status, line count, total, and the original list. Search and status filters narrow the table; the summary counts follow the filter. Refreshes on its own. Each row opens `/orders/[id]`.
 - **Stock.** A stock-alerts summary (out of stock and low days of cover), then products: name, sku, vendor, on hand, price, safety days. Under that, the latest stock ledger rows (reason `order_hold`, `seed`, or `delivery`).

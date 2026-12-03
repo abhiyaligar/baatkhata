@@ -95,7 +95,7 @@ export function Overview({
                 Live counter pipeline for {shopName ?? "this shop"}.
               </p>
             </div>
-            <button type="button" className="od-pill" onClick={() => onJump("orders")}>
+            <button type="button" className="bk-btn od-pill" onClick={() => onJump("orders")}>
               Open orders
             </button>
           </header>
@@ -147,10 +147,10 @@ export function Overview({
               />
             </div>
             <div style={{ marginTop: "0.9rem", display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
-              <button type="button" className="od-pill od-pill-primary" disabled={busy} onClick={onCheckShelf}>
+              <button type="button" className="bk-btn bk-btn-primary od-pill od-pill-primary" disabled={busy} onClick={onCheckShelf}>
                 {busy ? "Checking…" : "Check shelf"}
               </button>
-              <button type="button" className="od-pill" onClick={() => onJump("shelf")}>
+              <button type="button" className="bk-btn od-pill" onClick={() => onJump("shelf")}>
                 Shelf board
               </button>
             </div>
@@ -175,7 +175,7 @@ export function Overview({
                 Week qty on SKUs that already need reorder attention.
               </p>
             </div>
-            <button type="button" className="od-pill" onClick={() => onJump("analytics")}>
+            <button type="button" className="bk-btn od-pill" onClick={() => onJump("analytics")}>
               Analytics
             </button>
           </header>
@@ -233,16 +233,16 @@ export function Overview({
             </li>
           </ul>
           <div style={{ marginTop: "0.9rem", display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
-            <button type="button" className="od-pill" onClick={() => onJump("channels")}>
+            <button type="button" className="bk-btn od-pill" onClick={() => onJump("channels")}>
               Channels
             </button>
-            <button type="button" className="od-pill" onClick={() => onJump("vendors")}>
+            <button type="button" className="bk-btn od-pill" onClick={() => onJump("vendors")}>
               Vendors
             </button>
-            <button type="button" className="od-pill" onClick={() => onJump("autonomy")}>
+            <button type="button" className="bk-btn od-pill" onClick={() => onJump("autonomy")}>
               Autonomy
             </button>
-            <button type="button" className="od-pill" onClick={() => onJump("activity")}>
+            <button type="button" className="bk-btn od-pill" onClick={() => onJump("activity")}>
               Activity
             </button>
           </div>
