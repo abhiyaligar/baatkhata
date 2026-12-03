@@ -551,8 +551,8 @@ async function continuePaymentChoice(
     throw err;
   }
 
-  const stored = (await storedExtraction(String(order.id)))?.lines ?? draftsAsExtracted(drafts);
-  const baseStored = stored.length > 0 ? stored : draftsAsExtracted(drafts);
+  // Current order_lines are the cart — not the first inbound extraction (that reverts prior edits).
+  const baseStored = drafts.length > 0 ? draftsAsExtracted(drafts) : ((await storedExtraction(String(order.id)))?.lines ?? []);
 
   if (extraction.lines.length === 0 && !structuralEdit) {
     const facts = baseFacts(language, "payment_choice", drafts.map(replyLine), totals.total);
