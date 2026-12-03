@@ -856,8 +856,20 @@ export default function OwnerPage() {
       if (!res.ok) throw new Error(errorFrom(data, res.status));
       const message =
         typeof asRecord(data)?.message === "string" ? String(asRecord(data)?.message) : "Done.";
-      setAssistantTurns((prev) => [...prev, { id: `a-${Date.now()}`, role: "assistant", content: message }]);
       const trace = asRecord(data)?.tool_trace;
+      const toolHints = Array.isArray(trace)
+        ? trace.flatMap((row) => {
+            const item = asRecord(row);
+            if (!item || typeof item.summary !== "string" || !item.summary.trim()) return [];
+            const mark = item.ok === true ? "ok" : "failed";
+            const name = typeof item.name === "string" ? item.name : "tool";
+            return [`${name} ${mark}: ${item.summary.trim()}`];
+          })
+        : [];
+      setAssistantTurns((prev) => [
+        ...prev,
+        { id: `a-${Date.now()}`, role: "assistant", content: message, tools: toolHints },
+      ]);
       const touched =
         Array.isArray(trace) &&
         trace.some((row) => {

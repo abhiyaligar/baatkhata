@@ -264,6 +264,11 @@
   margin-bottom: 0.25rem;
 }
 
+.owner-desk .od-assistant-tools {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+}
+
 .owner-desk .od-assistant-bubble p {
   margin: 0;
   white-space: pre-wrap;
@@ -751,6 +756,9 @@
 }
 
 .owner-desk .error {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 30;
   color: var(--od-danger);
   background: rgba(220, 38, 38, 0.08);
   border: 1px solid rgba(220, 38, 38, 0.18);
@@ -770,6 +778,9 @@
 }
 
 .owner-desk .notice {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 30;
   color: #1d4ed8;
   background: var(--od-blue-soft);
   border: 1px solid rgba(59, 110, 255, 0.2);

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { fallbackBody, proseAgrees } from "../lib/agent/reply";
 import { nativeTag } from "../lib/languages";
-import { OWNER_SKU_TOOLS } from "../lib/owner-assistant";
+import {
+  OWNER_SKU_TOOLS,
+  claimsWriteSuccess,
+  hasSuccessfulWrite,
+  stripAssistantMarkdown,
+} from "../lib/owner-assistant";
 import { pathRequiresOwnerAuth } from "../lib/owner-auth";
 import { missingCreateFields } from "../lib/products";
 
@@ -100,5 +105,16 @@ describe("owner SKU tools", () => {
     expect(pathRequiresOwnerAuth("/api/products", empty)).toBe(true);
     expect(pathRequiresOwnerAuth("/api/products/MAGGI-12", empty)).toBe(true);
     expect(pathRequiresOwnerAuth("/api/owner/assistant", empty)).toBe(true);
+  });
+
+  it("detects hallucinated create success without tool writes", () => {
+    expect(
+      claimsWriteSuccess("SKU PARLE-G-QA-IMG-02 created successfully: Name Parle-G, Price ₹10.00"),
+    ).toBe(true);
+    expect(claimsWriteSuccess("What price should I use for this pack?")).toBe(false);
+    expect(hasSuccessfulWrite([])).toBe(false);
+    expect(hasSuccessfulWrite([{ name: "list_skus", ok: true, summary: "Listed 3" }])).toBe(false);
+    expect(hasSuccessfulWrite([{ name: "create_sku", ok: true, summary: "Created X" }])).toBe(true);
+    expect(stripAssistantMarkdown("**SKU:** PARLE-G · **Price:** ₹6")).toBe("SKU: PARLE-G · Price: ₹6");
   });
 });
