@@ -20,9 +20,16 @@ describe("Kanglish / Kannada shopping lists", () => {
     expect(normalizeSpokenList("onda lux soap maata onda sunflower yanni")).toBe(
       "1 lux soap aur 1 sunflower oil",
     );
-    expect(normalizeSpokenList("ಒಂದು ಲಕ್ಸ್ ಸೋಪ್ ಮತ್ತು ಒಂದು ಸನ್‌ಫ್ಲವರ್ ಎಣ್ಣೆ")).toContain("1");
-    expect(normalizeSpokenList("ಒಂದು ಲಕ್ಸ್ ಸೋಪ್ ಮತ್ತು ಒಂದು ಸನ್‌ಫ್ಲವರ್ ಎಣ್ಣೆ")).toContain("aur");
-    expect(normalizeSpokenList("ಒಂದು ಲಕ್ಸ್ ಸೋಪ್ ಮತ್ತು ಒಂದು ಸನ್‌ಫ್ಲವರ್ ಎಣ್ಣೆ")).toContain("oil");
+    expect(normalizeSpokenList("ಒಂದು ಲಕ್ಸ್ ಸೋಪ್ ಮತ್ತು ಒಂದು ಸನ್‌ಫ್ಲವರ್ ಎಣ್ಣೆ")).toBe(
+      "1 lux soap aur 1 sunflower oil",
+    );
+  });
+
+  it("folds Telgish / Malayalish / Gujlish / Odlish and-lists the same way", () => {
+    expect(normalizeSpokenList("okati colgate red kavali inko atta 5kg")).toBe("1 colgate red aur atta 5kg");
+    expect(normalizeSpokenList("oru colgate red venam pinne atta 5kg")).toBe("1 colgate red aur atta 5kg");
+    expect(normalizeSpokenList("ek colgate red joie ane atta 5kg")).toBe("1 colgate red aur atta 5kg");
+    expect(normalizeSpokenList("gotie colgate red darkar au atta 5kg")).toBe("1 colgate red aur atta 5kg");
   });
 
   it("builds heuristic lines when the model returns nothing", () => {

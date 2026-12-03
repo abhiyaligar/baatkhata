@@ -118,30 +118,166 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
   return sanitized;
 }
 
+/** Keep Indic virama / vowel-sign clusters inside the word token. */
+function replaceSpokenWord(source: string, words: string[], replacement: string): string {
+  if (words.length === 0) return source;
+  const body = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const pattern = new RegExp(`(^|[^\\p{L}\\p{N}\\p{M}])(${body})(?=$|[^\\p{L}\\p{N}\\p{M}])`, "giu");
+  return source.replace(pattern, `$1${replacement}`);
+}
+
 /**
- * Fold common Kannada / Kanglish count and oil words into digits / English so
- * the small extract model and the shelf matcher see a plain kirana list.
+ * Fold South/North Indian count, "and", oil, and brand words into a plain
+ * Hinglish kirana list so extract + match stay stable across mixes.
  */
 export function normalizeSpokenList(text: string): string {
   let out = toAsciiDigits(text);
-  const qtyWords: Array<[RegExp, string]> = [
-    [/(?:^|[^\p{L}\p{N}])(onda|ondhu|ondu|ಒಂದು)(?=$|[^\p{L}\p{N}])/giu, "1"],
-    [/(?:^|[^\p{L}\p{N}])(eradu|eradhu|ಎರಡು)(?=$|[^\p{L}\p{N}])/giu, "2"],
-    [/(?:^|[^\p{L}\p{N}])(mooru|ಮೂರು)(?=$|[^\p{L}\p{N}])/giu, "3"],
-    [/(?:^|[^\p{L}\p{N}])(naalku|nalku|ನಾಲ್ಕು)(?=$|[^\p{L}\p{N}])/giu, "4"],
-    [/(?:^|[^\p{L}\p{N}])(aidu|ಐದು)(?=$|[^\p{L}\p{N}])/giu, "5"],
-  ];
-  for (const [pattern, digit] of qtyWords) {
-    out = out.replace(pattern, (match) => match.replace(/[\p{L}\p{N}]+/gu, digit));
-  }
-  out = out.replace(
-    /(?:^|[^\p{L}\p{N}])(maata|matte|mattu|ಮತ್ತು)(?=$|[^\p{L}\p{N}])/giu,
-    (match) => match.replace(/[\p{L}\p{N}]+/gu, "aur"),
+
+  // Counts → digits (Latin mixes + native scripts).
+  out = replaceSpokenWord(
+    out,
+    [
+      "onda",
+      "ondhu",
+      "ondu",
+      "ಒಂದು",
+      "okati",
+      "okka",
+      "oka",
+      "ఒక",
+      "ఒకటి",
+      "oru",
+      "ondru",
+      "ஒரு",
+      "ഒരു",
+      "ek",
+      "ekta",
+      "ikk",
+      "ikkah",
+      "eutaa",
+      "euta",
+      "gotie",
+      "एक",
+      "একটা",
+      "এক",
+      "એક",
+      "ਇੱਕ",
+      "ایک",
+    ],
+    "1",
   );
-  out = out.replace(
-    /(?:^|[^\p{L}\p{N}])(yanni|yenni|yenne|yenna|enne|enni|enney|ಎಣ್ಣೆ)(?=$|[^\p{L}\p{N}])/giu,
-    (match) => match.replace(/[\p{L}\p{N}]+/gu, "oil"),
+  out = replaceSpokenWord(
+    out,
+    ["eradu", "eradhu", "ಎರಡು", "rendu", "ரெண்டு", "രണ്ട്", "दो", "দুই", "બે", "ਦੋ"],
+    "2",
   );
+  out = replaceSpokenWord(out, ["mooru", "ಮೂರು", "moodu", "மூன்று", "മൂന്ന്", "तीन"], "3");
+  out = replaceSpokenWord(out, ["naalku", "nalku", "ನಾಲ್ಕು", "naalugu", "நாலு", "നാല്", "चार"], "4");
+  out = replaceSpokenWord(out, ["aidu", "ಐದು", "aidhu", "ஐந்து", "അഞ്ച്", "पांच", "পাঁচ"], "5");
+
+  // "and" / next-item cues → aur
+  out = replaceSpokenWord(
+    out,
+    [
+      "maata",
+      "matte",
+      "mattu",
+      "ಮತ್ತು",
+      "inko",
+      "inka",
+      "mariyu",
+      "మరియు",
+      "innoru",
+      "pinne",
+      "koode",
+      "um",
+      "மற்றும்",
+      "ഒപ്പം",
+      "കൂടെ",
+      "ani",
+      "आणि",
+      "ar",
+      "aar",
+      "au",
+      "আর",
+      "ane",
+      "અને",
+      "te",
+      "ate",
+      "ਤੇ",
+      "ra",
+      "ଏବଂ",
+      "aur",
+      "and",
+      "और",
+    ],
+    "aur",
+  );
+
+  // Oil synonyms
+  out = replaceSpokenWord(
+    out,
+    ["yanni", "yenni", "yenne", "yenna", "enne", "enni", "enney", "ಎಣ್ಣೆ", "enney", "எண்ணெய்", "എണ്ണ", "तेल", "তেল", "તેલ", "ਤੇਲ", "تیل"],
+    "oil",
+  );
+
+  // Brand / product anchors the chat model often mangles in Tamil/Gujarati/etc.
+  out = replaceSpokenWord(
+    out,
+    ["colgate", "कोलगेट", "ಕಾಲ್ಗೇಟ್", "కోల్గేట్", "கால்கேட்", "കോൾഗേറ്റ്", "কোলগেট", "કોલગેટ", "ਕੋਲਗੇਟ", "کولگیٹ", "cake"],
+    "colgate",
+  );
+  out = replaceSpokenWord(
+    out,
+    ["atta", "aata", "आटा", "ಆಟಾ", "ಆಟ್ಟಾ", "అట్టా", "அட்டா", "അട്ട", "আটা", "આટા", "ਆਟਾ", "آٹا"],
+    "atta",
+  );
+  out = replaceSpokenWord(out, ["lux", "ಲಕ್ಸ್", "లక్స్", "லக்ஸ்", "লাক্স", "લક્સ"], "lux");
+  out = replaceSpokenWord(
+    out,
+    ["soap", "ಸೋಪ್", "సోప్", "சோப்", "സോപ്പ്", "साबुन", "sabun"],
+    "soap",
+  );
+  out = replaceSpokenWord(
+    out,
+    ["sunflower", "ಸನ್‌ಫ್ಲವರ್", "సన్‌ఫ్లవర్", "சன்ஃப்ளவர்", "സൺഫ്ലവർ", "सूरजमुखी", "সূর্যমুখী"],
+    "sunflower",
+  );
+  out = replaceSpokenWord(out, ["red", "lal", "लाल", "ರೆಡ್", "రెడ్", "ரெட்", "റെഡ്", "রেড", "રેડ", "ਰੈਡ", "ریڈ"], "red");
+
+  // Desire / filler verbs that are not products.
+  out = replaceSpokenWord(
+    out,
+    [
+      "beku",
+      "beda",
+      "kavali",
+      "venam",
+      "venum",
+      "venumna",
+      "joie",
+      "જોઈએ",
+      "pahije",
+      "lagbe",
+      "chahida",
+      "zaroorat",
+      "chahiye",
+      "chahie",
+      "chahinchha",
+      "چاہیے",
+      "लागবে",
+      "darkar",
+      "these",
+      "this",
+      "venom",
+      "paste",
+      "toothpaste",
+      "pahije",
+      "पाहिजे",
+    ],
+    " ",
+  );
+
   return out.replace(/\s+/g, " ").trim();
 }
 
