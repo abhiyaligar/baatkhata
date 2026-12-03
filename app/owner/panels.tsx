@@ -63,6 +63,8 @@ export type ChannelView = {
   whatsappInboundGap: string | null;
   telegramConfigured: boolean;
   telegramInboundReady: boolean;
+  telegramInboundGap: string | null;
+  telegramWebhookUrl: string | null;
   gap: string | null;
 };
 
@@ -1418,15 +1420,18 @@ export function ChannelsPanel({
         </button>
       </div>
       <p className="hint">
-        Customer lists still arrive on the counter. This only sends owner notes. Tokens stay in the server environment
+        Customer lists arrive on the counter and via live Telegram/WhatsApp webhooks into the same extract/match/pay
+        agent. Owner notes use the channel below. Tokens stay in the server environment
         (`TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`) and are never saved in
-        the shop. WhatsApp Cloud is optional until those Meta secrets are set on Render.
+        the shop. Telegram soft-fails when its token is missing; WhatsApp Cloud stays optional until Meta secrets are set.
       </p>
       <dl className="facts">
         <dt>Channel</dt>
         <dd>{channelLabel(channel?.channel)}</dd>
         <dt>Telegram chat</dt>
         <dd>{channel?.telegramChatId || "—"}</dd>
+        <dt>Telegram webhook</dt>
+        <dd>{channel?.telegramWebhookUrl || "/api/webhooks/telegram"}</dd>
         <dt>WhatsApp outbound</dt>
         <dd>{channel?.whatsappConfigured ? "ready" : "not set"}</dd>
         <dt>WhatsApp inbound</dt>
@@ -1434,6 +1439,7 @@ export function ChannelsPanel({
         <dt>Telegram</dt>
         <dd>{channel?.telegramConfigured ? (channel.telegramInboundReady ? "ready" : "token set") : "not set"}</dd>
       </dl>
+      {channel?.telegramInboundGap ? <p className="hint">{channel.telegramInboundGap}</p> : null}
       {channel?.whatsappInboundGap ? <p className="hint">{channel.whatsappInboundGap}</p> : null}
       {channel?.gap ? <p className="hint">{channel.gap}</p> : null}
       <div className="row-actions">

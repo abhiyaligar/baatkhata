@@ -8,8 +8,11 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  // Soft-fail: missing Telegram secrets do not take down Counter; this route alone reports the gap.
   const gap = missingBotEnv("telegram");
-  if (gap) return NextResponse.json({ error: gap }, { status: 503 });
+  if (gap) {
+    return NextResponse.json({ ok: false, skipped: true, error: gap }, { status: 503 });
+  }
 
   if (!telegramSecretOk(request.headers.get("x-telegram-bot-api-secret-token"))) {
     return NextResponse.json({ error: "Telegram webhook secret did not match TELEGRAM_WEBHOOK_SECRET." }, { status: 403 });
@@ -34,7 +37,13 @@ export async function POST(request: Request) {
     const failure = httpFailure(err);
     // Ack transport errors that are not config gaps so Telegram does not hammer retries
     // for a single bad message, but surface missing-token and bad-request clearly.
-    if (failure.status >= 500 || failure.status === 400 || failure.status === 403 || failure.status === 503) {
+    if (failure.status === 503 || failure.status === 400 || failure.status === 403) {
+      return NextResponse.json(
+        failure.status === 503 ? { ok: false, skipped: true, ...failure.body } : failure.body,
+        { status: failure.status },
+      );
+    }
+    if (failure.status >= 500) {
       return NextResponse.json(failure.body, { status: failure.status });
     }
     return NextResponse.json({ ok: false, error: failure.body.error }, { status: 200 });

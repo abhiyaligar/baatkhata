@@ -106,7 +106,7 @@ When the file is written, it should declare:
 - Env `SIE_API_KEY` as a secret, `sync: false` so the blueprint does not overwrite a dashboard secret.
 - Env `UPLOAD_DIR` = `/var/data/uploads`.
 - Env `NEXT_PUBLIC_SHOP_ID` after the seed prints the shop id. This one is public.
-- Env `TELEGRAM_BOT_TOKEN`, optional `TELEGRAM_WEBHOOK_SECRET`, and optional WhatsApp Cloud secrets `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` as secrets (`sync: false`). Telegram can run without WhatsApp. When enabling WhatsApp inbound on `https://<host>/api/webhooks/whatsapp`, set all three Meta values and subscribe the Meta app to `messages`.
+- Env `TELEGRAM_BOT_TOKEN`, optional `TELEGRAM_WEBHOOK_SECRET`, and optional WhatsApp Cloud secrets `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` as secrets (`sync: false`). Telegram soft-fails when its token is missing (Counter still works). Point production Telegram at `https://baatkhata.onrender.com/api/webhooks/telegram`. WhatsApp stays optional; when enabling WhatsApp inbound on `https://baatkhata.onrender.com/api/webhooks/whatsapp`, set all three Meta values and subscribe the Meta app to `messages`.
 - Env `OWNER_PIN` as a secret, `sync: false`. Unlocks `/owner` for the one seeded shop.
 - Env `SESSION_SECRET` with `generateValue: true` (or a dashboard secret). Signs customer cookies (`bk_customer`).
 - Database `previewPlan` and `previewDiskSizeGB` for short-lived experiment databases.

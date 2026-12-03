@@ -19,6 +19,7 @@ import {
   parseChannel,
   parseTelegramChatId,
   providerFailureMessage,
+  telegramInboundGap,
   vendorNotifyGap,
   whatsappInboundGap,
   type ShopChannel,
@@ -394,6 +395,8 @@ export async function getChannel(shopId: string): Promise<Record<string, unknown
       webhook_secret_set: env.telegramWebhookSecret,
       outbound_ready: channelOutboundReady("telegram"),
       inbound_ready: channelInboundReady("telegram"),
+      inbound_gap: telegramInboundGap(),
+      webhook_url: "/api/webhooks/telegram",
     },
     gap: channelGap(channel),
   };

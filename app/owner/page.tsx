@@ -257,6 +257,8 @@ function mapChannel(body: unknown): ChannelView | null {
     whatsappInboundGap: typeof whatsapp?.inbound_gap === "string" ? whatsapp.inbound_gap : null,
     telegramConfigured: telegram?.configured === true,
     telegramInboundReady: telegram?.inbound_ready === true,
+    telegramInboundGap: typeof telegram?.inbound_gap === "string" ? telegram.inbound_gap : null,
+    telegramWebhookUrl: typeof telegram?.webhook_url === "string" ? telegram.webhook_url : null,
     gap: typeof raw.gap === "string" ? raw.gap : null,
   };
 }

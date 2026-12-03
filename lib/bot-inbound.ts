@@ -78,14 +78,22 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
   }
 
   const reply = typeof result.message === "string" ? result.message : "";
+  let replyError: string | null = null;
   if (reply) {
-    await sendBotReply(input.channel, input.remoteId, reply);
+    try {
+      await sendBotReply(input.channel, input.remoteId, reply);
+    } catch (err) {
+      // Soft-fail delivery after the Counter extract/match/pay path already succeeded,
+      // so provider retries do not double-create the order.
+      replyError = err instanceof Error ? err.message : "Bot reply failed.";
+    }
   }
 
   return {
     ...result,
     channel: input.channel,
     remote_id: input.remoteId,
+    ...(replyError ? { reply_error: replyError } : {}),
   };
 }
 

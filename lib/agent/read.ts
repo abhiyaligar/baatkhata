@@ -100,11 +100,14 @@ export async function readInbound(input: {
   const text = input.text?.trim() ? input.text.trim() : null;
   const audio = input.audio ?? null;
   const image = input.image ?? null;
-  const present = [text, audio, image].filter(Boolean).length;
-  if (present !== 1) {
+  // Counter web sends exactly one modality. Bot channels may attach a caption with a photo.
+  if (audio && (text || image)) {
     throw new ReadInputError("Send exactly one of text, audio, or image.");
   }
-  if (text) {
+  if (!text && !audio && !image) {
+    throw new ReadInputError("Send exactly one of text, audio, or image.");
+  }
+  if (text && !image) {
     return { format: "text", text, uploadPath: null };
   }
   if (audio) {
@@ -119,9 +122,14 @@ export async function readInbound(input: {
   }
   const saved = await saveUpload("image", image as MediaFile);
   try {
-    const ocr = await readPhoto(image as MediaFile);
-    return { format: "image", text: ocr.trim(), uploadPath: saved };
+    const ocr = (await readPhoto(image as MediaFile)).trim();
+    const combined = [text, ocr].filter(Boolean).join("\n").trim();
+    if (!combined) throw new MediaReadError("image", saved);
+    return { format: "image", text: combined, uploadPath: saved };
   } catch (err) {
+    if (err instanceof MediaReadError) throw err;
+    // Caption-only fallback when OCR is down keeps Telegram/WhatsApp lists moving.
+    if (text) return { format: "image", text, uploadPath: saved };
     rethrowUnlessOutage(err);
     throw new MediaReadError("image", saved);
   }
