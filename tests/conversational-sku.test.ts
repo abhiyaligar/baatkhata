@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { fallbackBody, proseAgrees } from "../lib/agent/reply";
+import { OWNER_SKU_TOOLS } from "../lib/owner-assistant";
+import { pathRequiresOwnerAuth } from "../lib/owner-auth";
+import { missingCreateFields } from "../lib/products";
+
+describe("natural counter prompts", () => {
+  it("asks for an order list in plain language and can name SKUs", () => {
+    const plain = fallbackBody({
+      language: "hinglish",
+      purpose: "ask_list",
+      lines: [],
+      totalPaise: 0,
+    });
+    expect(plain).toContain("What would you like to order today?");
+    expect(plain.toLowerCase()).not.toMatch(/^list bhejiye/);
+
+    const withHints = fallbackBody({
+      language: "hinglish",
+      purpose: "ask_list",
+      lines: [],
+      totalPaise: 0,
+      catalogueHints: ["Maggi 12-pack", "Colgate Red 200g"],
+    });
+    expect(withHints).toContain("Maggi 12-pack");
+    expect(withHints).toContain("Colgate Red 200g");
+    expect(proseAgrees(withHints, {
+      language: "hinglish",
+      purpose: "ask_list",
+      lines: [],
+      totalPaise: 0,
+      catalogueHints: ["Maggi 12-pack", "Colgate Red 200g"],
+    }).ok).toBe(true);
+  });
+
+  it("keeps Hindi name asks conversational", () => {
+    const body = fallbackBody({ language: "hi", purpose: "needs_name", lines: [], totalPaise: 0 });
+    expect(body).toContain("नमस्ते");
+    expect(body).toMatch(/नाम|बुलाएँ/);
+    expect(proseAgrees(body, { language: "hi", purpose: "needs_name", lines: [], totalPaise: 0 }).ok).toBe(true);
+  });
+});
+
+describe("owner SKU tools", () => {
+  it("exposes create and update tools the model can call", () => {
+    const names = OWNER_SKU_TOOLS.map((tool) => tool.function.name).sort();
+    expect(names).toEqual(["create_sku", "get_sku", "list_skus", "list_vendors", "update_sku"].sort());
+    const create = OWNER_SKU_TOOLS.find((tool) => tool.function.name === "create_sku");
+    expect(create?.function.parameters).toBeTruthy();
+    expect(JSON.stringify(create?.function.parameters)).toContain("price_rupees");
+  });
+
+  it("lists missing create fields before writing", () => {
+    expect(missingCreateFields({})).toEqual(["sku", "name", "price_rupees"]);
+    expect(missingCreateFields({ sku: "SOAP", name: "Soap", price_rupees: 10 })).toEqual([]);
+    expect(missingCreateFields({ sku: "SOAP", name: "Soap", price_paise: 1000 })).toEqual([]);
+  });
+
+  it("gates the product and assistant APIs behind the owner PIN", () => {
+    const empty = new URLSearchParams();
+    expect(pathRequiresOwnerAuth("/api/products", empty)).toBe(true);
+    expect(pathRequiresOwnerAuth("/api/products/MAGGI-12", empty)).toBe(true);
+    expect(pathRequiresOwnerAuth("/api/owner/assistant", empty)).toBe(true);
+  });
+});

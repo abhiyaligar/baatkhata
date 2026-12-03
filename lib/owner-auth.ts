@@ -98,14 +98,17 @@ export function pathRequiresOwnerAuth(pathname: string, searchParams: URLSearchP
     pathname === "/api/analytics" ||
     pathname === "/api/autonomy" ||
     pathname === "/api/orders" ||
-    pathname === "/api/customers"
+    pathname === "/api/customers" ||
+    pathname === "/api/products" ||
+    pathname === "/api/owner/assistant"
   ) {
     return true;
   }
   if (
     pathname.startsWith("/api/reorders") ||
     pathname.startsWith("/api/suppliers") ||
-    pathname.startsWith("/api/channels")
+    pathname.startsWith("/api/channels") ||
+    pathname.startsWith("/api/products/")
   ) {
     return true;
   }

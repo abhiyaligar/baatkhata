@@ -17,7 +17,8 @@ There are no staff accounts. Customers sign up with email + password (`SESSION_S
 - Mandatory signup or login before the thread. No OTP or magic link.
 - Chat tabs: each customer can open **New chat**; history is per tab (`chat_threads`). Switching tabs loads only that thread.
 - Thread of that customer's `audience=customer` messages for the active `chat_id`. Never other customers' or unscoped demo rows.
-- Composer: a text box, an audio file input, an image file input. One send uses one format. Sends include `chat_id`.
+- Composer: a text box, an audio file input, an image file input. One send uses one format. Sends include `chat_id`. Placeholder asks what they would like to order today.
+- Empty thread greets naturally and offers in-stock SKU chips from `GET /api/shop`. Tapping a chip drafts `1 <name>` in the composer.
 - After a reply that asks a question, the next send includes `order_id`.
 - When status is `awaiting_payment_choice`, show two buttons: pay at counter, pay contactless. They call `POST /api/orders/:id/payment`.
 - Under the thread, the current order card: each line's phrase, SKU or "no match", confidence, decision, qty, fulfilled qty, price, line total, and the order total.
@@ -28,7 +29,8 @@ There are no staff accounts. Customers sign up with email + password (`SESSION_S
 Shared soft-glass theme (Plus Jakarta Sans, pointed edges, light/dark mode) across Counter login and Owner. No floating rounded navbar — flat masthead with text links. Owner Home overview shows funnel KPIs, shelf pulse, system status, and quick jumps. Tabs keep the rest of the desk without leaving the page. The client does not recompute prices, confidence, or stock.
 
 - **Orders.** Newest customer orders: name, status, line count, total, and the original list. Search and status filters narrow the table; the summary counts follow the filter. Refreshes on its own. Each row opens `/orders/[id]`.
-- **Stock.** A stock-alerts summary (out of stock and low days of cover), then products: name, sku, vendor, on hand, price, safety days. Under that, the latest stock ledger rows (reason `order_hold`, `seed`, or `delivery`).
+- **Stock.** A stock-alerts summary (out of stock and low days of cover), then products: name, sku, vendor, on hand, price, safety days. **Add SKU** opens a form that calls `POST /api/products`. Under that, the latest stock ledger rows (reason `order_hold`, `seed`, or `delivery`).
+- **Catalogue AI.** Owner chat for create/update SKUs, including pack photos. The model calls tools (`list_skus`, `get_sku`, `create_sku`, `update_sku`, `list_vendors`) via `POST /api/owner/assistant`. Missing price/sku/name prompts a follow-up question before write.
 - **Analytics.** Light shop stats for the same seven-day sales window the shelf check uses: units sold, held/UPI order value, top SKUs, and days of cover per product. Data comes from `GET /api/analytics`.
 - **Shelf.** Reorder cards. Each card shows the explanation sentence (average daily sales, days of cover, suggested qty, confidence), the vendor, line cost, and status. `pending_owner` cards have Yes and No. Yes sets `confirmed` and may message the vendor PO when channel contacts are set. Confirmed and auto-created cards have Send to vendor and Mark delivered; delivery adds a `delivery` ledger row. Button "Check shelf" calls `POST /api/reorders/run`.
 - **Vendors.** Name, lead time, phone, preferred channel, Telegram chat id, notes, the SKUs they supply, and open purchases. The owner can add a vendor, edit one, or move a SKU. Forms open in popup dialogs.
@@ -76,4 +78,4 @@ One column on a narrow screen, thread above the order card. On a wide screen, th
 | `app/components/` | The components above. |
 | `app/globals.css` | Plain, readable styles. No component library is required. |
 
-Do not add a chat widget or a prompt box for free conversation. Owner settings are the Autonomy and Channels tabs.
+Counter chat stays order-focused (lists and follow-ups), with natural prompts and SKU chips. Owner Catalogue AI is a tool-calling assistant for SKUs only — not a general chatbot. Autonomy and Channels remain settings tabs.

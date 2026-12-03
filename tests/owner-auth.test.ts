@@ -77,6 +77,9 @@ describe("owner route gate", () => {
     expect(pathRequiresOwnerAuth("/api/channels", empty)).toBe(true);
     expect(pathRequiresOwnerAuth("/api/orders", empty)).toBe(true);
     expect(pathRequiresOwnerAuth("/api/customers", empty)).toBe(true);
+    expect(pathRequiresOwnerAuth("/api/products", empty)).toBe(true);
+    expect(pathRequiresOwnerAuth("/api/products/BRUSH", empty)).toBe(true);
+    expect(pathRequiresOwnerAuth("/api/owner/assistant", empty)).toBe(true);
     expect(pathRequiresOwnerAuth("/api/messages", new URLSearchParams("audience=owner"))).toBe(true);
   });
 });

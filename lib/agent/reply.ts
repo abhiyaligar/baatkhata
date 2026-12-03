@@ -34,6 +34,8 @@ export type ReplyFacts = {
   totalPaise: number;
   upiLink?: string | null;
   ask?: { phrase: string; options?: string[] };
+  /** Short product names the counter can offer when asking for a list. */
+  catalogueHints?: string[];
   owner?: {
     sku: string;
     suggestedQty: number;
@@ -90,7 +92,7 @@ export function languageMatches(text: string, expected: LanguageId): boolean {
 
 export function proseAgrees(body: string, facts: ReplyFacts): { ok: boolean; reason: string } {
   const text = fromDevanagariDigits(toAsciiDigits(body));
-  if (facts.purpose === "needs_name" && !/(naam|name|नाम)/i.test(text)) {
+  if (facts.purpose === "needs_name" && !/(naam|name|नाम|call you|बुलाना|कहें)/i.test(text)) {
     return { ok: false, reason: "The name question does not ask for a name." };
   }
   if (facts.purpose === "owner_reorder" && facts.owner) {
@@ -264,9 +266,9 @@ export function fallbackBody(facts: ReplyFacts): string {
 function hinglishFallback(facts: ReplyFacts): string {
   switch (facts.purpose) {
     case "needs_name":
-      return "Aapka naam kya hai? Naam ke bina order nahi banega.";
+      return "Namaste! Order ke liye aapko kya naam se bulaun?";
     case "ask_list":
-      return 'List bhejiye, jaise "2 colgate, 1 atta".';
+      return askListSentence(facts, "hinglish");
     case "ask_qty":
       return `"${facts.ask?.phrase ?? "item"}" kitne chahiye?`;
     case "ask_rename":
@@ -288,16 +290,16 @@ function hinglishFallback(facts: ReplyFacts): string {
     case "payment_choice":
       return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Counter pe doge ya UPI?`;
     default:
-      return "List bhejiye.";
+      return askListSentence(facts, "hinglish");
   }
 }
 
 function hindiFallback(facts: ReplyFacts): string {
   switch (facts.purpose) {
     case "needs_name":
-      return "आपका नाम क्या है? नाम के बिना ऑर्डर नहीं बनेगा।";
+      return "नमस्ते! ऑर्डर के लिए आपको किस नाम से बुलाएँ?";
     case "ask_list":
-      return "कृपया सामान की सूची भेजिए।";
+      return askListSentence(facts, "hi");
     case "ask_qty":
       return `"${facts.ask?.phrase ?? "सामान"}" कितने चाहिए?`;
     case "ask_rename":
@@ -319,8 +321,22 @@ function hindiFallback(facts: ReplyFacts): string {
     case "payment_choice":
       return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। काउंटर पर देंगे या UPI?`;
     default:
-      return "कृपया सूची भेजिए।";
+      return askListSentence(facts, "hi");
   }
+}
+
+function askListSentence(facts: ReplyFacts, language: "hi" | "hinglish"): string {
+  const hints = (facts.catalogueHints ?? []).map((name) => name.trim()).filter(Boolean).slice(0, 4);
+  if (language === "hi") {
+    if (hints.length === 0) {
+      return "आज क्या ऑर्डर करना चाहेंगे? सूची लिखिए, आवाज़ भेजिए, या चिट की फोटो लगाइए।";
+    }
+    return `आज क्या ऑर्डर करना चाहेंगे? जैसे ${hints.join(", ")} — मात्रा के साथ भेज दीजिए।`;
+  }
+  if (hints.length === 0) {
+    return "What would you like to order today? Type a list, send a voice note, or a photo of the chit.";
+  }
+  return `What would you like to order today? We have ${hints.join(", ")} — just say how many.`;
 }
 
 function lineSentences(facts: ReplyFacts, language: "hi" | "hinglish"): string {

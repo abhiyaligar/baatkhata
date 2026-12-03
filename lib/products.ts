@@ -1,0 +1,336 @@
+/**
+ * Owner catalogue writes: create/update SKUs with ledger + embedding.
+ */
+import { models } from "./config/models";
+import { getPool } from "./db";
+import { HttpError } from "./http-error";
+import { encode } from "./sie";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+type Row = Record<string, unknown>;
+
+export type ProductInput = {
+  sku?: string;
+  name?: string;
+  aliases?: string[];
+  unit?: string;
+  price_paise?: number;
+  price_rupees?: number;
+  on_hand?: number;
+  safety_days?: number;
+  supplier_id?: string;
+  active?: boolean;
+};
+
+function assertUuid(value: string, label: string): void {
+  if (!UUID_RE.test(value)) throw new HttpError(400, `${label} must be a uuid`);
+}
+
+async function query(sql: string, params: unknown[] = []): Promise<Row[]> {
+  const result = await getPool().query(sql, params);
+  return result.rows;
+}
+
+function textArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => String(item).trim()).filter(Boolean);
+}
+
+function uniquePhrases(values: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+function meanUnit(vectors: number[][]): number[] {
+  const width = vectors[0]!.length;
+  const sum = new Array<number>(width).fill(0);
+  for (const vector of vectors) {
+    for (let i = 0; i < width; i += 1) sum[i]! += vector[i]!;
+  }
+  const count = vectors.length;
+  for (let i = 0; i < width; i += 1) sum[i]! /= count;
+  const norm = Math.sqrt(sum.reduce((acc, value) => acc + value * value, 0)) || 1;
+  return sum.map((value) => value / norm);
+}
+
+function vectorLiteral(vector: number[]): string {
+  return `[${vector
+    .map((value) => {
+      if (!Number.isFinite(value)) throw new HttpError(502, "Embedding contained a non-finite value.");
+      return value.toString();
+    })
+    .join(",")}]`;
+}
+
+async function embedPhrases(phrases: string[]): Promise<string | null> {
+  const unique = uniquePhrases(phrases);
+  if (unique.length === 0) return null;
+  const vectors = await encode(models.embed, unique);
+  if (vectors.length === 0 || vectors.some((row) => row.length === 0)) {
+    throw new HttpError(502, "SIE encode returned an empty vector.");
+  }
+  return vectorLiteral(meanUnit(vectors));
+}
+
+function productDto(row: Row): Record<string, unknown> {
+  const price = Math.round(Number(row.price_paise ?? 0));
+  return {
+    id: String(row.id),
+    shop_id: String(row.shop_id),
+    supplier_id: String(row.supplier_id),
+    sku: String(row.sku),
+    name: String(row.name),
+    aliases: textArray(row.aliases),
+    unit: String(row.unit),
+    price_paise: price,
+    price_display: `₹${(price / 100).toFixed(2)}`,
+    on_hand: Number(row.on_hand ?? 0),
+    safety_days: Number(row.safety_days ?? 0),
+    active: row.active !== false && row.active !== "f",
+    supplier_name: row.supplier_name ? String(row.supplier_name) : null,
+    has_embedding: row.embedding != null,
+  };
+}
+
+function parsePricePaise(input: ProductInput): number | undefined {
+  if (typeof input.price_paise === "number" && Number.isFinite(input.price_paise)) {
+    const paise = Math.round(input.price_paise);
+    if (paise < 0) throw new HttpError(400, "price_paise must be >= 0");
+    return paise;
+  }
+  if (typeof input.price_rupees === "number" && Number.isFinite(input.price_rupees)) {
+    if (input.price_rupees < 0) throw new HttpError(400, "price_rupees must be >= 0");
+    return Math.round(input.price_rupees * 100);
+  }
+  return undefined;
+}
+
+function parseAliases(input: ProductInput, name: string): string[] {
+  const aliases = uniquePhrases([...(input.aliases ?? []), name]);
+  if (aliases.length === 0) throw new HttpError(400, "At least one alias is required");
+  return aliases;
+}
+
+async function defaultSupplierId(shopId: string, preferred?: string | null): Promise<string> {
+  if (preferred) {
+    assertUuid(preferred, "supplier_id");
+    const rows = await query(`SELECT id FROM suppliers WHERE id = $1 AND shop_id = $2 AND active = true`, [
+      preferred,
+      shopId,
+    ]);
+    if (rows.length === 0) throw new HttpError(400, "supplier_id was not found for this shop");
+    return String(rows[0]!.id);
+  }
+  const rows = await query(
+    `SELECT id FROM suppliers WHERE shop_id = $1 AND active = true ORDER BY name ASC, id ASC LIMIT 1`,
+    [shopId],
+  );
+  if (rows.length === 0) throw new HttpError(400, "Add a vendor before creating a SKU");
+  return String(rows[0]!.id);
+}
+
+export async function listProducts(shopId: string): Promise<Array<Record<string, unknown>>> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(
+    `SELECT p.id, p.shop_id, p.supplier_id, p.sku, p.name, p.aliases, p.unit, p.price_paise,
+            p.on_hand, p.safety_days, p.active, p.embedding, s.name AS supplier_name
+     FROM products p
+     JOIN suppliers s ON s.id = p.supplier_id
+     WHERE p.shop_id = $1
+     ORDER BY p.sku ASC`,
+    [shopId],
+  );
+  return rows.map(productDto);
+}
+
+export async function getProductBySku(shopId: string, sku: string): Promise<Record<string, unknown>> {
+  assertUuid(shopId, "shop_id");
+  const trimmed = sku.trim();
+  if (!trimmed) throw new HttpError(400, "sku is required");
+  const rows = await query(
+    `SELECT p.id, p.shop_id, p.supplier_id, p.sku, p.name, p.aliases, p.unit, p.price_paise,
+            p.on_hand, p.safety_days, p.active, p.embedding, s.name AS supplier_name
+     FROM products p
+     JOIN suppliers s ON s.id = p.supplier_id
+     WHERE p.shop_id = $1 AND p.sku = $2`,
+    [shopId, trimmed],
+  );
+  if (rows.length === 0) throw new HttpError(404, "Product not found");
+  return productDto(rows[0]!);
+}
+
+export function missingCreateFields(input: ProductInput): string[] {
+  const missing: string[] = [];
+  if (!input.sku?.trim()) missing.push("sku");
+  if (!input.name?.trim()) missing.push("name");
+  if (parsePricePaise(input) == null) missing.push("price_rupees");
+  return missing;
+}
+
+export async function createProduct(shopId: string, input: ProductInput): Promise<Record<string, unknown>> {
+  assertUuid(shopId, "shop_id");
+  const missing = missingCreateFields(input);
+  if (missing.length > 0) {
+    throw new HttpError(400, `Missing required fields: ${missing.join(", ")}`);
+  }
+  const sku = input.sku!.trim().toUpperCase();
+  const name = input.name!.trim();
+  const aliases = parseAliases(input, name);
+  const unit = (input.unit?.trim() || "pcs").slice(0, 32);
+  const pricePaise = parsePricePaise(input)!;
+  const onHand = Number.isFinite(Number(input.on_hand)) ? Math.max(0, Number(input.on_hand)) : 0;
+  const safetyDays = Number.isFinite(Number(input.safety_days))
+    ? Math.max(0, Math.round(Number(input.safety_days)))
+    : 3;
+  const supplierId = await defaultSupplierId(shopId, input.supplier_id ?? null);
+  const embedding = await embedPhrases([name, ...aliases]);
+
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const inserted = await client.query(
+      `INSERT INTO products (
+         shop_id, supplier_id, sku, name, aliases, unit, price_paise, on_hand, safety_days, embedding, active
+       ) VALUES ($1, $2, $3, $4, $5::text[], $6, $7, $8, $9, $10::vector, true)
+       RETURNING id`,
+      [shopId, supplierId, sku, name, aliases, unit, pricePaise, onHand, safetyDays, embedding],
+    );
+    const productId = String(inserted.rows[0].id);
+    if (onHand > 0) {
+      await client.query(
+        `INSERT INTO stock_ledger (product_id, delta, reason, order_id)
+         VALUES ($1, $2::numeric, 'seed', NULL)`,
+        [productId, onHand],
+      );
+    }
+    await client.query(
+      `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'sku_created', $2::jsonb)`,
+      [shopId, JSON.stringify({ sku, name, price_paise: pricePaise, on_hand: onHand })],
+    );
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    const message = err instanceof Error ? err.message : String(err);
+    if (/products_shop_sku_unique|duplicate key/i.test(message)) {
+      throw new HttpError(409, `SKU ${sku} already exists`);
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+  return getProductBySku(shopId, sku);
+}
+
+export async function updateProduct(
+  shopId: string,
+  sku: string,
+  input: ProductInput,
+): Promise<Record<string, unknown>> {
+  assertUuid(shopId, "shop_id");
+  const existing = await getProductBySku(shopId, sku);
+  const productId = String(existing.id);
+
+  let nextName = String(existing.name);
+  let nextAliases = textArray(existing.aliases);
+  let reembed = false;
+  const sets: string[] = [];
+  const params: unknown[] = [];
+
+  const add = (column: string, value: unknown, cast = "") => {
+    params.push(value);
+    sets.push(`${column} = $${params.length}${cast}`);
+  };
+
+  if (typeof input.name === "string" && input.name.trim()) {
+    nextName = input.name.trim();
+    add("name", nextName);
+    reembed = true;
+  }
+  if (input.aliases) {
+    nextAliases = parseAliases({ aliases: input.aliases }, nextName);
+    add("aliases", nextAliases, "::text[]");
+    reembed = true;
+  } else if (reembed) {
+    nextAliases = parseAliases({ aliases: nextAliases }, nextName);
+    add("aliases", nextAliases, "::text[]");
+  }
+  if (typeof input.unit === "string" && input.unit.trim()) {
+    add("unit", input.unit.trim().slice(0, 32));
+  }
+  const price = parsePricePaise(input);
+  if (price != null) add("price_paise", price);
+  if (typeof input.safety_days === "number" && Number.isFinite(input.safety_days)) {
+    add("safety_days", Math.max(0, Math.round(input.safety_days)));
+  }
+  if (typeof input.active === "boolean") add("active", input.active);
+  if (typeof input.supplier_id === "string" && input.supplier_id.trim()) {
+    add("supplier_id", await defaultSupplierId(shopId, input.supplier_id.trim()));
+  }
+  let nextSku = String(existing.sku);
+  if (typeof input.sku === "string" && input.sku.trim()) {
+    nextSku = input.sku.trim().toUpperCase();
+    if (nextSku !== String(existing.sku)) add("sku", nextSku);
+  }
+  if (reembed) {
+    const embedding = await embedPhrases([nextName, ...nextAliases]);
+    if (embedding) add("embedding", embedding, "::vector");
+  }
+
+  const onHandDelta =
+    typeof input.on_hand === "number" && Number.isFinite(input.on_hand)
+      ? Math.max(0, Number(input.on_hand)) - Number(existing.on_hand)
+      : null;
+
+  if (sets.length === 0 && (onHandDelta == null || onHandDelta === 0)) {
+    throw new HttpError(400, "No product fields to update");
+  }
+
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    if (sets.length > 0) {
+      params.push(productId);
+      await client.query(`UPDATE products SET ${sets.join(", ")} WHERE id = $${params.length}`, params);
+    }
+    if (onHandDelta != null && onHandDelta !== 0) {
+      await client.query(`SELECT id FROM products WHERE id = $1 FOR UPDATE`, [productId]);
+      await client.query(`UPDATE products SET on_hand = on_hand + $1::numeric WHERE id = $2`, [
+        onHandDelta,
+        productId,
+      ]);
+      await client.query(
+        `INSERT INTO stock_ledger (product_id, delta, reason, order_id)
+         VALUES ($1, $2::numeric, 'seed', NULL)`,
+        [productId, onHandDelta],
+      );
+    }
+    await client.query(
+      `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'sku_updated', $2::jsonb)`,
+      [shopId, JSON.stringify({ sku: existing.sku, patch: input })],
+    );
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    const message = err instanceof Error ? err.message : String(err);
+    if (/products_shop_sku_unique|duplicate key/i.test(message)) {
+      throw new HttpError(409, "That SKU code is already in use");
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  return getProductBySku(shopId, nextSku);
+}

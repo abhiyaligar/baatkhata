@@ -10,6 +10,12 @@ export type ThreadMessage = {
   language?: string;
 };
 
+export type SkuOption = {
+  sku: string;
+  name: string;
+  priceDisplay?: string;
+};
+
 function side(direction: string): "in" | "out" | "unknown" {
   if (direction === "in" || direction === "inbound") return "in";
   if (direction === "out" || direction === "outbound") return "out";
@@ -18,16 +24,38 @@ function side(direction: string): "in" | "out" | "unknown" {
 
 export function Thread({
   messages,
-  emptyLabel = "Say what you need — text, voice, or a photo of the list.",
+  emptyLabel = "What would you like to order today?",
+  skuOptions = [],
+  onPickSku,
 }: {
   messages: ThreadMessage[];
   emptyLabel?: string;
+  skuOptions?: SkuOption[];
+  onPickSku?: (option: SkuOption) => void;
 }) {
   if (messages.length === 0) {
     return (
       <div className="bk-chat-empty">
         <span className="bk-orb" data-state="idle" aria-hidden="true" />
         <p className="empty">{emptyLabel}</p>
+        {skuOptions.length > 0 ? (
+          <div className="bk-sku-picks" role="group" aria-label="Popular items">
+            <p className="hint">Tap an item to start, or type your own list.</p>
+            <div className="bk-sku-picks-row">
+              {skuOptions.slice(0, 8).map((option) => (
+                <button
+                  key={option.sku}
+                  type="button"
+                  className="bk-chip bk-sku-chip"
+                  onClick={() => onPickSku?.(option)}
+                >
+                  {option.name}
+                  {option.priceDisplay ? <span className="muted"> · {option.priceDisplay}</span> : null}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -58,6 +86,22 @@ export function Thread({
           </article>
         );
       })}
+      {skuOptions.length > 0 && onPickSku ? (
+        <div className="bk-sku-picks bk-sku-picks-inline" role="group" aria-label="Add more items">
+          <div className="bk-sku-picks-row">
+            {skuOptions.slice(0, 6).map((option) => (
+              <button
+                key={`inline-${option.sku}`}
+                type="button"
+                className="bk-chip bk-sku-chip"
+                onClick={() => onPickSku(option)}
+              >
+                + {option.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
