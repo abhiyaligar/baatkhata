@@ -115,7 +115,7 @@ export function Overview({
             <span className="od-trend up">{sales?.windowDays ?? 7}d</span>
           </p>
         </article>
-        <article className="od-card od-kpi">
+        <button type="button" className="od-card od-kpi od-kpi-button" onClick={() => onJump("stock")}>
           <p className="label">Stock alerts</p>
           <p className="value">
             {alerts.length}
@@ -123,7 +123,7 @@ export function Overview({
               {alerts.length ? "needs eye" : "clear"}
             </span>
           </p>
-        </article>
+        </button>
       </div>
 
       <div className="od-overview">

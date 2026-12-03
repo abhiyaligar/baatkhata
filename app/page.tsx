@@ -411,6 +411,7 @@ export default function CounterPage() {
   const [order, setOrder] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [creatingChat, setCreatingChat] = useState(false);
   const [progressLines, setProgressLines] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -600,6 +601,7 @@ export default function CounterPage() {
       setActiveChatId(null);
       setMessages([]);
       setOrder(null);
+      setProgressLines([]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not log out.");
     } finally {
@@ -629,6 +631,7 @@ export default function CounterPage() {
       }
       setMessages([]);
       setOrder(null);
+      setProgressLines([]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not open a new chat.");
     } finally {
@@ -682,7 +685,11 @@ export default function CounterPage() {
         setError(`Sent, but the thread did not reload. ${detail}`);
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Send failed.";
+      const raw = err instanceof Error ? err.message : "Send failed.";
+      const message =
+        /\(502\)|\(503\)|Bad Gateway|Service Unavailable/i.test(raw)
+          ? "Shop is waking up — wait a moment and send again."
+          : raw;
       setError(message);
       if (!accepted) throw err instanceof Error ? err : new Error(message);
     } finally {
@@ -694,9 +701,11 @@ export default function CounterPage() {
 
   async function choosePayment(method: "counter" | "upi") {
     const fields = orderFields(order);
-    if (busy.current || !shopId || !activeChatId || !fields?.id || fields.status !== "awaiting_payment_choice") return;
+    if (busy.current || paying || !shopId || !activeChatId || !fields?.id || fields.status !== "awaiting_payment_choice") {
+      return;
+    }
     busy.current = true;
-    setSending(true);
+    setPaying(true);
     setError(null);
     try {
       const res = await fetch(`/api/orders/${encodeURIComponent(fields.id)}/payment`, {
@@ -718,7 +727,7 @@ export default function CounterPage() {
       setError(err instanceof Error ? err.message : "Payment failed.");
     } finally {
       busy.current = false;
-      setSending(false);
+      setPaying(false);
     }
   }
 
@@ -747,7 +756,7 @@ export default function CounterPage() {
             </div>
             {customer ? (
               <div className="bk-hero-actions">
-                <button type="button" className="bk-btn" disabled={sending || creatingChat} onClick={() => void createChat()}>
+                <button type="button" className="bk-btn" disabled={sending || paying || creatingChat} onClick={() => void createChat()}>
                   {creatingChat ? "Opening…" : "New chat"}
                 </button>
               </div>
@@ -775,13 +784,16 @@ export default function CounterPage() {
                     type="button"
                     role="tab"
                     aria-selected={chat.id === activeChatId}
-                    disabled={sending}
-                    onClick={() => setActiveChatId(chat.id)}
+                    disabled={sending || paying}
+                    onClick={() => {
+                      setActiveChatId(chat.id);
+                      setProgressLines([]);
+                    }}
                   >
                     {chat.title}
                   </button>
                 ))}
-                <button type="button" disabled={sending || creatingChat} onClick={() => void createChat()}>
+                <button type="button" disabled={sending || paying || creatingChat} onClick={() => void createChat()}>
                   {creatingChat ? "Opening…" : "+ New"}
                 </button>
               </div>
@@ -804,12 +816,13 @@ export default function CounterPage() {
                       <ChatThinking statuses={progressLines} running={sending} />
                       <PayChoice
                         status={current?.status ?? ""}
-                        disabled={sending}
+                        disabled={sending || paying}
+                        totalPaise={current?.totalPaise}
                         onChoose={(method) => void choosePayment(method)}
                       />
                     </div>
                     <Composer
-                      disabled={sending || !shopId || !activeChatId}
+                      disabled={sending || paying || !shopId || !activeChatId}
                       onSend={send}
                       draftText={draft?.text}
                       draftKey={draft?.key}

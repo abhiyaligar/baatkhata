@@ -286,9 +286,9 @@ function hinglishFallback(facts: ReplyFacts): string {
     case "rejected_stock":
       return `${lineSentences(facts, "hinglish")} Catalogue mein mil gaya, lekin abhi stock mein nahi hai — order hold pe hai.`;
     case "confirm_upi":
-      return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. UPI link: ${facts.upiLink ?? ""}`;
+      return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. UPI draft ready (payment not collected yet): ${facts.upiLink ?? ""}`;
     case "confirm_counter":
-      return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Order counter pe hold hai.`;
+      return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Order counter pe hold hai — pay when you pick up.`;
     case "payment_choice":
       return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Counter pe doge ya UPI? Add/remove, qty change, ya OOS skip karna ho to likh do.`;
     default:

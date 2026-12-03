@@ -258,28 +258,33 @@ export function StockPanel({
 
   return (
     <div className="grid gap-4">
-      <section className="panel" aria-labelledby="stock-alerts-heading">
-        <h2 id="stock-alerts-heading">Stock alerts</h2>
-        <p className="hint">
-          Out of stock first, then low cover. Restock confirms a vendor draft (Telegram/email soft-fail if secrets are unset). Adjust sets on-hand without a PO.
-        </p>
+      <section className="panel od-stock-alerts" aria-labelledby="stock-alerts-heading">
+        <div className="od-section-head">
+          <div>
+            <h2 id="stock-alerts-heading">Stock alerts</h2>
+            <p className="hint">
+              Out of stock first, then SKUs whose days of cover sit below lead time plus safety. Restock confirms a
+              vendor draft (Telegram/email soft-fail if secrets are unset). Adjust sets on-hand without a PO.
+            </p>
+          </div>
+        </div>
         {alerts.length === 0 ? (
-          <p className="empty">No stock alerts right now.</p>
+          <p className="empty od-alert-clear">Shelf looks clear — no out-of-stock or low-cover SKUs right now.</p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-3">
-            <Card size="sm">
+            <Card size="sm" className="od-alert-kpi">
               <CardHeader>
                 <CardDescription>Open alerts</CardDescription>
                 <CardTitle>{alerts.length}</CardTitle>
               </CardHeader>
             </Card>
-            <Card size="sm">
+            <Card size="sm" className="od-alert-kpi od-alert-kpi-danger">
               <CardHeader>
                 <CardDescription>Out of stock</CardDescription>
                 <CardTitle>{alerts.filter((alert) => alert.reason === "out_of_stock").length}</CardTitle>
               </CardHeader>
             </Card>
-            <Card size="sm">
+            <Card size="sm" className="od-alert-kpi od-alert-kpi-warn">
               <CardHeader>
                 <CardDescription>Low cover</CardDescription>
                 <CardTitle>{alerts.filter((alert) => alert.reason === "low_cover").length}</CardTitle>
@@ -297,48 +302,64 @@ export function StockPanel({
                   <th scope="col">On hand</th>
                   <th scope="col">Suggest</th>
                   <th scope="col">Days of cover</th>
+                  <th scope="col">Need by</th>
+                  <th scope="col">Gap</th>
                   <th scope="col">Reason</th>
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {alerts.map((alert) => (
-                  <tr key={alert.sku}>
-                    <td>{alert.sku}</td>
-                    <td>{alert.name}</td>
-                    <td>{alert.onHand}</td>
-                    <td>{alert.suggestedQty > 0 ? alert.suggestedQty : "—"}</td>
-                    <td>{alert.daysCoverDisplay}</td>
-                    <td>
-                      <Badge variant={alert.reason === "out_of_stock" ? "destructive" : "secondary"}>
-                        {alert.reason === "out_of_stock" ? "Out of stock" : "Low cover"}
-                      </Badge>
-                    </td>
-                    <td>
-                      <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                        <button
-                          type="button"
-                          className="bk-btn bk-btn-primary od-pill od-pill-primary"
-                          disabled={busy}
-                          onClick={() => setRestockSku(alert.sku)}
-                        >
-                          Restock
-                        </button>
-                        <button
-                          type="button"
-                          className="bk-btn od-pill"
-                          disabled={busy}
-                          onClick={() => {
-                            setAdjustSku(alert.sku);
-                            setAdjustQty(String(alert.onHand));
-                          }}
-                        >
-                          Adjust
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {alerts.map((alert) => {
+                  const coverNum = Number(alert.daysCoverDisplay);
+                  const gap =
+                    alert.reason === "out_of_stock"
+                      ? "Empty"
+                      : Number.isFinite(coverNum)
+                        ? `${Math.max(0, Math.round((alert.horizonDays - coverNum) * 100) / 100)}d short`
+                        : "Below horizon";
+                  return (
+                    <tr
+                      key={alert.sku}
+                      className={alert.reason === "out_of_stock" ? "od-alert-row-critical" : "od-alert-row-warn"}
+                    >
+                      <td>{alert.sku}</td>
+                      <td>{alert.name}</td>
+                      <td>{alert.onHand}</td>
+                      <td>{alert.suggestedQty > 0 ? alert.suggestedQty : "—"}</td>
+                      <td>{alert.daysCoverDisplay}</td>
+                      <td>{alert.horizonDays} days</td>
+                      <td>{gap}</td>
+                      <td>
+                        <Badge variant={alert.reason === "out_of_stock" ? "destructive" : "secondary"}>
+                          {alert.reason === "out_of_stock" ? "Out of stock" : "Low cover"}
+                        </Badge>
+                      </td>
+                      <td>
+                        <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="bk-btn bk-btn-primary od-pill od-pill-primary"
+                            disabled={busy}
+                            onClick={() => setRestockSku(alert.sku)}
+                          >
+                            Restock
+                          </button>
+                          <button
+                            type="button"
+                            className="bk-btn od-pill"
+                            disabled={busy}
+                            onClick={() => {
+                              setAdjustSku(alert.sku);
+                              setAdjustQty(String(alert.onHand));
+                            }}
+                          >
+                            Adjust
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

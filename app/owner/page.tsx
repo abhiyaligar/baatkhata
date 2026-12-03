@@ -386,14 +386,14 @@ function Header({
         </button>
         <button
           type="button"
-          className="bk-icon-btn"
+          className="bk-icon-btn bk-alert-btn"
           aria-label={`${alertCount} stock alerts`}
-          title="Stock alerts"
+          title={alertCount > 0 ? `${alertCount} stock alerts` : "No stock alerts"}
           onClick={onAlerts}
           disabled={!onAlerts}
         >
-          🔔
-          {alertCount > 0 ? <span className="bk-dot" /> : null}
+          <span aria-hidden="true">Alerts</span>
+          {alertCount > 0 ? <span className="bk-alert-count">{alertCount > 99 ? "99+" : alertCount}</span> : null}
         </button>
       </div>
     </header>
