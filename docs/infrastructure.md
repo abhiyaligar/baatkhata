@@ -68,7 +68,8 @@ When the file is written, it should declare:
 - `NODE_ENV=production`.
 - `next build` in the builder stage. Run `next start` with `-H 0.0.0.0 -p $PORT`, or the standalone server bound the same way.
 - `exec` the node process so it receives SIGTERM.
-- The runner image includes `db/migrations/` and `scripts/migrate.mjs`. On every boot, if `DATABASE_URL` is set, the entrypoint runs migrations before starting the server.
+- The runner image includes `db/migrations/`, `scripts/migrate.mjs`, and an explicit `pg` dependency tree (not only Next standalone tracing). On every boot, if `DATABASE_URL` is set, the entrypoint runs migrations before starting the server.
+- Migrate uses `connectionTimeoutMillis` (15s) and logs the DB host before connecting. If migrate fails, the entrypoint still starts `server.js` bound to `0.0.0.0:$PORT` so health checks are not stuck with no listener.
 
 ## Schema migrations
 
