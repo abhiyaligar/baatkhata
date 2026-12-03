@@ -1,3 +1,14 @@
+import {
+  buildSalesSummary,
+  coverForSku,
+  formatCover,
+  formatPaiseDisplay,
+  rankTopSkus,
+  salesWindowDays,
+  stockAlertsFromCover,
+  type CoverRow,
+  type SkuSalesRow,
+} from "./analytics";
 import { getPool } from "./db";
 import {
   channelEnv,
@@ -165,6 +176,130 @@ export async function assignSku(vendorId: string, sku: string): Promise<Record<s
     sku: String(updated[0].sku),
     name: String(updated[0].name),
     supplier_id: String(updated[0].supplier_id),
+  };
+}
+
+function bool(value: unknown): boolean {
+  return value === true || value === "t" || value === "true" || value === 1;
+}
+
+export async function getOwnerAnalytics(shopId: string): Promise<Record<string, unknown>> {
+  assertUuid(shopId, "shop_id");
+  const shops = await query(`SELECT id FROM shops WHERE id = $1`, [shopId]);
+  if (shops.length === 0) throw new HttpError(404, "Shop not found");
+
+  const endRow = await query(
+    `SELECT to_char(COALESCE(MAX(day), CURRENT_DATE), 'YYYY-MM-DD') AS end_day FROM sales_daily WHERE shop_id = $1`,
+    [shopId],
+  );
+  const endDay = String(endRow[0]?.end_day ?? new Date().toISOString().slice(0, 10));
+  const days = salesWindowDays(endDay, 7);
+
+  const products = await query(
+    `SELECT p.id, p.sku, p.name, p.on_hand, p.price_paise, p.safety_days, s.lead_time_days
+     FROM products p
+     JOIN suppliers s ON s.id = p.supplier_id
+     WHERE p.shop_id = $1 AND p.active = true
+     ORDER BY p.sku ASC`,
+    [shopId],
+  );
+  const sales = await query(
+    `SELECT product_id, to_char(day, 'YYYY-MM-DD') AS day, qty, is_observed
+     FROM sales_daily
+     WHERE shop_id = $1 AND day BETWEEN $2::date AND $3::date`,
+    [shopId, days[0], days[6]],
+  );
+  const orderStats = await query(
+    `SELECT count(*)::int AS order_count, coalesce(sum(total_paise), 0)::bigint AS order_value_paise
+     FROM orders
+     WHERE shop_id = $1
+       AND status IN ('held_for_counter', 'upi_draft')
+       AND created_at::date BETWEEN $2::date AND $3::date`,
+    [shopId, days[0], days[6]],
+  );
+
+  const coverRows: CoverRow[] = [];
+  let unitsSold = 0;
+  let observedSkuDays = 0;
+  for (const product of products) {
+    const dailyQty = days.map((day) => {
+      const row = sales.find((item) => String(item.product_id) === String(product.id) && String(item.day) === day);
+      if (!row) return { qty: 0, isObserved: false };
+      const qty = Number(row.qty ?? 0);
+      const isObserved = bool(row.is_observed);
+      return { qty, isObserved };
+    });
+    unitsSold += dailyQty.reduce((sum, day) => sum + day.qty, 0);
+    observedSkuDays += dailyQty.filter((day) => day.isObserved).length;
+    const skuRow: SkuSalesRow = {
+      sku: String(product.sku),
+      name: String(product.name),
+      qty: dailyQty.reduce((sum, day) => sum + day.qty, 0),
+      onHand: Number(product.on_hand ?? 0),
+      leadTimeDays: Number(product.lead_time_days ?? 0),
+      safetyDays: Number(product.safety_days ?? 0),
+      unitPricePaise: Math.round(Number(product.price_paise ?? 0)),
+      dailyQty,
+    };
+    coverRows.push(coverForSku(skuRow));
+  }
+
+  const topSkus = rankTopSkus(coverRows, 5);
+  const alerts = stockAlertsFromCover(coverRows);
+  const salesSummary = buildSalesSummary({
+    endDay,
+    unitsSold,
+    observedSkuDays,
+    orderCount: Number(orderStats[0]?.order_count ?? 0),
+    orderValuePaise: Number(orderStats[0]?.order_value_paise ?? 0),
+  });
+
+  return {
+    shop_id: shopId,
+    sales: {
+      window_days: salesSummary.windowDays,
+      end_day: salesSummary.endDay,
+      start_day: salesSummary.startDay,
+      units_sold: salesSummary.unitsSold,
+      observed_sku_days: salesSummary.observedSkuDays,
+      order_count: salesSummary.orderCount,
+      order_value_paise: salesSummary.orderValuePaise,
+      order_value_display: salesSummary.orderValueDisplay,
+    },
+    top_skus: topSkus.map((row) => ({
+      sku: row.sku,
+      name: row.name,
+      week_qty: row.weekQty,
+      avg_daily: row.avgDaily,
+      on_hand: row.onHand,
+      days_cover: row.daysCover,
+      days_cover_display: formatCover(row.daysCover),
+      horizon_days: row.horizonDays,
+      should_reorder: row.shouldReorder,
+      confidence: row.confidence,
+    })),
+    cover: coverRows.map((row) => ({
+      sku: row.sku,
+      name: row.name,
+      on_hand: row.onHand,
+      avg_daily: row.avgDaily,
+      week_qty: row.weekQty,
+      days_cover: row.daysCover,
+      days_cover_display: formatCover(row.daysCover),
+      horizon_days: row.horizonDays,
+      should_reorder: row.shouldReorder,
+      confidence: row.confidence,
+    })),
+    stock_alerts: alerts.map((alert) => ({
+      sku: alert.sku,
+      name: alert.name,
+      on_hand: alert.onHand,
+      days_cover: alert.daysCover,
+      days_cover_display: formatCover(alert.daysCover),
+      horizon_days: alert.horizonDays,
+      reason: alert.reason,
+    })),
+    stock_alert_count: alerts.length,
   };
 }
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { useMemo, useState } from "react";
+import { ORDER_STATUS_FILTERS, filterOrders } from "@/lib/analytics";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -38,8 +40,11 @@ function when(value: string): string {
 }
 
 export function OrdersDesk({ orders }: { orders: DeskOrder[] }) {
-  const open = orders.filter((order) => order.status === "needs_name" || order.status === "needs_clarification" || order.status === "awaiting_payment_choice");
-  const held = orders.filter((order) => order.status === "held_for_counter" || order.status === "upi_draft");
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<string>("all");
+  const filtered = useMemo(() => filterOrders(orders, { query, status }), [orders, query, status]);
+  const open = filtered.filter((order) => order.status === "needs_name" || order.status === "needs_clarification" || order.status === "awaiting_payment_choice");
+  const held = filtered.filter((order) => order.status === "held_for_counter" || order.status === "upi_draft");
   const rupees = held.reduce((sum, order) => sum + order.totalPaise, 0) / 100;
 
   return (
@@ -68,11 +73,36 @@ export function OrdersDesk({ orders }: { orders: DeskOrder[] }) {
       <Card>
         <CardHeader>
           <CardTitle id="orders-heading">Incoming orders</CardTitle>
-          <CardDescription>Newest first. This list refreshes on its own.</CardDescription>
+          <CardDescription>Newest first. Search the list or narrow by status. Counts above follow the filter.</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="grid gap-4">
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto]" role="search">
+            <label className="grid gap-1 text-sm">
+              <span className="text-muted-foreground">Search</span>
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Customer, list text, or status"
+                aria-label="Search orders"
+              />
+            </label>
+            <label className="grid gap-1 text-sm">
+              <span className="text-muted-foreground">Status</span>
+              <select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Filter by status">
+                {ORDER_STATUS_FILTERS.map((value) => (
+                  <option key={value} value={value}>
+                    {value === "all" ? "All statuses" : STATUS_LABEL[value] ?? value}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
           {orders.length === 0 ? (
             <p className="text-muted-foreground">No orders yet. They show up here as soon as a customer sends a list.</p>
+          ) : filtered.length === 0 ? (
+            <p className="text-muted-foreground">No orders match this search.</p>
           ) : (
             <Table>
               <TableHeader>
@@ -86,7 +116,7 @@ export function OrdersDesk({ orders }: { orders: DeskOrder[] }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {orders.map((order) => (
+                {filtered.map((order) => (
                   <TableRow key={order.id}>
                     <TableCell className="whitespace-nowrap">{when(order.createdAt)}</TableCell>
                     <TableCell>{order.customerName ?? "No name yet"}</TableCell>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { OrdersDesk, type DeskOrder } from "./OrdersDesk";
 import {
   ActivityPanel,
+  AnalyticsPanel,
   AutonomyPanel,
   ChannelsPanel,
   MessagesPanel,
@@ -11,9 +12,11 @@ import {
   StockPanel,
   VendorsPanel,
   type ActivityRow,
+  type AnalyticsView,
   type ChannelView,
   type DraftView,
   type LedgerRow,
+  type StockAlertView,
   type VendorFields,
   type VendorView,
 } from "./panels";
@@ -237,6 +240,57 @@ function mapChannel(body: unknown): ChannelView | null {
   };
 }
 
+function mapAlert(raw: Record<string, unknown>): StockAlertView {
+  return {
+    sku: typeof raw.sku === "string" ? raw.sku : "",
+    name: typeof raw.name === "string" ? raw.name : "",
+    onHand: Number(raw.on_hand ?? 0),
+    daysCoverDisplay: typeof raw.days_cover_display === "string" ? raw.days_cover_display : "—",
+    horizonDays: Number(raw.horizon_days ?? 0),
+    reason: typeof raw.reason === "string" ? raw.reason : "low_cover",
+  };
+}
+
+function mapAnalytics(body: unknown): AnalyticsView | null {
+  const raw = asRecord(body);
+  if (!raw) return null;
+  const salesRaw = asRecord(raw.sales);
+  const sales = salesRaw
+    ? {
+        startDay: typeof salesRaw.start_day === "string" ? salesRaw.start_day : "",
+        endDay: typeof salesRaw.end_day === "string" ? salesRaw.end_day : "",
+        windowDays: Number(salesRaw.window_days ?? 7),
+        unitsSold: Number(salesRaw.units_sold ?? 0),
+        observedSkuDays: Number(salesRaw.observed_sku_days ?? 0),
+        orderCount: Number(salesRaw.order_count ?? 0),
+        orderValueDisplay: typeof salesRaw.order_value_display === "string" ? salesRaw.order_value_display : "₹0.00",
+      }
+    : null;
+  return {
+    sales,
+    topSkus: listFrom(raw, ["top_skus"]).map((row) => ({
+      sku: typeof row.sku === "string" ? row.sku : "",
+      name: typeof row.name === "string" ? row.name : "",
+      weekQty: Number(row.week_qty ?? 0),
+      avgDaily: Number(row.avg_daily ?? 0),
+      daysCoverDisplay: typeof row.days_cover_display === "string" ? row.days_cover_display : "—",
+      shouldReorder: row.should_reorder === true,
+    })),
+    cover: listFrom(raw, ["cover"]).map((row) => ({
+      sku: typeof row.sku === "string" ? row.sku : "",
+      name: typeof row.name === "string" ? row.name : "",
+      onHand: Number(row.on_hand ?? 0),
+      avgDaily: Number(row.avg_daily ?? 0),
+      weekQty: Number(row.week_qty ?? 0),
+      daysCoverDisplay: typeof row.days_cover_display === "string" ? row.days_cover_display : "—",
+      horizonDays: Number(row.horizon_days ?? 0),
+      shouldReorder: row.should_reorder === true,
+      confidence: Number(row.confidence ?? 0),
+    })),
+    alertCount: Number(raw.stock_alert_count ?? 0),
+  };
+}
+
 function whatsAppHref(phone: string, body: string): string | null {
   const digits = phone.replace(/\D/g, "");
   if (!digits) return null;
@@ -290,6 +344,8 @@ export default function OwnerPage() {
   const [vendors, setVendors] = useState<VendorView[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
   const [activity, setActivity] = useState<ActivityRow[]>([]);
+  const [alerts, setAlerts] = useState<StockAlertView[]>([]);
+  const [analytics, setAnalytics] = useState<AnalyticsView | null>(null);
   const [channel, setChannel] = useState<ChannelView | null>(null);
   const [supplierId, setSupplierId] = useState("");
   const [loading, setLoading] = useState(false);
@@ -312,7 +368,7 @@ export default function OwnerPage() {
 
     const reorderParams = new URLSearchParams({ shop_id: id });
     const messageParams = new URLSearchParams({ shop_id: id, audience: "owner" });
-    const [reorderRes, messageRes, orderRes, vendorRes, ledgerRes, activityRes, autonomyRes, channelRes] = await Promise.all([
+    const [reorderRes, messageRes, orderRes, vendorRes, ledgerRes, activityRes, autonomyRes, channelRes, analyticsRes] = await Promise.all([
       fetch(`/api/reorders?${reorderParams.toString()}`, { cache: "no-store", signal }),
       fetch(`/api/messages?${messageParams.toString()}`, { cache: "no-store", signal }),
       fetch(`/api/orders?${reorderParams.toString()}`, { cache: "no-store", signal }),
@@ -321,6 +377,7 @@ export default function OwnerPage() {
       fetch(`/api/activity?${reorderParams.toString()}`, { cache: "no-store", signal }),
       fetch(`/api/autonomy?${reorderParams.toString()}`, { cache: "no-store", signal }),
       fetch(`/api/channels?${reorderParams.toString()}`, { cache: "no-store", signal }),
+      fetch(`/api/analytics?${reorderParams.toString()}`, { cache: "no-store", signal }),
     ]);
     const reorderBody = await readBody(reorderRes);
     const messageBody = await readBody(messageRes);
@@ -330,6 +387,7 @@ export default function OwnerPage() {
     const activityBody = await readBody(activityRes);
     const autonomyBody = await readBody(autonomyRes);
     const channelBody = await readBody(channelRes);
+    const analyticsBody = await readBody(analyticsRes);
     if (!reorderRes.ok) throw new Error(errorFrom(reorderBody, reorderRes.status));
     if (!messageRes.ok) throw new Error(errorFrom(messageBody, messageRes.status));
     if (!orderRes.ok) throw new Error(errorFrom(orderBody, orderRes.status));
@@ -338,6 +396,7 @@ export default function OwnerPage() {
     if (!activityRes.ok) throw new Error(errorFrom(activityBody, activityRes.status));
     if (!autonomyRes.ok) throw new Error(errorFrom(autonomyBody, autonomyRes.status));
     if (!channelRes.ok) throw new Error(errorFrom(channelBody, channelRes.status));
+    if (!analyticsRes.ok) throw new Error(errorFrom(analyticsBody, analyticsRes.status));
     if (signal?.aborted) return;
 
     setShopId(id);
@@ -350,6 +409,8 @@ export default function OwnerPage() {
     setVendors(listFrom(vendorBody, ["vendors"]).map(mapVendor));
     setLedger(listFrom(ledgerBody, ["ledger"]).map(mapLedger));
     setActivity(listFrom(activityBody, ["activity"]).map(mapActivity));
+    setAlerts(listFrom(analyticsBody, ["stock_alerts"]).map(mapAlert).filter((alert) => alert.sku));
+    setAnalytics(mapAnalytics(analyticsBody));
     setChannel(mapChannel(channelBody));
     if (!autonomyReady.current) {
       const rule = asRecord(autonomyBody);
@@ -810,6 +871,7 @@ export default function OwnerPage() {
               <TabsList className="flex h-auto w-full flex-wrap justify-start">
                 <TabsTrigger value="orders">Orders</TabsTrigger>
                 <TabsTrigger value="stock">Stock</TabsTrigger>
+                <TabsTrigger value="analytics">Analytics</TabsTrigger>
                 <TabsTrigger value="shelf">Shelf</TabsTrigger>
                 <TabsTrigger value="vendors">Vendors</TabsTrigger>
                 <TabsTrigger value="messages">Messages</TabsTrigger>
@@ -821,7 +883,10 @@ export default function OwnerPage() {
                 <OrdersDesk orders={orders.filter((order) => order.id)} />
               </TabsContent>
               <TabsContent value="stock">
-                <StockPanel products={products} ledger={ledger.filter((row) => row.id)} />
+                <StockPanel products={products} ledger={ledger.filter((row) => row.id)} alerts={alerts} />
+              </TabsContent>
+              <TabsContent value="analytics">
+                <AnalyticsPanel analytics={analytics} />
               </TabsContent>
               <TabsContent value="shelf">
                 <ShelfPanel

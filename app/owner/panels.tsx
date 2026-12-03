@@ -63,6 +63,47 @@ export type ChannelView = {
   gap: string | null;
 };
 
+export type StockAlertView = {
+  sku: string;
+  name: string;
+  onHand: number;
+  daysCoverDisplay: string;
+  horizonDays: number;
+  reason: "out_of_stock" | "low_cover" | string;
+};
+
+export type AnalyticsView = {
+  sales: {
+    startDay: string;
+    endDay: string;
+    windowDays: number;
+    unitsSold: number;
+    observedSkuDays: number;
+    orderCount: number;
+    orderValueDisplay: string;
+  } | null;
+  topSkus: Array<{
+    sku: string;
+    name: string;
+    weekQty: number;
+    avgDaily: number;
+    daysCoverDisplay: string;
+    shouldReorder: boolean;
+  }>;
+  cover: Array<{
+    sku: string;
+    name: string;
+    onHand: number;
+    avgDaily: number;
+    weekQty: number;
+    daysCoverDisplay: string;
+    horizonDays: number;
+    shouldReorder: boolean;
+    confidence: number;
+  }>;
+  alertCount: number;
+};
+
 const FORM_DIALOG_CLASS =
   "max-h-[min(90dvh,44rem)] w-full overflow-y-auto sm:max-w-md";
 
@@ -133,9 +174,77 @@ function ConfirmActionDialog({
   );
 }
 
-export function StockPanel({ products, ledger }: { products: Record<string, unknown>[]; ledger: LedgerRow[] }) {
+export function StockPanel({
+  products,
+  ledger,
+  alerts,
+}: {
+  products: Record<string, unknown>[];
+  ledger: LedgerRow[];
+  alerts: StockAlertView[];
+}) {
   return (
     <div className="grid gap-4">
+      <section className="panel" aria-labelledby="stock-alerts-heading">
+        <h2 id="stock-alerts-heading">Stock alerts</h2>
+        <p className="hint">Out of stock first, then SKUs whose days of cover sit below lead time plus safety.</p>
+        {alerts.length === 0 ? (
+          <p className="empty">No stock alerts right now.</p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Card size="sm">
+              <CardHeader>
+                <CardDescription>Open alerts</CardDescription>
+                <CardTitle>{alerts.length}</CardTitle>
+              </CardHeader>
+            </Card>
+            <Card size="sm">
+              <CardHeader>
+                <CardDescription>Out of stock</CardDescription>
+                <CardTitle>{alerts.filter((alert) => alert.reason === "out_of_stock").length}</CardTitle>
+              </CardHeader>
+            </Card>
+            <Card size="sm">
+              <CardHeader>
+                <CardDescription>Low cover</CardDescription>
+                <CardTitle>{alerts.filter((alert) => alert.reason === "low_cover").length}</CardTitle>
+              </CardHeader>
+            </Card>
+          </div>
+        )}
+        {alerts.length > 0 ? (
+          <div className="table-wrap" style={{ marginTop: "1rem" }}>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">SKU</th>
+                  <th scope="col">Name</th>
+                  <th scope="col">On hand</th>
+                  <th scope="col">Days of cover</th>
+                  <th scope="col">Need by</th>
+                  <th scope="col">Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {alerts.map((alert) => (
+                  <tr key={alert.sku}>
+                    <td>{alert.sku}</td>
+                    <td>{alert.name}</td>
+                    <td>{alert.onHand}</td>
+                    <td>{alert.daysCoverDisplay}</td>
+                    <td>{alert.horizonDays} days</td>
+                    <td>
+                      <Badge variant={alert.reason === "out_of_stock" ? "destructive" : "secondary"}>
+                        {alert.reason === "out_of_stock" ? "Out of stock" : "Low cover"}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </section>
       <section className="panel" aria-labelledby="stock-heading">
         <h2 id="stock-heading">Stock</h2>
         {products.length === 0 ? (
@@ -676,6 +785,123 @@ export function MessagesPanel({
         </ul>
       )}
     </section>
+  );
+}
+
+export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null }) {
+  if (!analytics || !analytics.sales) {
+    return (
+      <section className="panel" aria-labelledby="analytics-heading">
+        <h2 id="analytics-heading">Analytics</h2>
+        <p className="empty">No analytics yet.</p>
+      </section>
+    );
+  }
+  const { sales, topSkus, cover, alertCount } = analytics;
+  return (
+    <div className="grid gap-4">
+      <section className="panel" aria-labelledby="analytics-heading">
+        <h2 id="analytics-heading">Sales</h2>
+        <p className="hint">
+          Last {sales.windowDays} days ({sales.startDay} → {sales.endDay}). Units come from sales_daily. Order value is held and UPI drafts in that window.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-4">
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Units sold</CardDescription>
+              <CardTitle>{sales.unitsSold}</CardTitle>
+            </CardHeader>
+          </Card>
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Order value</CardDescription>
+              <CardTitle>{sales.orderValueDisplay}</CardTitle>
+            </CardHeader>
+          </Card>
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Held / UPI orders</CardDescription>
+              <CardTitle>{sales.orderCount}</CardTitle>
+            </CardHeader>
+          </Card>
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Stock alerts</CardDescription>
+              <CardTitle>{alertCount}</CardTitle>
+            </CardHeader>
+          </Card>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="top-skus-heading">
+        <h2 id="top-skus-heading">Top SKUs</h2>
+        {topSkus.length === 0 ? (
+          <p className="empty">No sales in this window.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">SKU</th>
+                  <th scope="col">Name</th>
+                  <th scope="col">Week qty</th>
+                  <th scope="col">Avg daily</th>
+                  <th scope="col">Days of cover</th>
+                  <th scope="col">Shelf</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topSkus.map((row) => (
+                  <tr key={row.sku}>
+                    <td>{row.sku}</td>
+                    <td>{row.name}</td>
+                    <td>{row.weekQty}</td>
+                    <td>{Math.round(row.avgDaily * 100) / 100}</td>
+                    <td>{row.daysCoverDisplay}</td>
+                    <td>{row.shouldReorder ? <Badge variant="secondary">Reorder</Badge> : <Badge variant="outline">OK</Badge>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel" aria-labelledby="cover-heading">
+        <h2 id="cover-heading">Days of cover</h2>
+        <p className="hint">On hand ÷ average daily sales over the same seven-day window the shelf check uses.</p>
+        {cover.length === 0 ? (
+          <p className="empty">No products.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">SKU</th>
+                  <th scope="col">On hand</th>
+                  <th scope="col">Avg daily</th>
+                  <th scope="col">Days of cover</th>
+                  <th scope="col">Need by</th>
+                  <th scope="col">Confidence</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cover.map((row) => (
+                  <tr key={row.sku}>
+                    <td>{row.sku}</td>
+                    <td>{row.onHand}</td>
+                    <td>{Math.round(row.avgDaily * 100) / 100}</td>
+                    <td>{row.daysCoverDisplay}</td>
+                    <td>{row.horizonDays}</td>
+                    <td>{Math.round(row.confidence * 100) / 100}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
   );
 }
 

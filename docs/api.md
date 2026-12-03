@@ -215,6 +215,15 @@ Moves that SKU to this vendor. The shelf check then uses this vendor's lead time
 
 Only for `confirmed` or `auto_created`. Optional `{ "qty": 4 }`. Default qty is the suggested qty. Adds a `delivery` ledger row and sets status `delivered`. It does not call a supplier.
 
+## GET /api/analytics?shop_id=
+
+Seven-day owner desk stats aligned with the shelf check window:
+
+- `sales` — units from `sales_daily`, held/UPI order count and value, window dates
+- `top_skus` — highest week qty
+- `cover` — on hand, average daily, days of cover, horizon (lead + safety)
+- `stock_alerts` — out of stock or days of cover below horizon
+
 ## GET /api/ledger?shop_id=
 
 Latest stock ledger rows: sku, delta, reason.
@@ -298,7 +307,7 @@ Clears `bk_owner`.
 
 `{ "ok": true, "configured": true }` when the cookie is valid. 401 when locked. 503 when `OWNER_PIN` is unset.
 
-Owner-only routes (`/api/reorders`, `/api/suppliers`, `/api/ledger`, `/api/activity`, `/api/autonomy`, `/api/channels`, `GET /api/orders`, and `GET /api/messages?audience=owner`) return 401 without that cookie. Counter routes stay open.
+Owner-only routes (`/api/reorders`, `/api/suppliers`, `/api/ledger`, `/api/activity`, `/api/analytics`, `/api/autonomy`, `/api/channels`, `GET /api/orders`, and `GET /api/messages?audience=owner`) return 401 without that cookie. Counter routes stay open.
 
 ## Health
 
