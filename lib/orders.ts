@@ -5,8 +5,9 @@ import * as reorderRules from "./rules/reorder";
 import * as stockRules from "./rules/stock";
 import { extractOrder, fromDevanagariDigits, mergeFollowUp, spokenName, type ExtractedLine, type Extraction } from "./agent/extract";
 import { isLanguageId, type LanguageId } from "./languages";
-import { CatalogueError, matchPhrase, type MatchCandidate, type PhraseMatch } from "./agent/match";
+import { CatalogueError, matchPhrase, matchPhrases, type MatchCandidate, type PhraseMatch } from "./agent/match";
 import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
+import { MATCHING_STATUS, REPLY_STATUS, type StatusEmitter } from "./inbound-stream";
 
 export type { MediaFile };
 import {
@@ -20,6 +21,10 @@ import {
   type ReplyPurpose,
 } from "./agent/reply";
 import { isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "./sie";
+
+export type InboundOptions = {
+  onStatus?: StatusEmitter;
+};
 
 export { CatalogueError, ReadInputError, SieAuthError, SieConfigError, SieRequestError };
 
@@ -226,25 +231,28 @@ function mayAutoCreate(input: {
   return { allowed, reason };
 }
 
-export async function handleInbound(input: {
-  shopId: string;
-  text: string | null;
-  audio: MediaFile | null;
-  image: MediaFile | null;
-  orderId: string | null;
-}): Promise<Record<string, unknown>> {
+export async function handleInbound(
+  input: {
+    shopId: string;
+    text: string | null;
+    audio: MediaFile | null;
+    image: MediaFile | null;
+    orderId: string | null;
+  },
+  options: InboundOptions = {},
+): Promise<Record<string, unknown>> {
   const shop = await loadShop(input.shopId);
   await ensureUploadFixtures().catch(() => undefined);
   if (input.orderId) assertUuid(input.orderId, "order_id");
   try {
     const read = await readInbound({ text: input.text, audio: input.audio, image: input.image });
     if (!read.text.trim()) return saveUnreadable(shop, read.format, read.uploadPath, "");
-    if (!input.orderId) return startOrder(shop, read.format, read.text, read.uploadPath);
+    if (!input.orderId) return startOrder(shop, read.format, read.text, read.uploadPath, options);
     const existing = await loadOrderRow(input.orderId);
     if (!existing || String(existing.shop_id) !== shop.id) throw new HttpError(404, "Order not found");
     const status = String(existing.status) as OrderStatus;
-    if (status === "needs_name") return continueName(shop, existing, read.text);
-    if (status === "needs_clarification") return continueClarification(shop, existing, read.text);
+    if (status === "needs_name") return continueName(shop, existing, read.text, options);
+    if (status === "needs_clarification") return continueClarification(shop, existing, read.text, options);
     throw new HttpError(409, "This order is not waiting for an answer.");
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError || err instanceof HttpError || err instanceof ReadInputError || err instanceof CatalogueError) {
@@ -256,19 +264,25 @@ export async function handleInbound(input: {
   }
 }
 
-async function startOrder(shop: ShopRow, format: "text" | "voice" | "image", text: string, uploadPath: string | null): Promise<Record<string, unknown>> {
+async function startOrder(
+  shop: ShopRow,
+  format: "text" | "voice" | "image",
+  text: string,
+  uploadPath: string | null,
+  options: InboundOptions = {},
+): Promise<Record<string, unknown>> {
   let extraction: Extraction;
   try {
-    extraction = await extractOrder(text);
+    extraction = await extractOrder(text, { onStatus: options.onStatus });
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
     if (isSieOutage(err)) return saveUnreadable(shop, format, uploadPath, text);
     throw err;
   }
   if (!extraction.customer_name) {
-    return saveNeedsName(shop, format, text, uploadPath, extraction);
+    return saveNeedsName(shop, format, text, uploadPath, extraction, options);
   }
-  const drafts = await draftsFromExtraction(shop.id, extraction);
+  const drafts = await draftsFromExtraction(shop.id, extraction, options);
   return saveSettled(shop, {
     orderId: null,
     format,
@@ -278,13 +292,18 @@ async function startOrder(shop: ShopRow, format: "text" | "voice" | "image", tex
     customerName: extraction.customer_name,
     extraction,
     drafts,
-  });
+  }, options);
 }
 
-async function continueName(shop: ShopRow, order: Row, text: string): Promise<Record<string, unknown>> {
+async function continueName(
+  shop: ShopRow,
+  order: Row,
+  text: string,
+  options: InboundOptions = {},
+): Promise<Record<string, unknown>> {
   let extraction: Extraction;
   try {
-    extraction = await extractOrder(text, { allowBareName: true });
+    extraction = await extractOrder(text, { allowBareName: true, onStatus: options.onStatus });
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
     if (isSieOutage(err)) return saveUnreadable(shop, "text", null, text, String(order.id));
@@ -296,7 +315,7 @@ async function continueName(shop: ShopRow, order: Row, text: string): Promise<Re
     extraction.customer_name ?? spokenName(String(order.raw_text ?? ""), storedLines) ?? spokenName(text, extraction.lines);
   if (!customerName) {
     const facts = baseFacts(languageOf(order), "needs_name", [], 0);
-    const reply = await composeReply(facts);
+    const reply = await composeReplyWithStatus(facts, options);
     await withTransaction(async (client) => {
       await insertThreadOn(client, String(order.id), shop.id, text, extraction, reply, {
         status: "needs_name",
@@ -312,7 +331,7 @@ async function continueName(shop: ShopRow, order: Row, text: string): Promise<Re
   const language = languageOf(order);
   if (lines.length === 0) {
     const facts = baseFacts(language, "ask_list", [], 0);
-    const reply = await composeReply(facts);
+    const reply = await composeReplyWithStatus(facts, options);
     await withTransaction(async (client) => {
       const customerId = await customerIdFor(client, shop.id, customerName, language);
       await rowsOf(client, `UPDATE orders SET customer_id = $2, status = 'needs_clarification', language = $3 WHERE id = $1`, [
@@ -324,25 +343,55 @@ async function continueName(shop: ShopRow, order: Row, text: string): Promise<Re
     });
     return inboundBody(await getOrder(String(order.id)), reply);
   }
-  const drafts = await draftsFromLines(shop.id, lines);
-  return saveSettled(shop, {
-    orderId: String(order.id),
-    format: String(order.input_format) as "text" | "voice" | "image",
-    text,
-    uploadPath: null,
-    language,
-    customerName,
-    extraction: { ...extraction, customer_name: customerName },
-    drafts,
-    keepRaw: true,
-  });
+  const drafts = await draftsFromLines(shop.id, lines, options);
+  return saveSettled(
+    shop,
+    {
+      orderId: String(order.id),
+      format: String(order.input_format) as "text" | "voice" | "image",
+      text,
+      uploadPath: null,
+      language,
+      customerName,
+      extraction: { ...extraction, customer_name: customerName },
+      drafts,
+      keepRaw: true,
+    },
+    options,
+  );
 }
 
-async function continueClarification(shop: ShopRow, order: Row, text: string): Promise<Record<string, unknown>> {
+async function continueClarification(
+  shop: ShopRow,
+  order: Row,
+  text: string,
+  options: InboundOptions = {},
+): Promise<Record<string, unknown>> {
   const drafts = await loadDrafts(String(order.id));
   const pending = drafts.find((line) => line.decision === "ask" || line.decision === "no_match");
   if (!pending) {
-    return saveSettled(shop, {
+    return saveSettled(
+      shop,
+      {
+        orderId: String(order.id),
+        format: "text",
+        text,
+        uploadPath: null,
+        language: languageOf(order),
+        customerName: null,
+        extraction: { customer_name: null, language: languageOf(order), lines: [] },
+        drafts,
+        keepRaw: true,
+      },
+      options,
+    );
+  }
+  const resolved = await resolvePending(shop.id, pending, text);
+  const next = drafts.map((line) => (line.id === pending.id ? { ...resolved, id: line.id } : line));
+  const restocked = await applyStockToDrafts(next);
+  return saveSettled(
+    shop,
+    {
       orderId: String(order.id),
       format: "text",
       text,
@@ -350,41 +399,51 @@ async function continueClarification(shop: ShopRow, order: Row, text: string): P
       language: languageOf(order),
       customerName: null,
       extraction: { customer_name: null, language: languageOf(order), lines: [] },
-      drafts,
+      drafts: restocked,
       keepRaw: true,
+    },
+    options,
+  );
+}
+
+async function draftsFromExtraction(
+  shopId: string,
+  extraction: Extraction,
+  options: InboundOptions = {},
+): Promise<DraftLine[]> {
+  return draftsFromLines(shopId, extraction.lines, options);
+}
+
+async function draftsFromLines(
+  shopId: string,
+  lines: ExtractedLine[],
+  options: InboundOptions = {},
+): Promise<DraftLine[]> {
+  options.onStatus?.(MATCHING_STATUS);
+  const pending: Array<{ index: number; line: ExtractedLine; phrase: string }> = [];
+  const drafts: Array<DraftLine | null> = lines.map((line, index) => {
+    if (line.qtyUnclear || line.qty == null) {
+      return emptyDraft(line.phrase, "ask", "quantity unclear", 0);
+    }
+    pending.push({ index, line, phrase: matchText(line) });
+    return null;
+  });
+  if (pending.length > 0) {
+    const matched = await matchPhrases(
+      shopId,
+      pending.map((row) => row.phrase),
+      query,
+    );
+    pending.forEach((row, matchIndex) => {
+      drafts[row.index] = draftFromMatch(row.line, matched[matchIndex]!);
     });
   }
-  const resolved = await resolvePending(shop.id, pending, text);
-  const next = drafts.map((line) => (line.id === pending.id ? { ...resolved, id: line.id } : line));
-  const restocked = await applyStockToDrafts(next);
-  return saveSettled(shop, {
-    orderId: String(order.id),
-    format: "text",
-    text,
-    uploadPath: null,
-    language: languageOf(order),
-    customerName: null,
-    extraction: { customer_name: null, language: languageOf(order), lines: [] },
-    drafts: restocked,
-    keepRaw: true,
-  });
+  return applyStockToDrafts(drafts.map((draft, index) => draft ?? emptyDraft(lines[index]!.phrase, "no_match", "no match", lines[index]!.qty ?? 0)));
 }
 
-async function draftsFromExtraction(shopId: string, extraction: Extraction): Promise<DraftLine[]> {
-  return draftsFromLines(shopId, extraction.lines);
-}
-
-async function draftsFromLines(shopId: string, lines: ExtractedLine[]): Promise<DraftLine[]> {
-  const drafts: DraftLine[] = [];
-  for (const line of lines) {
-    if (line.qtyUnclear || line.qty == null) {
-      drafts.push(emptyDraft(line.phrase, "ask", "quantity unclear", 0));
-      continue;
-    }
-    const matched = await matchPhrase(shopId, matchText(line), query);
-    drafts.push(draftFromMatch(line, matched));
-  }
-  return applyStockToDrafts(drafts);
+async function composeReplyWithStatus(facts: ReplyFacts, options: InboundOptions = {}): Promise<ComposedReply> {
+  options.onStatus?.(REPLY_STATUS);
+  return composeReply(facts);
 }
 
 function draftFromMatch(line: ExtractedLine, matched: PhraseMatch): DraftLine {
@@ -507,9 +566,10 @@ async function saveNeedsName(
   text: string,
   uploadPath: string | null,
   extraction: Extraction,
+  options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
   const facts = baseFacts(extraction.language, "needs_name", [], 0);
-  const reply = await composeReply(facts);
+  const reply = await composeReplyWithStatus(facts, options);
   const orderId = await withTransaction(async (client) => {
     const inserted = await rowsOf(
       client,
@@ -537,6 +597,7 @@ async function saveSettled(
     drafts: DraftLine[];
     keepRaw?: boolean;
   },
+  options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
   const status = input.drafts.length === 0 ? "needs_clarification" : statusFor(input.drafts);
   const totals = totalsOf(input.drafts);
@@ -546,7 +607,7 @@ async function saveSettled(
   if (pending && (purpose === "ask_which" || purpose === "ask_qty" || purpose === "ask_rename")) {
     facts.ask = { phrase: pending.rawPhrase, options: purpose === "ask_which" ? askOptions(pending) : undefined };
   }
-  const reply = await composeReply(facts);
+  const reply = await composeReplyWithStatus(facts, options);
   const orderId = await withTransaction(async (client) => {
     let id = input.orderId;
     const customerId = input.customerName ? await customerIdFor(client, shop.id, input.customerName, input.language) : null;
