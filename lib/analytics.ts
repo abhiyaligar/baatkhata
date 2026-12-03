@@ -41,6 +41,7 @@ export type CoverRow = {
   shouldReorder: boolean;
   confidence: number;
   weekQty: number;
+  suggestedQty: number;
 };
 
 export type StockAlert = {
@@ -50,6 +51,7 @@ export type StockAlert = {
   daysCover: number | null;
   horizonDays: number;
   reason: "out_of_stock" | "low_cover";
+  suggestedQty: number;
 };
 
 export type SalesSummary = {
@@ -58,6 +60,14 @@ export type SalesSummary = {
   startDay: string;
   unitsSold: number;
   observedSkuDays: number;
+  orderCount: number;
+  orderValuePaise: number;
+  orderValueDisplay: string;
+};
+
+export type DailySalesSnapshot = {
+  day: string;
+  unitsSold: number;
   orderCount: number;
   orderValuePaise: number;
   orderValueDisplay: string;
@@ -111,6 +121,7 @@ export function coverForSku(row: SkuSalesRow): CoverRow {
     shouldReorder: plan.shouldReorder,
     confidence: plan.confidence,
     weekQty,
+    suggestedQty: plan.suggestedQty,
   };
 }
 
@@ -134,6 +145,7 @@ export function stockAlertsFromCover(rows: CoverRow[]): StockAlert[] {
         daysCover: row.daysCover,
         horizonDays: row.horizonDays,
         reason: "out_of_stock",
+        suggestedQty: row.suggestedQty,
       });
       continue;
     }
@@ -145,6 +157,7 @@ export function stockAlertsFromCover(rows: CoverRow[]): StockAlert[] {
         daysCover: row.daysCover,
         horizonDays: row.horizonDays,
         reason: "low_cover",
+        suggestedQty: row.suggestedQty,
       });
     }
   }
@@ -184,6 +197,21 @@ export function buildSalesSummary(input: {
     startDay: days[0] ?? input.endDay,
     unitsSold: input.unitsSold,
     observedSkuDays: input.observedSkuDays,
+    orderCount: input.orderCount,
+    orderValuePaise: input.orderValuePaise,
+    orderValueDisplay: formatPaiseDisplay(input.orderValuePaise),
+  };
+}
+
+export function buildDailySalesSnapshot(input: {
+  day: string;
+  unitsSold: number;
+  orderCount: number;
+  orderValuePaise: number;
+}): DailySalesSnapshot {
+  return {
+    day: input.day,
+    unitsSold: input.unitsSold,
     orderCount: input.orderCount,
     orderValuePaise: input.orderValuePaise,
     orderValueDisplay: formatPaiseDisplay(input.orderValuePaise),

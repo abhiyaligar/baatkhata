@@ -121,6 +121,6 @@ The owner card shows avg daily, days of cover, suggested qty, confidence, and th
 
 ## Owner replies
 
-- Yes on a `pending_owner` draft → `confirmed`. This demo does not invent a supplier API. When the vendor has a preferred WhatsApp or Telegram contact and the matching server token, confirm also sends a plain-text PO. The owner can retry with Send to vendor.
+- Yes on a `pending_owner` draft → `confirmed`. This demo does not invent a supplier API. When the vendor has a preferred Telegram or email contact (or legacy WhatsApp) and the matching server secrets, confirm also drafts a plain-text PO. Missing secrets soft-fail. The owner can retry with Send to vendor. Stock alerts can one-tap restock via `POST /api/reorders/restock`.
 - Mark delivered on a `confirmed` or `auto_created` draft → `delivered`, and a positive `stock_ledger` row with reason `delivery`.
 - No → `rejected`.

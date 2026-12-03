@@ -34,8 +34,9 @@ One row in the demo.
 | lead_time_days | integer not null | Check ≥ 0. |
 | phone | text | Nullable. Used for WhatsApp PO messages. |
 | notes | text | Nullable. |
-| preferred_channel | text not null | `none`, `whatsapp`, or `telegram`. Default `none`. |
+| preferred_channel | text not null | `none`, `telegram`, `email`, or legacy `whatsapp`. Default `none`. |
 | telegram_chat_id | text | Numeric chat id. Null unless Telegram POs are used. |
+| email | text | Vendor email for PO drafts. Null unless email channel is used. |
 | active | boolean not null | Default true. |
 
 Bot tokens are not stored on this table. They live in `TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, and `WHATSAPP_PHONE_NUMBER_ID`.

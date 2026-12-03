@@ -48,6 +48,7 @@ export function Overview({
   const pendingShelf = drafts.filter((draft) => draft.status === "pending_owner").length;
   const activeVendors = vendors.filter((vendor) => vendor.active).length;
   const sales = analytics?.sales ?? null;
+  const daily = analytics?.daily ?? null;
   const coverHot = (analytics?.cover ?? []).filter((row) => row.shouldReorder).slice(0, 6);
   const spark = coverHot.length
     ? coverHot.map((row) => Math.min(100, Math.max(12, Math.round((row.weekQty || 1) * 12))))
@@ -60,6 +61,45 @@ export function Overview({
 
   return (
     <div className="od-grid" aria-label="Owner overview">
+      <article className="od-card" aria-labelledby="daily-snapshot-heading">
+        <header style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", alignItems: "baseline" }}>
+          <div>
+            <h2 id="daily-snapshot-heading" style={{ margin: 0, fontSize: "1.15rem", letterSpacing: "-0.03em" }}>
+              Daily sales snapshot
+            </h2>
+            <p className="hint" style={{ margin: "0.25rem 0 0" }}>
+              {daily?.day ? `Latest sales day ${daily.day}` : "Waiting on sales_daily"} · held + UPI that day
+            </p>
+          </div>
+          <button type="button" className="bk-btn od-pill" onClick={() => onJump("analytics")}>
+            Full analytics
+          </button>
+        </header>
+        <div className="od-kpi-row" style={{ marginTop: "0.85rem" }}>
+          <article className="od-card od-kpi">
+            <p className="label">Today&apos;s value</p>
+            <p className="value">
+              {daily?.orderValueDisplay ?? "₹0.00"}
+              <span className="od-trend up">held + UPI</span>
+            </p>
+          </article>
+          <article className="od-card od-kpi">
+            <p className="label">Units today</p>
+            <p className="value">
+              {daily?.unitsSold ?? 0}
+              <span className="od-trend up">sales_daily</span>
+            </p>
+          </article>
+          <article className="od-card od-kpi">
+            <p className="label">Orders today</p>
+            <p className="value">
+              {daily?.orderCount ?? 0}
+              <span className="od-trend up">counter</span>
+            </p>
+          </article>
+        </div>
+      </article>
+
       <div className="od-kpi-row">
         <article className="od-card od-kpi">
           <p className="label">Order value (7d)</p>
@@ -185,19 +225,20 @@ export function Overview({
             ))}
           </div>
           <ul className="od-status-list" style={{ marginTop: "0.9rem" }}>
-            {(alerts.slice(0, 4).length ? alerts.slice(0, 4) : [{ sku: "—", name: "No alerts", onHand: 0, daysCoverDisplay: "—", horizonDays: 0, reason: "ok" }]).map(
-              (alert) => (
-                <li key={`${alert.sku}-${alert.name}`}>
-                  <span>
-                    <strong>{alert.sku}</strong>
-                    <span className="hint"> · {alert.name}</span>
-                  </span>
-                  <span className={`od-badge ${alert.reason === "ok" ? "ok" : "warn"}`}>
-                    {alert.reason === "ok" ? "steady" : alert.daysCoverDisplay}
-                  </span>
-                </li>
-              ),
-            )}
+            {(alerts.slice(0, 4).length
+              ? alerts.slice(0, 4)
+              : [{ sku: "—", name: "No alerts", onHand: 0, daysCoverDisplay: "—", horizonDays: 0, reason: "ok", suggestedQty: 0 }]
+            ).map((alert) => (
+              <li key={`${alert.sku}-${alert.name}`}>
+                <span>
+                  <strong>{alert.sku}</strong>
+                  <span className="hint"> · {alert.name}</span>
+                </span>
+                <span className={`od-badge ${alert.reason === "ok" ? "ok" : "warn"}`}>
+                  {alert.reason === "ok" ? "steady" : alert.daysCoverDisplay}
+                </span>
+              </li>
+            ))}
           </ul>
         </article>
 

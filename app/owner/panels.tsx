@@ -40,6 +40,7 @@ export type VendorView = {
   name: string;
   leadTimeDays: number;
   phone: string | null;
+  email: string | null;
   notes: string | null;
   preferredChannel: string;
   telegramChatId: string | null;
@@ -53,6 +54,7 @@ export type VendorFields = {
   name: string;
   leadTimeDays: number;
   phone: string;
+  email: string;
   notes: string;
   preferredChannel: string;
   telegramChatId: string;
@@ -82,6 +84,7 @@ export type StockAlertView = {
   daysCoverDisplay: string;
   horizonDays: number;
   reason: "out_of_stock" | "low_cover" | string;
+  suggestedQty: number;
 };
 
 export type AnalyticsView = {
@@ -91,6 +94,12 @@ export type AnalyticsView = {
     windowDays: number;
     unitsSold: number;
     observedSkuDays: number;
+    orderCount: number;
+    orderValueDisplay: string;
+  } | null;
+  daily: {
+    day: string;
+    unitsSold: number;
     orderCount: number;
     orderValueDisplay: string;
   } | null;
@@ -124,6 +133,7 @@ function emptyVendorFields(): VendorFields {
     name: "",
     leadTimeDays: 2,
     phone: "",
+    email: "",
     notes: "",
     preferredChannel: "none",
     telegramChatId: "",
@@ -135,6 +145,7 @@ function fieldsFromVendor(vendor: VendorView): VendorFields {
     name: vendor.name,
     leadTimeDays: vendor.leadTimeDays,
     phone: vendor.phone ?? "",
+    email: vendor.email ?? "",
     notes: vendor.notes ?? "",
     preferredChannel: vendor.preferredChannel || "none",
     telegramChatId: vendor.telegramChatId ?? "",
@@ -217,6 +228,8 @@ export function StockPanel({
   vendors,
   busy,
   onCreateSku,
+  onRestock,
+  onAdjustStock,
 }: {
   products: Record<string, unknown>[];
   ledger: LedgerRow[];
@@ -224,9 +237,14 @@ export function StockPanel({
   vendors: VendorView[];
   busy: boolean;
   onCreateSku: (fields: SkuFormFields) => Promise<void>;
+  onRestock: (sku: string) => Promise<void>;
+  onAdjustStock: (sku: string, onHand: number) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [fields, setFields] = useState<SkuFormFields>(emptySkuFields());
+  const [adjustSku, setAdjustSku] = useState<string | null>(null);
+  const [adjustQty, setAdjustQty] = useState("");
+  const [restockSku, setRestockSku] = useState<string | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -235,11 +253,16 @@ export function StockPanel({
     setOpen(false);
   }
 
+  const adjusting = alerts.find((alert) => alert.sku === adjustSku) ?? null;
+  const restocking = alerts.find((alert) => alert.sku === restockSku) ?? null;
+
   return (
     <div className="grid gap-4">
       <section className="panel" aria-labelledby="stock-alerts-heading">
         <h2 id="stock-alerts-heading">Stock alerts</h2>
-        <p className="hint">Out of stock first, then SKUs whose days of cover sit below lead time plus safety.</p>
+        <p className="hint">
+          Out of stock first, then low cover. Restock confirms a vendor draft (Telegram/email soft-fail if secrets are unset). Adjust sets on-hand without a PO.
+        </p>
         {alerts.length === 0 ? (
           <p className="empty">No stock alerts right now.</p>
         ) : (
@@ -272,9 +295,10 @@ export function StockPanel({
                   <th scope="col">SKU</th>
                   <th scope="col">Name</th>
                   <th scope="col">On hand</th>
+                  <th scope="col">Suggest</th>
                   <th scope="col">Days of cover</th>
-                  <th scope="col">Need by</th>
                   <th scope="col">Reason</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -283,12 +307,35 @@ export function StockPanel({
                     <td>{alert.sku}</td>
                     <td>{alert.name}</td>
                     <td>{alert.onHand}</td>
+                    <td>{alert.suggestedQty > 0 ? alert.suggestedQty : "—"}</td>
                     <td>{alert.daysCoverDisplay}</td>
-                    <td>{alert.horizonDays} days</td>
                     <td>
                       <Badge variant={alert.reason === "out_of_stock" ? "destructive" : "secondary"}>
                         {alert.reason === "out_of_stock" ? "Out of stock" : "Low cover"}
                       </Badge>
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="bk-btn bk-btn-primary od-pill od-pill-primary"
+                          disabled={busy}
+                          onClick={() => setRestockSku(alert.sku)}
+                        >
+                          Restock
+                        </button>
+                        <button
+                          type="button"
+                          className="bk-btn od-pill"
+                          disabled={busy}
+                          onClick={() => {
+                            setAdjustSku(alert.sku);
+                            setAdjustQty(String(alert.onHand));
+                          }}
+                        >
+                          Adjust
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -296,6 +343,73 @@ export function StockPanel({
             </table>
           </div>
         ) : null}
+        <ConfirmActionDialog
+          open={Boolean(restocking)}
+          title={restocking ? `Restock ${restocking.sku}?` : "Restock"}
+          description={
+            restocking
+              ? `Creates or confirms a purchase draft${restocking.suggestedQty > 0 ? ` for about ${restocking.suggestedQty} units` : ""}. Vendor Telegram/email sends soft-fail when secrets are unset.`
+              : ""
+          }
+          confirmLabel="Restock now"
+          busy={busy}
+          onOpenChange={(next) => {
+            if (!next && !busy) setRestockSku(null);
+          }}
+          onConfirm={async () => {
+            if (!restocking) return;
+            await onRestock(restocking.sku);
+            setRestockSku(null);
+          }}
+        />
+        <Dialog
+          open={Boolean(adjusting)}
+          onOpenChange={(next) => {
+            if (!next && !busy) setAdjustSku(null);
+          }}
+        >
+          <DialogContent className={FORM_DIALOG_CLASS} showCloseButton={!busy}>
+            <DialogHeader>
+              <DialogTitle>{adjusting ? `Adjust ${adjusting.sku}` : "Adjust stock"}</DialogTitle>
+              <DialogDescription>
+                Sets on-hand and writes an owner_adjust ledger row. Use this for a count correction, not a vendor PO.
+              </DialogDescription>
+            </DialogHeader>
+            <form
+              className="grid gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!adjusting) return;
+                const next = Number(adjustQty);
+                if (!Number.isFinite(next) || next < 0) return;
+                void onAdjustStock(adjusting.sku, next)
+                  .then(() => setAdjustSku(null))
+                  .catch(() => undefined);
+              }}
+            >
+              <label>
+                On hand
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                  value={adjustQty}
+                  disabled={busy}
+                  onChange={(event) => setAdjustQty(event.target.value)}
+                />
+              </label>
+              <DialogFooter>
+                <button type="button" className="secondary" disabled={busy} onClick={() => setAdjustSku(null)}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={busy}>
+                  {busy ? "Saving…" : "Save stock"}
+                </button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       </section>
       <section className="panel" aria-labelledby="stock-heading">
         <div className="od-section-head">
@@ -502,7 +616,7 @@ export function ShelfPanel({
   const confirmCopy: Record<"yes" | "no" | "receive" | "send", { title: string; description: string; label: string }> = {
     yes: {
       title: "Confirm this reorder?",
-      description: "Yes confirms the purchase and, when the vendor has a preferred channel and contact, sends a WhatsApp or Telegram PO.",
+      description: "Yes confirms the purchase and, when the vendor has Telegram or email set, drafts a PO there (soft-fail if secrets are unset).",
       label: "Yes, confirm",
     },
     no: {
@@ -517,7 +631,7 @@ export function ShelfPanel({
     },
     send: {
       title: "Send PO to vendor?",
-      description: "Retries the WhatsApp or Telegram purchase order for this confirmed draft.",
+      description: "Retries the Telegram or email purchase-order draft for this confirmed purchase.",
       label: "Send to vendor",
     },
   };
@@ -583,6 +697,7 @@ function VendorFormFields({
   name,
   lead,
   phone,
+  email,
   notes,
   preferredChannel,
   telegramChatId,
@@ -590,6 +705,7 @@ function VendorFormFields({
   onName,
   onLead,
   onPhone,
+  onEmail,
   onNotes,
   onPreferredChannel,
   onTelegramChatId,
@@ -597,6 +713,7 @@ function VendorFormFields({
   name: string;
   lead: string;
   phone: string;
+  email: string;
   notes: string;
   preferredChannel: string;
   telegramChatId: string;
@@ -604,6 +721,7 @@ function VendorFormFields({
   onName: (value: string) => void;
   onLead: (value: string) => void;
   onPhone: (value: string) => void;
+  onEmail: (value: string) => void;
   onNotes: (value: string) => void;
   onPreferredChannel: (value: string) => void;
   onTelegramChatId: (value: string) => void;
@@ -623,11 +741,16 @@ function VendorFormFields({
         <input type="text" value={phone} onChange={(event) => onPhone(event.target.value)} disabled={busy} />
       </label>
       <label>
+        Email
+        <input type="email" value={email} onChange={(event) => onEmail(event.target.value)} disabled={busy} />
+      </label>
+      <label>
         Preferred channel
         <select value={preferredChannel} disabled={busy} onChange={(event) => onPreferredChannel(event.target.value)}>
           <option value="none">None</option>
-          <option value="whatsapp">WhatsApp</option>
           <option value="telegram">Telegram</option>
+          <option value="email">Email</option>
+          <option value="whatsapp">WhatsApp (legacy)</option>
         </select>
       </label>
       <label>
@@ -686,7 +809,7 @@ export function VendorsPanel({
         <CardHeader>
           <CardTitle>Vendors</CardTitle>
           <CardDescription>
-            Lead time drives the shelf check. Preferred channel and contact are used to message a confirmed PO on WhatsApp or Telegram.
+            Lead time drives the shelf check. Preferred channel and contact draft a confirmed PO on Telegram or email (not SMS).
           </CardDescription>
           <CardAction>
             <button type="button" disabled={busy} onClick={openCreate}>
@@ -707,6 +830,8 @@ export function VendorsPanel({
                 <dd>{vendor.leadTimeDays} days</dd>
                 <dt>Phone</dt>
                 <dd>{vendor.phone || "—"}</dd>
+                <dt>Email</dt>
+                <dd>{vendor.email || "—"}</dd>
                 <dt>Channel</dt>
                 <dd>{vendor.preferredChannel}</dd>
                 <dt>Telegram chat</dt>
@@ -747,6 +872,7 @@ export function VendorsPanel({
                 name: fields.name,
                 leadTimeDays: Number(fields.leadTimeDays),
                 phone: fields.phone,
+                email: fields.email,
                 notes: fields.notes,
                 preferredChannel: fields.preferredChannel,
                 telegramChatId: fields.telegramChatId,
@@ -762,6 +888,7 @@ export function VendorsPanel({
               name={fields.name}
               lead={String(fields.leadTimeDays)}
               phone={fields.phone}
+              email={fields.email}
               notes={fields.notes}
               preferredChannel={fields.preferredChannel}
               telegramChatId={fields.telegramChatId}
@@ -769,6 +896,7 @@ export function VendorsPanel({
               onName={(value) => setFields((prev) => ({ ...prev, name: value }))}
               onLead={(value) => setFields((prev) => ({ ...prev, leadTimeDays: Number(value) }))}
               onPhone={(value) => setFields((prev) => ({ ...prev, phone: value }))}
+              onEmail={(value) => setFields((prev) => ({ ...prev, email: value }))}
               onNotes={(value) => setFields((prev) => ({ ...prev, notes: value }))}
               onPreferredChannel={(value) => setFields((prev) => ({ ...prev, preferredChannel: value }))}
               onTelegramChatId={(value) => setFields((prev) => ({ ...prev, telegramChatId: value }))}
@@ -805,6 +933,7 @@ export function VendorsPanel({
                   name: fields.name,
                   leadTimeDays: Number(fields.leadTimeDays),
                   phone: fields.phone,
+                  email: fields.email,
                   notes: fields.notes,
                   preferredChannel: fields.preferredChannel,
                   telegramChatId: fields.telegramChatId,
@@ -818,6 +947,7 @@ export function VendorsPanel({
                 name={fields.name}
                 lead={String(fields.leadTimeDays)}
                 phone={fields.phone}
+                email={fields.email}
                 notes={fields.notes}
                 preferredChannel={fields.preferredChannel}
                 telegramChatId={fields.telegramChatId}
@@ -825,6 +955,7 @@ export function VendorsPanel({
                 onName={(value) => setFields((prev) => ({ ...prev, name: value }))}
                 onLead={(value) => setFields((prev) => ({ ...prev, leadTimeDays: Number(value) }))}
                 onPhone={(value) => setFields((prev) => ({ ...prev, phone: value }))}
+                onEmail={(value) => setFields((prev) => ({ ...prev, email: value }))}
                 onNotes={(value) => setFields((prev) => ({ ...prev, notes: value }))}
                 onPreferredChannel={(value) => setFields((prev) => ({ ...prev, preferredChannel: value }))}
                 onTelegramChatId={(value) => setFields((prev) => ({ ...prev, telegramChatId: value }))}
@@ -839,6 +970,7 @@ export function VendorsPanel({
                       name: fields.name,
                       leadTimeDays: Number(fields.leadTimeDays),
                       phone: fields.phone,
+                      email: fields.email,
                       notes: fields.notes,
                       preferredChannel: fields.preferredChannel,
                       telegramChatId: fields.telegramChatId,
@@ -962,11 +1094,37 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
       </section>
     );
   }
-  const { sales, topSkus, cover, alertCount } = analytics;
+  const { sales, daily, topSkus, cover, alertCount } = analytics;
   return (
     <div className="grid gap-4">
+      {daily ? (
+        <section className="panel" aria-labelledby="daily-sales-heading">
+          <h2 id="daily-sales-heading">Daily sales snapshot</h2>
+          <p className="hint">Latest sales day ({daily.day}). Units from sales_daily; order value is held and UPI drafts that day.</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Card size="sm">
+              <CardHeader>
+                <CardDescription>Units sold</CardDescription>
+                <CardTitle>{daily.unitsSold}</CardTitle>
+              </CardHeader>
+            </Card>
+            <Card size="sm">
+              <CardHeader>
+                <CardDescription>Order value</CardDescription>
+                <CardTitle>{daily.orderValueDisplay}</CardTitle>
+              </CardHeader>
+            </Card>
+            <Card size="sm">
+              <CardHeader>
+                <CardDescription>Held / UPI orders</CardDescription>
+                <CardTitle>{daily.orderCount}</CardTitle>
+              </CardHeader>
+            </Card>
+          </div>
+        </section>
+      ) : null}
       <section className="panel" aria-labelledby="analytics-heading">
-        <h2 id="analytics-heading">Sales</h2>
+        <h2 id="analytics-heading">Sales (7d)</h2>
         <p className="hint">
           Last {sales.windowDays} days ({sales.startDay} → {sales.endDay}). Units come from sales_daily. Order value is held and UPI drafts in that window.
         </p>

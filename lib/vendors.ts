@@ -1,12 +1,19 @@
-import { parseChannel, parseTelegramChatId, type ShopChannel } from "./channels";
+import {
+  parseTelegramChatId,
+  parseVendorChannel,
+  type VendorChannel,
+} from "./channels";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
 
 export type VendorFields = {
   name: string;
   leadTimeDays: number;
   phone: string | null;
+  email: string | null;
   notes: string | null;
   active: boolean;
-  preferredChannel: ShopChannel;
+  preferredChannel: VendorChannel;
   telegramChatId: string | null;
 };
 
@@ -28,14 +35,17 @@ export function parseVendor(body: Record<string, unknown>, partial: boolean): Pa
   if (!partial || "phone" in body) {
     out.phone = optionalText(body.phone, 20, "phone");
   }
+  if (!partial || "email" in body) {
+    out.email = parseVendorEmail(body.email);
+  }
   if (!partial || "notes" in body) {
     out.notes = optionalText(body.notes, 500, "notes");
   }
   if (!partial || "preferred_channel" in body) {
     try {
-      out.preferredChannel = parseChannel(body.preferred_channel ?? "none");
+      out.preferredChannel = parseVendorChannel(body.preferred_channel ?? "none");
     } catch {
-      throw new Error("preferred_channel must be none, whatsapp, or telegram");
+      throw new Error("preferred_channel must be none, telegram, email, or whatsapp");
     }
   } else if (!partial) {
     out.preferredChannel = "none";
@@ -54,6 +64,17 @@ export function parseVendor(body: Record<string, unknown>, partial: boolean): Pa
     out.active = true;
   }
   return out;
+}
+
+export function parseVendorEmail(value: unknown): string | null {
+  if (value == null || value === "") return null;
+  if (typeof value !== "string") throw new Error("email must be a string");
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed) return null;
+  if (trimmed.length > 254 || !EMAIL_RE.test(trimmed)) {
+    throw new Error("email must look like name@shop.example");
+  }
+  return trimmed;
 }
 
 function optionalText(value: unknown, max: number, label: string): string | null {

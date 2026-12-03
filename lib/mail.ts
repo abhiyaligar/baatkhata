@@ -1,6 +1,6 @@
 /**
- * Optional outbound email (receipts + password-reset notice).
- * Soft-fails when secrets are unset or the provider errors — never blocks checkout/reset.
+ * Optional outbound email (receipts, password-reset notice, vendor PO drafts).
+ * Soft-fails when secrets are unset or the provider errors — callers decide whether to require send.
  *
  * Required to send:
  * - MAIL_FROM (or EMAIL_FROM)
@@ -16,6 +16,13 @@ export type MailMessage = {
   subject: string;
   text: string;
   html?: string;
+};
+
+export type MailEnv = {
+  resend: boolean;
+  sendgrid: boolean;
+  from: boolean;
+  outboundReady: boolean;
 };
 
 function trimEnv(name: string): string {
@@ -49,6 +56,22 @@ export function mailStatus(): {
     else gap = "Set RESEND_API_KEY or SENDGRID_API_KEY on the server.";
   }
   return { configured, from_set: fromSet, resend, sendgrid, gap };
+}
+
+/** Compact env flags for Owner channel / vendor PO UI. */
+export function mailEnv(): MailEnv {
+  const status = mailStatus();
+  return {
+    resend: status.resend,
+    sendgrid: status.sendgrid,
+    from: status.from_set,
+    outboundReady: status.configured,
+  };
+}
+
+/** Why vendor email cannot send. Never echoes secrets. */
+export function mailGap(): string | null {
+  return mailStatus().gap;
 }
 
 function scrub(text: string): string {
@@ -140,4 +163,30 @@ export async function sendMail(message: MailMessage): Promise<MailSendResult> {
     console.error("mail send failed", detail);
     return { ok: false, reason: "provider_error", detail };
   }
+}
+
+/**
+ * Send a plain-text vendor PO.
+ * Throws a short operator message on missing config or provider failure (for requireSend paths).
+ */
+export async function sendVendorEmail(input: {
+  to: string;
+  subject: string;
+  text: string;
+}): Promise<{ id: string | null }> {
+  const to = input.to.trim();
+  if (!to) throw new Error("Vendor email is required before sending a PO.");
+  const result = await sendMail({
+    to,
+    subject: input.subject.slice(0, 200),
+    text: input.text,
+  });
+  if (result.ok) return { id: result.id ?? null };
+  if (result.reason === "not_configured") {
+    throw new Error(mailGap() ?? "Email is not configured on the server.");
+  }
+  if (result.reason === "no_recipient") {
+    throw new Error("Vendor email is required before sending a PO.");
+  }
+  throw new Error(`Email: ${result.detail ?? "provider did not accept the PO."}`);
 }

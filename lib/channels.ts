@@ -2,9 +2,18 @@ export const CHANNELS = ["none", "whatsapp", "telegram"] as const;
 export type ShopChannel = (typeof CHANNELS)[number];
 export type BotChannel = "whatsapp" | "telegram";
 
+/** Vendor PO destinations: Telegram and/or email (WhatsApp kept for existing rows). Not SMS. */
+export const VENDOR_CHANNELS = ["none", "telegram", "email", "whatsapp"] as const;
+export type VendorChannel = (typeof VENDOR_CHANNELS)[number];
+
 export function parseChannel(value: unknown): ShopChannel {
   if (value === "none" || value === "whatsapp" || value === "telegram") return value;
   throw new Error("channel must be none, whatsapp, or telegram");
+}
+
+export function parseVendorChannel(value: unknown): VendorChannel {
+  if (value === "none" || value === "telegram" || value === "email" || value === "whatsapp") return value;
+  throw new Error("preferred_channel must be none, telegram, email, or whatsapp");
 }
 
 export function parseTelegramChatId(value: unknown): string | null {
@@ -132,18 +141,31 @@ export function missingBotEnv(channel: BotChannel): string | null {
 }
 
 export type VendorNotifyContact = {
-  preferredChannel: ShopChannel;
+  preferredChannel: VendorChannel;
   phone: string | null;
   telegramChatId: string | null;
+  email: string | null;
 };
 
-/** Why a vendor cannot receive a PO on their preferred channel. */
+/** Why a vendor cannot receive a PO on their preferred channel. Soft-fail friendly. */
 export function vendorNotifyGap(contact: VendorNotifyContact): string | null {
   if (contact.preferredChannel === "none") {
-    return "Set the vendor preferred channel to WhatsApp or Telegram before sending a PO.";
+    return "Set the vendor preferred channel to Telegram or email before sending a PO.";
   }
-  const envGap = channelGap(contact.preferredChannel);
-  if (envGap) return envGap;
+  if (contact.preferredChannel === "email") {
+    const address = (contact.email ?? "").trim();
+    if (!address) return "Add the vendor email before sending a PO.";
+    // Keep channels free of mail imports; mirror mailStatus gap checks.
+    const fromSet = Boolean(process.env.MAIL_FROM?.trim() || process.env.EMAIL_FROM?.trim());
+    const providerSet = Boolean(process.env.RESEND_API_KEY?.trim() || process.env.SENDGRID_API_KEY?.trim());
+    if (!fromSet) return "Set MAIL_FROM (or EMAIL_FROM) on the server.";
+    if (!providerSet) return "Set RESEND_API_KEY or SENDGRID_API_KEY on the server.";
+    return null;
+  }
+  if (contact.preferredChannel === "telegram" || contact.preferredChannel === "whatsapp") {
+    const envGap = channelGap(contact.preferredChannel);
+    if (envGap) return envGap;
+  }
   if (contact.preferredChannel === "telegram" && !contact.telegramChatId) {
     return "Add the vendor Telegram chat id before sending a PO.";
   }
@@ -165,7 +187,7 @@ export type PurchaseOrderLines = {
   reorderId: string;
 };
 
-/** Plain-language purchase order for WhatsApp or Telegram. */
+/** Plain-language purchase order for Telegram or email (and legacy WhatsApp). */
 export function formatVendorPoMessage(po: PurchaseOrderLines): string {
   const qty = Number.isFinite(po.qty) ? String(po.qty) : po.qty;
   return [
@@ -178,4 +200,8 @@ export function formatVendorPoMessage(po: PurchaseOrderLines): string {
     `PO ref: ${po.reorderId}`,
     "Please confirm availability and delivery date.",
   ].join("\n");
+}
+
+export function formatVendorPoSubject(po: Pick<PurchaseOrderLines, "shopName" | "sku" | "reorderId">): string {
+  return `PO ${po.sku} from ${po.shopName} (${po.reorderId.slice(0, 8)})`;
 }

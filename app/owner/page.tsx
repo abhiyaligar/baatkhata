@@ -201,6 +201,7 @@ function mapVendor(raw: Record<string, unknown>): VendorView {
     name: typeof raw.name === "string" ? raw.name : "",
     leadTimeDays: Number(raw.lead_time_days ?? 0),
     phone: typeof raw.phone === "string" ? raw.phone : null,
+    email: typeof raw.email === "string" ? raw.email : null,
     notes: typeof raw.notes === "string" ? raw.notes : null,
     preferredChannel: typeof raw.preferred_channel === "string" ? raw.preferred_channel : "none",
     telegramChatId: typeof raw.telegram_chat_id === "string" ? raw.telegram_chat_id : null,
@@ -271,6 +272,7 @@ function mapAlert(raw: Record<string, unknown>): StockAlertView {
     daysCoverDisplay: typeof raw.days_cover_display === "string" ? raw.days_cover_display : "—",
     horizonDays: Number(raw.horizon_days ?? 0),
     reason: typeof raw.reason === "string" ? raw.reason : "low_cover",
+    suggestedQty: Number(raw.suggested_qty ?? 0),
   };
 }
 
@@ -289,8 +291,18 @@ function mapAnalytics(body: unknown): AnalyticsView | null {
         orderValueDisplay: typeof salesRaw.order_value_display === "string" ? salesRaw.order_value_display : "₹0.00",
       }
     : null;
+  const dailyRaw = asRecord(raw.daily);
+  const daily = dailyRaw
+    ? {
+        day: typeof dailyRaw.day === "string" ? dailyRaw.day : "",
+        unitsSold: Number(dailyRaw.units_sold ?? 0),
+        orderCount: Number(dailyRaw.order_count ?? 0),
+        orderValueDisplay: typeof dailyRaw.order_value_display === "string" ? dailyRaw.order_value_display : "₹0.00",
+      }
+    : null;
   return {
     sales,
+    daily,
     topSkus: listFrom(raw, ["top_skus"]).map((row) => ({
       sku: typeof row.sku === "string" ? row.sku : "",
       name: typeof row.name === "string" ? row.name : "",
@@ -726,6 +738,7 @@ export default function OwnerPage() {
           name: fields.name,
           lead_time_days: fields.leadTimeDays,
           phone: fields.phone || null,
+          email: fields.email || null,
           notes: fields.notes || null,
           preferred_channel: fields.preferredChannel || "none",
           telegram_chat_id: fields.telegramChatId || null,
@@ -757,6 +770,7 @@ export default function OwnerPage() {
           name: fields.name,
           lead_time_days: fields.leadTimeDays,
           phone: fields.phone || null,
+          email: fields.email || null,
           notes: fields.notes || null,
           preferred_channel: fields.preferredChannel || "none",
           telegram_chat_id: fields.telegramChatId || null,
@@ -832,6 +846,69 @@ export default function OwnerPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the SKU.");
+      throw err;
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function restockAlert(sku: string) {
+    if (lock.current || !shopId) throw new Error("Owner desk is busy.");
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/reorders/restock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ shop_id: shopId, sku }),
+      });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      const root = asRecord(data);
+      const vendorNotify = root ? asRecord(root.vendor_notify) : null;
+      if (vendorNotify?.sent === true) {
+        setNotice(`Restocked ${sku}. PO drafted on ${String(vendorNotify.channel ?? "channel")}.`);
+      } else if (typeof vendorNotify?.error === "string" && vendorNotify.error) {
+        setNotice(`Restocked ${sku}. Vendor message skipped: ${vendorNotify.error}`);
+      } else {
+        setNotice(`Restocked ${sku}. Set vendor Telegram or email to draft the PO.`);
+      }
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not restock.");
+      throw err;
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function adjustStock(sku: string, onHand: number) {
+    if (lock.current || !shopId) throw new Error("Owner desk is busy.");
+    if (!Number.isFinite(onHand) || onHand < 0) {
+      setError("On hand must be zero or more.");
+      throw new Error("On hand must be zero or more.");
+    }
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/products/${encodeURIComponent(sku)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shop_id: shopId, on_hand: onHand }),
+      });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      setNotice(`Adjusted ${sku} to ${onHand} on hand.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not adjust stock.");
       throw err;
     } finally {
       lock.current = false;
@@ -1145,6 +1222,8 @@ export default function OwnerPage() {
                   vendors={vendors.filter((vendor) => vendor.id)}
                   busy={busy}
                   onCreateSku={createSku}
+                  onRestock={restockAlert}
+                  onAdjustStock={adjustStock}
                 />
               </TabsContent>
               <TabsContent value="catalogue">

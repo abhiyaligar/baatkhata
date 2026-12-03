@@ -45,7 +45,7 @@ describe("owner channel and vendor input", () => {
     expect(() => parseVendor({ name: "A", lead_time_days: 1.5 }, false)).toThrow(/lead_time_days/);
   });
 
-  it("accepts preferred channel and telegram chat id on a vendor", () => {
+  it("accepts preferred channel, telegram chat id, and email on a vendor", () => {
     expect(
       parseVendor(
         {
@@ -53,12 +53,28 @@ describe("owner channel and vendor input", () => {
           lead_time_days: 2,
           preferred_channel: "telegram",
           telegram_chat_id: "12345",
+          email: "po@sharma.example",
         },
         false,
       ),
     ).toMatchObject({
       preferredChannel: "telegram",
       telegramChatId: "12345",
+      email: "po@sharma.example",
+    });
+    expect(
+      parseVendor(
+        {
+          name: "Email Wholesale",
+          lead_time_days: 1,
+          preferred_channel: "email",
+          email: "orders@vendor.example",
+        },
+        false,
+      ),
+    ).toMatchObject({
+      preferredChannel: "email",
+      email: "orders@vendor.example",
     });
     expect(() => parseVendor({ preferred_channel: "sms" }, true)).toThrow(/preferred_channel/);
   });
@@ -82,17 +98,49 @@ describe("owner channel and vendor input", () => {
 
   it("explains missing vendor contact or token before send", () => {
     const previous = process.env.TELEGRAM_BOT_TOKEN;
+    const previousResend = process.env.RESEND_API_KEY;
+    const previousSendgrid = process.env.SENDGRID_API_KEY;
+    const previousFrom = process.env.EMAIL_FROM;
+    const previousMailFrom = process.env.MAIL_FROM;
     process.env.TELEGRAM_BOT_TOKEN = "bot-token-for-test";
+    delete process.env.RESEND_API_KEY;
+    delete process.env.SENDGRID_API_KEY;
+    delete process.env.EMAIL_FROM;
+    delete process.env.MAIL_FROM;
     expect(
-      vendorNotifyGap({ preferredChannel: "telegram", phone: null, telegramChatId: null }),
+      vendorNotifyGap({ preferredChannel: "telegram", phone: null, telegramChatId: null, email: null }),
     ).toMatch(/Telegram chat id/);
     expect(
-      vendorNotifyGap({ preferredChannel: "whatsapp", phone: null, telegramChatId: null }),
+      vendorNotifyGap({ preferredChannel: "whatsapp", phone: null, telegramChatId: null, email: null }),
     ).toMatch(/WHATSAPP_TOKEN|phone|PHONE_NUMBER/);
     expect(
-      vendorNotifyGap({ preferredChannel: "none", phone: "9198", telegramChatId: null }),
-    ).toMatch(/preferred channel/);
+      vendorNotifyGap({ preferredChannel: "none", phone: "9198", telegramChatId: null, email: null }),
+    ).toMatch(/preferred channel|Telegram or email/);
+    expect(
+      vendorNotifyGap({
+        preferredChannel: "email",
+        phone: null,
+        telegramChatId: null,
+        email: "po@vendor.example",
+      }),
+    ).toMatch(/MAIL_FROM|EMAIL_FROM|RESEND_API_KEY|SENDGRID_API_KEY/);
+    expect(
+      vendorNotifyGap({
+        preferredChannel: "email",
+        phone: null,
+        telegramChatId: null,
+        email: null,
+      }),
+    ).toMatch(/vendor email/i);
     if (previous == null) delete process.env.TELEGRAM_BOT_TOKEN;
     else process.env.TELEGRAM_BOT_TOKEN = previous;
+    if (previousResend == null) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = previousResend;
+    if (previousSendgrid == null) delete process.env.SENDGRID_API_KEY;
+    else process.env.SENDGRID_API_KEY = previousSendgrid;
+    if (previousFrom == null) delete process.env.EMAIL_FROM;
+    else process.env.EMAIL_FROM = previousFrom;
+    if (previousMailFrom == null) delete process.env.MAIL_FROM;
+    else process.env.MAIL_FROM = previousMailFrom;
   });
 });

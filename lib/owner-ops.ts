@@ -1,4 +1,5 @@
 import {
+  buildDailySalesSnapshot,
   buildSalesSummary,
   coverForSku,
   formatCover,
@@ -16,15 +17,19 @@ import {
   channelInboundReady,
   channelOutboundReady,
   formatVendorPoMessage,
+  formatVendorPoSubject,
   parseChannel,
   parseTelegramChatId,
+  parseVendorChannel,
   providerFailureMessage,
   telegramInboundGap,
   vendorNotifyGap,
   whatsappInboundGap,
   type ShopChannel,
+  type VendorChannel,
 } from "./channels";
 import { formatPaise } from "./agent/reply";
+import { mailEnv, sendVendorEmail } from "./mail";
 import { HttpError } from "./orders";
 import { parseVendor } from "./vendors";
 import { sendTelegramText } from "./webhooks/telegram";
@@ -50,9 +55,9 @@ function iso(value: unknown): string | null {
 }
 
 function vendorDto(row: Row, products: Row[]): Record<string, unknown> {
-  let preferredChannel: ShopChannel = "none";
+  let preferredChannel: VendorChannel = "none";
   try {
-    preferredChannel = parseChannel(row.preferred_channel ?? "none");
+    preferredChannel = parseVendorChannel(row.preferred_channel ?? "none");
   } catch {
     preferredChannel = "none";
   }
@@ -62,6 +67,7 @@ function vendorDto(row: Row, products: Row[]): Record<string, unknown> {
     name: String(row.name),
     lead_time_days: Number(row.lead_time_days ?? 0),
     phone: row.phone ? String(row.phone) : null,
+    email: row.email ? String(row.email) : null,
     notes: row.notes ? String(row.notes) : null,
     preferred_channel: preferredChannel,
     telegram_chat_id: row.telegram_chat_id ? String(row.telegram_chat_id) : null,
@@ -88,7 +94,7 @@ async function productsFor(supplierId: string): Promise<Row[]> {
 export async function listVendors(shopId: string): Promise<Array<Record<string, unknown>>> {
   assertUuid(shopId, "shop_id");
   const rows = await query(
-    `SELECT s.id, s.shop_id, s.name, s.lead_time_days, s.phone, s.notes, s.active,
+    `SELECT s.id, s.shop_id, s.name, s.lead_time_days, s.phone, s.email, s.notes, s.active,
             s.preferred_channel, s.telegram_chat_id,
             (SELECT count(*)::int FROM products p WHERE p.supplier_id = s.id AND p.active = true) AS product_count,
             (SELECT count(*)::int FROM reorder_drafts d
@@ -114,14 +120,15 @@ export async function createVendor(shopId: string, body: Record<string, unknown>
     throw new HttpError(400, err instanceof Error ? err.message : "Invalid vendor");
   }
   const rows = await query(
-    `INSERT INTO suppliers (shop_id, name, lead_time_days, phone, notes, active, preferred_channel, telegram_chat_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    `INSERT INTO suppliers (shop_id, name, lead_time_days, phone, email, notes, active, preferred_channel, telegram_chat_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
      RETURNING id`,
     [
       shopId,
       fields.name,
       fields.leadTimeDays,
       fields.phone ?? null,
+      fields.email ?? null,
       fields.notes ?? null,
       fields.active ?? true,
       fields.preferredChannel ?? "none",
@@ -151,6 +158,7 @@ export async function updateVendor(id: string, body: Record<string, unknown>): P
   if (fields.name != null) add("name", fields.name);
   if (fields.leadTimeDays != null) add("lead_time_days", fields.leadTimeDays);
   if ("phone" in fields) add("phone", fields.phone);
+  if ("email" in fields) add("email", fields.email);
   if ("notes" in fields) add("notes", fields.notes);
   if (fields.preferredChannel != null) add("preferred_channel", fields.preferredChannel);
   if ("telegramChatId" in fields) add("telegram_chat_id", fields.telegramChatId);
@@ -222,10 +230,19 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
        AND created_at::date BETWEEN $2::date AND $3::date`,
     [shopId, days[0], days[6]],
   );
+  const dailyOrderStats = await query(
+    `SELECT count(*)::int AS order_count, coalesce(sum(total_paise), 0)::bigint AS order_value_paise
+     FROM orders
+     WHERE shop_id = $1
+       AND status IN ('held_for_counter', 'upi_draft')
+       AND created_at::date = $2::date`,
+    [shopId, endDay],
+  );
 
   const coverRows: CoverRow[] = [];
   let unitsSold = 0;
   let observedSkuDays = 0;
+  let dailyUnitsSold = 0;
   for (const product of products) {
     const dailyQty = days.map((day) => {
       const row = sales.find((item) => String(item.product_id) === String(product.id) && String(item.day) === day);
@@ -236,6 +253,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
     });
     unitsSold += dailyQty.reduce((sum, day) => sum + day.qty, 0);
     observedSkuDays += dailyQty.filter((day) => day.isObserved).length;
+    dailyUnitsSold += dailyQty[dailyQty.length - 1]?.qty ?? 0;
     const skuRow: SkuSalesRow = {
       sku: String(product.sku),
       name: String(product.name),
@@ -258,6 +276,12 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
     orderCount: Number(orderStats[0]?.order_count ?? 0),
     orderValuePaise: Number(orderStats[0]?.order_value_paise ?? 0),
   });
+  const daily = buildDailySalesSnapshot({
+    day: endDay,
+    unitsSold: dailyUnitsSold,
+    orderCount: Number(dailyOrderStats[0]?.order_count ?? 0),
+    orderValuePaise: Number(dailyOrderStats[0]?.order_value_paise ?? 0),
+  });
 
   return {
     shop_id: shopId,
@@ -271,6 +295,13 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
       order_value_paise: salesSummary.orderValuePaise,
       order_value_display: salesSummary.orderValueDisplay,
     },
+    daily: {
+      day: daily.day,
+      units_sold: daily.unitsSold,
+      order_count: daily.orderCount,
+      order_value_paise: daily.orderValuePaise,
+      order_value_display: daily.orderValueDisplay,
+    },
     top_skus: topSkus.map((row) => ({
       sku: row.sku,
       name: row.name,
@@ -282,6 +313,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
       horizon_days: row.horizonDays,
       should_reorder: row.shouldReorder,
       confidence: row.confidence,
+      suggested_qty: row.suggestedQty,
     })),
     cover: coverRows.map((row) => ({
       sku: row.sku,
@@ -294,6 +326,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
       horizon_days: row.horizonDays,
       should_reorder: row.shouldReorder,
       confidence: row.confidence,
+      suggested_qty: row.suggestedQty,
     })),
     stock_alerts: alerts.map((alert) => ({
       sku: alert.sku,
@@ -303,6 +336,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
       days_cover_display: formatCover(alert.daysCover),
       horizon_days: alert.horizonDays,
       reason: alert.reason,
+      suggested_qty: alert.suggestedQty,
     })),
     stock_alert_count: alerts.length,
   };
@@ -398,6 +432,7 @@ export async function getChannel(shopId: string): Promise<Record<string, unknown
       inbound_gap: telegramInboundGap(),
       webhook_url: "/api/webhooks/telegram",
     },
+    email: mailEnv(),
     gap: channelGap(channel),
   };
 }
@@ -495,15 +530,15 @@ export type VendorNotifyResult = {
   ok: boolean;
   sent: boolean;
   skipped: boolean;
-  channel: ShopChannel;
+  channel: VendorChannel;
   error: string | null;
   message: string | null;
 };
 
 /**
- * Send a purchase-order message to the vendor on their preferred channel.
- * Does not invent a supplier API — WhatsApp/Telegram text only.
- * Mark delivered remains a separate ledger receive.
+ * Send a purchase-order draft to the vendor on their preferred channel.
+ * Telegram and/or email (legacy WhatsApp still accepted). Soft-fails when secrets/contact missing
+ * unless requireSend is true. Mark delivered remains a separate ledger receive.
  */
 export async function notifyVendorForReorder(
   id: string,
@@ -514,7 +549,7 @@ export async function notifyVendorForReorder(
   const rows = await query(
     `SELECT d.id, d.shop_id, d.status, d.suggested_qty, d.supplier_id,
             p.sku, p.name AS product_name, p.unit, p.price_paise,
-            s.name AS vendor_name, s.phone, s.preferred_channel, s.telegram_chat_id,
+            s.name AS vendor_name, s.phone, s.email, s.preferred_channel, s.telegram_chat_id,
             sh.name AS shop_name
      FROM reorder_drafts d
      JOIN products p ON p.id = d.product_id
@@ -529,9 +564,9 @@ export async function notifyVendorForReorder(
     throw new HttpError(409, "Confirm the purchase before sending it to the vendor.");
   }
 
-  let preferredChannel: ShopChannel = "none";
+  let preferredChannel: VendorChannel = "none";
   try {
-    preferredChannel = parseChannel(rows[0].preferred_channel ?? "none");
+    preferredChannel = parseVendorChannel(rows[0].preferred_channel ?? "none");
   } catch {
     preferredChannel = "none";
   }
@@ -539,6 +574,7 @@ export async function notifyVendorForReorder(
     preferredChannel,
     phone: rows[0].phone ? String(rows[0].phone) : null,
     telegramChatId: rows[0].telegram_chat_id ? String(rows[0].telegram_chat_id) : null,
+    email: rows[0].email ? String(rows[0].email) : null,
   };
 
   if (preferredChannel === "none" && !requireSend) {
@@ -554,7 +590,7 @@ export async function notifyVendorForReorder(
   const qty = Number(rows[0].suggested_qty ?? 0);
   const price = Math.round(Number(rows[0].price_paise ?? 0));
   const lineCost = Math.round(qty * price);
-  const text = formatVendorPoMessage({
+  const po = {
     shopName: String(rows[0].shop_name),
     vendorName: String(rows[0].vendor_name),
     sku: String(rows[0].sku),
@@ -563,11 +599,18 @@ export async function notifyVendorForReorder(
     unit: String(rows[0].unit ?? ""),
     lineCostDisplay: formatPaise(lineCost),
     reorderId: id,
-  });
+  };
+  const text = formatVendorPoMessage(po);
 
   try {
     if (preferredChannel === "telegram") {
       await sendTelegramText(String(contact.telegramChatId ?? ""), text);
+    } else if (preferredChannel === "email") {
+      await sendVendorEmail({
+        to: String(contact.email ?? ""),
+        subject: formatVendorPoSubject(po),
+        text,
+      });
     } else {
       await sendWhatsAppText(String(contact.phone ?? ""), text);
     }
