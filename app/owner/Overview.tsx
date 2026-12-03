@@ -68,7 +68,7 @@ export function Overview({
               Daily sales snapshot
             </h2>
             <p className="hint" style={{ margin: "0.25rem 0 0" }}>
-              {daily?.day ? `Latest sales day ${daily.day}` : "Waiting on sales_daily"} · held + UPI that day
+              {daily?.day ? `Shop day ${daily.day} (Asia/Kolkata)` : "Waiting on sales_daily"} · held + UPI that day
             </p>
           </div>
           <button type="button" className="bk-btn od-pill" onClick={() => onJump("analytics")}>
