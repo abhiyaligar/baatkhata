@@ -42,6 +42,7 @@ import {
   paymentMethodFromText,
 } from "./payment-choice";
 import { loadCustomerEmailForOrder, sendOrderReceiptEmail } from "./trust-email";
+import { sqlShopToday } from "./shop-time";
 import { AsyncLocalStorage } from "async_hooks";
 
 export {
@@ -1033,6 +1034,17 @@ async function payOrderScoped(
         `INSERT INTO stock_ledger (product_id, delta, reason, order_id) VALUES ($1, $2::numeric, 'order_hold', $3)`,
         [line.productId, -line.fulfilledQty, orderId],
       );
+      // Daily sales snapshot + shelf avg use sales_daily; payment must write today's units.
+      await rowsOf(
+        client,
+        `INSERT INTO sales_daily (shop_id, product_id, day, qty, is_observed)
+         VALUES ($1, $2, ${sqlShopToday()}, $3::numeric, true)
+         ON CONFLICT (shop_id, product_id, day)
+         DO UPDATE SET
+           qty = sales_daily.qty + EXCLUDED.qty,
+           is_observed = true`,
+        [shop.id, line.productId, line.fulfilledQty],
+      );
     }
     await rowsOf(
       client,
@@ -1421,7 +1433,11 @@ async function refreshReorders(shop: ShopRow, productIds: string[] | null): Prom
     params,
   );
   const endRow = await query(
-    `SELECT to_char(COALESCE(MAX(day), CURRENT_DATE), 'YYYY-MM-DD') AS end_day FROM sales_daily WHERE shop_id = $1`,
+    `SELECT to_char(
+       GREATEST(COALESCE(MAX(day), ${sqlShopToday()}), ${sqlShopToday()}),
+       'YYYY-MM-DD'
+     ) AS end_day
+     FROM sales_daily WHERE shop_id = $1`,
     [shop.id],
   );
   const days = last7(String(endRow[0]?.end_day ?? new Date().toISOString().slice(0, 10)));

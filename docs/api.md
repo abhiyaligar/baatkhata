@@ -288,8 +288,8 @@ Only for `confirmed` or `auto_created`. Optional `{ "qty": 4 }`. Default qty is 
 
 Seven-day owner desk stats aligned with the shelf check window, plus a daily snapshot:
 
-- `sales` — units from `sales_daily`, held/UPI order count and value, window dates
-- `daily` — latest sales day units, held/UPI order count and value (Owner desk snapshot)
+- `sales` — units from `sales_daily`, held/UPI order count and value, window ending at `max(latest sales day, shop today)` in Asia/Kolkata
+- `daily` — shop-today (Asia/Kolkata) units from `sales_daily`, held/UPI order count and value (Owner desk snapshot). Payments upsert `sales_daily` so units stay accurate.
 - `top_skus` — highest week qty
 - `cover` — on hand, average daily, days of cover, horizon (lead + safety), suggested qty
 - `stock_alerts` — out of stock or days of cover below horizon, with `suggested_qty` for one-tap restock
@@ -310,7 +310,7 @@ Owner catalogue writes (`POST /api/products`, `PATCH /api/products/:sku`, Catalo
 
 `GET /api/activity` returns these with other agent/owner rows. Owner desk still unlocks with `OWNER_PIN` only.
 
-Email trust rows (same feed): `receipt_email_sent` / `receipt_email_skipped` / `receipt_email_failed`, `password_reset_email_sent` / `password_reset_email_skipped` / `password_reset_email_failed`.
+Email trust rows (same feed): `receipt_email_sent` / `receipt_email_skipped` / `receipt_email_failed`, `password_reset_email_sent` / `password_reset_email_skipped` / `password_reset_email_failed`, plus vendor PO drafts `vendor_email_sent` / `vendor_email_skipped` / `vendor_email_failed` (soft-fail when mail secrets unset).
 
 ## GET /api/activity?shop_id=
 

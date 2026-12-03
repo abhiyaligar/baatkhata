@@ -31,6 +31,7 @@ import {
 import { formatPaise } from "./agent/reply";
 import { mailEnv, sendVendorEmail } from "./mail";
 import { HttpError } from "./orders";
+import { sqlShopDate, sqlShopToday } from "./shop-time";
 import { parseVendor } from "./vendors";
 import { sendTelegramText } from "./webhooks/telegram";
 import { sendWhatsAppText } from "./webhooks/whatsapp";
@@ -236,11 +237,17 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
   const shops = await query(`SELECT id FROM shops WHERE id = $1`, [shopId]);
   if (shops.length === 0) throw new HttpError(404, "Shop not found");
 
+  const todayRow = await query(`SELECT to_char(${sqlShopToday()}, 'YYYY-MM-DD') AS shop_today`);
+  const shopToday = String(todayRow[0]?.shop_today ?? new Date().toISOString().slice(0, 10));
   const endRow = await query(
-    `SELECT to_char(COALESCE(MAX(day), CURRENT_DATE), 'YYYY-MM-DD') AS end_day FROM sales_daily WHERE shop_id = $1`,
+    `SELECT to_char(
+       GREATEST(COALESCE(MAX(day), ${sqlShopToday()}), ${sqlShopToday()}),
+       'YYYY-MM-DD'
+     ) AS end_day
+     FROM sales_daily WHERE shop_id = $1`,
     [shopId],
   );
-  const endDay = String(endRow[0]?.end_day ?? new Date().toISOString().slice(0, 10));
+  const endDay = String(endRow[0]?.end_day ?? shopToday);
   const days = salesWindowDays(endDay, 7);
 
   const products = await query(
@@ -262,7 +269,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
      FROM orders
      WHERE shop_id = $1
        AND status IN ('held_for_counter', 'upi_draft')
-       AND created_at::date BETWEEN $2::date AND $3::date`,
+       AND ${sqlShopDate("created_at")} BETWEEN $2::date AND $3::date`,
     [shopId, days[0], days[6]],
   );
   const dailyOrderStats = await query(
@@ -270,14 +277,20 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
      FROM orders
      WHERE shop_id = $1
        AND status IN ('held_for_counter', 'upi_draft')
-       AND created_at::date = $2::date`,
-    [shopId, endDay],
+       AND ${sqlShopDate("created_at")} = $2::date`,
+    [shopId, shopToday],
+  );
+  const dailyUnitsRow = await query(
+    `SELECT coalesce(sum(qty), 0)::numeric AS units
+     FROM sales_daily
+     WHERE shop_id = $1 AND day = $2::date`,
+    [shopId, shopToday],
   );
 
   const coverRows: CoverRow[] = [];
   let unitsSold = 0;
   let observedSkuDays = 0;
-  let dailyUnitsSold = 0;
+  const dailyUnitsSold = Number(dailyUnitsRow[0]?.units ?? 0);
   for (const product of products) {
     const dailyQty = days.map((day) => {
       const row = sales.find((item) => String(item.product_id) === String(product.id) && String(item.day) === day);
@@ -288,7 +301,6 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
     });
     unitsSold += dailyQty.reduce((sum, day) => sum + day.qty, 0);
     observedSkuDays += dailyQty.filter((day) => day.isObserved).length;
-    dailyUnitsSold += dailyQty[dailyQty.length - 1]?.qty ?? 0;
     const skuRow: SkuSalesRow = {
       sku: String(product.sku),
       name: String(product.name),
@@ -312,7 +324,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
     orderValuePaise: Number(orderStats[0]?.order_value_paise ?? 0),
   });
   const daily = buildDailySalesSnapshot({
-    day: endDay,
+    day: shopToday,
     unitsSold: dailyUnitsSold,
     orderCount: Number(dailyOrderStats[0]?.order_count ?? 0),
     orderValuePaise: Number(dailyOrderStats[0]?.order_value_paise ?? 0),
@@ -612,12 +624,45 @@ export async function notifyVendorForReorder(
     email: rows[0].email ? String(rows[0].email) : null,
   };
 
+  const shopId = String(rows[0].shop_id);
+  const sku = String(rows[0].sku);
+  const vendorEmail = contact.email;
+
+  async function logVendorMail(
+    action: "vendor_email_sent" | "vendor_email_skipped" | "vendor_email_failed",
+    detail: Record<string, unknown>,
+  ): Promise<void> {
+    if (preferredChannel !== "email") return;
+    try {
+      await query(
+        `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', $2, $3::jsonb)`,
+        [
+          shopId,
+          action,
+          JSON.stringify({
+            reorder_id: id,
+            sku,
+            channel: preferredChannel,
+            email: vendorEmail,
+            ...detail,
+          }),
+        ],
+      );
+    } catch (err) {
+      console.error("vendor email action_log failed", err instanceof Error ? err.message : err);
+    }
+  }
+
   if (preferredChannel === "none" && !requireSend) {
     return { ok: true, sent: false, skipped: true, channel: "none", error: null, message: null };
   }
 
   const gap = vendorNotifyGap(contact);
   if (gap) {
+    if (preferredChannel === "email") {
+      const reason = /MAIL_FROM|RESEND|SENDGRID/i.test(gap) ? "not_configured" : "no_recipient";
+      await logVendorMail("vendor_email_skipped", { sent: false, reason, detail: gap });
+    }
     if (requireSend) throw new HttpError(400, gap);
     return { ok: false, sent: false, skipped: false, channel: preferredChannel, error: gap, message: null };
   }
@@ -628,7 +673,7 @@ export async function notifyVendorForReorder(
   const po = {
     shopName: String(rows[0].shop_name),
     vendorName: String(rows[0].vendor_name),
-    sku: String(rows[0].sku),
+    sku,
     productName: String(rows[0].product_name),
     qty,
     unit: String(rows[0].unit ?? ""),
@@ -641,22 +686,35 @@ export async function notifyVendorForReorder(
     if (preferredChannel === "telegram") {
       await sendTelegramText(String(contact.telegramChatId ?? ""), text);
     } else if (preferredChannel === "email") {
-      await sendVendorEmail({
+      const sent = await sendVendorEmail({
         to: String(contact.email ?? ""),
         subject: formatVendorPoSubject(po),
         text,
+      });
+      const mail = mailEnv();
+      await logVendorMail("vendor_email_sent", {
+        sent: true,
+        provider: mail.resend ? "resend" : mail.sendgrid ? "sendgrid" : "email",
+        message_id: sent.id,
+        subject: formatVendorPoSubject(po),
       });
     } else {
       await sendWhatsAppText(String(contact.phone ?? ""), text);
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : "Channel did not accept the PO.";
+    if (preferredChannel === "email") {
+      const softConfigured = /MAIL_FROM|RESEND|SENDGRID|not configured/i.test(message);
+      await logVendorMail(softConfigured ? "vendor_email_skipped" : "vendor_email_failed", {
+        sent: false,
+        reason: softConfigured ? "not_configured" : "provider_error",
+        detail: message,
+      });
+    }
     if (requireSend) throw new HttpError(502, message);
     return { ok: false, sent: false, skipped: false, channel: preferredChannel, error: message, message: text };
   }
 
-  const shopId = String(rows[0].shop_id);
-  const sku = String(rows[0].sku);
   const ownerNote = `${sku} PO sent to vendor on ${preferredChannel}.`;
   await query(
     `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'reorder_vendor_notified', $2::jsonb)`,

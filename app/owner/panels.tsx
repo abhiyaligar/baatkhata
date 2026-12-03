@@ -15,12 +15,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  formatActivityAction,
   formatActivityDetail,
   isCatalogueActivity,
+  isOpsAuditActivity,
   isTrustEmailActivity,
 } from "../../lib/activity-format";
 
-export { formatActivityDetail };
+export { formatActivityAction, formatActivityDetail };
 
 export type DraftView = {
   key: string;
@@ -1121,7 +1123,10 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
       {daily ? (
         <section className="panel" aria-labelledby="daily-sales-heading">
           <h2 id="daily-sales-heading">Daily sales snapshot</h2>
-          <p className="hint">Latest sales day ({daily.day}). Units from sales_daily; order value is held and UPI drafts that day.</p>
+          <p className="hint">
+            Shop day {daily.day} (Asia/Kolkata). Units from sales_daily written at payment; order value is held and UPI
+            drafts that day.
+          </p>
           <div className="grid gap-3 sm:grid-cols-3">
             <Card size="sm">
               <CardHeader>
@@ -1351,14 +1356,16 @@ export function AutonomyPanel({
 export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
   const catalogueCount = rows.filter((row) => isCatalogueActivity(row.action)).length;
   const trustCount = rows.filter((row) => isTrustEmailActivity(row.action)).length;
+  const auditCount = rows.filter((row) => isOpsAuditActivity(row.action)).length;
   return (
     <section className="panel" aria-labelledby="activity-heading">
       <h2 id="activity-heading">Activity</h2>
       <p className="hint">
-        Catalogue/stock writes (`sku_created`, `sku_updated`, `stock_adjusted`), email trust events (receipt /
-        password-reset notices), agent matches, and owner reorders. Latest {rows.length} rows
+        Ops audit for catalogue, stock, and mail (receipt / reset / vendor PO drafts). Soft-fail mail rows show as
+        skipped when secrets are unset. Latest {rows.length} rows
         {catalogueCount > 0 ? ` · ${catalogueCount} catalogue/stock` : ""}
-        {trustCount > 0 ? ` · ${trustCount} email trust` : ""}.
+        {trustCount > 0 ? ` · ${trustCount} mail` : ""}
+        {auditCount > 0 ? ` · ${auditCount} highlighted` : ""}.
       </p>
       {rows.length === 0 ? (
         <p className="empty">No activity yet.</p>
@@ -1377,6 +1384,7 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
               {rows.map((row) => {
                 const isCatalogue = isCatalogueActivity(row.action);
                 const isTrust = isTrustEmailActivity(row.action);
+                const emphasized = isOpsAuditActivity(row.action);
                 return (
                   <tr
                     key={row.id}
@@ -1385,8 +1393,8 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
                     <td>{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
                     <td>{row.actor}</td>
                     <td>
-                      <span className={isCatalogue || isTrust ? "activity-action-emphasis" : undefined}>
-                        {row.action}
+                      <span className={emphasized ? "activity-action-emphasis" : undefined} title={row.action}>
+                        {formatActivityAction(row.action)}
                       </span>
                     </td>
                     <td>{formatActivityDetail(row.detail)}</td>
