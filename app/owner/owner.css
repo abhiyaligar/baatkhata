@@ -1009,6 +1009,13 @@
   color: var(--od-quiet) !important;
 }
 
+.owner-desk .empty {
+  margin: 0.15rem 0 0;
+  font-size: 0.84rem;
+  font-weight: 450;
+  line-height: 1.4;
+}
+
 .owner-desk .error {
   position: sticky;
   top: 0.5rem;
@@ -1054,15 +1061,21 @@
 .owner-desk th,
 .owner-desk td {
   text-align: left;
-  padding: 0.65rem 0.5rem;
+  padding: 0.38rem 0.45rem;
   border-bottom: 1px solid var(--od-line);
   vertical-align: top;
+  font-size: 0.86rem;
+  line-height: 1.35;
 }
 
 .owner-desk th {
   color: var(--od-quiet);
-  font-size: 0.8rem;
+  font-size: 0.72rem;
   font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
 }
 
 .owner-desk button:not([data-slot]):not(.od-pill):not(.od-icon-btn):not(.od-nav-btn):not(.linkish) {
@@ -1181,7 +1194,7 @@
 }
 
 .owner-desk .od-alert-clear {
-  margin: 0.35rem 0 0;
+  margin: 0.2rem 0 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
