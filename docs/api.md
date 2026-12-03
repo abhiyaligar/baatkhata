@@ -7,10 +7,14 @@ Prices in JSON are integers in paise, plus a display string the UI may ignore.
 ## POST /api/auth/signup
 
 ```json
-{ "email": "ada@shop.example", "password": "at-least-8", "name": "Ada" }
+{ "email": "ada@shop.example", "password": "at-least-8", "name": "Ada", "phone": "9876543210" }
 ```
 
-`name` is optional. Sets httpOnly cookie `bk_customer`. Requires `SESSION_SECRET`.
+`name` and `phone` (contact number) are required for Counter accounts. Sets httpOnly cookie `bk_customer`. Requires `SESSION_SECRET`. The order pipeline uses this session name so logged-in Counter chats skip `needs_name`.
+
+## GET /api/customers
+
+Owner session required. Query `shop_id`. Returns `{ "customers": [ { "id", "name", "phone", "email", "created_at" } ] }`.
 
 ## POST /api/auth/login
 
@@ -27,7 +31,7 @@ Clears `bk_customer`.
 ## GET /api/auth/session
 
 ```json
-{ "authenticated": true, "configured": true, "customer": { "id": "uuid", "shop_id": "uuid", "email": "...", "name": "..." } }
+{ "authenticated": true, "configured": true, "customer": { "id": "uuid", "shop_id": "uuid", "email": "...", "name": "...", "phone": "..." } }
 ```
 
 ## GET /api/chats

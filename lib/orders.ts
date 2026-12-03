@@ -21,6 +21,8 @@ import {
   type ReplyPurpose,
 } from "./agent/reply";
 import { isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "./sie";
+import { resolveOrderCustomerName } from "./customer-contact";
+import { loadCustomerProfile } from "./customers";
 import { HttpError } from "./http-error";
 import { AsyncLocalStorage } from "async_hooks";
 
@@ -330,7 +332,9 @@ async function startOrder(
     if (isSieOutage(err)) return saveUnreadable(shop, format, uploadPath, text);
     throw err;
   }
-  if (!extraction.customer_name) {
+  const sessionProfile = await scopedCustomerProfile(shop.id);
+  const customerName = resolveOrderCustomerName(extraction.customer_name, sessionProfile?.name ?? null);
+  if (!customerName) {
     return saveNeedsName(shop, format, text, uploadPath, extraction, options);
   }
   const drafts = await draftsFromExtraction(shop.id, extraction, options);
@@ -340,8 +344,8 @@ async function startOrder(
     text,
     uploadPath,
     language: extraction.language,
-    customerName: extraction.customer_name,
-    extraction,
+    customerName,
+    extraction: { ...extraction, customer_name: customerName },
     drafts,
   }, options);
 }
@@ -362,8 +366,11 @@ async function continueName(
   }
   const stored = await storedExtraction(String(order.id));
   const storedLines = stored?.lines ?? [];
-  const customerName =
-    extraction.customer_name ?? spokenName(String(order.raw_text ?? ""), storedLines) ?? spokenName(text, extraction.lines);
+  const sessionProfile = await scopedCustomerProfile(shop.id);
+  const customerName = resolveOrderCustomerName(
+    extraction.customer_name ?? spokenName(String(order.raw_text ?? ""), storedLines) ?? spokenName(text, extraction.lines),
+    sessionProfile?.name ?? null,
+  );
   if (!customerName) {
     const facts = baseFacts(languageOf(order), "needs_name", [], 0);
     const reply = await composeReplyWithStatus(facts, options);
@@ -1416,12 +1423,22 @@ async function storedExtraction(orderId: string): Promise<Extraction | null> {
   return payload?.extraction ?? null;
 }
 
+async function scopedCustomerProfile(shopId: string) {
+  const scope = currentChatScope();
+  if (!scope?.customerId) return null;
+  return loadCustomerProfile(scope.customerId, shopId);
+}
+
 async function customerIdFor(client: Querier, shopId: string, name: string, language: string): Promise<string> {
   const scope = currentChatScope();
   if (scope?.customerId) {
+    // Keep the signed-in Counter profile; only fill a missing name from the list.
     await rowsOf(
       client,
-      `UPDATE customers SET name = $2, language = $3 WHERE id = $1 AND shop_id = $4`,
+      `UPDATE customers
+       SET name = CASE WHEN coalesce(trim(name), '') = '' THEN $2 ELSE name END,
+           language = $3
+       WHERE id = $1 AND shop_id = $4`,
       [scope.customerId, name, language, shopId],
     );
     return scope.customerId;

@@ -12,6 +12,7 @@ import {
   validatePassword,
   verifyPassword,
 } from "./customer-auth";
+import { validatePhone } from "./customer-contact";
 import { createChatThread, ensureDefaultChat } from "./chats";
 import { HttpError } from "./http-error";
 import { getShop } from "./orders";
@@ -21,6 +22,7 @@ export type PublicCustomer = {
   shop_id: string;
   email: string;
   name: string;
+  phone: string | null;
 };
 
 function displayNameFromEmail(email: string): string {
@@ -48,14 +50,17 @@ export async function signupCustomer(input: {
   email: unknown;
   password: unknown;
   name?: unknown;
+  phone?: unknown;
 }): Promise<{ customer: PublicCustomer; token: string }> {
   if (!customerAuthConfigured()) {
     throw new HttpError(503, "SESSION_SECRET is not configured on the server");
   }
   const email = normalizeEmail(input.email);
   const password = validatePassword(input.password);
+  const phone = validatePhone(input.phone);
   if (!email) throw new HttpError(400, "A valid email is required");
   if (!password) throw new HttpError(400, "Password must be at least 8 characters");
+  if (!phone) throw new HttpError(400, "A valid contact number is required");
 
   const name =
     typeof input.name === "string" && input.name.trim()
@@ -69,10 +74,10 @@ export async function signupCustomer(input: {
   let customerId: string;
   try {
     const inserted = await getPool().query(
-      `INSERT INTO customers (shop_id, name, language, email, password_hash)
-       VALUES ($1, $2, 'hinglish', $3, $4)
+      `INSERT INTO customers (shop_id, name, phone, language, email, password_hash)
+       VALUES ($1, $2, $3, 'hinglish', $4, $5)
        RETURNING id`,
-      [shopId, name, email, passwordHash],
+      [shopId, name, phone, email, passwordHash],
     );
     customerId = String(inserted.rows[0].id);
   } catch (err) {
@@ -87,7 +92,7 @@ export async function signupCustomer(input: {
   if (!token) throw new HttpError(503, "SESSION_SECRET is not configured on the server");
 
   return {
-    customer: { id: customerId, shop_id: shopId, email, name },
+    customer: { id: customerId, shop_id: shopId, email, name, phone },
     token,
   };
 }
@@ -106,7 +111,7 @@ export async function loginCustomer(input: {
   const shop = await getShop(null);
   const shopId = String(shop.id);
   const found = await getPool().query(
-    `SELECT id, name, email, password_hash
+    `SELECT id, name, phone, email, password_hash
      FROM customers
      WHERE shop_id = $1 AND lower(email) = $2
      LIMIT 1`,
@@ -131,6 +136,7 @@ export async function loginCustomer(input: {
       shop_id: shopId,
       email,
       name: String(row.name ?? displayNameFromEmail(email)),
+      phone: row.phone ? String(row.phone) : null,
     },
     token,
   };
@@ -138,7 +144,7 @@ export async function loginCustomer(input: {
 
 export async function loadSessionCustomer(session: CustomerSession): Promise<PublicCustomer | null> {
   const found = await getPool().query(
-    `SELECT id, shop_id, name, email
+    `SELECT id, shop_id, name, phone, email
      FROM customers
      WHERE id = $1 AND shop_id = $2 AND lower(email) = $3
      LIMIT 1`,
@@ -151,6 +157,7 @@ export async function loadSessionCustomer(session: CustomerSession): Promise<Pub
     shop_id: String(row.shop_id),
     email: String(row.email),
     name: String(row.name),
+    phone: row.phone ? String(row.phone) : null,
   };
 }
 

@@ -13,6 +13,7 @@ export async function POST(request: Request) {
       email: record.email,
       password: record.password,
       name: record.name,
+      phone: record.phone,
     });
     const response = NextResponse.json({ customer: result.customer });
     setCustomerSessionCookie(response, result.token, new URL(request.url).protocol === "https:");

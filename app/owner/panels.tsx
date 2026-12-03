@@ -1039,6 +1039,47 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
   );
 }
 
+export type CustomerRow = {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  createdAt: string;
+};
+
+export function CustomersPanel({ customers }: { customers: CustomerRow[] }) {
+  return (
+    <section className="panel" aria-labelledby="customers-heading">
+      <h2 id="customers-heading">Customers</h2>
+      <p className="hint">Name, contact number, and email from Counter sign-up and chat peers.</p>
+      {customers.length === 0 ? (
+        <p className="empty">No customers yet.</p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Contact number</th>
+                <th scope="col">Email</th>
+              </tr>
+            </thead>
+            <tbody>
+              {customers.map((customer) => (
+                <tr key={customer.id}>
+                  <td>{customer.name || "—"}</td>
+                  <td>{customer.phone || "—"}</td>
+                  <td>{customer.email || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function channelLabel(value: string | null | undefined): string {
   if (value === "whatsapp") return "WhatsApp";
   if (value === "telegram") return "Telegram";

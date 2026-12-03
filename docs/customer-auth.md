@@ -11,7 +11,8 @@ BaatKhata’s `/` counter requires a customer account. There is no OTP and no ma
 SESSION_SECRET=dev-only-change-me
 ```
 
-3. Restart Next.js. Open `/`, **Sign up** with email + password (min 8), or **Log in**.
+3. Restart Next.js. Open `/`, **Sign up** with name, contact number, email + password (min 8), or **Log in**.
+   Signed-in Counter orders reuse the account name (and contact) so the bot does not ask “Aapka naam…”.
 4. Use **New chat** for another private tab. History is per tab.
 5. **Log out** clears the `bk_customer` cookie.
 
