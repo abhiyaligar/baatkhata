@@ -1,4 +1,4 @@
-import { mkdir, copyFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, copyFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { models, whisperFallback } from "../config/models";
 import { chat, extract, isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "../sie";
@@ -17,8 +17,15 @@ export type ReadResult = {
   uploadPath: string | null;
 };
 
+export type UploadDirProbe = {
+  ok: boolean;
+  root: string;
+  error?: string;
+};
+
 const AUDIO_FORMATS = new Set(["wav", "mp3", "ogg", "webm", "m4a", "flac", "mpeg", "mp4", "aac"]);
 const IMAGE_FORMATS = new Set(["jpeg", "jpg", "png", "webp"]);
+const UPLOAD_KINDS = ["voice", "image"] as const;
 
 /**
  * Whisper treats params.instruction as prior transcript context (prompt_ids),
@@ -39,10 +46,34 @@ export function uploadRoot(): string {
   return process.env.UPLOAD_DIR?.trim() || "/var/data/uploads";
 }
 
+/**
+ * Create the upload root + voice/image dirs and prove the mount is writable.
+ * Used at boot (fixtures), on save, and by /api/health so a missing disk fails the check.
+ */
+export async function ensureUploadDir(): Promise<UploadDirProbe> {
+  const root = uploadRoot();
+  try {
+    await mkdir(root, { recursive: true });
+    for (const kind of UPLOAD_KINDS) {
+      await mkdir(path.join(root, kind), { recursive: true });
+    }
+    const probe = path.join(root, `.write-ok-${process.pid}`);
+    await writeFile(probe, `${Date.now()}\n`);
+    await unlink(probe);
+    return { ok: true, root };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, root, error: message };
+  }
+}
+
 /** Copy fixtures into UPLOAD_DIR when they are not already there. Boot-safe and idempotent. */
 export async function ensureUploadFixtures(): Promise<void> {
-  const root = uploadRoot();
-  await mkdir(root, { recursive: true });
+  const probe = await ensureUploadDir();
+  if (!probe.ok) {
+    throw new Error(`UPLOAD_DIR is not writable at ${probe.root}: ${probe.error ?? "unknown"}`);
+  }
+  const root = probe.root;
   const fixtures = path.join(process.cwd(), "fixtures");
   let names: string[] = [];
   try {
@@ -128,9 +159,11 @@ async function saveUpload(kind: "voice" | "image", file: MediaFile): Promise<str
   if (file.bytes.length > 15 * 1024 * 1024) {
     throw new ReadInputError(`The ${kind} file is larger than 15 MB.`);
   }
-  const root = uploadRoot();
-  const dir = path.join(root, kind);
-  await mkdir(dir, { recursive: true });
+  const probe = await ensureUploadDir();
+  if (!probe.ok) {
+    throw new ReadInputError(`Upload disk is not writable at ${probe.root}.`);
+  }
+  const root = probe.root;
   const base = safeName(file.filename);
   let relative = `${kind}/${base}`;
   let dest = path.join(root, relative);
@@ -139,7 +172,15 @@ async function saveUpload(kind: "voice" | "image", file: MediaFile): Promise<str
     relative = `${kind}/${Date.now()}-${base}`;
     dest = path.join(root, relative);
   }
-  await writeFile(dest, file.bytes);
+  // Atomic write: temp beside the final path, then rename onto the disk.
+  const tmp = `${dest}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    await writeFile(tmp, file.bytes);
+    await rename(tmp, dest);
+  } catch (err) {
+    await unlink(tmp).catch(() => undefined);
+    throw err;
+  }
   return relative;
 }
 

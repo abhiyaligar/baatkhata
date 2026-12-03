@@ -22,9 +22,10 @@ These are locked. A later session may change one if the user asks. Until then, d
 ## Runtime
 
 - One Next.js app, shipped as a Docker image.
-- Host: Render web service, Singapore, plan `0.5c-512mb`.
+- Host: Render web service, Ohio, plan `0.5c-512mb` (paid — no free-plan spin-down).
 - Files: 1 GB persistent disk at `/var/data/uploads` on that service.
-- Database: Render Postgres named `baatkhata`, Singapore, PostgreSQL 16 (or newer if the dashboard's current offer is still 13+), plan `0.1c-256mb`, 1 GB storage.
+- Database: Render Postgres named `baatkhata`, Ohio, PostgreSQL 18 on the live Blueprint, plan `0.1c-256mb`, 5 GB storage on the live service.
+- Staging: manual PR preview environments via Blueprint `previews.generation: manual` (see [infrastructure.md](infrastructure.md)), not a second always-on service.
 - Vectors: pgvector on that database. No Pinecone, no Supabase.
 - Models: SIE Serverless only. No OpenAI or Anthropic key for the app.
 - Customer accounts: email + password only (session cookie). One seeded shop. Judges open `/orders/:id` by UUID. Owner desk stays PIN-only (`OWNER_PIN`), separate from customer auth.

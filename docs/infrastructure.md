@@ -9,22 +9,41 @@ Render credits pay for the web service, its disk, and Postgres. SIE credits pay 
 | Name | `baatkhata` |
 | Type | Web |
 | Runtime | `docker` |
-| Region | Singapore |
+| Region | Ohio (live Blueprint; keep web + Postgres in the same region) |
 | Plan | `0.5c-512mb` (legacy name `starter`) |
 | Dockerfile | `./Dockerfile` at the repo root |
-| Health check | `GET /api/health` |
-| Disk | 1 GB, or the form's minimum if that is higher, mounted at `/var/data/uploads` |
-| Instances | 1. A disk cannot scale horizontally. Deploys have a few seconds of downtime. |
+| Entrypoint | `scripts/docker-boot.sh` |
+| Health check | `GET /api/health` (also probes upload disk writability) |
+| Disk | 1 GB mounted at `/var/data/uploads` |
+| Instances | 1. A disk cannot scale horizontally. Deploys stop-then-start (a few seconds of downtime). |
+| Shutdown grace | `maxShutdownDelaySeconds: 60` |
 
 The process listens on `0.0.0.0` and the `PORT` Render sets (often 10000). TLS ends at Render's proxy. Do not terminate TLS in the app.
 
 Image: multi-stage, `linux/amd64`, BuildKit. The final stage runs the Next.js production server as a non-root user. `.dockerignore` excludes `.env`, `.git`, and `node_modules`. Secrets are runtime env vars, never Docker build args.
 
-Do not use the free web plan. It cannot attach a disk and it sleeps after 15 minutes.
+**Do not use the free web plan.** It cannot attach a disk and it sleeps after 15 minutes of inactivity (cold start on the next request). The paid `0.5c-512mb` plan stays up, so the uploads mount stays available between requests. No keep-alive cron is required for spin-down mitigation on this plan.
 
-The disk is available only while the service is running. Copy `fixtures/` into `/var/data/uploads` on boot, not in the image build. Only files under the mount path survive a deploy.
+### Uploads disk (hardened)
 
-Snapshots: Render takes one disk snapshot a day and keeps it for 7 days. Restoring a snapshot replaces the whole disk.
+- Mount path `/var/data/uploads` with env `UPLOAD_DIR` set to the same path.
+- Boot (`docker-boot.sh`): create `voice/` and `image/`, `chown` to `nextjs`, write-probe as `nextjs`, fail the container if the mount is not writable.
+- Runtime: `ensureUploadDir()` creates those dirs and probes writability; `/api/health` returns **503** if the probe fails so Render will not mark a broken disk deploy live.
+- Saves use a temp file beside the final path, then `rename`, so a crash mid-write does not leave a truncated final object.
+- Copy `fixtures/` into `UPLOAD_DIR` on first use when missing. The disk is not mounted during `docker build`.
+- Only files under the mount path survive a deploy. The rest of the container filesystem is ephemeral.
+
+Snapshots: Render takes one disk snapshot a day and keeps it for 7 days. Restoring a snapshot replaces the whole disk and discards later writes. Use snapshots for disaster recovery of uploads, not as a substitute for Postgres backups.
+
+## Cold start and deploy readiness
+
+| Cause | Mitigation in this repo |
+| --- | --- |
+| Free-plan idle spin-down | Stay on paid `0.5c-512mb` (declared in `render.yaml`). |
+| Slow first SIE call after idle model | `lib/sie.ts` retries cold-start style failures on the happy path. |
+| Boot hung on migrate with no listener | `migrate.mjs` uses `connectionTimeoutMillis`; boot still starts `server.js` if migrate fails. |
+| Disk missing / not writable | Boot write-probe exits non-zero; health returns 503. |
+| Disk redeploy downtime | Expected: single instance, stop-then-start. 60s SIGTERM grace. Keep health cheap (no SIE/DB). |
 
 ## Postgres
 
@@ -33,10 +52,10 @@ Create once. Name, user, region, and major version cannot be changed later.
 | Setting | Value |
 | --- | --- |
 | Name | `baatkhata` |
-| Region | Singapore, same workspace as the web service |
+| Region | Ohio, same workspace as the web service |
 | Plan | `0.1c-256mb` (legacy name `basic-256mb`) |
-| Version | PostgreSQL 16, or a newer 13+ version the dashboard offers |
-| Storage | 1 GB |
+| Version | PostgreSQL 18 (Blueprint); older docs may still say 16 |
+| Storage | 5 GB on the live service |
 | Extensions | `vector`, `pgcrypto` |
 
 Do not use Render's free Postgres. It expires after 30 days. Finals are 20 December 2026.
@@ -50,11 +69,38 @@ Connection limit on this plan is 100. One web instance with a small pool is enou
 
 Wire the internal URL in `render.yaml` with `fromDatabase` property `connectionString`. Do not paste the password into the repo.
 
+## Preview / staging path (PR previews)
+
+There is no separate always-on staging service. Safer language/SKU experiments use **manual Blueprint preview environments**.
+
+`render.yaml` sets:
+
+```yaml
+previews:
+  generation: manual
+  expireAfterDays: 3
+```
+
+How to use:
+
+1. Open a PR against the Blueprint-linked branch (`main`).
+2. Put **`[render preview]`** in the **PR title** (not only the commit message).
+3. Render creates a temporary copy of the Blueprint (web + Postgres). Preview web plan stays `0.5c-512mb` with its own 1 GB uploads disk; preview Postgres uses `previewPlan: 0.1c-256mb` and `previewDiskSizeGB: 1`.
+4. Set secrets that use `sync: false` on the preview service in the Dashboard (or attach a shared env group). Preview stacks do **not** inherit those values automatically. Required for a useful preview: `SIE_API_KEY`, and any of `OWNER_PIN`, bot tokens, `NEXT_PUBLIC_SHOP_ID` you intend to exercise.
+5. Seed the preview database after first deploy (`npm run seed` against the preview external URL, or a one-off shell) before judging language/SKU behaviour.
+6. Remove `[render preview]` from the title, close the PR, or wait for `expireAfterDays: 3` of inactivity to tear the stack down.
+
+Skip strings such as `[skip preview]` only matter when generation is `automatic`. Do not set a hard-coded production `branch` on the web service if you rely on previews tracking the PR head.
+
+Do **not** point production Telegram/WhatsApp webhooks at a preview URL. Use the production service URL for live bots.
+
 ## render.yaml shape
 
 When the file is written, it should declare:
 
-- The web service as above, `runtime: docker`, region Singapore, plan `0.5c-512mb`.
+- Top-level `previews.generation: manual` and a short `expireAfterDays`.
+- The web service as above, `runtime: docker`, region Ohio, plan `0.5c-512mb`, `numInstances: 1`, `maxShutdownDelaySeconds: 60`.
+- Service `previews.plan` / `previews.numInstances` for cheaper, single-instance preview copies.
 - `disk` name, mount path `/var/data/uploads`, `sizeGB` 1 if the schema allows it.
 - Env `DATABASE_URL` from the database `connectionString`.
 - Env `SIE_API_KEY` as a secret, `sync: false` so the blueprint does not overwrite a dashboard secret.
@@ -63,14 +109,16 @@ When the file is written, it should declare:
 - Env `TELEGRAM_BOT_TOKEN`, optional `TELEGRAM_WEBHOOK_SECRET`, and optional WhatsApp Cloud secrets `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` as secrets (`sync: false`). Telegram can run without WhatsApp. When enabling WhatsApp inbound on `https://<host>/api/webhooks/whatsapp`, set all three Meta values and subscribe the Meta app to `messages`.
 - Env `OWNER_PIN` as a secret, `sync: false`. Unlocks `/owner` for the one seeded shop.
 - Env `SESSION_SECRET` with `generateValue: true` (or a dashboard secret). Signs customer cookies (`bk_customer`).
+- Database `previewPlan` and `previewDiskSizeGB` for short-lived experiment databases.
 
 ## Dockerfile notes
 
 - `NODE_ENV=production`.
-- `next build` in the builder stage. Run `next start` with `-H 0.0.0.0 -p $PORT`, or the standalone server bound the same way.
+- `next build` in the builder stage. Run via `scripts/docker-boot.sh` → `HOSTNAME=0.0.0.0 node server.js`.
 - `exec` the node process so it receives SIGTERM.
-- The runner image includes `db/migrations/`, `scripts/migrate.mjs`, and an explicit `pg` dependency tree (not only Next standalone tracing). On every boot, if `DATABASE_URL` is set, the entrypoint runs migrations before starting the server.
+- The runner image includes `db/migrations/`, `scripts/migrate.mjs`, `scripts/docker-boot.sh`, and an explicit `pg` dependency tree (not only Next standalone tracing). On every boot, if `DATABASE_URL` is set, the entrypoint runs migrations before starting the server.
 - Migrate uses `connectionTimeoutMillis` (15s) and logs the DB host before connecting. If migrate fails, the entrypoint still starts `server.js` bound to `0.0.0.0:$PORT` so health checks are not stuck with no listener.
+- Boot fails closed if `UPLOAD_DIR` is not writable by `nextjs`.
 
 ## Schema migrations
 
@@ -98,6 +146,6 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull
 
 `npm run cases` is **not** in CI. It needs a seeded Postgres and a live `SIE_API_KEY`. Run it locally or against Render after seed.
 
-## What is not provisioned yet
+## Live services
 
-No Render services exist for this project at the time of these docs. Create them after the app builds in the Cloud Agent VM. The local checklist for that step is `docs/implementation-plan.md`, which is not committed.
+Production web: `https://baatkhata.onrender.com` (health: `/api/health`). Create or sync further services from the Blueprint in workspace **Main** after changing `render.yaml`.
