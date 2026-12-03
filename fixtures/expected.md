@@ -4,16 +4,25 @@ Shop id: `11111111-1111-4111-8111-111111111111`
 
 | SKU | Product id | Notes |
 | --- | --- | --- |
-| MAGGI-12 | `33333333-3333-4333-8333-333333333301` | Alias includes Maggi 12 wala box |
-| COLGATE-RED | `33333333-3333-4333-8333-333333333302` | Alias colgate lal |
-| ATTA-5 | `33333333-3333-4333-8333-333333333303` | |
-| OIL-SUN | `33333333-3333-4333-8333-333333333304` | Shares vague oil |
-| OIL-MUST | `33333333-3333-4333-8333-333333333305` | Shares vague oil |
-| BRUSH | `33333333-3333-4333-8333-333333333306` | Below safety, 7 observed days |
-| RICE-1 | `33333333-3333-4333-8333-333333333307` | on_hand 0 |
-| DAL-1 | `33333333-3333-4333-8333-333333333308` | on_hand 4 |
-| BISCUIT | `33333333-3333-4333-8333-333333333309` | Cheap, 7 observed days |
+| MAGGI-12 | `33333333-3333-4333-8333-333333333301` | Alias includes Maggi 12 wala box; group noodles |
+| COLGATE-RED | `33333333-3333-4333-8333-333333333302` | Alias colgate lal; group toothpaste |
+| ATTA-5 | `33333333-3333-4333-8333-333333333303` | Aashirvaad Atta 5kg; group atta |
+| OIL-SUN | `33333333-3333-4333-8333-333333333304` | Fortune sunflower; shares vague oil |
+| OIL-MUST | `33333333-3333-4333-8333-333333333305` | Engine mustard; shares vague oil |
+| BRUSH | `33333333-3333-4333-8333-333333333306` | Colgate Soft Toothbrush; below safety |
+| RICE-1 | `33333333-3333-4333-8333-333333333307` | India Gate rice; on_hand 0; group rice |
+| DAL-1 | `33333333-3333-4333-8333-333333333308` | Tata Sampann Toor Dal; on_hand 4 |
+| BISCUIT | `33333333-3333-4333-8333-333333333309` | Parle-G; cheap, 7 observed days |
 | SOAP-LUX | `33333333-3333-4333-8333-33333333330a` | Thin history, confidence 2/7 |
+| MILK-1L | `33333333-3333-4333-8333-33333333330b` | Amul Taaza; group milk |
+| RICE-DAAWAT | `33333333-3333-4333-8333-33333333330c` | In-stock rice substitute |
+| BRUSH-ORALB | `33333333-3333-4333-8333-33333333330d` | In-stock brush substitute |
+| ATTA-FORTUNE | `33333333-3333-4333-8333-33333333330e` | Fortune atta alternate |
+| SOAP-DOVE | `33333333-3333-4333-8333-33333333330f` | Dove soap alternate |
+| MILK-MD | `33333333-3333-4333-8333-333333333310` | Mother Dairy alternate |
+| BISCUIT-GD | `33333333-3333-4333-8333-333333333311` | Britannia Good Day alternate |
+| NOODLES-YIPPEE | `33333333-3333-4333-8333-333333333312` | Yippee noodles alternate |
+| DAL-MTR | `33333333-3333-4333-8333-333333333313` | MTR dal alternate |
 
 ## Case 1 — `case-01.txt`
 
@@ -54,6 +63,8 @@ Text: `10 toor dal, 1 chawal 1kg`.
 | --- | --- | --- | --- |
 | toor dal | DAL-1 | part_fill | 4 |
 | chawal 1kg | RICE-1 | hold | 0 |
+
+Hold reply may also name the in-stock rice substitute (Daawat).
 
 ## Case 5 — shelf
 

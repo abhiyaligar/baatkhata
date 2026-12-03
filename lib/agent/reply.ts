@@ -12,6 +12,8 @@ export type ReplyLine = {
   pricePaise: number | null;
   lineTotalPaise: number | null;
   decision: "accept" | "part_fill" | "hold" | "ask" | "no_match";
+  /** In-stock brand alternatives when decision is hold. */
+  substitutes?: string[];
 };
 
 export type ReplyPurpose =
@@ -290,7 +292,7 @@ function hinglishFallback(facts: ReplyFacts): string {
     case "confirm_counter":
       return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Order counter pe hold hai — pay when you pick up.`;
     case "payment_choice":
-      return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Counter pe doge ya UPI? Add/remove, qty change, ya OOS skip karna ho to likh do.`;
+      return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Counter pe doge ya UPI? Add/remove, qty change, OOS skip, ya "uske jagah …" substitute likh do.`;
     default:
       return askListSentence(facts, "hinglish");
   }
@@ -321,7 +323,7 @@ function hindiFallback(facts: ReplyFacts): string {
     case "confirm_counter":
       return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। ऑर्डर काउंटर पर रखा है।`;
     case "payment_choice":
-      return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। काउंटर पर देंगे या UPI? जोड़ें/हटाएँ, मात्रा बदलें, या आउट-ऑफ़-स्टॉक छोड़ना हो तो लिख दें।`;
+      return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। काउंटर पर देंगे या UPI? जोड़ें/हटाएँ, मात्रा बदलें, आउट-ऑफ़-स्टॉक छोड़ें, या “उसके जगह …” लिख दें।`;
     default:
       return askListSentence(facts, "hi");
   }
@@ -351,9 +353,15 @@ function lineSentences(facts: ReplyFacts, language: "hi" | "hinglish"): string {
 function lineSentence(line: ReplyLine, language: "hi" | "hinglish"): string {
   const name = line.name || line.rawPhrase;
   if (line.decision === "hold") {
-    return language === "hi"
-      ? `${formatQty(line.qty)} ${name} मैच हो गया, लेकिन स्टॉक में नहीं / out of stock है।`
-      : `${formatQty(line.qty)} ${name} matched, lekin out of stock hai.`;
+    const alts = (line.substitutes ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 3);
+    if (language === "hi") {
+      const hint =
+        alts.length > 0 ? ` विकल्प: ${alts.join(" / ")} — “उसके जगह …” लिख सकते हैं।` : "";
+      return `${formatQty(line.qty)} ${name} मैच हो गया, लेकिन स्टॉक में नहीं / out of stock है।${hint}`;
+    }
+    const hint =
+      alts.length > 0 ? ` Try ${alts.join(" / ")} instead — bolo "uske jagah …".` : "";
+    return `${formatQty(line.qty)} ${name} matched, lekin out of stock hai.${hint}`;
   }
   const price = line.pricePaise == null ? "" : formatPaise(line.pricePaise);
   const total = line.lineTotalPaise == null ? "" : formatPaise(line.lineTotalPaise);

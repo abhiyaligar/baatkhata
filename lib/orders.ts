@@ -16,6 +16,7 @@ import { isLanguageId, toAsciiDigits, type LanguageId } from "./languages";
 import { normalizeMatchPhrase } from "./agent/alias-match";
 import { CatalogueError, matchPhrase, matchPhrases, type MatchCandidate, type PhraseMatch } from "./agent/match";
 import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
+import { suggestOosSubstitutes } from "./agent/substitutes";
 import { MATCHING_STATUS, REPLY_STATUS, type StatusEmitter } from "./inbound-stream";
 
 export type { MediaFile };
@@ -116,6 +117,7 @@ type DraftLine = {
   sku: string | null;
   productName: string | null;
   candidates: Candidate[];
+  substitutes?: string[];
 };
 
 type OrderDto = {
@@ -478,7 +480,7 @@ async function continueClarification(
   }
   const resolved = await resolvePending(shop.id, pending, text);
   const next = drafts.map((line) => (line.id === pending.id ? { ...resolved, id: line.id } : line));
-  const restocked = await applyStockToDrafts(next);
+  const restocked = await applyStockToDrafts(shop.id, next);
   return saveSettled(
     shop,
     {
@@ -517,7 +519,12 @@ async function continuePaymentChoice(
     isClearOosText(text) || isRemoveLineText(text) || isSubstituteText(text);
 
   if (isReopenCartText(text) && !structuralEdit) {
-    const facts = baseFacts(language, "payment_choice", drafts.map(replyLine), totals.total);
+    const facts = baseFacts(
+      language,
+      "payment_choice",
+      await replyLinesWithSubstitutes(shop.id, drafts),
+      totals.total,
+    );
     const reply = await composeReplyWithStatus(facts, options);
     const body =
       language === "hi"
@@ -556,7 +563,12 @@ async function continuePaymentChoice(
   const baseStored = drafts.length > 0 ? draftsAsExtracted(drafts) : ((await storedExtraction(String(order.id)))?.lines ?? []);
 
   if (extraction.lines.length === 0 && !structuralEdit) {
-    const facts = baseFacts(language, "payment_choice", drafts.map(replyLine), totals.total);
+    const facts = baseFacts(
+      language,
+      "payment_choice",
+      await replyLinesWithSubstitutes(shop.id, drafts),
+      totals.total,
+    );
     const reply = await composeReplyWithStatus(facts, options);
     const body =
       language === "hi"
@@ -650,7 +662,10 @@ async function draftsFromLines(
       drafts[row.index] = draftFromMatch(row.line, matched[matchIndex]!);
     });
   }
-  return applyStockToDrafts(drafts.map((draft, index) => draft ?? emptyDraft(lines[index]!.phrase, "no_match", "no match", lines[index]!.qty ?? 0)));
+  return applyStockToDrafts(
+    shopId,
+    drafts.map((draft, index) => draft ?? emptyDraft(lines[index]!.phrase, "no_match", "no match", lines[index]!.qty ?? 0)),
+  );
 }
 
 async function composeReplyWithStatus(facts: ReplyFacts, options: InboundOptions = {}): Promise<ComposedReply> {
@@ -693,14 +708,14 @@ function draftFromMatch(line: ExtractedLine, matched: PhraseMatch): DraftLine {
   };
 }
 
-async function applyStockToDrafts(lines: DraftLine[]): Promise<DraftLine[]> {
+async function applyStockToDrafts(shopId: string, lines: DraftLine[]): Promise<DraftLine[]> {
   const ids = lines.map((line) => line.productId).filter((id): id is string => Boolean(id));
   const onHand = new Map<string, number>();
   if (ids.length > 0) {
     const rows = await query(`SELECT id, on_hand, price_paise, sku, name FROM products WHERE id = ANY($1::uuid[])`, [ids]);
     for (const row of rows) onHand.set(String(row.id), Number(row.on_hand ?? 0));
   }
-  return lines.map((line) => {
+  const stocked = lines.map((line) => {
     if (line.decision === "ask" || line.decision === "no_match" || !line.productId) return line;
     const stock = applyStock(onHand.get(line.productId) ?? 0, line.qty);
     const price = line.pricePaise;
@@ -709,7 +724,59 @@ async function applyStockToDrafts(lines: DraftLine[]): Promise<DraftLine[]> {
       decision: stock.decision,
       fulfilledQty: stock.fulfilledQty,
       lineTotalPaise: price == null ? null : Math.round(stock.fulfilledQty * price),
+      substitutes: undefined,
     };
+  });
+  return attachOosSubstitutes(shopId, stocked);
+}
+
+async function attachOosSubstitutes(shopId: string, lines: DraftLine[]): Promise<DraftLine[]> {
+  const held = lines.filter((line) => line.decision === "hold" && line.productId);
+  if (held.length === 0) return lines;
+
+  const groups = await query(
+    `SELECT DISTINCT substitute_group
+     FROM products
+     WHERE id = ANY($1::uuid[])
+       AND substitute_group IS NOT NULL
+       AND btrim(substitute_group) <> ''`,
+    [held.map((line) => line.productId)],
+  );
+  const groupNames = groups
+    .map((row) => String(row.substitute_group ?? "").trim().toLowerCase())
+    .filter(Boolean);
+  if (groupNames.length === 0) return lines;
+
+  const catalogue = await query(
+    `SELECT id, sku, name, substitute_group, on_hand
+     FROM products
+     WHERE shop_id = $1
+       AND active = true
+       AND (
+         id = ANY($2::uuid[])
+         OR (
+           substitute_group IS NOT NULL
+           AND lower(btrim(substitute_group)) = ANY($3::text[])
+         )
+       )`,
+    [shopId, held.map((line) => line.productId), groupNames],
+  );
+
+  const suggestions = suggestOosSubstitutes({
+    held: held.map((line) => ({ productId: line.productId!, sku: line.sku })),
+    catalogue: catalogue.map((row) => ({
+      id: String(row.id),
+      sku: String(row.sku),
+      name: String(row.name),
+      substituteGroup: row.substitute_group == null ? null : String(row.substitute_group),
+      onHand: Number(row.on_hand ?? 0),
+    })),
+  });
+
+  return lines.map((line) => {
+    if (line.decision !== "hold" || !line.productId) return line;
+    const substitutes = suggestions.get(line.productId);
+    return substitutes && substitutes.length > 0 ? { ...line, substitutes } : line;
   });
 }
 
@@ -817,8 +884,14 @@ async function saveSettled(
   const purpose: ReplyPurpose = input.drafts.length === 0 ? "ask_list" : purposeFor(status, pending);
   const facts =
     purpose === "ask_list"
-      ? await factsWithCatalogue(shop.id, input.language, purpose, input.drafts.map(replyLine), totals.total)
-      : baseFacts(input.language, purpose, input.drafts.map(replyLine), totals.total);
+      ? await factsWithCatalogue(
+          shop.id,
+          input.language,
+          purpose,
+          await replyLinesWithSubstitutes(shop.id, input.drafts),
+          totals.total,
+        )
+      : baseFacts(input.language, purpose, await replyLinesWithSubstitutes(shop.id, input.drafts), totals.total);
   if (pending && (purpose === "ask_which" || purpose === "ask_qty" || purpose === "ask_rename")) {
     facts.ask = { phrase: pending.rawPhrase, options: purpose === "ask_which" ? askOptions(pending) : undefined };
   }
@@ -1221,7 +1294,8 @@ export async function listOrders(shopId: string): Promise<Array<Record<string, u
 export async function getShop(shopId?: string | null): Promise<Record<string, unknown>> {
   const shop = shopId ? await loadShop(shopId) : await onlyShop();
   const products = await query(
-    `SELECT p.sku, p.name, p.aliases, p.unit, p.price_paise, p.on_hand, p.safety_days, s.name AS supplier_name
+    `SELECT p.sku, p.name, p.aliases, p.unit, p.price_paise, p.on_hand, p.safety_days, p.substitute_group,
+            s.name AS supplier_name
      FROM products p
      JOIN suppliers s ON s.id = p.supplier_id
      WHERE p.shop_id = $1 AND p.active = true
@@ -1243,6 +1317,10 @@ export async function getShop(shopId?: string | null): Promise<Record<string, un
       price_display: formatPaise(Math.round(Number(row.price_paise ?? 0))),
       on_hand: Number(row.on_hand ?? 0),
       safety_days: Number(row.safety_days ?? 0),
+      substitute_group:
+        row.substitute_group == null || String(row.substitute_group).trim() === ""
+          ? null
+          : String(row.substitute_group).trim().toLowerCase(),
       supplier_name: row.supplier_name ? String(row.supplier_name) : null,
     })),
   };
@@ -1953,7 +2031,13 @@ function replyLine(line: DraftLine): ReplyLine {
     pricePaise: line.pricePaise,
     lineTotalPaise: line.lineTotalPaise,
     decision: line.decision,
+    substitutes: line.substitutes,
   };
+}
+
+async function replyLinesWithSubstitutes(shopId: string, drafts: DraftLine[]): Promise<ReplyLine[]> {
+  const withSubs = await attachOosSubstitutes(shopId, drafts);
+  return withSubs.map(replyLine);
 }
 
 function totalsOf(lines: DraftLine[]): { subtotal: number; total: number } {

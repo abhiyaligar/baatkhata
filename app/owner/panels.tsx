@@ -1489,13 +1489,16 @@ export function CatalogueAssistantPanel({
     <section className="panel od-assistant" aria-labelledby="catalogue-ai-heading">
       <h2 id="catalogue-ai-heading">Catalogue AI</h2>
       <p className="hint">
-        Chat to create or update SKUs, bulk-import a list, link a SKU to a vendor, retire QA junk, refresh staple
-        aliases, or say “undo” for the last change. Send a pack photo — if price or stock is missing, the assistant
-        asks before calling tools.
+        Chat to create or update SKUs, bulk-import brand lists, link vendors, retire QA junk, refresh staple brand
+        aliases, set substitute groups for OOS alternatives, or say “undo” for the last change. Send a pack photo —
+        if price or stock is missing, the assistant asks before calling tools.
       </p>
       <div className="od-assistant-thread" role="log" aria-live="polite">
         {turns.length === 0 ? (
-          <p className="empty">Ask to add or update a SKU, paste a bulk list, link a vendor, or undo.</p>
+          <p className="empty">
+            Try “Add Fortune atta as ATTA-FORTUNE at ₹240, group atta”, paste several brand SKUs, “set substitute
+            groups for rice brands”, link a vendor, or “undo” — or attach a product photo.
+          </p>
         ) : (
           turns.map((turn) => (
             <article key={turn.id} className={`od-assistant-bubble ${turn.role}`}>
