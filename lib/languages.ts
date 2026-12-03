@@ -194,7 +194,10 @@ const NATIVE_TAG: Record<Exclude<LanguageId, "hi" | "hinglish">, string> = {
 };
 
 const LATIN_MIX: Array<{ id: LanguageId; words: string[] }> = [
-  { id: "kanglish", words: ["beku", "nange", "kodthira"] },
+  {
+    id: "kanglish",
+    words: ["beku", "nange", "kodthira", "onda", "ondhu", "ondu", "eradu", "maata", "matte", "mattu", "yanni", "yenni", "enne", "yenna"],
+  },
   { id: "telgish", words: ["kavali", "isthara", "cheppandi"] },
   { id: "malayalish", words: ["venam", "tharamo", "parayu"] },
   { id: "tanglish", words: ["venum", "tharuveengala", "sollunga"] },

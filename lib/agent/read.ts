@@ -145,9 +145,12 @@ function extension(file: MediaFile, allowed: Set<string>, fallback: string): str
 
 async function transcribe(file: MediaFile): Promise<string> {
   const format = extension(file, AUDIO_FORMATS, "wav");
-  const result = await extract(models.whisper, [
-    { audio: { data: file.bytes.toString("base64"), format } },
-  ]);
+  // Multilingual large-v3; auto language detect keeps Kannada / Kanglish lists intact.
+  const result = await extract(
+    models.whisper,
+    [{ audio: { data: file.bytes.toString("base64"), format } }],
+    { task: "transcribe" },
+  );
   const text = textFromExtract(result.items[0]);
   if (!text.trim()) {
     throw new SieRequestError("Whisper returned an empty transcript.", 502);
