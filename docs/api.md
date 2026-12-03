@@ -24,6 +24,14 @@ Owner session required. Query `shop_id`. Returns `{ "customers": [ { "id", "name
 
 Same cookie as signup. Email + password only (no OTP, no magic link).
 
+## POST /api/auth/reset-password
+
+```json
+{ "email": "ada@shop.example", "phone": "9876543210", "password": "at-least-8" }
+```
+
+Proves the account by matching signup email + contact number (last-10-digit tolerant), then replaces `password_hash`. Sets the same `bk_customer` cookie. Wrong pair → 401 with a generic message. No email/SMS OTP.
+
 ## POST /api/auth/logout
 
 Clears `bk_customer`.
@@ -274,6 +282,18 @@ Seven-day owner desk stats aligned with the shelf check window:
 ## GET /api/ledger?shop_id=
 
 Latest stock ledger rows: sku, delta, reason.
+
+## Catalogue / stock owner audit
+
+Owner catalogue writes (`POST /api/products`, `PATCH /api/products/:sku`, Catalogue AI tools) insert `action_log` rows with `actor=owner`:
+
+| action | When |
+| --- | --- |
+| `sku_created` | New SKU (detail includes `source`: `manual` or `catalogue_ai`) |
+| `sku_updated` | Field patch on an existing SKU |
+| `stock_adjusted` | Opening stock on create, or `on_hand` change via owner adjust |
+
+`GET /api/activity` returns these with other agent/owner rows. Owner desk still unlocks with `OWNER_PIN` only.
 
 ## GET /api/activity?shop_id=
 

@@ -70,7 +70,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ sku: 
       return NextResponse.json({ error: "shop_id is required" }, { status: 400 });
     }
     const { sku } = await context.params;
-    const product = await updateProduct(record.shop_id.trim(), decodeURIComponent(sku), asInput(record));
+    const product = await updateProduct(record.shop_id.trim(), decodeURIComponent(sku), asInput(record), {
+      source: "manual",
+    });
     return NextResponse.json({ product });
   } catch (err) {
     const failure = httpFailure(err);

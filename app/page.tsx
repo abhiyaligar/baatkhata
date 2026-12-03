@@ -285,8 +285,8 @@ function AuthPanel({
   busy,
   error,
 }: {
-  mode: "login" | "signup";
-  onMode: (mode: "login" | "signup") => void;
+  mode: "login" | "signup" | "reset";
+  onMode: (mode: "login" | "signup" | "reset") => void;
   onSubmit: (fields: { email: string; password: string; name: string; phone: string }) => Promise<void>;
   busy: boolean;
   error: string | null;
@@ -301,12 +301,17 @@ function AuthPanel({
     await onSubmit({ email, password, name, phone });
   }
 
+  const title = mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : "Welcome back";
+  const hint =
+    mode === "reset"
+      ? "Prove the email and contact number from signup, then choose a new password."
+      : "Name and contact go on your account so the counter can skip asking every time.";
+  const submitLabel = mode === "signup" ? "Create account" : mode === "reset" ? "Save new password" : "Log in";
+
   return (
     <form className="bk-card bk-auth" onSubmit={(event) => void handleSubmit(event)}>
-      <h2>{mode === "signup" ? "Create account" : "Welcome back"}</h2>
-      <p className="hint">
-        Name and contact go on your account so the counter can skip asking every time.
-      </p>
+      <h2>{title}</h2>
+      <p className="hint">{hint}</p>
       <div className="bk-mode" role="tablist" aria-label="Account">
         <button type="button" role="tab" aria-selected={mode === "login"} disabled={busy} onClick={() => onMode("login")}>
           Log in
@@ -314,36 +319,39 @@ function AuthPanel({
         <button type="button" role="tab" aria-selected={mode === "signup"} disabled={busy} onClick={() => onMode("signup")}>
           Sign up
         </button>
+        <button type="button" role="tab" aria-selected={mode === "reset"} disabled={busy} onClick={() => onMode("reset")}>
+          Reset
+        </button>
       </div>
       {mode === "signup" ? (
-        <>
-          <label>
-            Name
-            <input
-              type="text"
-              name="name"
-              autoComplete="name"
-              required
-              value={name}
-              disabled={busy}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          <label>
-            Contact number
-            <input
-              type="tel"
-              name="phone"
-              autoComplete="tel"
-              inputMode="tel"
-              required
-              value={phone}
-              disabled={busy}
-              onChange={(event) => setPhone(event.target.value)}
-              placeholder="10-digit mobile"
-            />
-          </label>
-        </>
+        <label>
+          Name
+          <input
+            type="text"
+            name="name"
+            autoComplete="name"
+            required
+            value={name}
+            disabled={busy}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+      ) : null}
+      {mode === "signup" || mode === "reset" ? (
+        <label>
+          Contact number
+          <input
+            type="tel"
+            name="phone"
+            autoComplete="tel"
+            inputMode="tel"
+            required
+            value={phone}
+            disabled={busy}
+            onChange={(event) => setPhone(event.target.value)}
+            placeholder="10-digit mobile"
+          />
+        </label>
       ) : null}
       <label>
         Email
@@ -358,11 +366,11 @@ function AuthPanel({
         />
       </label>
       <label>
-        Password
+        {mode === "reset" ? "New password" : "Password"}
         <input
           type="password"
           name="password"
-          autoComplete={mode === "signup" ? "new-password" : "current-password"}
+          autoComplete={mode === "login" ? "current-password" : "new-password"}
           required
           minLength={8}
           value={password}
@@ -376,8 +384,15 @@ function AuthPanel({
         </p>
       ) : null}
       <button type="submit" className="bk-btn bk-btn-primary" disabled={busy}>
-        {busy ? "Please wait…" : mode === "signup" ? "Create account" : "Log in"}
+        {busy ? "Please wait…" : submitLabel}
       </button>
+      {mode === "login" ? (
+        <p className="hint">
+          <button type="button" className="linkish" disabled={busy} onClick={() => onMode("reset")}>
+            Forgot password?
+          </button>
+        </p>
+      ) : null}
     </form>
   );
 }
@@ -387,7 +402,7 @@ export default function CounterPage() {
   const [shopName, setShopName] = useState<string | null>(null);
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [authConfigured, setAuthConfigured] = useState(true);
-  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [authMode, setAuthMode] = useState<"login" | "signup" | "reset">("login");
   const [authBusy, setAuthBusy] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [chats, setChats] = useState<ChatTab[]>([]);
@@ -528,7 +543,12 @@ export default function CounterPage() {
     setAuthBusy(true);
     setError(null);
     try {
-      const path = authMode === "signup" ? "/api/auth/signup" : "/api/auth/login";
+      const path =
+        authMode === "signup"
+          ? "/api/auth/signup"
+          : authMode === "reset"
+            ? "/api/auth/reset-password"
+            : "/api/auth/login";
       const res = await fetch(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -538,7 +558,9 @@ export default function CounterPage() {
           password: fields.password,
           ...(authMode === "signup"
             ? { name: fields.name.trim(), phone: fields.phone.trim() }
-            : {}),
+            : authMode === "reset"
+              ? { phone: fields.phone.trim() }
+              : {}),
         }),
       });
       const body = await readBody(res);
@@ -710,7 +732,7 @@ export default function CounterPage() {
               <p>
                 {customer
                   ? "Chat with the counter — text, voice, or a photo. Watch the plan tick while it works."
-                  : "Create an account or log in. No OTP — email and password only."}
+                  : "Create an account or log in. Reset with email + contact number — no OTP."}
               </p>
             </div>
             {customer ? (

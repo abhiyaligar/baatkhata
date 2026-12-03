@@ -213,8 +213,8 @@ Seed one disabled row.
 | id | uuid pk | |
 | shop_id | uuid not null | fk shops |
 | actor | text not null | `agent` or `owner`. |
-| action | text not null | For example `match_accept`, `reorder_auto_create`, `reorder_blocked`. |
-| detail | jsonb not null | |
+| action | text not null | For example `match_accept`, `reorder_auto_create`, `reorder_blocked`, `sku_created`, `sku_updated`, `stock_adjusted`. |
+| detail | jsonb not null | Catalogue writes include `source` (`manual` or `catalogue_ai`). |
 | created_at | timestamptz | |
 
 ## shop_channels

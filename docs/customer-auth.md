@@ -1,6 +1,7 @@
 # Customer auth (email + password)
 
 BaatKhata’s `/` counter requires a customer account. There is no OTP and no magic link.
+Password reset proves the signup email **and** contact number, then sets a new password.
 
 ## Local
 
@@ -13,8 +14,9 @@ SESSION_SECRET=dev-only-change-me
 
 3. Restart Next.js. Open `/`, **Sign up** with name, contact number, email + password (min 8), or **Log in**.
    Signed-in Counter orders reuse the account name (and contact) so the bot does not ask “Aapka naam…”.
-4. Use **New chat** for another private tab. History is per tab.
-5. **Log out** clears the `bk_customer` cookie.
+4. **Reset** (or **Forgot password?**): enter the same email + contact number and a new password (min 8). Success signs you in.
+5. Use **New chat** for another private tab. History is per tab.
+6. **Log out** clears the `bk_customer` cookie.
 
 Do **not** commit `.env` or a real `SESSION_SECRET`.
 
@@ -26,12 +28,12 @@ Do **not** commit `.env` or a real `SESSION_SECRET`.
 
 ## What it protects
 
-- Page: counter thread after signup/login
+- Page: counter thread after signup/login/reset
 - APIs: `/api/chats`, `/api/inbound`, `/api/messages?audience=customer` (without `order_id`), `/api/orders/:id/payment`
 - Session cookie: httpOnly `bk_customer` (~14 days; rotating `SESSION_SECRET` invalidates sessions)
 
 ## What stays separate
 
-- Owner desk `/owner` still uses `OWNER_PIN` / `bk_owner`
+- Owner desk `/owner` still uses `OWNER_PIN` / `bk_owner` (unchanged)
 - Telegram and WhatsApp webhooks map peers to customer rows without a web password
 - Judge view `/orders/:id` may load that order’s messages with `order_id`

@@ -254,7 +254,7 @@ async function runTool(
             summary: `Need ${missing.join(", ")}`,
           };
         }
-        const product = await createProduct(shopId, input);
+        const product = await createProduct(shopId, input, { source: "catalogue_ai" });
         return {
           ok: true,
           content: JSON.stringify({ created: product }),
@@ -272,7 +272,7 @@ async function runTool(
         } else {
           delete patch.sku;
         }
-        const product = await updateProduct(shopId, sku, patch);
+        const product = await updateProduct(shopId, sku, patch, { source: "catalogue_ai" });
         return {
           ok: true,
           content: JSON.stringify({ updated: product }),
