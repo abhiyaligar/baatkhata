@@ -133,6 +133,12 @@ function replaceSpokenWord(source: string, words: string[], replacement: string)
 export function normalizeSpokenList(text: string): string {
   let out = toAsciiDigits(text);
 
+  // Imperative "send/give" closers — strip before दो/do becomes the digit 2.
+  out = out.replace(/\b(?:bhej|bhejo|de|dena|dijiye|do)\s+do\b/gi, " ");
+  out = out.replace(/भेज\s*दो/g, " ");
+  out = out.replace(/दे\s*दो/g, " ");
+  out = out.replace(/दीजिए/g, " ");
+
   // Counts → digits (Latin mixes + native scripts).
   out = replaceSpokenWord(
     out,
@@ -544,17 +550,15 @@ function sanitizeLine(raw: unknown, source: string): ExtractedLine | null {
   const packSize = packSizeNumber(kept) ?? packSizeNumber(keptGloss ?? "");
   let qty = stated;
   if (qty == null) {
-    if (
+    const modelQty =
       qtyRaw != null &&
       Number.isFinite(qtyRaw) &&
       qtyRaw > 0 &&
       qtyRaw !== packSize &&
-      !(onlyPackSizeInSource(source, qtyRaw) && leadingQty(kept) == null)
-    ) {
-      qty = qtyRaw;
-    } else {
-      qty = 1;
-    }
+      !(onlyPackSizeInSource(source, qtyRaw) && leadingQty(kept) == null) &&
+      // Drop invented counts (e.g. model reads imperative "भेज दो" as qty 2).
+      !(qtyRaw > 1 && leadingQty(kept) == null && !countAppearsInSource(source, qtyRaw));
+    qty = modelQty ? qtyRaw! : 1;
   }
   return { phrase: kept, gloss: keptGloss, qty, unit, qtyUnclear: false };
 }
@@ -570,6 +574,11 @@ function onlyPackSizeInSource(source: string, qty: number): boolean {
   if (!asPack.test(ascii)) return false;
   const asBuy = new RegExp(`(?:^|[^\\d])${qty}\\s+(?!kg|g|gm|ml|l|kilo|किलो)`, "iu");
   return !asBuy.test(ascii);
+}
+
+function countAppearsInSource(source: string, qty: number): boolean {
+  const ascii = toAsciiDigits(normalizeSpokenList(source));
+  return new RegExp(`(?:^|[^\\d])${qty}(?:\\s+|$)`).test(ascii);
 }
 
 function groundedGloss(phrase: string, gloss: string | null, source: string): string | null {

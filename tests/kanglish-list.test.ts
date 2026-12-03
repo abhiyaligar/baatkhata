@@ -61,6 +61,25 @@ describe("Kanglish / Kannada shopping lists", () => {
     ).toEqual([]);
   });
 
+  it("does not treat भेज दो as buy qty 2", () => {
+    expect(normalizeSpokenList("कोलगेट लाल और आटा पाँच किलो भेज दो")).toBe("colgate red aur atta 5 किलो");
+    const extracted = sanitizeExtraction(
+      {
+        customer_name: null,
+        lines: [
+          { phrase: "कोलगेट लाल", gloss: "colgate red", qty: 2, unit: null },
+          { phrase: "आटा पाँच किलो", gloss: "atta 5kg", qty: 1, unit: "kg" },
+        ],
+      },
+      "कोलगेट लाल और आटा पाँच किलो भेज दो",
+      false,
+    );
+    expect(extracted.lines.map((line) => [line.gloss || line.phrase, line.qty])).toEqual([
+      ["colgate red", 1],
+      ["atta 5kg", 1],
+    ]);
+  });
+
   it("does not steal atta pack size onto colgate qty", () => {
     const extracted = sanitizeExtraction(
       {
