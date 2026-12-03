@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { JsonPane } from "../../components/JsonPane";
 import { Thread, type ThreadMessage } from "../../components/Thread";
+import "../../glass-theme.css";
 
 type ApiMessage = {
   id: string;
@@ -124,15 +125,19 @@ function whoLabel(direction: string): string {
 
 function Header({ shopName }: { shopName: string | null }) {
   return (
-    <header className="topbar">
-      <p className="brand">
-        BaatKhata
-        {shopName ? <span className="muted"> · {shopName}</span> : null}
-      </p>
-      <nav aria-label="Demo">
-        <a href="/">Counter</a>
-        <a href="/owner">Owner</a>
-      </nav>
+    <header className="bk-mast">
+      <div className="bk-brand-block">
+        <p className="bk-brand">
+          <span className="bk-brand-mark" aria-hidden="true" />
+          BaatKhata
+          {shopName ? <span className="muted"> · {shopName}</span> : null}
+        </p>
+        <div className="bk-meta" aria-label="Sections">
+          <a href="/">Counter</a>
+          <span aria-hidden="true">·</span>
+          <a href="/owner">Owner</a>
+        </div>
+      </div>
     </header>
   );
 }
@@ -207,11 +212,16 @@ export default function OrderPage() {
   const showPayloads = messages.some((message) => message.payload !== null && message.payload !== undefined);
 
   return (
-    <div className="page">
+    <div className="bk-app">
+      <div className="bk-shell">
       <Header shopName={shopName} />
-      <main>
-        <h1>Order</h1>
-        {orderId ? <p className="muted order-id">{orderId}</p> : null}
+      <main className="stack">
+        <div className="bk-hero">
+          <div>
+            <h1>Order</h1>
+            {orderId ? <p className="muted order-id">{orderId}</p> : null}
+          </div>
+        </div>
         {error ? (
           <p className="error" role="alert">
             {error}
@@ -252,6 +262,7 @@ export default function OrderPage() {
           </section>
         </div>
       </main>
+      </div>
     </div>
   );
 }
