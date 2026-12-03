@@ -10,7 +10,8 @@
     "migrate": "node scripts/migrate.mjs",
     "seed": "tsx scripts/seed.ts",
     "cases": "tsx scripts/run-cases.ts",
-    "doctor:channels": "tsx scripts/channel-doctor.ts"
+    "doctor:channels": "tsx scripts/channel-doctor.ts",
+    "e2e:telegram": "tsx scripts/telegram-order-e2e.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

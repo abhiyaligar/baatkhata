@@ -362,6 +362,22 @@ Body `{ "shop_id": "uuid" }`. Checks `getMe` or the WhatsApp phone-number endpoi
 
 Body `{ "shop_id": "uuid" }`. Sends the latest unblocked owner note on the selected channel.
 
+## POST /api/channels/simulate-inbound
+
+Owner-only deepen path for live Telegram (or WhatsApp) order→pay when the webhook secret is not on the caller. Runs the same `processBotInbound` pipeline the bot webhooks use. Requires the channel token already on the server (`TELEGRAM_BOT_TOKEN` for Telegram). WhatsApp stays optional until Meta secrets are set.
+
+```json
+{
+  "shop_id": "uuid",
+  "channel": "telegram",
+  "text": "Maggi 2",
+  "remote_id": "900001",
+  "skip_reply": true
+}
+```
+
+`remote_id` is optional for Telegram (a synthetic numeric chat id is generated). `skip_reply` defaults to **true** so owner E2E does not call Telegram/WhatsApp send. Slash commands `/start`, `/help`, and `/cancel` are handled without creating a shopping-list order.
+
 ## Bot webhooks (live inbound)
 
 Customer shopping lists can arrive from Telegram or WhatsApp Cloud API. Both routes map into the same order agent as `POST /api/inbound` (text, voice, or photo). The seeded shop is used (`NEXT_PUBLIC_SHOP_ID` when set). Replies are sent back on the same chat. Follow-ups (name, clarification, counter vs UPI) stay tied to that chat.
@@ -389,6 +405,8 @@ Set the bot webhook with `setWebhook` to that URL (or `https://<host>/api/webhoo
 Optional: set `TELEGRAM_WEBHOOK_SECRET` and pass the same value as `secret_token` to `setWebhook`. The route then requires header `X-Telegram-Bot-Api-Secret-Token`.
 
 Required env: `TELEGRAM_BOT_TOKEN`. When it is missing the route soft-fails with **503** `{ "ok": false, "skipped": true, "error": "…" }` naming the variable; Counter keeps working. WhatsApp remains optional.
+
+Slash commands `/start`, `/help`, and `/cancel` get a short help/cancel reply and do **not** open a shopping-list order. `/cancel` rejects any open peer order for that chat.
 
 ## Owner session
 

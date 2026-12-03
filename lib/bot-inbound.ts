@@ -13,15 +13,34 @@ export type BotMessageInput = {
   text: string | null;
   audio: MediaFile | null;
   image: MediaFile | null;
+  /** Owner/E2E simulate: run extract/match/pay without calling Telegram/WhatsApp send. */
+  skipReply?: boolean;
 };
 
 export { paymentMethodFromText } from "./payment-choice";
 
 const OPEN_STATUSES = new Set(["needs_name", "needs_clarification", "awaiting_payment_choice"]);
 
+const HELP_MESSAGE =
+  "BaatKhata Counter ready hai. Shopping list bhejo — jaise Maggi 2 ya doodh 1L. Match ke baad Counter pe doge ya UPI choose karo. /help ya /cancel bhi chalega.";
+
+/** Parse a Telegram-style slash command (`/start`, `/start@Bot`, `/cancel now`). */
+export function parseBotCommand(text: string | null | undefined): { command: string; args: string } | null {
+  if (!text) return null;
+  const trimmed = text.trim();
+  const match = /^\/([a-zA-Z0-9_]+)(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]*))?$/.exec(trimmed);
+  if (!match) return null;
+  return { command: match[1].toLowerCase(), args: (match[2] ?? "").trim() };
+}
+
 export async function processBotInbound(input: BotMessageInput): Promise<Record<string, unknown>> {
   const gap = missingBotEnv(input.channel);
   if (gap) throw new HttpError(503, gap);
+
+  const command = parseBotCommand(input.text);
+  if (command && !input.audio && !input.image) {
+    return handleBotCommand(input, command.command);
+  }
 
   // Text alone, audio alone, image alone, or captioned image (text+image) are OK.
   if (input.audio && (input.text || input.image)) {
@@ -77,9 +96,59 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
     await tagPeerMessage(orderId, input.channel, input.remoteId).catch(() => undefined);
   }
 
+  return finalizeBotResult(input, result);
+}
+
+async function handleBotCommand(
+  input: BotMessageInput,
+  command: string,
+): Promise<Record<string, unknown>> {
+  if (command === "start" || command === "help") {
+    return finalizeBotResult(input, {
+      command,
+      status: "ok",
+      message: HELP_MESSAGE,
+      blocked: false,
+    });
+  }
+
+  if (command === "cancel") {
+    const shop = await getShop(null);
+    const shopId = String(shop.id);
+    const peer = await resolveBotPeer({
+      shopId,
+      channel: input.channel,
+      remoteId: input.remoteId,
+    });
+    const closed = await closeOpenPeerOrders(shopId, input.channel, input.remoteId, peer.customerId);
+    const message =
+      closed.length > 0
+        ? `Theek hai — ${closed.length} open order cancel ho gaya. Nayi list bhejo jab ready ho.`
+        : "Koi open order nahi tha. Shopping list bhejo jab ready ho.";
+    return finalizeBotResult(input, {
+      command: "cancel",
+      status: "ok",
+      message,
+      blocked: false,
+      cancelled_order_ids: closed,
+    });
+  }
+
+  return finalizeBotResult(input, {
+    command,
+    status: "ok",
+    message: `Unknown command /${command}. ${HELP_MESSAGE}`,
+    blocked: false,
+  });
+}
+
+async function finalizeBotResult(
+  input: BotMessageInput,
+  result: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
   const reply = typeof result.message === "string" ? result.message : "";
   let replyError: string | null = null;
-  if (reply) {
+  if (reply && !input.skipReply) {
     try {
       await sendBotReply(input.channel, input.remoteId, reply);
     } catch (err) {
@@ -93,6 +162,7 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
     ...result,
     channel: input.channel,
     remote_id: input.remoteId,
+    ...(input.skipReply ? { reply_skipped: true } : {}),
     ...(replyError ? { reply_error: replyError } : {}),
   };
 }
@@ -142,6 +212,38 @@ async function findOpenPeerOrder(
   );
   if (byCustomer.rows.length === 0) return null;
   return { id: String(byCustomer.rows[0].id), status: String(byCustomer.rows[0].status) };
+}
+
+async function closeOpenPeerOrders(
+  shopId: string,
+  channel: BotChannel,
+  remoteId: string,
+  customerId: string,
+): Promise<string[]> {
+  const found = await getPool().query(
+    `SELECT o.id
+     FROM orders o
+     WHERE o.shop_id = $1
+       AND o.status = ANY($2::text[])
+       AND (
+         o.customer_id = $3
+         OR EXISTS (
+           SELECT 1 FROM messages m
+           WHERE m.order_id = o.id
+             AND m.payload->>'channel' = $4
+             AND m.payload->>'remote_id' = $5
+         )
+       )`,
+    [shopId, [...OPEN_STATUSES], customerId, channel, remoteId],
+  );
+  const ids = found.rows.map((row) => String(row.id));
+  if (ids.length === 0) return [];
+  await getPool().query(
+    `UPDATE orders SET status = 'rejected'
+     WHERE id = ANY($1::uuid[]) AND status = ANY($2::text[])`,
+    [ids, [...OPEN_STATUSES]],
+  );
+  return ids;
 }
 
 async function tagPeerMessage(orderId: string, channel: BotChannel, remoteId: string): Promise<void> {

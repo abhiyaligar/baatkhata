@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { paymentMethodFromText } from "../lib/bot-inbound";
+import { parseBotCommand, paymentMethodFromText } from "../lib/bot-inbound";
 import {
   channelEnv,
   channelInboundReady,
@@ -248,5 +248,16 @@ describe("paymentMethodFromText", () => {
     expect(paymentMethodFromText("UPI")).toBe("upi");
     expect(paymentMethodFromText("gpay please")).toBe("upi");
     expect(paymentMethodFromText("Maggi 2")).toBeNull();
+  });
+});
+
+describe("parseBotCommand", () => {
+  it("reads telegram slash commands without creating shopping text", () => {
+    expect(parseBotCommand("/start")).toEqual({ command: "start", args: "" });
+    expect(parseBotCommand("/start@Baatkhatabot")).toEqual({ command: "start", args: "" });
+    expect(parseBotCommand("/help please")).toEqual({ command: "help", args: "please" });
+    expect(parseBotCommand("/cancel")).toEqual({ command: "cancel", args: "" });
+    expect(parseBotCommand("Maggi 2")).toBeNull();
+    expect(parseBotCommand("/")).toBeNull();
   });
 });
