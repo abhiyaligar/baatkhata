@@ -59,8 +59,10 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
-      # Optional email trust (receipts + password-reset notice). Soft-fail when unset.
+      # Optional email (receipts, password-reset notice, vendor PO drafts). Soft-fail when unset.
       - key: MAIL_FROM
+        sync: false
+      - key: EMAIL_FROM
         sync: false
       - key: RESEND_API_KEY
         sync: false

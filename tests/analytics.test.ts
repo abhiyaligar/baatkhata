@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildDailySalesSnapshot,
   buildSalesSummary,
   coverForSku,
   filterOrders,
@@ -102,6 +103,7 @@ describe("stock alerts and cover", () => {
         shouldReorder: true,
         confidence: 1,
         weekQty: 3,
+        suggestedQty: 3,
       },
       {
         sku: "B",
@@ -113,6 +115,7 @@ describe("stock alerts and cover", () => {
         shouldReorder: true,
         confidence: 1,
         weekQty: 10,
+        suggestedQty: 7,
       },
     ];
     expect(rankTopSkus(rows, 1).map((row) => row.sku)).toEqual(["B"]);
@@ -129,5 +132,32 @@ describe("stock alerts and cover", () => {
     expect(summary.startDay).toBe("2026-11-25");
     expect(summary.endDay).toBe("2026-12-01");
     expect(summary.orderValueDisplay).toBe("₹125.50");
+  });
+
+  it("builds a daily sales snapshot", () => {
+    const daily = buildDailySalesSnapshot({
+      day: "2026-12-03",
+      unitsSold: 9,
+      orderCount: 2,
+      orderValuePaise: 4500,
+    });
+    expect(daily.day).toBe("2026-12-03");
+    expect(daily.orderValueDisplay).toBe("₹45.00");
+  });
+
+  it("includes suggested qty on stock alerts", () => {
+    const low = coverForSku({
+      sku: "SOAP-LUX",
+      name: "Soap",
+      qty: 14,
+      onHand: 2,
+      leadTimeDays: 2,
+      safetyDays: 3,
+      unitPricePaise: 100,
+      dailyQty: week(2),
+    });
+    expect(low.suggestedQty).toBeGreaterThan(0);
+    const alerts = stockAlertsFromCover([low]);
+    expect(alerts[0]?.suggestedQty).toBe(low.suggestedQty);
   });
 });

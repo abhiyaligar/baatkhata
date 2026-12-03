@@ -1258,6 +1258,53 @@ export async function runReorders(shopId: string): Promise<Array<Record<string, 
   return listReorders(shop.id);
 }
 
+/**
+ * One-tap restock from a stock alert: refresh the SKU draft, confirm when pending.
+ * Vendor notify is left to the caller so messaging secrets can soft-fail.
+ */
+export async function restockSku(shopId: string, sku: string): Promise<Record<string, unknown>> {
+  assertUuid(shopId, "shop_id");
+  const trimmed = sku.trim();
+  if (!trimmed) throw new HttpError(400, "sku is required");
+  const shop = await loadShop(shopId);
+  const products = await query(
+    `SELECT id, sku FROM products WHERE shop_id = $1 AND upper(sku) = upper($2) AND active = true LIMIT 1`,
+    [shop.id, trimmed],
+  );
+  if (products.length === 0) throw new HttpError(404, "Product not found");
+  const productId = String(products[0].id);
+  await refreshReorders(shop, [productId]);
+  const open = await query(
+    `SELECT id, status FROM reorder_drafts
+     WHERE shop_id = $1 AND product_id = $2 AND status IN ('pending_owner', 'auto_created', 'confirmed')
+     ORDER BY
+       CASE status WHEN 'pending_owner' THEN 0 WHEN 'auto_created' THEN 1 ELSE 2 END,
+       created_at DESC
+     LIMIT 1`,
+    [shop.id, productId],
+  );
+  if (open.length === 0) {
+    throw new HttpError(
+      409,
+      "No restock draft for this SKU. Cover may already be enough, or average daily sales are 0.",
+    );
+  }
+  const id = String(open[0].id);
+  const status = String(open[0].status);
+  if (status === "pending_owner") {
+    const confirmed = await confirmReorder(id);
+    return { ...confirmed, restocked: true, already_confirmed: false };
+  }
+  const [reorder] = (await listReorders(shop.id)).filter((item) => item.id === id);
+  return {
+    reorder,
+    message: null,
+    blocked: false,
+    restocked: true,
+    already_confirmed: true,
+  };
+}
+
 export async function confirmReorder(id: string): Promise<Record<string, unknown>> {
   return resolveReorder(id, "confirmed", "reorder_confirmed");
 }

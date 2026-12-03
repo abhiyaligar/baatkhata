@@ -208,7 +208,15 @@ Response: the current drafts after recomputation.
 
 ## POST /api/reorders/:id/reject
 
-Empty body. Response is the draft plus the owner message. Confirm also attempts a vendor PO when the supplier has a preferred channel and contact; the result is in `vendor_notify` (`sent`, `skipped`, `channel`, `error`). Missing tokens or contacts do not roll back the confirm.
+Empty body. Response is the draft plus the owner message. Confirm also attempts a vendor PO draft when the supplier has Telegram or email (or legacy WhatsApp) set; the result is in `vendor_notify` (`sent`, `skipped`, `channel`, `error`). Missing tokens or contacts soft-fail and do not roll back the confirm.
+
+## POST /api/reorders/restock
+
+```json
+{ "shop_id": "uuid", "sku": "BRUSH" }
+```
+
+One-tap restock from Owner stock alerts. Refreshes the SKU draft, confirms when `pending_owner`, then soft-fails vendor Telegram/email notify the same way as confirm. Response includes `reorder`, `vendor_notify`, `restocked`, and `already_confirmed`.
 
 ## POST /api/reorders/:id/notify-vendor
 
@@ -238,7 +246,7 @@ The seeded rule: `enabled`, `supplier_id`, `max_paise`, `min_confidence`.
 
 ## GET /api/suppliers?shop_id=
 
-Vendors for the shop, with lead time, phone, notes, preferred channel, Telegram chat id, product count, open drafts, and the SKUs they supply.
+Vendors for the shop, with lead time, phone, email, notes, preferred channel (`none` / `telegram` / `email` / legacy `whatsapp`), Telegram chat id, product count, open drafts, and the SKUs they supply.
 
 ## POST /api/suppliers
 
@@ -248,15 +256,16 @@ Vendors for the shop, with lead time, phone, notes, preferred channel, Telegram 
   "name": "Sharma Wholesale",
   "lead_time_days": 2,
   "phone": null,
+  "email": "po@sharma.example",
   "notes": null,
-  "preferred_channel": "none",
+  "preferred_channel": "email",
   "telegram_chat_id": null
 }
 ```
 
 ## PATCH /api/suppliers/:id
 
-Any of `name`, `lead_time_days`, `phone`, `notes`, `preferred_channel`, `telegram_chat_id`, `active`.
+Any of `name`, `lead_time_days`, `phone`, `email`, `notes`, `preferred_channel`, `telegram_chat_id`, `active`.
 
 ## POST /api/suppliers/:id/assign
 
@@ -272,12 +281,13 @@ Only for `confirmed` or `auto_created`. Optional `{ "qty": 4 }`. Default qty is 
 
 ## GET /api/analytics?shop_id=
 
-Seven-day owner desk stats aligned with the shelf check window:
+Seven-day owner desk stats aligned with the shelf check window, plus a daily snapshot:
 
 - `sales` — units from `sales_daily`, held/UPI order count and value, window dates
+- `daily` — latest sales day units, held/UPI order count and value (Owner desk snapshot)
 - `top_skus` — highest week qty
-- `cover` — on hand, average daily, days of cover, horizon (lead + safety)
-- `stock_alerts` — out of stock or days of cover below horizon
+- `cover` — on hand, average daily, days of cover, horizon (lead + safety), suggested qty
+- `stock_alerts` — out of stock or days of cover below horizon, with `suggested_qty` for one-tap restock
 
 ## GET /api/ledger?shop_id=
 
