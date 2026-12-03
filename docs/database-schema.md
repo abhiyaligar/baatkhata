@@ -61,7 +61,7 @@ Unique `(shop_id, sku)`.
 
 ## customers
 
-Created only after a message includes a name. Do not insert a placeholder name.
+Web accounts are created at signup (email + password_hash). Bot peers are created when Telegram/WhatsApp first messages (channel id set, email null). A spoken name in a list updates `name` on the scoped customer; it does not invent a second web account.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -70,6 +70,24 @@ Created only after a message includes a name. Do not insert a placeholder name.
 | name | text not null | |
 | phone | text | Nullable. |
 | language | text not null | |
+| email | text | Unique per shop when set. Required with password_hash for web auth. |
+| password_hash | text | `scrypt$salt$hash`. Null for bot-only peers. |
+| telegram_chat_id | text | Unique per shop when set. |
+| whatsapp_remote_id | text | Unique per shop when set. |
+| created_at | timestamptz | |
+
+## chat_threads
+
+Private tabs per customer. Web **New chat** inserts a row. Bot peers get one thread.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| shop_id | uuid not null | fk shops |
+| customer_id | uuid not null | fk customers |
+| title | text not null | Default `Chat`. |
+| created_at | timestamptz | |
+| updated_at | timestamptz | Bumped when a message is saved. |
 
 ## orders
 
@@ -175,6 +193,8 @@ Seed one disabled row.
 | shop_id | uuid not null | fk shops |
 | order_id | uuid | Nullable fk orders. |
 | reorder_id | uuid | Nullable fk reorder_drafts. |
+| customer_id | uuid | Required for new `audience=customer` rows. |
+| chat_thread_id | uuid | Required for new `audience=customer` rows. |
 | direction | text not null | `in` or `out`. |
 | audience | text not null | `customer` or `owner`. |
 | language | text | |
@@ -183,6 +203,8 @@ Seed one disabled row.
 | blocked | boolean not null | Default false. |
 | payload | jsonb not null | The structured JSON saved with the message. |
 | created_at | timestamptz | |
+
+`orders.chat_thread_id` links an order to the private tab that created it.
 
 ## action_log
 

@@ -27,7 +27,7 @@ These are locked. A later session may change one if the user asks. Until then, d
 - Database: Render Postgres named `baatkhata`, Singapore, PostgreSQL 16 (or newer if the dashboard's current offer is still 13+), plan `0.1c-256mb`, 1 GB storage.
 - Vectors: pgvector on that database. No Pinecone, no Supabase.
 - Models: SIE Serverless only. No OpenAI or Anthropic key for the app.
-- No user accounts. One seeded shop. Judges open the URL.
+- Customer accounts: email + password only (session cookie). One seeded shop. Judges open `/orders/:id` by UUID. Owner desk stays PIN-only (`OWNER_PIN`), separate from customer auth.
 
 ## Behaviour numbers
 

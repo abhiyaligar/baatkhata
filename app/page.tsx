@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Composer, type ComposerPart } from "./components/Composer";
 import { OrderCard } from "./components/OrderCard";
 import { PayChoice } from "./components/PayChoice";
@@ -25,6 +25,18 @@ type OrderFields = {
   lines: unknown[];
   totalPaise: unknown;
   upiLink: string | null;
+};
+
+type Customer = {
+  id: string;
+  shop_id: string;
+  email: string;
+  name: string;
+};
+
+type ChatTab = {
+  id: string;
+  title: string;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -141,7 +153,6 @@ function orderFields(value: unknown): OrderFields | null {
   };
 }
 
-// A follow-up answer stays on the order that asked a question.
 function followUpOrderId(value: unknown): string | null {
   const fields = orderFields(value);
   if (!fields?.id || !FOLLOW_UP.has(fields.status)) return null;
@@ -166,7 +177,37 @@ function toThread(messages: ApiMessage[]): ThreadMessage[] {
   }));
 }
 
-function Header({ current, shopName }: { current: "counter" | "owner" | "order"; shopName: string | null }) {
+function mapCustomer(raw: unknown): Customer | null {
+  const record = asRecord(raw);
+  if (!record) return null;
+  const id = stringField(record, "id");
+  const shopId = stringField(record, "shop_id");
+  const email = stringField(record, "email");
+  const name = stringField(record, "name");
+  if (!id || !shopId || !email || !name) return null;
+  return { id, shop_id: shopId, email, name };
+}
+
+function mapChat(raw: Record<string, unknown>): ChatTab | null {
+  const id = stringField(raw, "id");
+  const title = stringField(raw, "title") ?? "Chat";
+  if (!id) return null;
+  return { id, title };
+}
+
+function Header({
+  current,
+  shopName,
+  customer,
+  onLogout,
+  loggingOut,
+}: {
+  current: "counter" | "owner" | "order";
+  shopName: string | null;
+  customer: Customer | null;
+  onLogout?: () => void;
+  loggingOut?: boolean;
+}) {
   return (
     <header className="topbar">
       <p className="brand">
@@ -180,46 +221,179 @@ function Header({ current, shopName }: { current: "counter" | "owner" | "order";
         <a href="/owner" aria-current={current === "owner" ? "page" : undefined}>
           Owner
         </a>
+        {customer ? (
+          <>
+            <span className="muted">{customer.email}</span>
+            <button type="button" className="linkish" disabled={loggingOut} onClick={onLogout}>
+              Log out
+            </button>
+          </>
+        ) : null}
       </nav>
     </header>
+  );
+}
+
+function AuthPanel({
+  mode,
+  onMode,
+  onSubmit,
+  busy,
+  error,
+}: {
+  mode: "login" | "signup";
+  onMode: (mode: "login" | "signup") => void;
+  onSubmit: (fields: { email: string; password: string; name: string }) => Promise<void>;
+  busy: boolean;
+  error: string | null;
+}) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    await onSubmit({ email, password, name });
+  }
+
+  return (
+    <form className="owner-lock auth-panel" onSubmit={(event) => void handleSubmit(event)}>
+      <p className="notice">
+        Sign in with email and password to open your private counter chats. Other customers&apos; threads stay hidden.
+      </p>
+      <div className="auth-mode" role="tablist" aria-label="Account">
+        <button
+          type="button"
+          className={mode === "login" ? undefined : "secondary"}
+          role="tab"
+          aria-selected={mode === "login"}
+          disabled={busy}
+          onClick={() => onMode("login")}
+        >
+          Log in
+        </button>
+        <button
+          type="button"
+          className={mode === "signup" ? undefined : "secondary"}
+          role="tab"
+          aria-selected={mode === "signup"}
+          disabled={busy}
+          onClick={() => onMode("signup")}
+        >
+          Sign up
+        </button>
+      </div>
+      {mode === "signup" ? (
+        <label>
+          Name (optional)
+          <input
+            type="text"
+            name="name"
+            autoComplete="name"
+            value={name}
+            disabled={busy}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+      ) : null}
+      <label>
+        Email
+        <input
+          type="email"
+          name="email"
+          autoComplete="email"
+          required
+          value={email}
+          disabled={busy}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+      </label>
+      <label>
+        Password
+        <input
+          type="password"
+          name="password"
+          autoComplete={mode === "signup" ? "new-password" : "current-password"}
+          required
+          minLength={8}
+          value={password}
+          disabled={busy}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+      </label>
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <button type="submit" disabled={busy}>
+        {busy ? "Please wait…" : mode === "signup" ? "Create account" : "Log in"}
+      </button>
+    </form>
   );
 }
 
 export default function CounterPage() {
   const [shopId, setShopId] = useState<string | null>(null);
   const [shopName, setShopName] = useState<string | null>(null);
+  const [customer, setCustomer] = useState<Customer | null>(null);
+  const [authConfigured, setAuthConfigured] = useState(true);
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [chats, setChats] = useState<ChatTab[]>([]);
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ApiMessage[]>([]);
   const [order, setOrder] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [creatingChat, setCreatingChat] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
 
-  const refresh = useCallback(async (shop: string, preferredOrderId?: string, signal?: AbortSignal) => {
-    const params = new URLSearchParams({ shop_id: shop, audience: "customer" });
-    const msgRes = await fetch(`/api/messages?${params.toString()}`, { cache: "no-store", signal });
-    const msgBody = await readBody(msgRes);
-    if (!msgRes.ok) throw new Error(errorFrom(msgBody, msgRes.status));
-    const nextMessages = listFrom(msgBody, ["messages"]).map(mapMessage);
-    const orderId = preferredOrderId ?? latestOrderId(nextMessages);
-    if (signal?.aborted) return;
-    setMessages(nextMessages);
-    if (!orderId) {
-      setOrder(null);
-      return;
-    }
-    const orderRes = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, { cache: "no-store", signal });
-    const orderBody = await readBody(orderRes);
-    if (!orderRes.ok) throw new Error(errorFrom(orderBody, orderRes.status));
-    if (orderBody === null) throw new Error("Order response was empty.");
-    if (signal?.aborted) return;
-    setOrder(preferOrder(orderBody));
+  const refreshThread = useCallback(
+    async (shop: string, chatId: string, preferredOrderId?: string, signal?: AbortSignal) => {
+      const params = new URLSearchParams({ shop_id: shop, audience: "customer", chat_id: chatId });
+      const msgRes = await fetch(`/api/messages?${params.toString()}`, { cache: "no-store", signal });
+      const msgBody = await readBody(msgRes);
+      if (!msgRes.ok) throw new Error(errorFrom(msgBody, msgRes.status));
+      const nextMessages = listFrom(msgBody, ["messages"]).map(mapMessage);
+      const orderId = preferredOrderId ?? latestOrderId(nextMessages);
+      if (signal?.aborted) return;
+      setMessages(nextMessages);
+      if (!orderId) {
+        setOrder(null);
+        return;
+      }
+      const orderRes = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, { cache: "no-store", signal });
+      const orderBody = await readBody(orderRes);
+      if (!orderRes.ok) throw new Error(errorFrom(orderBody, orderRes.status));
+      if (orderBody === null) throw new Error("Order response was empty.");
+      if (signal?.aborted) return;
+      setOrder(preferOrder(orderBody));
+    },
+    [],
+  );
+
+  const loadChats = useCallback(async (signal?: AbortSignal): Promise<ChatTab[]> => {
+    const res = await fetch("/api/chats", { cache: "no-store", signal });
+    const body = await readBody(res);
+    if (!res.ok) throw new Error(errorFrom(body, res.status));
+    const next = listFrom(body, ["chats"]).flatMap((row) => {
+      const chat = mapChat(row);
+      return chat ? [chat] : [];
+    });
+    if (!signal?.aborted) setChats(next);
+    return next;
   }, []);
 
   const boot = useCallback(
     async (signal: AbortSignal) => {
-      const shopRes = await fetch("/api/shop", { cache: "no-store", signal });
+      const [shopRes, sessionRes] = await Promise.all([
+        fetch("/api/shop", { cache: "no-store", signal }),
+        fetch("/api/auth/session", { cache: "no-store", signal }),
+      ]);
       const shopBody = await readBody(shopRes);
       if (!shopRes.ok) throw new Error(errorFrom(shopBody, shopRes.status));
       const id = shopIdFrom(shopBody);
@@ -227,9 +401,28 @@ export default function CounterPage() {
       if (signal.aborted) return;
       setShopId(id);
       setShopName(shopNameFrom(shopBody));
-      await refresh(id, undefined, signal);
+
+      const sessionBody = await readBody(sessionRes);
+      if (!sessionRes.ok) throw new Error(errorFrom(sessionBody, sessionRes.status));
+      const session = asRecord(sessionBody);
+      setAuthConfigured(session?.configured !== false);
+      const nextCustomer = mapCustomer(session?.customer);
+      if (!nextCustomer || session?.authenticated !== true) {
+        setCustomer(null);
+        setChats([]);
+        setActiveChatId(null);
+        setMessages([]);
+        setOrder(null);
+        return;
+      }
+      setCustomer(nextCustomer);
+      const nextChats = await loadChats(signal);
+      const first = nextChats[0]?.id ?? null;
+      if (signal.aborted) return;
+      setActiveChatId(first);
+      if (first) await refreshThread(id, first, undefined, signal);
     },
-    [refresh],
+    [loadChats, refreshThread],
   );
 
   useEffect(() => {
@@ -245,9 +438,103 @@ export default function CounterPage() {
     return () => controller.abort();
   }, [boot]);
 
+  useEffect(() => {
+    if (!shopId || !activeChatId || !customer) return;
+    const controller = new AbortController();
+    setError(null);
+    setMessages([]);
+    setOrder(null);
+    refreshThread(shopId, activeChatId, undefined, controller.signal).catch((err: unknown) => {
+      if (isAbort(err) || controller.signal.aborted) return;
+      setError(err instanceof Error ? err.message : "Could not load this chat.");
+    });
+    return () => controller.abort();
+  }, [shopId, activeChatId, customer, refreshThread]);
+
+  async function submitAuth(fields: { email: string; password: string; name: string }) {
+    setAuthBusy(true);
+    setError(null);
+    try {
+      const path = authMode === "signup" ? "/api/auth/signup" : "/api/auth/login";
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          email: fields.email,
+          password: fields.password,
+          ...(authMode === "signup" && fields.name.trim() ? { name: fields.name.trim() } : {}),
+        }),
+      });
+      const body = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(body, res.status));
+      const nextCustomer = mapCustomer(asRecord(body)?.customer);
+      if (!nextCustomer) throw new Error("Account response was incomplete.");
+      setCustomer(nextCustomer);
+      setShopId(nextCustomer.shop_id);
+      const nextChats = await loadChats();
+      setActiveChatId(nextChats[0]?.id ?? null);
+      setMessages([]);
+      setOrder(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not sign in.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function logout() {
+    setLoggingOut(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+      const body = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(body, res.status));
+      setCustomer(null);
+      setChats([]);
+      setActiveChatId(null);
+      setMessages([]);
+      setOrder(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not log out.");
+    } finally {
+      setLoggingOut(false);
+    }
+  }
+
+  async function createChat() {
+    if (creatingChat) return;
+    setCreatingChat(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/chats", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({}),
+      });
+      const body = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(body, res.status));
+      const chat = mapChat(asRecord(asRecord(body)?.chat) ?? {});
+      if (!chat) throw new Error("Chat was not created.");
+      const nextChats = await loadChats();
+      setActiveChatId(chat.id);
+      if (!nextChats.some((row) => row.id === chat.id)) {
+        setChats([chat, ...nextChats]);
+      }
+      setMessages([]);
+      setOrder(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open a new chat.");
+    } finally {
+      setCreatingChat(false);
+    }
+  }
+
   async function send(part: ComposerPart): Promise<void> {
     if (busy.current) throw new Error("Please wait.");
     if (!shopId) throw new Error("Shop is not loaded yet.");
+    if (!activeChatId) throw new Error("Open a chat tab first.");
     busy.current = true;
     setSending(true);
     setProgress(READING_STATUS);
@@ -256,6 +543,7 @@ export default function CounterPage() {
     try {
       const body = new FormData();
       body.set("shop_id", shopId);
+      body.set("chat_id", activeChatId);
       if (part.kind === "text") body.set("text", part.text);
       if (part.kind === "audio") body.set("audio", part.file);
       if (part.kind === "image") body.set("image", part.file);
@@ -279,7 +567,8 @@ export default function CounterPage() {
       const returnedId =
         record && typeof record.order_id === "string" && record.order_id ? record.order_id : undefined;
       try {
-        await refresh(shopId, returnedId);
+        await refreshThread(shopId, activeChatId, returnedId);
+        await loadChats();
       } catch (err) {
         if (record) setOrder(preferOrder(record));
         const detail = err instanceof Error ? err.message : "Could not reload.";
@@ -298,7 +587,7 @@ export default function CounterPage() {
 
   async function choosePayment(method: "counter" | "upi") {
     const fields = orderFields(order);
-    if (busy.current || !shopId || !fields?.id || fields.status !== "awaiting_payment_choice") return;
+    if (busy.current || !shopId || !activeChatId || !fields?.id || fields.status !== "awaiting_payment_choice") return;
     busy.current = true;
     setSending(true);
     setError(null);
@@ -312,7 +601,7 @@ export default function CounterPage() {
       const data = await readBody(res);
       if (!res.ok) throw new Error(errorFrom(data, res.status));
       try {
-        await refresh(shopId, fields.id);
+        await refreshThread(shopId, activeChatId, fields.id);
       } catch (err) {
         setOrder(preferOrder(data));
         const detail = err instanceof Error ? err.message : "Could not reload.";
@@ -330,7 +619,13 @@ export default function CounterPage() {
 
   return (
     <div className="page">
-      <Header current="counter" shopName={shopName} />
+      <Header
+        current="counter"
+        shopName={shopName}
+        customer={customer}
+        onLogout={() => void logout()}
+        loggingOut={loggingOut}
+      />
       <main>
         <h1>Counter</h1>
         {error ? (
@@ -340,33 +635,73 @@ export default function CounterPage() {
         ) : null}
         {loading ? (
           <p className="empty">Loading…</p>
+        ) : !authConfigured ? (
+          <p className="error" role="alert">
+            Customer sign-in is not configured. Set SESSION_SECRET on the server.
+          </p>
+        ) : !customer ? (
+          <AuthPanel
+            mode={authMode}
+            onMode={setAuthMode}
+            onSubmit={submitAuth}
+            busy={authBusy}
+            error={null}
+          />
         ) : shopId ? (
-          <div className="split">
-            <section aria-label="Thread">
-              <h2>Thread</h2>
-              <Thread messages={toThread(messages)} />
-              {progress ? (
-                <p className="notice" role="status">
-                  {progress}
-                </p>
-              ) : null}
-              <PayChoice status={current?.status ?? ""} disabled={sending} onChoose={(method) => void choosePayment(method)} />
-              <Composer disabled={sending || !shopId} onSend={send} />
-            </section>
-            <aside aria-label="Current order">
-              {current ? (
-                <OrderCard
-                  id={current.id}
-                  status={current.status}
-                  payMethod={current.payMethod}
-                  lines={current.lines}
-                  totalPaise={current.totalPaise}
-                  upiLink={current.upiLink}
-                />
-              ) : (
-                <p className="empty">No order yet.</p>
-              )}
-            </aside>
+          <div className="stack">
+            <div className="chat-tabs" role="tablist" aria-label="Your chats">
+              {chats.map((chat) => (
+                <button
+                  key={chat.id}
+                  type="button"
+                  role="tab"
+                  className={chat.id === activeChatId ? undefined : "secondary"}
+                  aria-selected={chat.id === activeChatId}
+                  disabled={sending}
+                  onClick={() => setActiveChatId(chat.id)}
+                >
+                  {chat.title}
+                </button>
+              ))}
+              <button type="button" className="secondary" disabled={sending || creatingChat} onClick={() => void createChat()}>
+                {creatingChat ? "Opening…" : "New chat"}
+              </button>
+            </div>
+            {activeChatId ? (
+              <div className="split">
+                <section aria-label="Thread">
+                  <h2>Thread</h2>
+                  <Thread messages={toThread(messages)} />
+                  {progress ? (
+                    <p className="notice" role="status">
+                      {progress}
+                    </p>
+                  ) : null}
+                  <PayChoice
+                    status={current?.status ?? ""}
+                    disabled={sending}
+                    onChoose={(method) => void choosePayment(method)}
+                  />
+                  <Composer disabled={sending || !shopId || !activeChatId} onSend={send} />
+                </section>
+                <aside aria-label="Current order">
+                  {current ? (
+                    <OrderCard
+                      id={current.id}
+                      status={current.status}
+                      payMethod={current.payMethod}
+                      lines={current.lines}
+                      totalPaise={current.totalPaise}
+                      upiLink={current.upiLink}
+                    />
+                  ) : (
+                    <p className="empty">No order yet in this chat.</p>
+                  )}
+                </aside>
+              </div>
+            ) : (
+              <p className="empty">Create a chat tab to start ordering.</p>
+            )}
           </div>
         ) : null}
       </main>

@@ -6,16 +6,18 @@ Next.js App Router. The UI is a demo of the agent, not a storefront. Every impor
 
 | Route | Who | Purpose |
 | --- | --- | --- |
-| `/` | Customer | WhatsApp-style thread and the current order. |
+| `/` | Customer | Signup/login, private chat tabs, thread, and the current order. |
 | `/owner` | Owner | Stock, reorder cards, autonomy switch. Locked by a PIN. |
 | `/orders/[id]` | Judge | One order: transcript, lines, message, and the JSON payload. |
 
-There are no staff accounts. The seeded `shop_id` is a public config value, `NEXT_PUBLIC_SHOP_ID`. The counter stays public. `/owner` and the owner APIs need `OWNER_PIN` and an httpOnly session cookie (`bk_owner`). Log out clears the cookie.
+There are no staff accounts. Customers sign up with email + password (`SESSION_SECRET`, cookie `bk_customer`). The seeded `shop_id` is a public config value, `NEXT_PUBLIC_SHOP_ID`. `/owner` and the owner APIs need `OWNER_PIN` and an httpOnly session cookie (`bk_owner`). Log out clears the matching cookie.
 
 ## Counter page `/`
 
-- Thread of `audience=customer` messages. Inbound on one side, outbound on the other. Blocked outbound messages are visible to the judge as blocked, and are not styled as a normal reply.
-- Composer: a text box, an audio file input, an image file input. One send uses one format.
+- Mandatory signup or login before the thread. No OTP or magic link.
+- Chat tabs: each customer can open **New chat**; history is per tab (`chat_threads`). Switching tabs loads only that thread.
+- Thread of that customer's `audience=customer` messages for the active `chat_id`. Never other customers' or unscoped demo rows.
+- Composer: a text box, an audio file input, an image file input. One send uses one format. Sends include `chat_id`.
 - After a reply that asks a question, the next send includes `order_id`.
 - When status is `awaiting_payment_choice`, show two buttons: pay at counter, pay contactless. They call `POST /api/orders/:id/payment`.
 - Under the thread, the current order card: each line's phrase, SKU or "no match", confidence, decision, qty, fulfilled qty, price, line total, and the order total.

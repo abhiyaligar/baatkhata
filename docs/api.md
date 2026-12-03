@@ -4,13 +4,48 @@ All routes are Next.js route handlers on the same origin. Responses are JSON. Er
 
 Prices in JSON are integers in paise, plus a display string the UI may ignore.
 
+## POST /api/auth/signup
+
+```json
+{ "email": "ada@shop.example", "password": "at-least-8", "name": "Ada" }
+```
+
+`name` is optional. Sets httpOnly cookie `bk_customer`. Requires `SESSION_SECRET`.
+
+## POST /api/auth/login
+
+```json
+{ "email": "ada@shop.example", "password": "at-least-8" }
+```
+
+Same cookie as signup. Email + password only (no OTP, no magic link).
+
+## POST /api/auth/logout
+
+Clears `bk_customer`.
+
+## GET /api/auth/session
+
+```json
+{ "authenticated": true, "configured": true, "customer": { "id": "uuid", "shop_id": "uuid", "email": "...", "name": "..." } }
+```
+
+## GET /api/chats
+
+Requires customer session. Returns `{ "chats": [ { "id", "title", "created_at", "updated_at" } ] }` for that customer only.
+
+## POST /api/chats
+
+Requires customer session. Optional `{ "title": "Chat 2" }`. Creates a new private tab/thread.
+
 ## POST /api/inbound
 
-`multipart/form-data`.
+Requires customer session. `multipart/form-data`.
 
 | Field | Required | Notes |
 | --- | --- | --- |
-| shop_id | yes | Seeded shop. |
+| shop_id | yes | Seeded shop. Must match the session shop. |
+| chat_id | yes | One of the customer's chat threads. |
 | text | no | Typed list. |
 | audio | no | Voice file. |
 | image | no | Chit photo. |
@@ -34,6 +69,8 @@ Response:
 `order` is the same object as `GET /api/orders/:id`.
 
 ## POST /api/orders/:id/payment
+
+Requires the customer session that owns the order. Bot peers still pay through Telegram/WhatsApp without the web cookie.
 
 ```json
 { "method": "counter" }
@@ -74,7 +111,15 @@ Response: the order, the confirmation message, and any new reorder drafts.
 
 ## GET /api/messages?shop_id=&audience=customer|owner
 
-Newest last. Each item:
+Newest last.
+
+| Audience | Auth | Extra params |
+| --- | --- | --- |
+| `customer` | Customer session | `chat_id` required. Returns only that customer's thread. |
+| `customer` | None (judge) | `order_id` required. Returns messages for that one order. |
+| `owner` | Owner PIN session | None. |
+
+Each item:
 
 ```json
 {
@@ -86,6 +131,8 @@ Newest last. Each item:
   "payload": {},
   "order_id": "uuid",
   "reorder_id": null,
+  "customer_id": "uuid",
+  "chat_thread_id": "uuid",
   "created_at": "2026-12-02T00:00:00.000Z"
 }
 ```

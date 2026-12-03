@@ -1,15 +1,27 @@
 import { NextResponse } from "next/server";
+import { getChatThreadForCustomer } from "../../../lib/chats";
 import { openInboundStream } from "../../../lib/inbound-stream";
 import { handleInbound, httpFailure, type MediaFile } from "../../../lib/orders";
+import { requireCustomerSession } from "../../../lib/customer-session";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
   try {
+    const session = await requireCustomerSession();
     const form = await request.formData();
     const shopId = stringField(form.get("shop_id"));
     if (!shopId) return NextResponse.json({ error: "shop_id is required" }, { status: 400 });
+    if (shopId !== session.shopId) {
+      return NextResponse.json({ error: "shop_id does not match your session" }, { status: 403 });
+    }
+
+    const chatId = stringField(form.get("chat_id"));
+    if (!chatId) return NextResponse.json({ error: "chat_id is required" }, { status: 400 });
+    const thread = await getChatThreadForCustomer(chatId, session.customerId, session.shopId);
+    if (!thread) return NextResponse.json({ error: "Chat not found" }, { status: 404 });
+
     const text = stringField(form.get("text"));
     const audio = await fileField(form.get("audio"));
     const image = await fileField(form.get("image"));
@@ -18,7 +30,15 @@ export async function POST(request: Request) {
     if (present !== 1) {
       return NextResponse.json({ error: "Send exactly one of text, audio, or image." }, { status: 400 });
     }
-    const input = { shopId, text, audio, image, orderId };
+    const input = {
+      shopId,
+      text,
+      audio,
+      image,
+      orderId,
+      customerId: session.customerId,
+      chatThreadId: chatId,
+    };
     const accept = request.headers.get("accept") ?? "";
     const stream = form.get("stream") === "1" || accept.includes("text/event-stream");
     if (!stream) {

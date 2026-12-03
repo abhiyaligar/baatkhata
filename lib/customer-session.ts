@@ -1,0 +1,173 @@
+import { cookies } from "next/headers";
+import { getPool } from "./db";
+import {
+  CUSTOMER_SESSION_COOKIE,
+  createCustomerSessionToken,
+  customerAuthConfigured,
+  customerSessionCookieOptions,
+  hashPassword,
+  normalizeEmail,
+  readCustomerSession,
+  type CustomerSession,
+  validatePassword,
+  verifyPassword,
+} from "./customer-auth";
+import { createChatThread, ensureDefaultChat } from "./chats";
+import { HttpError } from "./http-error";
+import { getShop } from "./orders";
+
+export type PublicCustomer = {
+  id: string;
+  shop_id: string;
+  email: string;
+  name: string;
+};
+
+function displayNameFromEmail(email: string): string {
+  const local = email.split("@")[0]?.trim() || "Customer";
+  return local.slice(0, 80);
+}
+
+export async function requireCustomerSession(): Promise<CustomerSession> {
+  if (!customerAuthConfigured()) {
+    throw new HttpError(503, "SESSION_SECRET is not configured on the server");
+  }
+  const jar = await cookies();
+  const session = readCustomerSession(jar);
+  if (!session) throw new HttpError(401, "Sign in required");
+  return session;
+}
+
+export async function optionalCustomerSession(): Promise<CustomerSession | null> {
+  if (!customerAuthConfigured()) return null;
+  const jar = await cookies();
+  return readCustomerSession(jar);
+}
+
+export async function signupCustomer(input: {
+  email: unknown;
+  password: unknown;
+  name?: unknown;
+}): Promise<{ customer: PublicCustomer; token: string }> {
+  if (!customerAuthConfigured()) {
+    throw new HttpError(503, "SESSION_SECRET is not configured on the server");
+  }
+  const email = normalizeEmail(input.email);
+  const password = validatePassword(input.password);
+  if (!email) throw new HttpError(400, "A valid email is required");
+  if (!password) throw new HttpError(400, "Password must be at least 8 characters");
+
+  const name =
+    typeof input.name === "string" && input.name.trim()
+      ? input.name.trim().slice(0, 80)
+      : displayNameFromEmail(email);
+
+  const shop = await getShop(null);
+  const shopId = String(shop.id);
+  const passwordHash = hashPassword(password);
+
+  let customerId: string;
+  try {
+    const inserted = await getPool().query(
+      `INSERT INTO customers (shop_id, name, language, email, password_hash)
+       VALUES ($1, $2, 'hinglish', $3, $4)
+       RETURNING id`,
+      [shopId, name, email, passwordHash],
+    );
+    customerId = String(inserted.rows[0].id);
+  } catch (err) {
+    const code = err && typeof err === "object" && "code" in err ? String((err as { code: unknown }).code) : "";
+    if (code === "23505") throw new HttpError(409, "An account with that email already exists");
+    throw err;
+  }
+
+  await createChatThread(customerId, shopId, "Chat 1");
+
+  const token = createCustomerSessionToken({ id: customerId, shopId, email });
+  if (!token) throw new HttpError(503, "SESSION_SECRET is not configured on the server");
+
+  return {
+    customer: { id: customerId, shop_id: shopId, email, name },
+    token,
+  };
+}
+
+export async function loginCustomer(input: {
+  email: unknown;
+  password: unknown;
+}): Promise<{ customer: PublicCustomer; token: string }> {
+  if (!customerAuthConfigured()) {
+    throw new HttpError(503, "SESSION_SECRET is not configured on the server");
+  }
+  const email = normalizeEmail(input.email);
+  const password = typeof input.password === "string" ? input.password : "";
+  if (!email || !password) throw new HttpError(400, "Email and password are required");
+
+  const shop = await getShop(null);
+  const shopId = String(shop.id);
+  const found = await getPool().query(
+    `SELECT id, name, email, password_hash
+     FROM customers
+     WHERE shop_id = $1 AND lower(email) = $2
+     LIMIT 1`,
+    [shopId, email],
+  );
+  if (found.rows.length === 0) throw new HttpError(401, "Incorrect email or password");
+  const row = found.rows[0];
+  const hash = typeof row.password_hash === "string" ? row.password_hash : "";
+  if (!hash || !verifyPassword(password, hash)) {
+    throw new HttpError(401, "Incorrect email or password");
+  }
+
+  const customerId = String(row.id);
+  await ensureDefaultChat(customerId, shopId);
+
+  const token = createCustomerSessionToken({ id: customerId, shopId, email });
+  if (!token) throw new HttpError(503, "SESSION_SECRET is not configured on the server");
+
+  return {
+    customer: {
+      id: customerId,
+      shop_id: shopId,
+      email,
+      name: String(row.name ?? displayNameFromEmail(email)),
+    },
+    token,
+  };
+}
+
+export async function loadSessionCustomer(session: CustomerSession): Promise<PublicCustomer | null> {
+  const found = await getPool().query(
+    `SELECT id, shop_id, name, email
+     FROM customers
+     WHERE id = $1 AND shop_id = $2 AND lower(email) = $3
+     LIMIT 1`,
+    [session.customerId, session.shopId, session.email],
+  );
+  if (found.rows.length === 0) return null;
+  const row = found.rows[0];
+  return {
+    id: String(row.id),
+    shop_id: String(row.shop_id),
+    email: String(row.email),
+    name: String(row.name),
+  };
+}
+
+export function setCustomerSessionCookie(
+  response: { cookies: { set: (name: string, value: string, options: object) => void } },
+  token: string,
+  secure: boolean,
+): void {
+  response.cookies.set(CUSTOMER_SESSION_COOKIE, token, customerSessionCookieOptions(secure));
+}
+
+export function clearCustomerSessionCookie(
+  response: { cookies: { set: (name: string, value: string, options: object) => void } },
+  secure: boolean,
+): void {
+  response.cookies.set(CUSTOMER_SESSION_COOKIE, "", {
+    ...customerSessionCookieOptions(secure),
+    maxAge: 0,
+  });
+}

@@ -39,6 +39,8 @@ services:
         sync: false
       - key: OWNER_PIN
         sync: false
+      - key: SESSION_SECRET
+        generateValue: true
 
 databases:
   - name: baatkhata

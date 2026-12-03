@@ -49,7 +49,7 @@ describe("owner PIN and session", () => {
 });
 
 describe("owner route gate", () => {
-  it("keeps the counter and judge APIs public", () => {
+  it("keeps the counter and judge APIs out of the owner PIN gate", () => {
     const empty = new URLSearchParams();
     expect(pathRequiresOwnerAuth("/", empty)).toBe(false);
     expect(pathRequiresOwnerAuth("/api/health", empty)).toBe(false);
@@ -58,6 +58,7 @@ describe("owner route gate", () => {
     expect(pathRequiresOwnerAuth("/api/orders/abc", empty)).toBe(false);
     expect(pathRequiresOwnerAuth("/api/orders/abc/payment", empty)).toBe(false);
     expect(pathRequiresOwnerAuth("/api/messages", new URLSearchParams("audience=customer"))).toBe(false);
+    expect(pathRequiresOwnerAuth("/api/auth/login", empty)).toBe(false);
     expect(pathRequiresOwnerAuth("/api/owner/login", empty)).toBe(false);
     expect(pathRequiresOwnerAuth("/api/owner/logout", empty)).toBe(false);
     expect(pathRequiresOwnerAuth("/api/owner/session", empty)).toBe(false);

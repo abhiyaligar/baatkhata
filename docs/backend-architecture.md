@@ -20,6 +20,8 @@ One Next.js App Router process. Route handlers are the API. There is no second s
 | `lib/orders.ts` | Transactions: order, lines, ledger, on_hand, messages, log. |
 | `lib/owner-ops.ts` | Vendors, ledger list, activity, channel preference, delivery receipt. |
 | `lib/channels.ts` | Channel names and which bot secrets are present. Tokens are not returned. |
+| `lib/customer-auth.ts` | Email/password helpers and `bk_customer` session tokens. |
+| `lib/chats.ts` | Private `chat_threads` list/create and bot peer resolution. |
 | `lib/bot-inbound.ts` | Maps Telegram/WhatsApp peer messages into `handleInbound` / `payOrder` and replies on the same chat. |
 | `lib/webhooks/telegram.ts` | Parse Telegram updates, download voice/photo, send replies. |
 | `lib/webhooks/whatsapp.ts` | WhatsApp verify challenge, parse Cloud API payloads, download media, send replies. |
@@ -29,7 +31,7 @@ On process start, if `fixtures/` files are missing under `UPLOAD_DIR`, copy them
 
 ## Request flow
 
-`POST /api/webhooks/telegram` and `POST /api/webhooks/whatsapp` download any media, resolve the seeded shop, resume an open order for that chat when one exists, then call the same `handleInbound` / `payOrder` path. The customer reply is sent back on Telegram or WhatsApp. The in-app counter continues to use `POST /api/inbound` unchanged.
+`POST /api/webhooks/telegram` and `POST /api/webhooks/whatsapp` download any media, resolve or create a customer row for that peer (`telegram_chat_id` / `whatsapp_remote_id`), attach a private `chat_thread`, resume an open order for that peer when one exists, then call the same `handleInbound` / `payOrder` path. The customer reply is sent back on Telegram or WhatsApp. Web counter traffic uses `POST /api/inbound` with a customer session + `chat_id`.
 
 `POST /api/inbound`
 

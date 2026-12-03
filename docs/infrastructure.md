@@ -62,6 +62,7 @@ When the file is written, it should declare:
 - Env `NEXT_PUBLIC_SHOP_ID` after the seed prints the shop id. This one is public.
 - Env `TELEGRAM_BOT_TOKEN`, optional `TELEGRAM_WEBHOOK_SECRET`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `WHATSAPP_VERIFY_TOKEN` as secrets (`sync: false`) when live bot inbound is enabled.
 - Env `OWNER_PIN` as a secret, `sync: false`. Unlocks `/owner` for the one seeded shop.
+- Env `SESSION_SECRET` with `generateValue: true` (or a dashboard secret). Signs customer cookies (`bk_customer`).
 
 ## Dockerfile notes
 
