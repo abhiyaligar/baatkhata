@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 export type ComposerPart =
   | { kind: "text"; text: string }
@@ -20,18 +20,44 @@ export function Composer({
   const [localError, setLocalError] = useState<string | null>(null);
   const [inFlight, setInFlight] = useState(false);
   const lock = useRef(false);
+  const audioRef = useRef<HTMLInputElement>(null);
+  const imageRef = useRef<HTMLInputElement>(null);
   const locked = disabled || inFlight;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function sendPart(part: ComposerPart) {
+    if (lock.current || disabled) return;
+    setLocalError(null);
+    lock.current = true;
+    setInFlight(true);
+    try {
+      await onSend(part);
+      setText("");
+      setAudio(null);
+      setImage(null);
+      if (audioRef.current) audioRef.current.value = "";
+      if (imageRef.current) imageRef.current.value = "";
+    } catch {
+      // Page shows the request error; keep the draft.
+    } finally {
+      lock.current = false;
+      setInFlight(false);
+    }
+  }
+
+  async function submit(event?: FormEvent) {
+    event?.preventDefault();
     if (lock.current || disabled) return;
 
     const textValue = text.trim();
     const selections = [textValue ? "text" : null, audio ? "audio" : null, image ? "image" : null].filter(
       (item): item is "text" | "audio" | "image" => item !== null,
     );
+    if (selections.length === 0) {
+      setLocalError("Type a list, or attach audio or an image.");
+      return;
+    }
     if (selections.length !== 1) {
-      setLocalError("Send exactly one of text, audio, or image.");
+      setLocalError("Send one format at a time.");
       return;
     }
 
@@ -41,86 +67,123 @@ export function Composer({
         : selections[0] === "audio"
           ? { kind: "audio", file: audio as File }
           : { kind: "image", file: image as File };
+    await sendPart(part);
+  }
 
-    const form = event.currentTarget;
-    setLocalError(null);
-    lock.current = true;
-    setInFlight(true);
-    try {
-      await onSend(part);
-      setText("");
-      setAudio(null);
-      setImage(null);
-      form.reset();
-    } catch {
-      // The page shows the request error. Keep the draft so it can be sent again.
-    } finally {
-      lock.current = false;
-      setInFlight(false);
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void submit();
     }
   }
 
+  const attachment = audio?.name ?? image?.name ?? null;
+
   return (
-      <form
-        className="composer"
-        aria-label="Shopping list"
-        onSubmit={(event) => {
-          void submit(event);
-        }}
-      >
-      <label>
-        Text
+    <form
+      className="bk-composer"
+      aria-label="Chat composer"
+      onSubmit={(event) => {
+        void submit(event);
+      }}
+    >
+      {attachment ? (
+        <div className="bk-composer-attach">
+          <span className="bk-chip">{audio ? "Audio" : "Image"} · {attachment}</span>
+          <button
+            type="button"
+            className="bk-btn"
+            disabled={locked}
+            onClick={() => {
+              setAudio(null);
+              setImage(null);
+              if (audioRef.current) audioRef.current.value = "";
+              if (imageRef.current) imageRef.current.value = "";
+            }}
+          >
+            Clear
+          </button>
+        </div>
+      ) : null}
+      <div className="bk-composer-bar">
         <textarea
           name="text"
           lang="hi"
-          rows={4}
+          rows={1}
           value={text}
-          disabled={locked}
+          disabled={locked || Boolean(audio || image)}
           spellCheck={false}
           autoCorrect="off"
           autoCapitalize="off"
-          placeholder="Shopping list"
+          placeholder="List items, or use voice / photo…"
           onChange={(event) => {
             setText(event.target.value);
             setLocalError(null);
           }}
+          onKeyDown={onKeyDown}
         />
-      </label>
-      <label>
-        Audio
-        <input
-          name="audio"
-          type="file"
-          accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm"
-          disabled={locked}
-          onChange={(event) => {
-            setAudio(event.target.files?.[0] ?? null);
-            setLocalError(null);
-          }}
-        />
-      </label>
-      <label>
-        Image
-        <input
-          name="image"
-          type="file"
-          accept="image/*,.jpg,.jpeg,.png,.webp,.heic"
-          disabled={locked}
-          onChange={(event) => {
-            setImage(event.target.files?.[0] ?? null);
-            setLocalError(null);
-          }}
-        />
-      </label>
-      <p className="hint">Send one format at a time.</p>
+        <div className="bk-composer-actions">
+          <input
+            ref={audioRef}
+            name="audio"
+            type="file"
+            accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm"
+            disabled={locked || Boolean(text.trim() || image)}
+            className="bk-file-hidden"
+            aria-label="Attach audio"
+            onChange={(event) => {
+              setAudio(event.target.files?.[0] ?? null);
+              setImage(null);
+              setText("");
+              setLocalError(null);
+            }}
+          />
+          <button
+            type="button"
+            className="bk-icon-btn"
+            disabled={locked || Boolean(text.trim() || image)}
+            aria-label="Attach voice note"
+            title="Voice"
+            onClick={() => audioRef.current?.click()}
+          >
+            ◈
+          </button>
+          <input
+            ref={imageRef}
+            name="image"
+            type="file"
+            accept="image/*,.jpg,.jpeg,.png,.webp,.heic"
+            disabled={locked || Boolean(text.trim() || audio)}
+            className="bk-file-hidden"
+            aria-label="Attach image"
+            onChange={(event) => {
+              setImage(event.target.files?.[0] ?? null);
+              setAudio(null);
+              setText("");
+              setLocalError(null);
+            }}
+          />
+          <button
+            type="button"
+            className="bk-icon-btn"
+            disabled={locked || Boolean(text.trim() || audio)}
+            aria-label="Attach list photo"
+            title="Photo"
+            onClick={() => imageRef.current?.click()}
+          >
+            ▤
+          </button>
+          <button type="submit" className="bk-btn bk-btn-primary" disabled={locked}>
+            {inFlight ? "…" : "Send"}
+          </button>
+        </div>
+      </div>
+      <p className="hint">Enter to send · Shift+Enter for a new line · one of text, voice, or photo</p>
       {localError ? (
         <p className="error" role="alert">
           {localError}
         </p>
       ) : null}
-      <button type="submit" disabled={locked}>
-        Send
-      </button>
     </form>
   );
 }
