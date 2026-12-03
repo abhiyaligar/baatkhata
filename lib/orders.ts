@@ -1874,10 +1874,24 @@ function languageOf(order: Row): LanguageId {
 }
 
 function matchText(line: ExtractedLine): string {
-  const gloss = line.gloss?.trim();
-  const raw =
-    gloss && gloss.toLowerCase() !== line.phrase.toLowerCase() ? `${gloss}. ${line.phrase}` : line.phrase;
-  return forMatchPhrase(raw);
+  const gloss = line.gloss?.trim() ?? "";
+  const phrase = line.phrase.trim();
+  if (!gloss) return forMatchPhrase(phrase);
+  const glossNorm = forMatchPhrase(gloss);
+  const phraseNorm = forMatchPhrase(phrase);
+  // Same product after qty/plural fold (e.g. gloss "biscuit" + phrase "2 biscuits").
+  // Concatenating those made "biscuit 2 biscuit" and tied Parle-G against Glucose rows.
+  if (glossNorm && (!phraseNorm || glossNorm === phraseNorm)) return glossNorm;
+  if (glossNorm && phraseNorm) {
+    const glossToks = new Set(glossNorm.split(" ").filter(Boolean));
+    const phraseToks = phraseNorm.split(" ").filter(Boolean);
+    const phraseOnlyProduct = phraseToks.every((tok) => /^\d+$/.test(tok) || glossToks.has(tok));
+    if (phraseOnlyProduct) return glossNorm;
+  }
+  if (gloss.toLowerCase() !== phrase.toLowerCase()) {
+    return forMatchPhrase(`${gloss}. ${phrase}`);
+  }
+  return phraseNorm || glossNorm || phrase;
 }
 
 /** Strip a leading buy-count and light English plurals so "2 biscuits" / "brushes" hit aliases. */
