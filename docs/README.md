@@ -31,7 +31,7 @@ The product docs live in this folder. Application code, schema, UI, and API rout
 | CI | GitHub Actions: `tsc --noEmit` + Vitest. Not the live SIE proof script. |
 | Product embeddings | Filled by `npm run seed` after DATABASE_URL + SIE_API_KEY are available. |
 | SIE account and `SIE_API_KEY` | Add in Cursor secrets / agent env. Optional `SIE_BASE_URL`. |
-| Render Postgres and web service | Blueprint in `render.yaml`. Services not created yet. |
+| Render Postgres and web service | Live in workspace Main (Ohio). Blueprint in `render.yaml` includes uploads disk + manual PR previews. See [infrastructure.md](infrastructure.md). |
 | Luma registration | Not confirmed in this repo. |
 
 ## Rules for any later coding session

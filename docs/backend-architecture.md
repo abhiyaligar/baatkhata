@@ -10,7 +10,7 @@ One Next.js App Router process. Route handlers are the API. There is no second s
 | `lib/config/thresholds.ts` | Match and reorder numbers from [product-decisions.md](product-decisions.md). |
 | `lib/db.ts` | Postgres pool. Max a few connections. Web service uses the internal URL. Scripts use the external URL. |
 | `lib/sie.ts` | `extract`, `encode`, `score`, `chat`. No business rules. |
-| `lib/agent/read.ts` | Text, Whisper, or OCR. Writes uploads under `UPLOAD_DIR`. |
+| `lib/agent/read.ts` | Text, Whisper, or OCR. Writes uploads under `UPLOAD_DIR` (atomic temp+rename; `ensureUploadDir` probe). |
 | `lib/agent/extract.ts` | Structured lines schema. |
 | `lib/agent/match.ts` | Embed phrase, top 8, rerank, threshold. |
 | `lib/agent/reply.ts` | Wording, optional translation, guard, number check. |
@@ -27,7 +27,7 @@ One Next.js App Router process. Route handlers are the API. There is no second s
 | `lib/webhooks/whatsapp.ts` | WhatsApp verify challenge, parse Cloud API payloads, download media, send replies. |
 | `app/api/**` | HTTP. See [api.md](api.md). |
 
-On process start, if `fixtures/` files are missing under `UPLOAD_DIR`, copy them. The disk is not mounted during `docker build`, so this copy runs at boot.
+On first inbound use, if `fixtures/` files are missing under `UPLOAD_DIR`, copy them. The disk is not mounted during `docker build`, so this copy runs at runtime after `ensureUploadDir` proves the mount is writable. `/api/health` runs the same probe.
 
 ## Request flow
 

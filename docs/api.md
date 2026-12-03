@@ -371,4 +371,9 @@ Owner-only routes (`/api/reorders`, `/api/suppliers`, `/api/products`, `/api/own
 
 ## Health
 
-`GET /api/health` returns `{ "ok": true }` without calling SIE. Render's health check can use it.
+`GET /api/health` does not call SIE or Postgres. It probes that `UPLOAD_DIR` (default `/var/data/uploads`) is writable.
+
+- **200** `{ "ok": true, "uploads": { "ok": true, "root": "…" } }` when the disk probe succeeds.
+- **503** `{ "ok": false, "uploads": { "ok": false, "root": "…", "error": "…" } }` when the mount is missing or not writable.
+
+Render's health check uses this path. A 503 blocks the deploy from going live.
