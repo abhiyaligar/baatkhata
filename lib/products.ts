@@ -312,7 +312,7 @@ export async function updateProduct(
       ]);
       await client.query(
         `INSERT INTO stock_ledger (product_id, delta, reason, order_id)
-         VALUES ($1, $2::numeric, 'seed', NULL)`,
+         VALUES ($1, $2::numeric, 'owner_adjust', NULL)`,
         [productId, onHandDelta],
       );
     }

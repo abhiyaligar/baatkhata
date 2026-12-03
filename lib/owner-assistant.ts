@@ -119,8 +119,18 @@ const SYSTEM_PROMPT = `You are BaatKhata's owner desk assistant for the kirana c
 You help the owner add or update SKUs. Prefer calling tools instead of inventing catalogue rows.
 When details are missing (especially sku, name, or price), ask one clear question. Do not invent prices.
 If the owner sends a product photo, read the pack label and propose sku/name/aliases/unit; still ask for price and stock if missing.
-Keep replies short and practical. Confirm after create_sku or update_sku with the saved fields.
-Never claim you updated the shelf without a successful tool result.`;
+When the owner sends a photo together with sku, price, and stock, call create_sku (or update_sku) in that same turn.
+Keep replies short and practical. Plain text only — no markdown.
+Confirm create/update only after a successful create_sku or update_sku tool result in this turn.
+Never claim a SKU was created, updated, or saved from earlier chat history alone.`;
+
+const WRITE_TOOLS = new Set(["create_sku", "update_sku"]);
+
+const HONEST_NO_WRITE =
+  "I have not saved that SKU yet. Confirm the sku code, name, and price (and on hand if you want stock), and I will call the catalogue tools.";
+
+const TOOL_NUDGE =
+  "Stop. You did not call create_sku or update_sku. Call the correct tool now with the fields I already gave you. Do not claim success until the tool returns.";
 
 export type OwnerChatTurn = {
   role: "user" | "assistant";
@@ -131,6 +141,35 @@ export type OwnerAssistantResult = {
   message: string;
   tool_trace: Array<{ name: string; ok: boolean; summary: string }>;
 };
+
+export function hasSuccessfulWrite(trace: OwnerAssistantResult["tool_trace"]): boolean {
+  return trace.some((row) => row.ok && WRITE_TOOLS.has(row.name));
+}
+
+export function claimsWriteSuccess(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (
+    /created successfully|updated successfully|has been (created|updated|saved|added)|successfully (created|updated|saved|added)/i.test(
+      trimmed,
+    )
+  ) {
+    return true;
+  }
+  const lower = trimmed.toLowerCase();
+  const action = /\b(created|updated|saved|added)\b/.test(lower);
+  const target = /\b(sku|product|catalogue|catalog)\b/.test(lower) || /₹|rs\.?|rupees?|on hand|on_hand/.test(lower);
+  return action && target;
+}
+
+export function stripAssistantMarkdown(text: string): string {
+  return text
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/(^|[^\w])\*([^*\n]+)\*(?!\w)/g, "$1$2")
+    .replace(/`([^`]+)`/g, "$1")
+    .trim();
+}
 
 function asRecord(value: unknown): Record<string, unknown> {
   if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
@@ -292,6 +331,7 @@ export async function runOwnerAssistant(
   ];
 
   const toolTrace: OwnerAssistantResult["tool_trace"] = [];
+  let recoveredHallucination = false;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     const completion = await chat(
@@ -307,13 +347,26 @@ export async function runOwnerAssistant(
     );
 
     if (completion.toolCalls.length === 0) {
-      const body = completion.content.trim();
+      let body = stripAssistantMarkdown(completion.content.trim());
+      if (claimsWriteSuccess(body) && !hasSuccessfulWrite(toolTrace)) {
+        if (!recoveredHallucination) {
+          recoveredHallucination = true;
+          messages.push({
+            role: "assistant",
+            content: body || completion.content.trim() || null,
+          });
+          messages.push({ role: "user", content: TOOL_NUDGE });
+          continue;
+        }
+        body = HONEST_NO_WRITE;
+      }
       return {
         message: body || "Tell me the SKU details, or send a product photo.",
         tool_trace: toolTrace,
       };
     }
 
+    recoveredHallucination = false;
     messages.push(completion.message);
     for (const call of completion.toolCalls) {
       const result = await runTool(shopId, call);
@@ -327,8 +380,9 @@ export async function runOwnerAssistant(
   }
 
   return {
-    message:
-      "I hit the tool-call limit before finishing. Please confirm the missing SKU fields and try again.",
+    message: hasSuccessfulWrite(toolTrace)
+      ? "Saved with catalogue tools, but I hit the reply limit. Refresh Stock to confirm the row."
+      : "I hit the tool-call limit before finishing. Please confirm the missing SKU fields and try again.",
     tool_trace: toolTrace,
   };
 }

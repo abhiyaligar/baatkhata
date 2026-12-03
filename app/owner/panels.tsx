@@ -1237,6 +1237,7 @@ export type AssistantTurn = {
   id: string;
   role: "user" | "assistant";
   content: string;
+  tools?: string[];
 };
 
 export function CatalogueAssistantPanel({
@@ -1282,6 +1283,9 @@ export function CatalogueAssistantPanel({
             <article key={turn.id} className={`od-assistant-bubble ${turn.role}`}>
               <header>{turn.role === "user" ? "You" : "Assistant"}</header>
               <p>{turn.content}</p>
+              {turn.tools && turn.tools.length > 0 ? (
+                <p className="hint od-assistant-tools">{turn.tools.join(" · ")}</p>
+              ) : null}
             </article>
           ))
         )}
