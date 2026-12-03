@@ -1,10 +1,22 @@
-/* Counter chat — pointed edges only. */
+/* Counter chat — pointed edges only.
+   Tabs/chrome stick; chat thread + bill/order scroll independently. */
+
+.bk-app .bk-counter-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-height: 0;
+}
 
 .bk-app .bk-chat-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(16rem, 0.85fr);
   gap: 0;
-  min-height: min(72dvh, 44rem);
+  /* Cap height so panes scroll instead of growing the page. */
+  height: min(72dvh, 44rem);
+  max-height: calc(100dvh - 11.5rem);
+  min-height: 22rem;
+  overflow: hidden;
   border: 1px solid var(--bk-line);
   background: var(--bk-surface);
   box-shadow: var(--bk-shadow);
@@ -16,7 +28,10 @@
 @media (max-width: 900px) {
   .bk-app .bk-chat-layout {
     grid-template-columns: 1fr;
-    min-height: auto;
+    height: auto;
+    max-height: none;
+    min-height: 0;
+    overflow: visible;
   }
 }
 
@@ -24,6 +39,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   border-right: 1px solid var(--bk-line);
 }
 
@@ -31,17 +48,20 @@
   .bk-app .bk-chat-main {
     border-right: 0;
     border-bottom: 1px solid var(--bk-line);
+    max-height: min(58dvh, 32rem);
   }
 }
 
 .bk-app .bk-chat-scroll {
-  flex: 1;
+  flex: 1 1 auto;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 1rem 1.05rem;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  min-height: 18rem;
+  /* Allow shrink so overflow:auto actually scrolls. */
+  min-height: 0;
 }
 
 .bk-app .bk-chat-empty {
@@ -160,6 +180,7 @@
 }
 
 .bk-app .bk-composer {
+  flex-shrink: 0;
   border-top: 1px solid var(--bk-line);
   padding: 0.75rem 0.85rem 0.9rem;
   background: color-mix(in oklab, var(--bk-surface-solid) 88%, transparent);
@@ -213,10 +234,19 @@
   flex-direction: column;
   gap: 0;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   background: color-mix(in oklab, var(--bk-surface-solid) 70%, transparent);
 }
 
+@media (max-width: 900px) {
+  .bk-app .bk-chat-side {
+    max-height: min(52dvh, 28rem);
+  }
+}
+
 .bk-app .bk-think {
+  flex-shrink: 0;
   padding: 1rem 1.05rem;
   border-bottom: 1px solid var(--bk-line);
   animation: bk-rise 0.4s var(--bk-ease) both;
@@ -307,7 +337,10 @@
 
 .bk-app .bk-plan-order {
   padding: 1rem 1.05rem;
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .bk-app .bk-quick {
@@ -318,12 +351,16 @@
 }
 
 .bk-app .bk-chat-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 4;
   display: flex;
   flex-wrap: wrap;
   gap: 0;
   border: 1px solid var(--bk-line);
   background: var(--bk-surface-solid);
   margin-bottom: 0;
+  flex-shrink: 0;
 }
 
 .bk-app .bk-chat-tabs button {
@@ -342,6 +379,13 @@
 .bk-app .bk-chat-tabs button[aria-selected="true"] {
   background: var(--bk-solid);
   color: var(--bk-solid-text);
+}
+
+/* Side panel owns scroll — don't nest sticky max-height from globals. */
+.bk-app .bk-plan-order .order-card {
+  position: static;
+  max-height: none;
+  overflow: visible;
 }
 
 /* Kill legacy rounded globals inside the Counter chat shell. */

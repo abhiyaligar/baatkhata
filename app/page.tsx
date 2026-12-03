@@ -735,7 +735,7 @@ export default function CounterPage() {
           ) : !customer ? (
             <AuthPanel mode={authMode} onMode={setAuthMode} onSubmit={submitAuth} busy={authBusy} error={null} />
           ) : shopId ? (
-            <div className="stack" style={{ gap: "0.85rem" }}>
+            <div className="bk-counter-workspace">
               <div className="bk-chat-tabs" role="tablist" aria-label="Your chats">
                 {chats.map((chat) => (
                   <button
