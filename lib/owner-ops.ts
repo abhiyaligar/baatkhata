@@ -175,20 +175,55 @@ export async function assignSku(vendorId: string, sku: string): Promise<Record<s
   assertUuid(vendorId, "vendor id");
   const trimmed = sku.trim();
   if (!trimmed) throw new HttpError(400, "sku is required");
-  const vendors = await query(`SELECT id, shop_id, active FROM suppliers WHERE id = $1`, [vendorId]);
+  const vendors = await query(`SELECT id, shop_id, active, name FROM suppliers WHERE id = $1`, [vendorId]);
   if (vendors.length === 0) throw new HttpError(404, "Vendor not found");
   if (vendors[0].active === false || vendors[0].active === "f") throw new HttpError(409, "Vendor is inactive");
+  const shopId = String(vendors[0].shop_id);
+  const existing = await query(
+    `SELECT sku, name, supplier_id FROM products WHERE shop_id = $1 AND sku = $2`,
+    [shopId, trimmed],
+  );
+  if (existing.length === 0) throw new HttpError(404, "Product not found in this shop");
+  const previousSupplierId = String(existing[0]!.supplier_id);
+  if (previousSupplierId === vendorId) {
+    return {
+      sku: String(existing[0]!.sku),
+      name: String(existing[0]!.name),
+      supplier_id: previousSupplierId,
+      unchanged: true,
+    };
+  }
   const updated = await query(
     `UPDATE products SET supplier_id = $1
      WHERE shop_id = $2 AND sku = $3
      RETURNING sku, name, supplier_id`,
-    [vendorId, vendors[0].shop_id, trimmed],
+    [vendorId, shopId, trimmed],
   );
   if (updated.length === 0) throw new HttpError(404, "Product not found in this shop");
+  await query(
+    `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'sku_linked', $2::jsonb)`,
+    [
+      shopId,
+      JSON.stringify({
+        sku: String(updated[0]!.sku),
+        name: String(updated[0]!.name),
+        supplier_id: vendorId,
+        supplier_name: String(vendors[0]!.name ?? ""),
+        previous_supplier_id: previousSupplierId,
+        undo: {
+          kind: "sku_linked",
+          sku: String(updated[0]!.sku),
+          previous_supplier_id: previousSupplierId,
+          new_supplier_id: vendorId,
+        },
+      }),
+    ],
+  );
   return {
-    sku: String(updated[0].sku),
-    name: String(updated[0].name),
-    supplier_id: String(updated[0].supplier_id),
+    sku: String(updated[0]!.sku),
+    name: String(updated[0]!.name),
+    supplier_id: String(updated[0]!.supplier_id),
+    previous_supplier_id: previousSupplierId,
   };
 }
 

@@ -960,8 +960,11 @@ export default function OwnerPage() {
             item?.ok === true &&
             (item.name === "create_sku" ||
               item.name === "update_sku" ||
+              item.name === "bulk_import_skus" ||
               item.name === "bulk_retire_skus" ||
-              item.name === "bulk_update_aliases")
+              item.name === "bulk_update_aliases" ||
+              item.name === "link_vendor_sku" ||
+              item.name === "undo_last_change")
           );
         });
       if (touched) {

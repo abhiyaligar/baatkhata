@@ -86,16 +86,19 @@ describe("natural counter prompts", () => {
 });
 
 describe("owner SKU tools", () => {
-  it("exposes create and update tools the model can call", () => {
+  it("exposes create, update, bulk, link, and undo tools the model can call", () => {
     const names = OWNER_SKU_TOOLS.map((tool) => tool.function.name).sort();
     expect(names).toEqual(
       [
+        "bulk_import_skus",
         "bulk_retire_skus",
         "bulk_update_aliases",
         "create_sku",
         "get_sku",
+        "link_vendor_sku",
         "list_skus",
         "list_vendors",
+        "undo_last_change",
         "update_sku",
       ].sort(),
     );
@@ -104,6 +107,10 @@ describe("owner SKU tools", () => {
     expect(JSON.stringify(create?.function.parameters)).toContain("price_rupees");
     const retire = OWNER_SKU_TOOLS.find((tool) => tool.function.name === "bulk_retire_skus");
     expect(JSON.stringify(retire?.function.parameters)).toContain("skus");
+    const bulk = OWNER_SKU_TOOLS.find((tool) => tool.function.name === "bulk_import_skus");
+    expect(JSON.stringify(bulk?.function.parameters)).toContain("items");
+    const link = OWNER_SKU_TOOLS.find((tool) => tool.function.name === "link_vendor_sku");
+    expect(JSON.stringify(link?.function.parameters)).toContain("vendor_name");
   });
 
   it("lists missing create fields before writing", () => {
@@ -123,11 +130,15 @@ describe("owner SKU tools", () => {
     expect(
       claimsWriteSuccess("SKU PARLE-G-QA-IMG-02 created successfully: Name Parle-G, Price ₹10.00"),
     ).toBe(true);
+    expect(claimsWriteSuccess("Imported 3 SKUs successfully into the catalogue")).toBe(true);
+    expect(claimsWriteSuccess("Linked MAGGI-12 to Sharma Wholesale")).toBe(true);
     expect(claimsWriteSuccess("What price should I use for this pack?")).toBe(false);
     expect(hasSuccessfulWrite([])).toBe(false);
     expect(hasSuccessfulWrite([{ name: "list_skus", ok: true, summary: "Listed 3" }])).toBe(false);
     expect(hasSuccessfulWrite([{ name: "create_sku", ok: true, summary: "Created X" }])).toBe(true);
     expect(hasSuccessfulWrite([{ name: "bulk_retire_skus", ok: true, summary: "Retired 2 SKUs" }])).toBe(true);
+    expect(hasSuccessfulWrite([{ name: "bulk_import_skus", ok: true, summary: "Imported 2" }])).toBe(true);
+    expect(hasSuccessfulWrite([{ name: "undo_last_change", ok: true, summary: "Deactivated X" }])).toBe(true);
     expect(stripAssistantMarkdown("**SKU:** PARLE-G · **Price:** ₹6")).toBe("SKU: PARLE-G · Price: ₹6");
   });
 });
