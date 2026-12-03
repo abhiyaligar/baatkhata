@@ -1,0 +1,143 @@
+/**
+ * Optional outbound email (receipts + password-reset notice).
+ * Soft-fails when secrets are unset or the provider errors — never blocks checkout/reset.
+ *
+ * Required to send:
+ * - MAIL_FROM (or EMAIL_FROM)
+ * - and one of: RESEND_API_KEY | SENDGRID_API_KEY
+ */
+
+export type MailSendResult =
+  | { ok: true; provider: "resend" | "sendgrid"; id?: string }
+  | { ok: false; reason: "not_configured" | "no_recipient" | "provider_error"; detail?: string };
+
+export type MailMessage = {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+};
+
+function trimEnv(name: string): string {
+  return process.env[name]?.trim() ?? "";
+}
+
+export function mailFromAddress(): string {
+  return trimEnv("MAIL_FROM") || trimEnv("EMAIL_FROM");
+}
+
+export function mailConfigured(): boolean {
+  if (!mailFromAddress()) return false;
+  return Boolean(trimEnv("RESEND_API_KEY") || trimEnv("SENDGRID_API_KEY"));
+}
+
+/** Public status only — never returns secret values. */
+export function mailStatus(): {
+  configured: boolean;
+  from_set: boolean;
+  resend: boolean;
+  sendgrid: boolean;
+  gap: string | null;
+} {
+  const fromSet = Boolean(mailFromAddress());
+  const resend = Boolean(trimEnv("RESEND_API_KEY"));
+  const sendgrid = Boolean(trimEnv("SENDGRID_API_KEY"));
+  const configured = fromSet && (resend || sendgrid);
+  let gap: string | null = null;
+  if (!configured) {
+    if (!fromSet) gap = "Set MAIL_FROM (or EMAIL_FROM) on the server.";
+    else gap = "Set RESEND_API_KEY or SENDGRID_API_KEY on the server.";
+  }
+  return { configured, from_set: fromSet, resend, sendgrid, gap };
+}
+
+function scrub(text: string): string {
+  return text
+    .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, "Bearer [redacted]")
+    .replace(/\bSG\.[A-Za-z0-9_\-]+/g, "[redacted]")
+    .replace(/\bre_[A-Za-z0-9]+/g, "[redacted]")
+    .slice(0, 300);
+}
+
+function fromEmailOnly(from: string): string {
+  const match = from.match(/<([^>]+)>/);
+  return (match?.[1] ?? from).trim();
+}
+
+async function sendViaResend(message: MailMessage, from: string, apiKey: string): Promise<MailSendResult> {
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from,
+      to: [message.to],
+      subject: message.subject,
+      text: message.text,
+      html: message.html ?? undefined,
+    }),
+  });
+  const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok) {
+    const errMsg =
+      body && typeof body.message === "string"
+        ? body.message
+        : body && typeof body.name === "string"
+          ? body.name
+          : `HTTP ${res.status}`;
+    return { ok: false, reason: "provider_error", detail: scrub(errMsg) };
+  }
+  const id = body && typeof body.id === "string" ? body.id : undefined;
+  return { ok: true, provider: "resend", id };
+}
+
+async function sendViaSendgrid(message: MailMessage, from: string, apiKey: string): Promise<MailSendResult> {
+  const res = await fetch("https://api.sendgrid.com/v3/mail/send", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      personalizations: [{ to: [{ email: message.to }] }],
+      from: { email: fromEmailOnly(from), name: "BaatKhata" },
+      subject: message.subject,
+      content: [
+        { type: "text/plain", value: message.text },
+        ...(message.html ? [{ type: "text/html", value: message.html }] : []),
+      ],
+    }),
+  });
+  if (res.status >= 200 && res.status < 300) {
+    return { ok: true, provider: "sendgrid" };
+  }
+  const raw = await res.text().catch(() => "");
+  return { ok: false, reason: "provider_error", detail: scrub(raw || `HTTP ${res.status}`) };
+}
+
+/**
+ * Send one email. Never throws for missing config or provider failures.
+ */
+export async function sendMail(message: MailMessage): Promise<MailSendResult> {
+  const to = typeof message.to === "string" ? message.to.trim().toLowerCase() : "";
+  if (!to || !to.includes("@")) return { ok: false, reason: "no_recipient" };
+
+  const from = mailFromAddress();
+  const resendKey = trimEnv("RESEND_API_KEY");
+  const sendgridKey = trimEnv("SENDGRID_API_KEY");
+
+  if (!from || (!resendKey && !sendgridKey)) {
+    return { ok: false, reason: "not_configured" };
+  }
+
+  try {
+    if (resendKey) return await sendViaResend(message, from, resendKey);
+    return await sendViaSendgrid(message, from, sendgridKey);
+  } catch (err) {
+    const detail = err instanceof Error ? scrub(err.message) : "send failed";
+    console.error("mail send failed", detail);
+    return { ok: false, reason: "provider_error", detail };
+  }
+}

@@ -17,7 +17,10 @@ export async function POST(request: Request) {
       phone: record.phone,
       password: record.password,
     });
-    const response = NextResponse.json({ customer: result.customer });
+    const response = NextResponse.json({
+      customer: result.customer,
+      reset_email: result.reset_email,
+    });
     setCustomerSessionCookie(response, result.token, new URL(request.url).protocol === "https:");
     return response;
   } catch (err) {

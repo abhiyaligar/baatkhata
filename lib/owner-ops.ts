@@ -335,7 +335,7 @@ export async function listActivity(shopId: string): Promise<Array<Record<string,
     `SELECT id, actor, action, detail, created_at
      FROM action_log WHERE shop_id = $1
      ORDER BY created_at DESC, id DESC
-     LIMIT 40`,
+     LIMIT 60`,
     [shopId],
   );
   return rows.map((row) => ({

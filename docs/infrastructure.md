@@ -109,6 +109,7 @@ When the file is written, it should declare:
 - Env `TELEGRAM_BOT_TOKEN`, optional `TELEGRAM_WEBHOOK_SECRET`, and optional WhatsApp Cloud secrets `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` as secrets (`sync: false`). Telegram can run without WhatsApp. When enabling WhatsApp inbound on `https://<host>/api/webhooks/whatsapp`, set all three Meta values and subscribe the Meta app to `messages`.
 - Env `OWNER_PIN` as a secret, `sync: false`. Unlocks `/owner` for the one seeded shop.
 - Env `SESSION_SECRET` with `generateValue: true` (or a dashboard secret). Signs customer cookies (`bk_customer`).
+- Optional email trust (`MAIL_FROM`, `RESEND_API_KEY` or `SENDGRID_API_KEY`) as secrets (`sync: false`). Soft-fail when unset — see [email-trust.md](email-trust.md).
 - Database `previewPlan` and `previewDiskSizeGB` for short-lived experiment databases.
 
 ## Dockerfile notes

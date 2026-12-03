@@ -14,6 +14,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  formatActivityDetail,
+  isCatalogueActivity,
+  isTrustEmailActivity,
+} from "../../lib/activity-format";
+
+export { formatActivityDetail };
 
 export type DraftView = {
   key: string;
@@ -1160,39 +1167,17 @@ export function AutonomyPanel({
   );
 }
 
-function formatActivityDetail(detail: string): string {
-  const trimmed = detail.trim();
-  if (!trimmed) return "—";
-  try {
-    const parsed = JSON.parse(trimmed) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return trimmed;
-    const record = parsed as Record<string, unknown>;
-    const parts: string[] = [];
-    if (typeof record.sku === "string") parts.push(`sku ${record.sku}`);
-    if (typeof record.next_sku === "string" && record.next_sku !== record.sku) {
-      parts.push(`→ ${record.next_sku}`);
-    }
-    if (typeof record.name === "string") parts.push(record.name);
-    if (typeof record.delta === "number") {
-      parts.push(`Δ ${record.delta > 0 ? "+" : ""}${record.delta}`);
-    }
-    if (typeof record.on_hand === "number") parts.push(`on hand ${record.on_hand}`);
-    if (typeof record.source === "string") parts.push(record.source.replace(/_/g, " "));
-    if (typeof record.reason === "string") parts.push(record.reason);
-    if (parts.length > 0) return parts.join(" · ");
-    return trimmed;
-  } catch {
-    return trimmed;
-  }
-}
-
 export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
+  const catalogueCount = rows.filter((row) => isCatalogueActivity(row.action)).length;
+  const trustCount = rows.filter((row) => isTrustEmailActivity(row.action)).length;
   return (
     <section className="panel" aria-labelledby="activity-heading">
       <h2 id="activity-heading">Activity</h2>
       <p className="hint">
-        Agent matches, owner reorders, and catalogue/stock writes (`sku_created`, `sku_updated`, `stock_adjusted`) with
-        manual vs Catalogue AI source.
+        Catalogue/stock writes (`sku_created`, `sku_updated`, `stock_adjusted`), email trust events (receipt /
+        password-reset notices), agent matches, and owner reorders. Latest {rows.length} rows
+        {catalogueCount > 0 ? ` · ${catalogueCount} catalogue/stock` : ""}
+        {trustCount > 0 ? ` · ${trustCount} email trust` : ""}.
       </p>
       {rows.length === 0 ? (
         <p className="empty">No activity yet.</p>
@@ -1208,14 +1193,25 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td>{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
-                  <td>{row.actor}</td>
-                  <td>{row.action}</td>
-                  <td>{formatActivityDetail(row.detail)}</td>
-                </tr>
-              ))}
+              {rows.map((row) => {
+                const isCatalogue = isCatalogueActivity(row.action);
+                const isTrust = isTrustEmailActivity(row.action);
+                return (
+                  <tr
+                    key={row.id}
+                    className={isCatalogue ? "activity-catalogue" : isTrust ? "activity-trust" : undefined}
+                  >
+                    <td>{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
+                    <td>{row.actor}</td>
+                    <td>
+                      <span className={isCatalogue || isTrust ? "activity-action-emphasis" : undefined}>
+                        {row.action}
+                      </span>
+                    </td>
+                    <td>{formatActivityDetail(row.detail)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

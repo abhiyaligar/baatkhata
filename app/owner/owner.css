@@ -883,6 +883,19 @@
   }
 }
 
+.owner-desk tr.activity-catalogue td:first-child {
+  box-shadow: inset 3px 0 0 var(--od-blue);
+}
+
+.owner-desk tr.activity-trust td:first-child {
+  box-shadow: inset 3px 0 0 var(--od-green);
+}
+
+.owner-desk .activity-action-emphasis {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .owner-desk *,
   .owner-desk *::before,

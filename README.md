@@ -28,4 +28,5 @@ On Render, the Docker entrypoint runs `scripts/migrate.mjs` whenever `DATABASE_U
 ## Auth
 
 - Counter customers: email + password, cookie `bk_customer`. Set `SESSION_SECRET`. See [docs/customer-auth.md](docs/customer-auth.md).
+- Optional email receipts / password-reset notices: `MAIL_FROM` + `RESEND_API_KEY` (or SendGrid). Soft-fail if unset. See [docs/email-trust.md](docs/email-trust.md).
 - Owner desk: `OWNER_PIN`, cookie `bk_owner`.
