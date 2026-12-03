@@ -332,11 +332,28 @@ function whatsAppHref(phone: string, body: string): string | null {
   return `https://wa.me/${digits}?text=${encodeURIComponent(body)}`;
 }
 
+const OWNER_TABS = [
+  { value: "overview", label: "Overview", mark: "Ov" },
+  { value: "orders", label: "Orders", mark: "Or" },
+  { value: "customers", label: "Customers", mark: "Cu" },
+  { value: "stock", label: "Stock", mark: "St" },
+  { value: "catalogue", label: "Catalogue", mark: "Ca" },
+  { value: "analytics", label: "Analytics", mark: "An" },
+  { value: "shelf", label: "Shelf", mark: "Sh" },
+  { value: "vendors", label: "Vendors", mark: "Ve" },
+  { value: "messages", label: "Messages", mark: "Me" },
+  { value: "autonomy", label: "Autonomy", mark: "Au" },
+  { value: "activity", label: "Activity", mark: "Ac" },
+  { value: "channels", label: "Channels", mark: "Ch" },
+] as const;
+
 function Header({
   shopName,
   unlocked,
   dark,
   alertCount,
+  menuOpen,
+  onToggleMenu,
   onToggleDark,
   onAlerts,
   onLogout,
@@ -346,6 +363,8 @@ function Header({
   unlocked: boolean;
   dark: boolean;
   alertCount: number;
+  menuOpen?: boolean;
+  onToggleMenu?: () => void;
   onToggleDark: () => void;
   onAlerts?: () => void;
   onLogout?: () => void;
@@ -376,6 +395,18 @@ function Header({
         </div>
       </div>
       <div className="bk-tools">
+        {unlocked && onToggleMenu ? (
+          <button
+            type="button"
+            className="bk-icon-btn od-menu-btn"
+            aria-label={menuOpen ? "Close desk menu" : "Open desk menu"}
+            aria-expanded={menuOpen}
+            aria-controls="owner-desk-nav"
+            onClick={onToggleMenu}
+          >
+            <span aria-hidden="true">{menuOpen ? "✕" : "☰"}</span>
+          </button>
+        ) : null}
         <button
           type="button"
           className="bk-icon-btn"
@@ -430,6 +461,8 @@ export default function OwnerPage() {
   const [minConfidence, setMinConfidence] = useState("");
   const [tab, setTab] = useState("overview");
   const [dark, setDark] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(false);
+  const [navMobileOpen, setNavMobileOpen] = useState(false);
   const lock = useRef(false);
   const autonomyReady = useRef(false);
 
@@ -437,10 +470,20 @@ export default function OwnerPage() {
     try {
       const stored = window.localStorage.getItem("baatkhata-theme") ?? window.localStorage.getItem("baatkhata-owner-theme");
       if (stored === "dark") setDark(true);
+      if (window.localStorage.getItem("baatkhata-owner-nav") === "collapsed") setNavCollapsed(true);
     } catch {
       /* ignore */
     }
   }, []);
+
+  useEffect(() => {
+    if (!navMobileOpen) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setNavMobileOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navMobileOpen]);
 
   function toggleDark() {
     setDark((prev) => {
@@ -452,6 +495,23 @@ export default function OwnerPage() {
       }
       return next;
     });
+  }
+
+  function toggleNavCollapsed() {
+    setNavCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("baatkhata-owner-nav", next ? "collapsed" : "expanded");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
+
+  function jumpTab(next: string) {
+    setTab(next);
+    setNavMobileOpen(false);
   }
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -1097,67 +1157,44 @@ export default function OwnerPage() {
   const unlocked = auth === "open";
   const [assistantTurns, setAssistantTurns] = useState<AssistantTurn[]>([]);
 
-  const tabTitle: Record<string, string> = {
-    overview: "Overview",
-    orders: "Orders",
-    customers: "Customers",
-    stock: "Stock",
-    catalogue: "Catalogue AI",
-    analytics: "Analytics",
-    shelf: "Shelf",
-    vendors: "Vendors",
-    messages: "Messages",
-    autonomy: "Autonomy",
-    activity: "Activity",
-    channels: "Channels",
-  };
+  const tabTitle: Record<string, string> = Object.fromEntries(
+    OWNER_TABS.map((item) => [item.value, item.value === "catalogue" ? "Catalogue AI" : item.label]),
+  );
+  const deskReady = auth === "open" && !loading && Boolean(shopId);
 
   return (
     <div className={`bk-app owner-desk${dark ? " dark" : ""}`}>
       <div className="bk-shell od-shell">
         <Header
           shopName={shopName}
-          unlocked={unlocked}
+          unlocked={deskReady}
           dark={dark}
           alertCount={alerts.length}
+          menuOpen={navMobileOpen}
+          onToggleMenu={deskReady ? () => setNavMobileOpen((open) => !open) : undefined}
           onToggleDark={toggleDark}
-          onAlerts={unlocked ? () => setTab("stock") : undefined}
+          onAlerts={deskReady ? () => jumpTab("stock") : undefined}
           onLogout={() => void logout()}
           loggingOut={busy && unlocked}
         />
-        <main className="stack">
-          <div className="bk-hero od-hero">
-            <div>
-              <h1>{unlocked ? tabTitle[tab] ?? "Overview" : "Overview"}</h1>
-              <p>Stock, shelf drafts, vendors, and live counter orders — same glass theme, pointed edges, dark mode.</p>
-            </div>
-            {unlocked ? (
-              <div className="bk-hero-actions od-hero-actions">
-                <button type="button" className="bk-btn od-pill" disabled={busy || loading} onClick={() => void load()}>
-                  Refresh
-                </button>
-                <button
-                  type="button"
-                  className="bk-btn bk-btn-primary od-pill od-pill-primary"
-                  disabled={busy || !shopId}
-                  onClick={() => void checkShelf()}
-                >
-                  {busy ? "Working…" : "Check shelf"}
-                </button>
+        {error ? (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {notice ? <p className="notice">{notice}</p> : null}
+        {auth === "checking" ? <p className="empty">Checking access…</p> : null}
+        {auth === "missing_pin" ? (
+          <p className="empty">Set OWNER_PIN on the server, then refresh to unlock this desk.</p>
+        ) : null}
+        {auth === "locked" ? (
+          <main className="stack">
+            <div className="bk-hero od-hero">
+              <div>
+                <h1>Overview</h1>
+                <p>Stock, shelf drafts, vendors, and live counter orders — same glass theme, pointed edges, dark mode.</p>
               </div>
-            ) : null}
-          </div>
-          {error ? (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          {notice ? <p className="notice">{notice}</p> : null}
-          {auth === "checking" ? <p className="empty">Checking access…</p> : null}
-          {auth === "missing_pin" ? (
-            <p className="empty">Set OWNER_PIN on the server, then refresh to unlock this desk.</p>
-          ) : null}
-          {auth === "locked" ? (
+            </div>
             <form className="bk-card bk-auth od-card od-lock" onSubmit={(event) => void submitPin(event)}>
               <h2>Owner PIN</h2>
               <p className="hint">Unlock the desk. The counter stays on customer login.</p>
@@ -1178,24 +1215,84 @@ export default function OwnerPage() {
                 {busy ? "Unlocking…" : "Unlock desk"}
               </button>
             </form>
-          ) : null}
-          {auth === "open" && loading ? <p className="empty">Loading…</p> : null}
-          {auth === "open" && !loading && shopId ? (
-            <Tabs className="od-tabs" value={tab} onValueChange={setTab}>
-              <TabsList>
-                <TabsTrigger value="overview">Home</TabsTrigger>
-                <TabsTrigger value="orders">Orders</TabsTrigger>
-                <TabsTrigger value="customers">Customers</TabsTrigger>
-                <TabsTrigger value="stock">Stock</TabsTrigger>
-                <TabsTrigger value="catalogue">Catalogue AI</TabsTrigger>
-                <TabsTrigger value="analytics">Analytics</TabsTrigger>
-                <TabsTrigger value="shelf">Shelf</TabsTrigger>
-                <TabsTrigger value="vendors">Vendors</TabsTrigger>
-                <TabsTrigger value="messages">Messages</TabsTrigger>
-                <TabsTrigger value="autonomy">Autonomy</TabsTrigger>
-                <TabsTrigger value="activity">Activity</TabsTrigger>
-                <TabsTrigger value="channels">Channels</TabsTrigger>
+          </main>
+        ) : null}
+        {auth === "open" && loading ? <p className="empty">Loading…</p> : null}
+        {deskReady ? (
+          <Tabs
+            className={`od-tabs od-desk-layout${navCollapsed ? " od-nav-collapsed" : ""}${navMobileOpen ? " od-nav-open" : ""}`}
+            orientation="vertical"
+            value={tab}
+            onValueChange={jumpTab}
+          >
+            {navMobileOpen ? (
+              <button
+                type="button"
+                className="od-nav-backdrop"
+                aria-label="Close desk menu"
+                onClick={() => setNavMobileOpen(false)}
+              />
+            ) : null}
+            <aside
+              id="owner-desk-nav"
+              className="od-sidenav"
+              data-collapsed={navCollapsed ? "true" : "false"}
+              data-open={navMobileOpen ? "true" : "false"}
+              aria-label="Owner desk"
+            >
+              <div className="od-sidenav-head">
+                <p className="od-sidenav-title">Desk</p>
+                <div className="od-sidenav-controls">
+                  <button
+                    type="button"
+                    className="od-nav-collapse"
+                    aria-label={navCollapsed ? "Expand side nav" : "Collapse side nav"}
+                    title={navCollapsed ? "Expand" : "Collapse"}
+                    onClick={toggleNavCollapsed}
+                  >
+                    <span aria-hidden="true">{navCollapsed ? "»" : "«"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="od-nav-close"
+                    aria-label="Close desk menu"
+                    onClick={() => setNavMobileOpen(false)}
+                  >
+                    <span aria-hidden="true">✕</span>
+                  </button>
+                </div>
+              </div>
+              <TabsList className="od-sidenav-list" variant="line">
+                {OWNER_TABS.map((item) => (
+                  <TabsTrigger key={item.value} value={item.value} title={item.label}>
+                    <span className="od-nav-mark" aria-hidden="true">
+                      {item.mark}
+                    </span>
+                    <span className="od-nav-label">{item.label}</span>
+                  </TabsTrigger>
+                ))}
               </TabsList>
+            </aside>
+            <main className="od-main stack">
+              <div className="bk-hero od-hero">
+                <div>
+                  <h1>{tabTitle[tab] ?? "Overview"}</h1>
+                  <p>Stock, shelf drafts, vendors, and live counter orders — same glass theme, pointed edges, dark mode.</p>
+                </div>
+                <div className="bk-hero-actions od-hero-actions">
+                  <button type="button" className="bk-btn od-pill" disabled={busy || loading} onClick={() => void load()}>
+                    Refresh
+                  </button>
+                  <button
+                    type="button"
+                    className="bk-btn bk-btn-primary od-pill od-pill-primary"
+                    disabled={busy || !shopId}
+                    onClick={() => void checkShelf()}
+                  >
+                    {busy ? "Working…" : "Check shelf"}
+                  </button>
+                </div>
+              </div>
               <TabsContent value="overview">
                 <Overview
                   shopName={shopName}
@@ -1208,7 +1305,7 @@ export default function OwnerPage() {
                   autonomyEnabled={enabled}
                   busy={busy}
                   onCheckShelf={() => void checkShelf()}
-                  onJump={setTab}
+                  onJump={jumpTab}
                 />
               </TabsContent>
               <TabsContent value="orders">
@@ -1280,9 +1377,9 @@ export default function OwnerPage() {
               <TabsContent value="channels">
                 <ChannelsPanel channel={channel} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />
               </TabsContent>
-            </Tabs>
-          ) : null}
-        </main>
+            </main>
+          </Tabs>
+        ) : null}
       </div>
     </div>
   );
