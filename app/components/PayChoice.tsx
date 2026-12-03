@@ -12,11 +12,14 @@ export function PayChoice({
   if (status !== "awaiting_payment_choice") return null;
 
   return (
-    <div className="pay-choice" role="group" aria-label="Payment">
-      <button type="button" disabled={disabled} onClick={() => onChoose("counter")}>
+    <div className="bk-quick pay-choice" role="group" aria-label="Payment">
+      <p className="bk-think-sub" style={{ width: "100%", margin: "0 0 0.15rem" }}>
+        How will you pay?
+      </p>
+      <button type="button" className="bk-btn bk-btn-primary" disabled={disabled} onClick={() => onChoose("counter")}>
         Pay at counter
       </button>
-      <button type="button" disabled={disabled} onClick={() => onChoose("upi")}>
+      <button type="button" className="bk-btn" disabled={disabled} onClick={() => onChoose("upi")}>
         Pay contactless
       </button>
     </div>

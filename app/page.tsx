@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Composer, type ComposerPart } from "./components/Composer";
 import { OrderCard } from "./components/OrderCard";
 import { PayChoice } from "./components/PayChoice";
+import { ThinkingSteps } from "./components/ThinkingSteps";
 import { Thread, type ThreadMessage } from "./components/Thread";
 import { READING_STATUS, readInboundStream } from "../lib/inbound-stream";
 import "./glass-theme.css";
+import "./counter-chat.css";
 
 const FOLLOW_UP = new Set(["needs_name", "needs_clarification", "awaiting_payment_choice"]);
 
@@ -659,7 +661,7 @@ export default function CounterPage() {
               <h1>{customer ? "Counter" : "Sign in"}</h1>
               <p>
                 {customer
-                  ? "Private chat tabs for your lists. Pointed glass panels, same theme as the owner desk."
+                  ? "Chat with the counter — text, voice, or a photo. Watch the plan tick while it works."
                   : "Create an account or log in. No OTP — email and password only."}
               </p>
             </div>
@@ -685,8 +687,8 @@ export default function CounterPage() {
           ) : !customer ? (
             <AuthPanel mode={authMode} onMode={setAuthMode} onSubmit={submitAuth} busy={authBusy} error={null} />
           ) : shopId ? (
-            <div className="stack">
-              <div className="bk-tabs" role="tablist" aria-label="Your chats">
+            <div className="stack" style={{ gap: "0.85rem" }}>
+              <div className="bk-chat-tabs" role="tablist" aria-label="Your chats">
                 {chats.map((chat) => (
                   <button
                     key={chat.id}
@@ -704,38 +706,37 @@ export default function CounterPage() {
                 </button>
               </div>
               {activeChatId ? (
-                <div className="bk-split">
-                  <section className="bk-card bk-thread" aria-label="Thread">
-                    <h2 style={{ margin: "0 0 0.75rem", letterSpacing: "-0.03em" }}>Thread</h2>
-                    <Thread messages={toThread(messages)} />
-                    {progress ? (
-                      <p className="notice" role="status">
-                        {progress}
-                      </p>
-                    ) : null}
-                    <PayChoice
-                      status={current?.status ?? ""}
-                      disabled={sending}
-                      onChoose={(method) => void choosePayment(method)}
-                    />
-                    <div style={{ marginTop: "0.85rem" }}>
-                      <Composer disabled={sending || !shopId || !activeChatId} onSend={send} />
-                    </div>
-                  </section>
-                  <aside className="bk-card" aria-label="Current order">
-                    <h2 style={{ margin: "0 0 0.75rem", letterSpacing: "-0.03em" }}>Order</h2>
-                    {current ? (
-                      <OrderCard
-                        id={current.id}
-                        status={current.status}
-                        payMethod={current.payMethod}
-                        lines={current.lines}
-                        totalPaise={current.totalPaise}
-                        upiLink={current.upiLink}
+                <div className="bk-chat-layout">
+                  <section className="bk-chat-main" aria-label="Chat">
+                    <div className="bk-chat-scroll">
+                      <Thread messages={toThread(messages)} />
+                      <PayChoice
+                        status={current?.status ?? ""}
+                        disabled={sending}
+                        onChoose={(method) => void choosePayment(method)}
                       />
-                    ) : (
-                      <p className="empty">No order yet in this chat.</p>
-                    )}
+                    </div>
+                    <Composer disabled={sending || !shopId || !activeChatId} onSend={send} />
+                  </section>
+                  <aside className="bk-chat-side" aria-label="Plan and order">
+                    <ThinkingSteps activeStatus={progress} running={sending} />
+                    <div className="bk-plan-order">
+                      <h2 style={{ margin: "0 0 0.75rem", letterSpacing: "-0.03em" }}>Order</h2>
+                      {current ? (
+                        <OrderCard
+                          id={current.id}
+                          status={current.status}
+                          payMethod={current.payMethod}
+                          lines={current.lines}
+                          totalPaise={current.totalPaise}
+                          upiLink={current.upiLink}
+                        />
+                      ) : (
+                        <p className="empty">
+                          {sending ? "Building the order from your list…" : "No order yet — send a list to start."}
+                        </p>
+                      )}
+                    </div>
                   </aside>
                 </div>
               ) : (
