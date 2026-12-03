@@ -51,6 +51,8 @@ export const config = {
     "/api/orders",
     "/api/orders/:path*",
     "/api/customers",
+    "/api/products",
+    "/api/products/:path*",
     "/api/messages",
   ],
 };

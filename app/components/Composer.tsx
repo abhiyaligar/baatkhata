@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 export type ComposerPart =
   | { kind: "text"; text: string }
@@ -10,9 +10,15 @@ export type ComposerPart =
 export function Composer({
   disabled,
   onSend,
+  draftText,
+  draftKey,
+  placeholder = "What would you like to order today?",
 }: {
   disabled: boolean;
   onSend: (part: ComposerPart) => Promise<void>;
+  draftText?: string;
+  draftKey?: number;
+  placeholder?: string;
 }) {
   const [text, setText] = useState("");
   const [audio, setAudio] = useState<File | null>(null);
@@ -23,6 +29,16 @@ export function Composer({
   const audioRef = useRef<HTMLInputElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const locked = disabled || inFlight;
+
+  useEffect(() => {
+    if (draftText == null || draftKey == null) return;
+    setText(draftText);
+    setAudio(null);
+    setImage(null);
+    setLocalError(null);
+    if (audioRef.current) audioRef.current.value = "";
+    if (imageRef.current) imageRef.current.value = "";
+  }, [draftText, draftKey]);
 
   async function sendPart(part: ComposerPart) {
     if (lock.current || disabled) return;
@@ -53,7 +69,7 @@ export function Composer({
       (item): item is "text" | "audio" | "image" => item !== null,
     );
     if (selections.length === 0) {
-      setLocalError("Type a list, or attach audio or an image.");
+      setLocalError("Say what you need, or attach a voice note / photo.");
       return;
     }
     if (selections.length !== 1) {
@@ -115,7 +131,7 @@ export function Composer({
           spellCheck={false}
           autoCorrect="off"
           autoCapitalize="off"
-          placeholder="List items, or use voice / photo…"
+          placeholder={placeholder}
           onChange={(event) => {
             setText(event.target.value);
             setLocalError(null);

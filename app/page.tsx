@@ -43,6 +43,12 @@ type ChatTab = {
   title: string;
 };
 
+type SkuOption = {
+  sku: string;
+  name: string;
+  priceDisplay?: string;
+};
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
     return value as Record<string, unknown>;
@@ -198,6 +204,23 @@ function mapChat(raw: Record<string, unknown>): ChatTab | null {
   const title = stringField(raw, "title") ?? "Chat";
   if (!id) return null;
   return { id, title };
+}
+
+function mapSkuOptions(body: unknown): SkuOption[] {
+  return listFrom(body, ["products"]).flatMap((row) => {
+    const sku = stringField(row, "sku");
+    const name = stringField(row, "name");
+    if (!sku || !name) return [];
+    const onHand = Number(row.on_hand ?? 0);
+    if (!Number.isFinite(onHand) || onHand <= 0) return [];
+    return [
+      {
+        sku,
+        name,
+        priceDisplay: stringField(row, "price_display") ?? undefined,
+      },
+    ];
+  });
 }
 
 function Header({
@@ -377,6 +400,8 @@ export default function CounterPage() {
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
+  const [skuOptions, setSkuOptions] = useState<SkuOption[]>([]);
+  const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
   const busy = useRef(false);
 
   useEffect(() => {
@@ -448,6 +473,7 @@ export default function CounterPage() {
       if (signal.aborted) return;
       setShopId(id);
       setShopName(shopNameFrom(shopBody));
+      setSkuOptions(mapSkuOptions(shopBody));
 
       const sessionBody = await readBody(sessionRes);
       if (!sessionRes.ok) throw new Error(errorFrom(sessionBody, sessionRes.status));
@@ -731,14 +757,30 @@ export default function CounterPage() {
                 <div className="bk-chat-layout">
                   <section className="bk-chat-main" aria-label="Chat">
                     <div className="bk-chat-scroll">
-                      <Thread messages={toThread(messages)} />
+                      <Thread
+                        messages={toThread(messages)}
+                        emptyLabel="What would you like to order today?"
+                        skuOptions={skuOptions}
+                        onPickSku={(option) => {
+                          setDraft((prev) => ({
+                            text: `1 ${option.name}`,
+                            key: (prev?.key ?? 0) + 1,
+                          }));
+                        }}
+                      />
                       <PayChoice
                         status={current?.status ?? ""}
                         disabled={sending}
                         onChoose={(method) => void choosePayment(method)}
                       />
                     </div>
-                    <Composer disabled={sending || !shopId || !activeChatId} onSend={send} />
+                    <Composer
+                      disabled={sending || !shopId || !activeChatId}
+                      onSend={send}
+                      draftText={draft?.text}
+                      draftKey={draft?.key}
+                      placeholder="What would you like to order today?"
+                    />
                   </section>
                   <aside className="bk-chat-side" aria-label="Plan and order">
                     <ThinkingSteps activeStatus={progress} running={sending} />
@@ -755,7 +797,9 @@ export default function CounterPage() {
                         />
                       ) : (
                         <p className="empty">
-                          {sending ? "Building the order from your list…" : "No order yet — send a list to start."}
+                          {sending
+                            ? "Building the order from your list…"
+                            : "No order yet — tap an item or tell us what you need."}
                         </p>
                       )}
                     </div>

@@ -147,6 +147,49 @@ Each item:
 
 Shop name, owner language, and products: sku, name, aliases, unit, `price_paise`, `on_hand`, `safety_days`. No embeddings in this response.
 
+## GET /api/products?shop_id=
+
+Owner session required. Returns `{ "products": [ … ] }` with the same catalogue fields plus `id`, `supplier_id`, `supplier_name`, and `has_embedding`.
+
+## POST /api/products
+
+Owner session required.
+
+```json
+{
+  "shop_id": "uuid",
+  "sku": "SOAP-NEW",
+  "name": "Lux Soap",
+  "aliases": ["lux", "साबुन"],
+  "unit": "pcs",
+  "price_rupees": 10,
+  "on_hand": 24,
+  "safety_days": 3,
+  "supplier_id": "uuid"
+}
+```
+
+Creates the product, seeds a ledger row when `on_hand` > 0, embeds name/aliases via SIE, and writes an `action_log` row. `price_paise` may be sent instead of `price_rupees`. `supplier_id` defaults to the first active vendor.
+
+## GET /api/products/:sku?shop_id=
+
+## PATCH /api/products/:sku
+
+Owner session required. Body includes `shop_id` plus any fields to change (`name`, `aliases`, `unit`, `price_rupees`, `on_hand`, `safety_days`, `supplier_id`, `active`, or a new `sku`). Changing name/aliases re-embeds.
+
+## POST /api/owner/assistant
+
+Owner session required. JSON or `multipart/form-data`.
+
+| Field | Notes |
+| --- | --- |
+| shop_id | Required. |
+| text | Owner message (optional if an image is attached). |
+| history | Prior `{ role, content }` turns (JSON array, or a JSON string in multipart). |
+| image | Optional product photo (`multipart`). |
+
+Runs Qwen chat with tool calling (`list_skus`, `get_sku`, `create_sku`, `update_sku`, `list_vendors`). Response: `{ "message": string, "tool_trace": [ { "name", "ok", "summary" } ] }`.
+
 ## POST /api/reorders/run
 
 Body: `{ "shop_id": "uuid" }`.
@@ -311,7 +354,7 @@ Clears `bk_owner`.
 
 `{ "ok": true, "configured": true }` when the cookie is valid. 401 when locked. 503 when `OWNER_PIN` is unset.
 
-Owner-only routes (`/api/reorders`, `/api/suppliers`, `/api/ledger`, `/api/activity`, `/api/analytics`, `/api/autonomy`, `/api/channels`, `GET /api/orders`, and `GET /api/messages?audience=owner`) return 401 without that cookie. Counter routes stay open.
+Owner-only routes (`/api/reorders`, `/api/suppliers`, `/api/products`, `/api/owner/assistant`, `/api/ledger`, `/api/activity`, `/api/analytics`, `/api/autonomy`, `/api/channels`, `GET /api/orders`, and `GET /api/messages?audience=owner`) return 401 without that cookie. Counter routes stay open.
 
 ## Health
 

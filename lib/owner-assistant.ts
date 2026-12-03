@@ -1,0 +1,334 @@
+/**
+ * Owner desk AI assistant for SKU create/update via SIE tool calling.
+ */
+import { models } from "./config/models";
+import { HttpError } from "./http-error";
+import { listVendors } from "./owner-ops";
+import {
+  createProduct,
+  getProductBySku,
+  listProducts,
+  missingCreateFields,
+  updateProduct,
+  type ProductInput,
+} from "./products";
+import {
+  chat,
+  type ChatMessage,
+  type ChatToolCall,
+  type ChatToolDefinition,
+  SieAuthError,
+  SieConfigError,
+} from "./sie";
+
+const MAX_TOOL_ROUNDS = 6;
+
+export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
+  {
+    type: "function",
+    function: {
+      name: "list_skus",
+      description: "List catalogue SKUs for this shop (sku, name, price, on hand, vendor).",
+      parameters: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_sku",
+      description: "Fetch one SKU by code.",
+      parameters: {
+        type: "object",
+        properties: {
+          sku: { type: "string", description: "SKU code, for example MAGGI-12" },
+        },
+        required: ["sku"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_vendors",
+      description: "List vendors so a new SKU can be assigned to a supplier_id.",
+      parameters: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_sku",
+      description:
+        "Create a catalogue SKU. Required: sku, name, and price_rupees (or price_paise). Optional: aliases, unit, on_hand, safety_days, supplier_id. Ask the owner for any missing required field before calling.",
+      parameters: {
+        type: "object",
+        properties: {
+          sku: { type: "string" },
+          name: { type: "string" },
+          aliases: { type: "array", items: { type: "string" } },
+          unit: { type: "string" },
+          price_rupees: { type: "number" },
+          price_paise: { type: "number" },
+          on_hand: { type: "number" },
+          safety_days: { type: "number" },
+          supplier_id: { type: "string" },
+        },
+        required: ["sku", "name"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_sku",
+      description:
+        "Update an existing SKU. Pass sku to find it, then any fields to change (name, aliases, price_rupees, on_hand, supplier_id, active, unit, safety_days, or a new sku code).",
+      parameters: {
+        type: "object",
+        properties: {
+          sku: { type: "string", description: "Existing SKU code" },
+          name: { type: "string" },
+          aliases: { type: "array", items: { type: "string" } },
+          unit: { type: "string" },
+          price_rupees: { type: "number" },
+          price_paise: { type: "number" },
+          on_hand: { type: "number" },
+          safety_days: { type: "number" },
+          supplier_id: { type: "string" },
+          active: { type: "boolean" },
+          new_sku: { type: "string", description: "Optional replacement SKU code" },
+        },
+        required: ["sku"],
+        additionalProperties: false,
+      },
+    },
+  },
+];
+
+const SYSTEM_PROMPT = `You are BaatKhata's owner desk assistant for the kirana catalogue.
+You help the owner add or update SKUs. Prefer calling tools instead of inventing catalogue rows.
+When details are missing (especially sku, name, or price), ask one clear question. Do not invent prices.
+If the owner sends a product photo, read the pack label and propose sku/name/aliases/unit; still ask for price and stock if missing.
+Keep replies short and practical. Confirm after create_sku or update_sku with the saved fields.
+Never claim you updated the shelf without a successful tool result.`;
+
+export type OwnerChatTurn = {
+  role: "user" | "assistant";
+  content: string;
+};
+
+export type OwnerAssistantResult = {
+  message: string;
+  tool_trace: Array<{ name: string; ok: boolean; summary: string }>;
+};
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+  return {};
+}
+
+function parseArgs(raw: string): Record<string, unknown> {
+  try {
+    return asRecord(JSON.parse(raw || "{}"));
+  } catch {
+    throw new HttpError(400, "Tool arguments were not valid JSON");
+  }
+}
+
+function productInputFromArgs(args: Record<string, unknown>): ProductInput {
+  const aliases = Array.isArray(args.aliases)
+    ? args.aliases.map((item) => String(item)).filter(Boolean)
+    : undefined;
+  return {
+    sku: typeof args.sku === "string" ? args.sku : typeof args.new_sku === "string" ? args.new_sku : undefined,
+    name: typeof args.name === "string" ? args.name : undefined,
+    aliases,
+    unit: typeof args.unit === "string" ? args.unit : undefined,
+    price_paise: typeof args.price_paise === "number" ? args.price_paise : undefined,
+    price_rupees: typeof args.price_rupees === "number" ? args.price_rupees : undefined,
+    on_hand: typeof args.on_hand === "number" ? args.on_hand : undefined,
+    safety_days: typeof args.safety_days === "number" ? args.safety_days : undefined,
+    supplier_id: typeof args.supplier_id === "string" ? args.supplier_id : undefined,
+    active: typeof args.active === "boolean" ? args.active : undefined,
+  };
+}
+
+async function runTool(
+  shopId: string,
+  call: ChatToolCall,
+): Promise<{ ok: boolean; content: string; summary: string }> {
+  try {
+    const args = parseArgs(call.function.arguments);
+    switch (call.function.name) {
+      case "list_skus": {
+        const products = await listProducts(shopId);
+        const slim = products.map((row) => ({
+          sku: row.sku,
+          name: row.name,
+          price_display: row.price_display,
+          on_hand: row.on_hand,
+          supplier_name: row.supplier_name,
+          active: row.active,
+        }));
+        return {
+          ok: true,
+          content: JSON.stringify({ products: slim }),
+          summary: `Listed ${slim.length} SKUs`,
+        };
+      }
+      case "get_sku": {
+        const sku = typeof args.sku === "string" ? args.sku : "";
+        const product = await getProductBySku(shopId, sku);
+        return { ok: true, content: JSON.stringify({ product }), summary: `Loaded ${product.sku}` };
+      }
+      case "list_vendors": {
+        const vendors = await listVendors(shopId);
+        const slim = vendors.map((row) => ({
+          id: row.id,
+          name: row.name,
+          product_count: row.product_count,
+          active: row.active,
+        }));
+        return {
+          ok: true,
+          content: JSON.stringify({ vendors: slim }),
+          summary: `Listed ${slim.length} vendors`,
+        };
+      }
+      case "create_sku": {
+        const input = productInputFromArgs(args);
+        const missing = missingCreateFields(input);
+        if (missing.length > 0) {
+          return {
+            ok: false,
+            content: JSON.stringify({ error: `Missing required fields: ${missing.join(", ")}`, missing }),
+            summary: `Need ${missing.join(", ")}`,
+          };
+        }
+        const product = await createProduct(shopId, input);
+        return {
+          ok: true,
+          content: JSON.stringify({ created: product }),
+          summary: `Created ${product.sku}`,
+        };
+      }
+      case "update_sku": {
+        const sku = typeof args.sku === "string" ? args.sku : "";
+        if (!sku.trim()) {
+          return { ok: false, content: JSON.stringify({ error: "sku is required" }), summary: "Missing sku" };
+        }
+        const patch = productInputFromArgs(args);
+        if (typeof args.new_sku === "string" && args.new_sku.trim()) {
+          patch.sku = args.new_sku.trim();
+        } else {
+          delete patch.sku;
+        }
+        const product = await updateProduct(shopId, sku, patch);
+        return {
+          ok: true,
+          content: JSON.stringify({ updated: product }),
+          summary: `Updated ${product.sku}`,
+        };
+      }
+      default:
+        return {
+          ok: false,
+          content: JSON.stringify({ error: `Unknown tool ${call.function.name}` }),
+          summary: `Unknown tool ${call.function.name}`,
+        };
+    }
+  } catch (err) {
+    if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
+    const message = err instanceof Error ? err.message : "Tool failed";
+    const status = err instanceof HttpError ? err.status : 500;
+    return {
+      ok: false,
+      content: JSON.stringify({ error: message, status }),
+      summary: message,
+    };
+  }
+}
+
+function userContent(
+  text: string,
+  imageDataUrl?: string | null,
+): ChatMessage["content"] {
+  const trimmed = text.trim();
+  if (!imageDataUrl) return trimmed || "Please help with the catalogue.";
+  const parts: Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }> = [];
+  parts.push({
+    type: "text",
+    text:
+      trimmed ||
+      "Here is a product photo. Read the pack if you can, then ask for any missing SKU fields before creating it.",
+  });
+  parts.push({ type: "image_url", image_url: { url: imageDataUrl } });
+  return parts;
+}
+
+export async function runOwnerAssistant(
+  shopId: string,
+  history: OwnerChatTurn[],
+  userText: string,
+  imageDataUrl?: string | null,
+): Promise<OwnerAssistantResult> {
+  const messages: ChatMessage[] = [
+    { role: "system", content: SYSTEM_PROMPT },
+    ...history
+      .filter((turn) => turn.content.trim())
+      .slice(-12)
+      .map((turn) => ({ role: turn.role, content: turn.content.trim() })),
+    { role: "user", content: userContent(userText, imageDataUrl) },
+  ];
+
+  const toolTrace: OwnerAssistantResult["tool_trace"] = [];
+
+  for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+    const completion = await chat(
+      {
+        model: models.chat,
+        temperature: 0.2,
+        max_tokens: 700,
+        messages,
+        tools: OWNER_SKU_TOOLS,
+        tool_choice: "auto",
+      },
+      { timeoutMs: 90_000, retry: true },
+    );
+
+    if (completion.toolCalls.length === 0) {
+      const body = completion.content.trim();
+      return {
+        message: body || "Tell me the SKU details, or send a product photo.",
+        tool_trace: toolTrace,
+      };
+    }
+
+    messages.push(completion.message);
+    for (const call of completion.toolCalls) {
+      const result = await runTool(shopId, call);
+      toolTrace.push({ name: call.function.name, ok: result.ok, summary: result.summary });
+      messages.push({
+        role: "tool",
+        tool_call_id: call.id,
+        content: result.content,
+      });
+    }
+  }
+
+  return {
+    message:
+      "I hit the tool-call limit before finishing. Please confirm the missing SKU fields and try again.",
+    tool_trace: toolTrace,
+  };
+}

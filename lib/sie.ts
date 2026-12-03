@@ -48,14 +48,33 @@ export type SieCallOptions = {
 
 type Json = Record<string, unknown>;
 
+export type ChatToolCall = {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+};
+
+export type ChatToolDefinition = {
+  type: "function";
+  function: {
+    name: string;
+    description?: string;
+    parameters?: Record<string, unknown>;
+  };
+};
+
 export type ChatMessage = {
-  role: "system" | "user" | "assistant";
-  content:
+  role: "system" | "user" | "assistant" | "tool";
+  content?:
     | string
+    | null
     | Array<
         | { type: "text"; text: string }
         | { type: "image_url"; image_url: { url: string } }
       >;
+  name?: string;
+  tool_call_id?: string;
+  tool_calls?: ChatToolCall[];
 };
 
 export type ExtractItem = {
@@ -285,10 +304,27 @@ export async function score(
 export type ChatCompletion = {
   content: string;
   finishReason: string | null;
+  toolCalls: ChatToolCall[];
+  message: ChatMessage;
   raw: unknown;
 };
 
-/** POST /v1/chat/completions. Returns the assistant text. */
+function readToolCalls(message: Json): ChatToolCall[] {
+  const raw = message.tool_calls;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const row = item as Json;
+    const fn = (row.function ?? {}) as Json;
+    const id = typeof row.id === "string" ? row.id : "";
+    const name = typeof fn.name === "string" ? fn.name : "";
+    if (!id || !name) return [];
+    const args = typeof fn.arguments === "string" ? fn.arguments : JSON.stringify(fn.arguments ?? {});
+    return [{ id, type: "function" as const, function: { name, arguments: args } }];
+  });
+}
+
+/** POST /v1/chat/completions. Returns the assistant text and any tool calls. */
 export async function chat(
   body: {
     model: string;
@@ -296,6 +332,8 @@ export async function chat(
     temperature?: number;
     max_tokens?: number;
     response_format?: unknown;
+    tools?: ChatToolDefinition[];
+    tool_choice?: "auto" | "none" | "required" | { type: "function"; function: { name: string } };
   },
   options?: SieCallOptions,
 ): Promise<ChatCompletion> {
@@ -306,14 +344,23 @@ export async function chat(
     max_tokens: body.max_tokens ?? 512,
   };
   if (body.response_format) payload.response_format = body.response_format;
+  if (body.tools && body.tools.length > 0) payload.tools = body.tools;
+  if (body.tool_choice) payload.tool_choice = body.tool_choice;
   const result = await sieFetch(`${sieBaseUrl()}/v1/chat/completions`, payload, options);
   const record = (result ?? {}) as Json;
   const choices = Array.isArray(record.choices) ? record.choices : [];
   const choice = (choices[0] ?? {}) as Json;
   const message = (choice.message ?? {}) as Json;
-  const content = typeof message.content === "string" ? message.content : "";
+  const contentRaw = typeof message.content === "string" ? message.content : "";
+  const content = stripThink(contentRaw);
   const finish = typeof choice.finish_reason === "string" ? choice.finish_reason : null;
-  return { content: stripThink(content), finishReason: finish, raw: result };
+  const toolCalls = readToolCalls(message);
+  const assistant: ChatMessage = {
+    role: "assistant",
+    content: content || null,
+    ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+  };
+  return { content, finishReason: finish, toolCalls, message: assistant, raw: result };
 }
 
 /**

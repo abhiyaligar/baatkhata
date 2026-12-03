@@ -66,7 +66,7 @@ describe("composeReply skips the chat model", () => {
   it("asks for the name without the chat model", async () => {
     chat.mockResolvedValue(safeGuard());
     const reply = await composeReply(nameAsk);
-    expect(reply.sent.body).toBe("Aapka naam kya hai? Naam ke bina order nahi banega.");
+    expect(reply.sent.body).toBe("Namaste! Order ke liye aapko kya naam se bulaun?");
     expect(reply.sent.blocked).toBe(false);
     expect(chat.mock.calls[0][0].model).toBe(models.guard);
   });

@@ -174,15 +174,55 @@ function ConfirmActionDialog({
   );
 }
 
+export type SkuFormFields = {
+  sku: string;
+  name: string;
+  aliases: string;
+  unit: string;
+  priceRupees: string;
+  onHand: string;
+  safetyDays: string;
+  supplierId: string;
+};
+
+function emptySkuFields(): SkuFormFields {
+  return {
+    sku: "",
+    name: "",
+    aliases: "",
+    unit: "pcs",
+    priceRupees: "",
+    onHand: "0",
+    safetyDays: "3",
+    supplierId: "",
+  };
+}
+
 export function StockPanel({
   products,
   ledger,
   alerts,
+  vendors,
+  busy,
+  onCreateSku,
 }: {
   products: Record<string, unknown>[];
   ledger: LedgerRow[];
   alerts: StockAlertView[];
+  vendors: VendorView[];
+  busy: boolean;
+  onCreateSku: (fields: SkuFormFields) => Promise<void>;
 }) {
+  const [open, setOpen] = useState(false);
+  const [fields, setFields] = useState<SkuFormFields>(emptySkuFields());
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    await onCreateSku(fields);
+    setFields(emptySkuFields());
+    setOpen(false);
+  }
+
   return (
     <div className="grid gap-4">
       <section className="panel" aria-labelledby="stock-alerts-heading">
@@ -246,7 +286,15 @@ export function StockPanel({
         ) : null}
       </section>
       <section className="panel" aria-labelledby="stock-heading">
-        <h2 id="stock-heading">Stock</h2>
+        <div className="od-section-head">
+          <div>
+            <h2 id="stock-heading">Stock</h2>
+            <p className="hint">Add a SKU by form, or use the Catalogue AI tab with a product photo.</p>
+          </div>
+          <button type="button" className="bk-btn bk-btn-primary od-pill od-pill-primary" disabled={busy} onClick={() => setOpen(true)}>
+            Add SKU
+          </button>
+        </div>
         {products.length === 0 ? (
           <p className="empty">No products.</p>
         ) : (
@@ -277,6 +325,111 @@ export function StockPanel({
             </table>
           </div>
         )}
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent className={FORM_DIALOG_CLASS}>
+            <DialogHeader>
+              <DialogTitle>Add SKU</DialogTitle>
+              <DialogDescription>Creates a catalogue row, embeds aliases, and seeds on-hand stock.</DialogDescription>
+            </DialogHeader>
+            <form className="grid gap-3" onSubmit={(event) => void submit(event)}>
+              <label>
+                SKU code
+                <input
+                  required
+                  value={fields.sku}
+                  disabled={busy}
+                  onChange={(event) => setFields((prev) => ({ ...prev, sku: event.target.value }))}
+                />
+              </label>
+              <label>
+                Name
+                <input
+                  required
+                  value={fields.name}
+                  disabled={busy}
+                  onChange={(event) => setFields((prev) => ({ ...prev, name: event.target.value }))}
+                />
+              </label>
+              <label>
+                Aliases (comma-separated)
+                <input
+                  value={fields.aliases}
+                  disabled={busy}
+                  placeholder="colgate lal, लाल कोलगेट"
+                  onChange={(event) => setFields((prev) => ({ ...prev, aliases: event.target.value }))}
+                />
+              </label>
+              <label>
+                Unit
+                <input
+                  value={fields.unit}
+                  disabled={busy}
+                  onChange={(event) => setFields((prev) => ({ ...prev, unit: event.target.value }))}
+                />
+              </label>
+              <label>
+                Price (₹)
+                <input
+                  required
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={fields.priceRupees}
+                  disabled={busy}
+                  onChange={(event) => setFields((prev) => ({ ...prev, priceRupees: event.target.value }))}
+                />
+              </label>
+              <label>
+                On hand
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  inputMode="decimal"
+                  value={fields.onHand}
+                  disabled={busy}
+                  onChange={(event) => setFields((prev) => ({ ...prev, onHand: event.target.value }))}
+                />
+              </label>
+              <label>
+                Safety days
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="numeric"
+                  value={fields.safetyDays}
+                  disabled={busy}
+                  onChange={(event) => setFields((prev) => ({ ...prev, safetyDays: event.target.value }))}
+                />
+              </label>
+              <label>
+                Vendor
+                <select
+                  value={fields.supplierId}
+                  disabled={busy}
+                  onChange={(event) => setFields((prev) => ({ ...prev, supplierId: event.target.value }))}
+                >
+                  <option value="">Default vendor</option>
+                  {vendors.map((vendor) => (
+                    <option key={vendor.id} value={vendor.id}>
+                      {vendor.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <DialogFooter>
+                <button type="button" className="bk-btn" disabled={busy} onClick={() => setOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="bk-btn bk-btn-primary" disabled={busy}>
+                  {busy ? "Saving…" : "Create SKU"}
+                </button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       </section>
       <section className="panel" aria-labelledby="ledger-heading">
         <h2 id="ledger-heading">Stock ledger</h2>
@@ -1076,6 +1229,107 @@ export function CustomersPanel({ customers }: { customers: CustomerRow[] }) {
           </table>
         </div>
       )}
+    </section>
+  );
+}
+
+export type AssistantTurn = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+};
+
+export function CatalogueAssistantPanel({
+  busy,
+  turns,
+  onSend,
+}: {
+  busy: boolean;
+  turns: AssistantTurn[];
+  onSend: (text: string, image: File | null) => Promise<void>;
+}) {
+  const [text, setText] = useState("");
+  const [image, setImage] = useState<File | null>(null);
+  const imageRef = useRef<HTMLInputElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [turns, busy]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const next = text.trim();
+    if (!next && !image) return;
+    await onSend(next, image);
+    setText("");
+    setImage(null);
+    if (imageRef.current) imageRef.current.value = "";
+  }
+
+  return (
+    <section className="panel od-assistant" aria-labelledby="catalogue-ai-heading">
+      <h2 id="catalogue-ai-heading">Catalogue AI</h2>
+      <p className="hint">
+        Chat to create or update SKUs. Send a pack photo — if price or stock is missing, the assistant asks before
+        calling tools.
+      </p>
+      <div className="od-assistant-thread" role="log" aria-live="polite">
+        {turns.length === 0 ? (
+          <p className="empty">Try “Add a SKU for Parle-G biscuits at ₹5” or attach a product photo.</p>
+        ) : (
+          turns.map((turn) => (
+            <article key={turn.id} className={`od-assistant-bubble ${turn.role}`}>
+              <header>{turn.role === "user" ? "You" : "Assistant"}</header>
+              <p>{turn.content}</p>
+            </article>
+          ))
+        )}
+        {busy ? <p className="hint">Working with catalogue tools…</p> : null}
+        <div ref={bottomRef} />
+      </div>
+      <form className="od-assistant-form" onSubmit={(event) => void submit(event)}>
+        {image ? (
+          <div className="bk-composer-attach">
+            <span className="bk-chip">Image · {image.name}</span>
+            <button
+              type="button"
+              className="bk-btn"
+              disabled={busy}
+              onClick={() => {
+                setImage(null);
+                if (imageRef.current) imageRef.current.value = "";
+              }}
+            >
+              Clear
+            </button>
+          </div>
+        ) : null}
+        <textarea
+          rows={2}
+          value={text}
+          disabled={busy}
+          placeholder="Describe the SKU, or ask to update one…"
+          onChange={(event) => setText(event.target.value)}
+        />
+        <div className="od-assistant-actions">
+          <input
+            ref={imageRef}
+            type="file"
+            accept="image/*,.jpg,.jpeg,.png,.webp,.heic"
+            disabled={busy}
+            className="bk-file-hidden"
+            aria-label="Attach SKU photo"
+            onChange={(event) => setImage(event.target.files?.[0] ?? null)}
+          />
+          <button type="button" className="bk-btn" disabled={busy} onClick={() => imageRef.current?.click()}>
+            Photo
+          </button>
+          <button type="submit" className="bk-btn bk-btn-primary" disabled={busy || (!text.trim() && !image)}>
+            {busy ? "Sending…" : "Send"}
+          </button>
+        </div>
+      </form>
     </section>
   );
 }

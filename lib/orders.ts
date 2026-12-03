@@ -372,7 +372,7 @@ async function continueName(
     sessionProfile?.name ?? null,
   );
   if (!customerName) {
-    const facts = baseFacts(languageOf(order), "needs_name", [], 0);
+    const facts = await factsWithCatalogue(shop.id, languageOf(order), "needs_name", [], 0);
     const reply = await composeReplyWithStatus(facts, options);
     await withTransaction(async (client) => {
       await insertThreadOn(client, String(order.id), shop.id, text, extraction, reply, {
@@ -388,7 +388,7 @@ async function continueName(
   const lines = mergeFollowUp(storedLines, extraction.lines, text);
   const language = languageOf(order);
   if (lines.length === 0) {
-    const facts = baseFacts(language, "ask_list", [], 0);
+    const facts = await factsWithCatalogue(shop.id, language, "ask_list", [], 0);
     const reply = await composeReplyWithStatus(facts, options);
     await withTransaction(async (client) => {
       const customerId = await customerIdFor(client, shop.id, customerName, language);
@@ -627,7 +627,7 @@ async function saveNeedsName(
   extraction: Extraction,
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
-  const facts = baseFacts(extraction.language, "needs_name", [], 0);
+  const facts = await factsWithCatalogue(shop.id, extraction.language, "needs_name", [], 0);
   const reply = await composeReplyWithStatus(facts, options);
   const orderId = await withTransaction(async (client) => {
     const inserted = await rowsOf(
@@ -662,7 +662,10 @@ async function saveSettled(
   const totals = totalsOf(input.drafts);
   const pending = input.drafts.find((line) => line.decision === "ask" || line.decision === "no_match");
   const purpose: ReplyPurpose = input.drafts.length === 0 ? "ask_list" : purposeFor(status, pending);
-  const facts = baseFacts(input.language, purpose, input.drafts.map(replyLine), totals.total);
+  const facts =
+    purpose === "ask_list"
+      ? await factsWithCatalogue(shop.id, input.language, purpose, input.drafts.map(replyLine), totals.total)
+      : baseFacts(input.language, purpose, input.drafts.map(replyLine), totals.total);
   if (pending && (purpose === "ask_which" || purpose === "ask_qty" || purpose === "ask_rename")) {
     facts.ask = { phrase: pending.rawPhrase, options: purpose === "ask_which" ? askOptions(pending) : undefined };
   }
@@ -1692,6 +1695,31 @@ function inboundBody(order: OrderDto | null, reply: ComposedReply): Record<strin
 
 function baseFacts(language: LanguageId, purpose: ReplyPurpose, lines: ReplyLine[], totalPaise: number): ReplyFacts {
   return { language, purpose, lines, totalPaise };
+}
+
+async function catalogueHints(shopId: string, limit = 4): Promise<string[]> {
+  const rows = await query(
+    `SELECT name FROM products
+     WHERE shop_id = $1 AND active = true AND on_hand > 0
+     ORDER BY sku ASC
+     LIMIT $2`,
+    [shopId, limit],
+  );
+  return rows.map((row) => String(row.name)).filter(Boolean);
+}
+
+async function factsWithCatalogue(
+  shopId: string,
+  language: LanguageId,
+  purpose: ReplyPurpose,
+  lines: ReplyLine[],
+  totalPaise: number,
+): Promise<ReplyFacts> {
+  const facts = baseFacts(language, purpose, lines, totalPaise);
+  if (purpose === "ask_list") {
+    facts.catalogueHints = await catalogueHints(shopId);
+  }
+  return facts;
 }
 
 function replyLine(line: DraftLine): ReplyLine {

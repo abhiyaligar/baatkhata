@@ -7,6 +7,7 @@ import {
   ActivityPanel,
   AnalyticsPanel,
   AutonomyPanel,
+  CatalogueAssistantPanel,
   ChannelsPanel,
   CustomersPanel,
   MessagesPanel,
@@ -15,10 +16,12 @@ import {
   VendorsPanel,
   type ActivityRow,
   type AnalyticsView,
+  type AssistantTurn,
   type ChannelView,
   type CustomerRow,
   type DraftView,
   type LedgerRow,
+  type SkuFormFields,
   type StockAlertView,
   type VendorFields,
   type VendorView,
@@ -792,6 +795,88 @@ export default function OwnerPage() {
     }
   }
 
+  async function createSku(fields: SkuFormFields) {
+    if (lock.current || !shopId) throw new Error("Owner desk is busy.");
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const aliases = fields.aliases
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+      const res = await fetch("/api/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shop_id: shopId,
+          sku: fields.sku.trim(),
+          name: fields.name.trim(),
+          aliases,
+          unit: fields.unit.trim() || "pcs",
+          price_rupees: Number(fields.priceRupees),
+          on_hand: Number(fields.onHand || 0),
+          safety_days: Number(fields.safetyDays || 3),
+          supplier_id: fields.supplierId || undefined,
+        }),
+      });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      const product = asRecord(asRecord(data)?.product);
+      setNotice(`Created ${stringField(product ?? {}, "sku") ?? fields.sku}.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create the SKU.");
+      throw err;
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function sendAssistant(text: string, image: File | null) {
+    if (lock.current || !shopId) throw new Error("Owner desk is busy.");
+    const userId = `u-${Date.now()}`;
+    const history = assistantTurns.map((turn) => ({ role: turn.role, content: turn.content }));
+    setAssistantTurns((prev) => [
+      ...prev,
+      { id: userId, role: "user", content: text || (image ? `(sent photo: ${image.name})` : "") },
+    ]);
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const body = new FormData();
+      body.set("shop_id", shopId);
+      body.set("text", text);
+      body.set("history", JSON.stringify(history));
+      if (image) body.set("image", image);
+      const res = await fetch("/api/owner/assistant", { method: "POST", body, cache: "no-store" });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      const message =
+        typeof asRecord(data)?.message === "string" ? String(asRecord(data)?.message) : "Done.";
+      setAssistantTurns((prev) => [...prev, { id: `a-${Date.now()}`, role: "assistant", content: message }]);
+      const trace = asRecord(data)?.tool_trace;
+      const touched =
+        Array.isArray(trace) &&
+        trace.some((row) => {
+          const item = asRecord(row);
+          return item?.ok === true && (item.name === "create_sku" || item.name === "update_sku");
+        });
+      if (touched) {
+        setNotice("Catalogue updated.");
+        await load();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Assistant request failed.");
+      throw err;
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
   async function receive(id: string) {
     if (lock.current || !shopId) return;
     lock.current = true;
@@ -907,11 +992,14 @@ export default function OwnerPage() {
   }
 
   const unlocked = auth === "open";
+  const [assistantTurns, setAssistantTurns] = useState<AssistantTurn[]>([]);
+
   const tabTitle: Record<string, string> = {
     overview: "Overview",
     orders: "Orders",
     customers: "Customers",
     stock: "Stock",
+    catalogue: "Catalogue AI",
     analytics: "Analytics",
     shelf: "Shelf",
     vendors: "Vendors",
@@ -996,6 +1084,7 @@ export default function OwnerPage() {
                 <TabsTrigger value="orders">Orders</TabsTrigger>
                 <TabsTrigger value="customers">Customers</TabsTrigger>
                 <TabsTrigger value="stock">Stock</TabsTrigger>
+                <TabsTrigger value="catalogue">Catalogue AI</TabsTrigger>
                 <TabsTrigger value="analytics">Analytics</TabsTrigger>
                 <TabsTrigger value="shelf">Shelf</TabsTrigger>
                 <TabsTrigger value="vendors">Vendors</TabsTrigger>
@@ -1026,7 +1115,17 @@ export default function OwnerPage() {
                 <CustomersPanel customers={customers} />
               </TabsContent>
               <TabsContent value="stock">
-                <StockPanel products={products} ledger={ledger.filter((row) => row.id)} alerts={alerts} />
+                <StockPanel
+                  products={products}
+                  ledger={ledger.filter((row) => row.id)}
+                  alerts={alerts}
+                  vendors={vendors.filter((vendor) => vendor.id)}
+                  busy={busy}
+                  onCreateSku={createSku}
+                />
+              </TabsContent>
+              <TabsContent value="catalogue">
+                <CatalogueAssistantPanel busy={busy} turns={assistantTurns} onSend={sendAssistant} />
               </TabsContent>
               <TabsContent value="analytics">
                 <AnalyticsPanel analytics={analytics} />

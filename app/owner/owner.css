@@ -223,6 +223,76 @@
   gap: 0.5rem;
 }
 
+.owner-desk .od-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.owner-desk .od-assistant-thread {
+  display: grid;
+  gap: 0.65rem;
+  max-height: min(48dvh, 28rem);
+  overflow: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--od-line);
+  background: color-mix(in srgb, var(--od-surface-solid) 92%, transparent);
+  margin-bottom: 0.85rem;
+}
+
+.owner-desk .od-assistant-bubble {
+  max-width: min(36rem, 95%);
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--od-line);
+  background: var(--od-surface-solid);
+}
+
+.owner-desk .od-assistant-bubble.user {
+  justify-self: end;
+  background: color-mix(in srgb, var(--od-pill) 18%, var(--od-surface-solid));
+}
+
+.owner-desk .od-assistant-bubble header {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.7;
+  margin-bottom: 0.25rem;
+}
+
+.owner-desk .od-assistant-bubble p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.owner-desk .od-assistant-form {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.owner-desk .od-assistant-form textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  resize: vertical;
+  font: inherit;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--od-line);
+  background: var(--od-surface-solid);
+  color: inherit;
+  border-radius: var(--od-radius-sm);
+}
+
+.owner-desk .od-assistant-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
 .owner-desk .od-pill,
 .owner-desk button.od-pill {
   appearance: none;

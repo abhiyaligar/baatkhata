@@ -70,7 +70,7 @@ describe("spoken customer name", () => {
   it("asks for the customer's name and does not ask which product", () => {
     const facts = { language: "hinglish" as const, purpose: "needs_name" as const, lines: [], totalPaise: 0 };
     const body = fallbackBody(facts);
-    expect(body).toBe("Aapka naam kya hai? Naam ke bina order nahi banega.");
+    expect(body).toBe("Namaste! Order ke liye aapko kya naam se bulaun?");
     expect(body.toLowerCase()).not.toMatch(/product|chunna/);
     expect(proseAgrees("Koi bhi product chunna hai?", facts).ok).toBe(false);
     expect(proseAgrees(body, facts).ok).toBe(true);
