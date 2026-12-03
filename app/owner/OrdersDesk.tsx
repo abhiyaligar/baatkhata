@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ORDER_STATUS_FILTERS, filterOrders } from "@/lib/analytics";
+import { orderStatusLabel } from "@/lib/order-labels";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -15,15 +16,6 @@ export type DeskOrder = {
   lineCount: number;
   rawText: string;
   createdAt: string;
-};
-
-const STATUS_LABEL: Record<string, string> = {
-  needs_name: "Needs name",
-  needs_clarification: "Needs an answer",
-  awaiting_payment_choice: "Choose payment",
-  held_for_counter: "At the counter",
-  upi_draft: "UPI draft",
-  rejected: "Rejected",
 };
 
 function statusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
@@ -92,7 +84,7 @@ export function OrdersDesk({ orders }: { orders: DeskOrder[] }) {
               <select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Filter by status">
                 {ORDER_STATUS_FILTERS.map((value) => (
                   <option key={value} value={value}>
-                    {value === "all" ? "All statuses" : STATUS_LABEL[value] ?? value}
+                    {value === "all" ? "All statuses" : orderStatusLabel(value)}
                   </option>
                 ))}
               </select>
@@ -121,7 +113,7 @@ export function OrdersDesk({ orders }: { orders: DeskOrder[] }) {
                     <TableCell className="whitespace-nowrap">{when(order.createdAt)}</TableCell>
                     <TableCell>{order.customerName ?? "No name yet"}</TableCell>
                     <TableCell>
-                      <Badge variant={statusVariant(order.status)}>{STATUS_LABEL[order.status] ?? order.status}</Badge>
+                      <Badge variant={statusVariant(order.status)}>{orderStatusLabel(order.status)}</Badge>
                     </TableCell>
                     <TableCell>{order.lineCount}</TableCell>
                     <TableCell className="whitespace-nowrap">{order.totalDisplay}</TableCell>

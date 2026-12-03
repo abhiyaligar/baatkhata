@@ -1,3 +1,8 @@
+"use client";
+
+import { useState } from "react";
+import { orderStatusLabel, parseUpiLink, payMethodLabel } from "../../lib/order-labels";
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
     return value as Record<string, unknown>;
@@ -60,6 +65,60 @@ function lineView(line: unknown): LineView | null {
   };
 }
 
+function UpiDraft({ link, totalPaise }: { link: string; totalPaise: unknown }) {
+  const parsed = parseUpiLink(link);
+  const [copied, setCopied] = useState(false);
+  const amountLabel =
+    parsed.amount != null
+      ? `₹${parsed.amount}`
+      : formatRupees(totalPaise) !== "—"
+        ? formatRupees(totalPaise)
+        : null;
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div className="bk-upi" role="region" aria-label="UPI draft">
+      <p className="bk-upi-kicker">UPI draft — not collected yet</p>
+      <dl className="bk-upi-facts">
+        {parsed.vpa ? (
+          <>
+            <dt>Pay to</dt>
+            <dd>{parsed.vpa}</dd>
+          </>
+        ) : null}
+        {amountLabel ? (
+          <>
+            <dt>Amount</dt>
+            <dd>{amountLabel}</dd>
+          </>
+        ) : null}
+      </dl>
+      <div className="bk-upi-actions">
+        {parsed.href ? (
+          <a className="bk-btn bk-btn-primary" href={parsed.href}>
+            Open UPI app
+          </a>
+        ) : null}
+        <button type="button" className="bk-btn" onClick={() => void copyLink()}>
+          {copied ? "Copied" : "Copy link"}
+        </button>
+      </div>
+      <p className="bk-upi-raw" title={link}>
+        {link}
+      </p>
+    </div>
+  );
+}
+
 export function OrderCard({
   id,
   status,
@@ -76,21 +135,19 @@ export function OrderCard({
   upiLink: string | null;
 }) {
   const views = lines.map(lineView).filter((line): line is LineView => line !== null);
-  const upiHref =
-    upiLink &&
-    (upiLink.startsWith("upi:") || upiLink.startsWith("https://") || upiLink.startsWith("http://"))
-      ? upiLink
-      : null;
+  const statusLabel = orderStatusLabel(status);
+  const methodLabel = payMethodLabel(payMethod);
+  const settled = status === "held_for_counter" || status === "upi_draft";
 
   return (
-    <article className="order-card">
+    <article className={`order-card${settled ? " order-card-settled" : ""}`} data-status={status || undefined}>
       <h2>Order</h2>
       <p>
-        Status: <strong>{status || "—"}</strong>
+        Status: <strong>{statusLabel}</strong>
       </p>
-      {payMethod ? (
+      {methodLabel ? (
         <p>
-          Pay method: <strong>{payMethod}</strong>
+          Pay method: <strong>{methodLabel}</strong>
         </p>
       ) : null}
       {views.length === 0 ? (
@@ -124,12 +181,7 @@ export function OrderCard({
         <span>Total</span>
         <span>{formatRupees(totalPaise)}</span>
       </div>
-      {upiLink ? (
-        <p className="upi">
-          UPI:{" "}
-          {upiHref ? <a href={upiHref}>{upiLink}</a> : upiLink}
-        </p>
-      ) : null}
+      {upiLink ? <UpiDraft link={upiLink} totalPaise={totalPaise} /> : null}
       {id ? (
         <p className="order-link">
           <a href={`/orders/${encodeURIComponent(id)}`}>View JSON</a>

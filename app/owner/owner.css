@@ -896,6 +896,40 @@
   letter-spacing: 0.01em;
 }
 
+.owner-desk .od-kpi-button {
+  appearance: none;
+  border: 1px solid var(--od-line);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  width: 100%;
+}
+
+.owner-desk .od-kpi-button:hover {
+  transform: translateY(-1px);
+}
+
+.owner-desk .od-alert-kpi-danger {
+  border-color: color-mix(in srgb, var(--od-danger) 35%, var(--od-line));
+}
+
+.owner-desk .od-alert-kpi-warn {
+  border-color: color-mix(in srgb, var(--od-amber) 40%, var(--od-line));
+}
+
+.owner-desk .od-alert-row-critical td:first-child {
+  box-shadow: inset 3px 0 0 var(--od-danger);
+}
+
+.owner-desk .od-alert-row-warn td:first-child {
+  box-shadow: inset 3px 0 0 var(--od-amber);
+}
+
+.owner-desk .od-alert-clear {
+  margin: 0.35rem 0 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .owner-desk *,
   .owner-desk *::before,
