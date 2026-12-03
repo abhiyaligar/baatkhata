@@ -284,7 +284,7 @@ function hinglishFallback(facts: ReplyFacts): string {
     case "owner_reorder":
       return ownerSentence(facts, "hinglish");
     case "rejected_stock":
-      return `${lineSentences(facts, "hinglish")} Kuch bhi available nahi hai, isliye order hold hai.`;
+      return `${lineSentences(facts, "hinglish")} Catalogue mein mil gaya, lekin abhi stock mein nahi hai — order hold pe hai.`;
     case "confirm_upi":
       return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. UPI link: ${facts.upiLink ?? ""}`;
     case "confirm_counter":
@@ -315,7 +315,7 @@ function hindiFallback(facts: ReplyFacts): string {
     case "owner_reorder":
       return ownerSentence(facts, "hi");
     case "rejected_stock":
-      return `${lineSentences(facts, "hi")} कुछ भी स्टॉक में नहीं है, इसलिए ऑर्डर रुका है।`;
+      return `${lineSentences(facts, "hi")} कैटलॉग में मिल गया, लेकिन अभी स्टॉक में नहीं है — ऑर्डर होल्ड पर है।`;
     case "confirm_upi":
       return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। यह UPI लिंक भुगतान का वादा नहीं है: ${facts.upiLink ?? ""}`;
     case "confirm_counter":
@@ -352,8 +352,8 @@ function lineSentence(line: ReplyLine, language: "hi" | "hinglish"): string {
   const name = line.name || line.rawPhrase;
   if (line.decision === "hold") {
     return language === "hi"
-      ? `${formatQty(line.qty)} ${name} स्टॉक में नहीं है।`
-      : `${formatQty(line.qty)} ${name} out of stock hai.`;
+      ? `${formatQty(line.qty)} ${name} मैच हो गया, लेकिन स्टॉक में नहीं / out of stock है।`
+      : `${formatQty(line.qty)} ${name} matched, lekin out of stock hai.`;
   }
   const price = line.pricePaise == null ? "" : formatPaise(line.pricePaise);
   const total = line.lineTotalPaise == null ? "" : formatPaise(line.lineTotalPaise);

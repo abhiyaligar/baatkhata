@@ -6,7 +6,9 @@ describe("match phrase normalization", () => {
   it("strips a leading buy count and light English plurals", () => {
     expect(forMatchPhrase("2 biscuits")).toBe("biscuit");
     expect(forMatchPhrase("biscuits")).toBe("biscuit");
+    expect(forMatchPhrase("2 brushes")).toBe("brush");
     expect(forMatchPhrase("toothbrush")).toBe("toothbrush");
+    expect(forMatchPhrase("parle-g")).toBe("parle g");
     expect(forMatchPhrase("atta 5kg")).toBe("atta 5kg");
     expect(forMatchPhrase("sunflower oil")).toBe("sunflower oil");
   });
