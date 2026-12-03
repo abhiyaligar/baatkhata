@@ -741,7 +741,7 @@ export default function CounterPage() {
               <h1>{customer ? "Counter" : "Sign in"}</h1>
               <p>
                 {customer
-                  ? "Chat with the counter — text, voice, or a photo. Watch the plan tick while it works."
+                  ? "Chat with the counter — text, voice, or a photo. Status lines appear in the thread while it works."
                   : "Create an account or log in. Reset with email + contact number — no OTP."}
               </p>
             </div>

@@ -66,6 +66,39 @@ const oilMust: CatalogProduct = {
   supplierId: "s1",
 };
 
+const milk: CatalogProduct = {
+  id: "m1",
+  sku: "MILK-1L",
+  name: "Amul Taaza milk 1L",
+  aliases: ["milk", "doodh", "amul milk", "milk packet", "milk pack", "दूध"],
+  unit: "packet",
+  pricePaise: 6000,
+  onHand: 24,
+  supplierId: "s1",
+};
+
+const maggi: CatalogProduct = {
+  id: "mg",
+  sku: "MAGGI-12",
+  name: "Maggi 12-pack",
+  aliases: ["Maggi 12 wala box", "maggi 12", "maggi", "मैगी 12"],
+  unit: "box",
+  pricePaise: 4800,
+  onHand: 20,
+  supplierId: "s1",
+};
+
+const pins: CatalogProduct = {
+  id: "pin",
+  sku: "QA-TEST-PIN-001",
+  name: "QA Test Pin Cotton Hair Pins (pack of 20)",
+  aliases: ["qa pins", "hair pins", "चिमटी"],
+  unit: "pack",
+  pricePaise: 4950,
+  onHand: 36,
+  supplierId: "s1",
+};
+
 describe("fuzzy brand and staple aliases", () => {
   it("singularizes biscuits and brushes", () => {
     expect(singularizeToken("biscuits")).toBe("biscuit");
@@ -74,6 +107,26 @@ describe("fuzzy brand and staple aliases", () => {
     expect(forMatchPhrase("2 biscuits")).toBe("biscuit");
     expect(forMatchPhrase("2 brushes")).toBe("brush");
     expect(normalizeMatchPhrase("parle-g")).toBe("parle g");
+  });
+
+  it("strips pack/qty filler so milk wins and Maggi/pins do not steal", () => {
+    expect(normalizeMatchPhrase("One pack milk")).toBe("milk");
+    expect(normalizeMatchPhrase("1 litre milk")).toBe("milk");
+    expect(forMatchPhrase("One pack milk")).toBe("milk");
+    const catalogue = [milk, maggi, pins, biscuit, brush, rice, oilSun, oilMust];
+    const hit = rankAliasCandidates("One pack milk", catalogue);
+    expect(hit[0]?.product.sku).toBe("MILK-1L");
+    expect(hit[0]!.score).toBeGreaterThanOrEqual(0.95);
+    expect(hit.every((row) => row.product.sku !== "MAGGI-12")).toBe(true);
+    expect(hit.every((row) => row.product.sku !== "QA-TEST-PIN-001")).toBe(true);
+    expect(rankAliasCandidates("one pack", catalogue)).toEqual([]);
+    expect(rankAliasCandidates("One pack milk", [maggi, pins, biscuit])).toEqual([]);
+  });
+
+  it("still resolves Maggi when the product token is Maggi", () => {
+    const catalogue = [milk, maggi, pins, biscuit];
+    expect(rankAliasCandidates("one pack maggi", catalogue)[0]?.product.sku).toBe("MAGGI-12");
+    expect(rankAliasCandidates("Maggi 12-pack", catalogue)[0]?.product.sku).toBe("MAGGI-12");
   });
 
   it("scores parle-g brand variants onto Parle-G", () => {
@@ -98,7 +151,7 @@ describe("fuzzy brand and staple aliases", () => {
       score: row.score,
     }));
     const decision = classifyScores("oil", ranked);
-    expect(decision.kind).toBe("ask");
+    expect(decision?.kind).toBe("ask");
   });
 
   it("prefers exact biscuit alias over a long Parle glucose name", () => {
