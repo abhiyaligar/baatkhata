@@ -4,8 +4,10 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "mkdir -p .next/standalone/.next && rm -rf .next/standalone/.next/static && cp -a .next/static .next/standalone/.next/static && if [ -d public ]; then rm -rf .next/standalone/public && cp -a public .next/standalone/public; fi && HOSTNAME=0.0.0.0 node .next/standalone/server.js",
+    "start": "mkdir -p .next/standalone/.next && rm -rf .next/standalone/.next/static && cp -a .next/static .next/standalone/.next/static && if [ -d public ]; then rm -rf .next/standalone/public && cp -a public .next/standalone/public; fi && if [ -n \"$DATABASE_URL\" ]; then node scripts/migrate.mjs; fi && HOSTNAME=0.0.0.0 node .next/standalone/server.js",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
+    "migrate": "node scripts/migrate.mjs",
     "seed": "tsx scripts/seed.ts",
     "cases": "tsx scripts/run-cases.ts"
   },
