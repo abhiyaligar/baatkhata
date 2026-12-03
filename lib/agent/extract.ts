@@ -519,9 +519,12 @@ function isGreetingOnly(text: string): boolean {
   return words.every((word) => GREETING_WORDS.has(word) || ADDRESS.has(word));
 }
 
+const PACK_UNIT = String.raw`(?:kg|g|gm|ml|l|kilo|kilos|किलो|लीटर|liter|litre)`;
+
 function leadingQty(text: string): number | null {
   const ascii = toAsciiDigits(text).trim();
-  if (/^\d+\s*(?:kg|g|gm|ml|l)\b/i.test(ascii)) return null;
+  // "5 किलो atta" / "5kg atta" — digit is pack size, not buy count.
+  if (new RegExp(`^\\d+\\s*${PACK_UNIT}(?=$|[^\\p{L}\\p{N}])`, "iu").test(ascii)) return null;
   const match = ascii.match(/^(\d{1,2})(?:\s+|\s*$)/);
   if (!match) return null;
   const qty = Number(match[1]);
@@ -538,8 +541,8 @@ function qtyBeforePhrase(source: string, phrase: string): number | null {
   if (needle.length < 3) return null;
   const index = ascii.toLowerCase().indexOf(needle);
   if (index < 0) return null;
-  const before = ascii.slice(Math.max(0, index - 6), index);
-  if (/(?:kg|g|gm|ml|l)\s*$/i.test(before)) return null;
+  const before = ascii.slice(Math.max(0, index - 12), index);
+  if (new RegExp(`${PACK_UNIT}\\s*$`, "iu").test(before)) return null;
   const match = before.match(/(\d{1,2})\s*$/);
   if (!match) return null;
   const qty = Number(match[1]);
@@ -562,9 +565,16 @@ function sanitizeLine(raw: unknown, source: string): ExtractedLine | null {
     return { phrase: kept, gloss: keptGloss, qty: null, unit, qtyUnclear: true };
   }
   const stated = statedQty(kept, source) ?? statedQty(normalizeSpokenList(kept), normalizeSpokenList(source));
-  const packSize = packSizeNumber(kept) ?? packSizeNumber(keptGloss ?? "");
+  const packSize =
+    packSizeNumber(kept) ??
+    packSizeNumber(keptGloss ?? "") ??
+    packSizeNumber(normalizeSpokenList(kept)) ??
+    packSizeNumber(normalizeSpokenList(sourceSegment(source, kept)));
   let qty = stated;
-  if (qty == null) {
+  if (qty != null && packSize != null && qty === packSize) {
+    // "पाँच किलो atta" → spoken "5 किलो atta": 5 is the bag size, buy one.
+    qty = 1;
+  } else if (qty == null) {
     const modelQty =
       qtyRaw != null &&
       Number.isFinite(qtyRaw) &&
@@ -642,11 +652,13 @@ function cleanUnit(value: unknown): string | null {
   return trimmed;
 }
 
-/** Digits that describe pack size (5kg, 12 wala), not the buy count. */
+/** Digits that describe pack size (5kg, 5 किलो, 12 wala), not the buy count. */
 function packSizeNumber(text: string): number | null {
   const ascii = toAsciiDigits(text).trim();
-  const leading = ascii.match(/^(\d{1,4})\s*(?:kg|g|gm|ml|l)\b/i);
+  const leading = ascii.match(new RegExp(`^(\\d{1,4})\\s*${PACK_UNIT}(?=$|[^\\p{L}\\p{N}])`, "iu"));
   if (leading) return Number(leading[1]);
+  const embedded = ascii.match(new RegExp(`(?:^|[^\\d])(\\d{1,4})\\s*${PACK_UNIT}(?=$|[^\\p{L}\\p{N}])`, "iu"));
+  if (embedded) return Number(embedded[1]);
   const wala = ascii.match(/\b(\d{1,4})\s*wala\b/i);
   if (wala) return Number(wala[1]);
   return null;
