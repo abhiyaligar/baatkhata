@@ -37,6 +37,8 @@ const MATCH_STOPWORDS = new Set([
   "char",
   "paanch",
   "panch",
+  "पाँच",
+  "पांच",
   "pack",
   "packet",
   "packets",
@@ -55,6 +57,7 @@ const MATCH_STOPWORDS = new Set([
   "liters",
   "kilo",
   "kilos",
+  "किलो",
   "bag",
   "bags",
   "pouch",
@@ -70,13 +73,14 @@ const MATCH_STOPWORDS = new Set([
 const DAIRY_TOKENS = new Set(["milk", "doodh", "दूध", "dairy", "amul", "taaza", "taza"]);
 
 export function compactNorm(value: string): string {
-  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "").trim();
+  // Keep \p{M} (matras / virama) so Devanagari किलो / लाल stay whole words.
+  return value.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, "").trim();
 }
 
 export function softNorm(value: string): string {
   return value
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
