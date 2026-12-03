@@ -1,6 +1,6 @@
 import { mkdir, copyFile, readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { models } from "../config/models";
+import { models, whisperFallback } from "../config/models";
 import { chat, extract, isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "../sie";
 
 export type UploadKind = "text" | "voice" | "image";
@@ -19,6 +19,21 @@ export type ReadResult = {
 
 const AUDIO_FORMATS = new Set(["wav", "mp3", "ogg", "webm", "m4a", "flac", "mpeg", "mp4", "aac"]);
 const IMAGE_FORMATS = new Set(["jpeg", "jpg", "png", "webp"]);
+
+/**
+ * Whisper treats params.instruction as prior transcript context (prompt_ids),
+ * not as a command. Seed it with kirana / Kannada / Tamil list words so noisy
+ * phone notes land on Maggi / soap / biscuit instead of gibberish.
+ */
+export const WHISPER_LIST_PROMPT = [
+  "Shopping list note.",
+  "Maggi 12 wala box, 2 colgate lal, atta 5kg, toothbrush, lux soap, sunflower oil.",
+  "onda lux soap maata onda sunflower yanni.",
+  "ಒಂದು ಲಕ್ಸ್ ಸೋಪ್ ಮತ್ತು ಒಂದು ಸನ್‌ಫ್ಲವರ್ ಎಣ್ಣೆ.",
+  "oru biscuit appuram toothbrush.",
+  "இரண்டு பிஸ்கட் மற்றும் ஒரு டூத் பிரஷ்.",
+  "nange eradu lux soap matte onda sunflower yenni beku.",
+].join(" ");
 
 export function uploadRoot(): string {
   return process.env.UPLOAD_DIR?.trim() || "/var/data/uploads";
@@ -143,19 +158,55 @@ function extension(file: MediaFile, allowed: Set<string>, fallback: string): str
   return fallback;
 }
 
+/** Params for Whisper extract. instruction is prior-context vocab, not a command. */
+export function whisperExtractParams(): Record<string, unknown> {
+  return {
+    task: "transcribe",
+    instruction: WHISPER_LIST_PROMPT,
+  };
+}
+
 async function transcribe(file: MediaFile): Promise<string> {
   const format = extension(file, AUDIO_FORMATS, "wav");
-  // Multilingual large-v3; auto language detect keeps Kannada / Kanglish lists intact.
-  const result = await extract(
-    models.whisper,
-    [{ audio: { data: file.bytes.toString("base64"), format } }],
-    { task: "transcribe" },
+  const item = { audio: { data: file.bytes.toString("base64"), format } };
+  const params = whisperExtractParams();
+  const modelsToTry = [models.whisper, whisperFallback].filter(
+    (id, index, all) => Boolean(id) && all.indexOf(id) === index,
   );
-  const text = textFromExtract(result.items[0]);
-  if (!text.trim()) {
-    throw new SieRequestError("Whisper returned an empty transcript.", 502);
+  let lastError: unknown = null;
+  for (const model of modelsToTry) {
+    try {
+      const result = await extract(model, [item], params);
+      const text = cleanTranscript(textFromExtract(result.items[0]));
+      if (!text.trim()) {
+        throw new SieRequestError("Whisper returned an empty transcript.", 502);
+      }
+      return text;
+    } catch (err) {
+      lastError = err;
+      // Prefer large-v3 when present; Serverless currently only serves turbo.
+      if (err instanceof SieRequestError && err.status === 404 && model !== modelsToTry[modelsToTry.length - 1]) {
+        continue;
+      }
+      throw err;
+    }
   }
-  return text;
+  throw lastError instanceof Error ? lastError : new SieRequestError("Whisper failed.", 502);
+}
+
+/**
+ * Strip Whisper noise: leading spaces, stuffed repeats, and empty filler that
+ * shows up on short noisy Kannada / Tamil phone notes.
+ */
+export function cleanTranscript(text: string): string {
+  let out = text.replace(/\u0000/g, " ").replace(/\s+/g, " ").trim();
+  if (!out) return "";
+  // Collapse identical short phrases repeated 3+ times (classic Whisper loop).
+  out = out.replace(/\b(.{2,40}?)(?:\s+\1){2,}\b/gi, "$1");
+  out = out.replace(/^(?:thank you[.!]?\s*)+$/i, "");
+  out = out.replace(/^(?:thanks for watching[.!]?\s*)+$/i, "");
+  out = out.replace(/^(?:subscribe[.!]?\s*)+$/i, "");
+  return out.replace(/\s+/g, " ").trim();
 }
 
 async function readPhoto(file: MediaFile): Promise<string> {
@@ -163,12 +214,41 @@ async function readPhoto(file: MediaFile): Promise<string> {
   const result = await extract(models.ocr, [
     { images: [{ data: file.bytes.toString("base64"), format }] },
   ]);
-  const text = textFromExtract(result.items[0]);
-  if (!looksEmpty(text)) return text;
-  return ocrFallback(file, format);
+  const raw = textFromExtract(result.items[0]);
+  const cleaned = cleanOcrList(raw);
+  if (!looksEmpty(cleaned)) return cleaned;
+  return cleanOcrList(await ocrFallback(file, format));
 }
 
-/** Handwritten Devanagari that comes back empty uses the chat model as image input only. */
+/**
+ * Turn OCR markdown / sparse line breaks into a single extractable shopping list.
+ * Counter photos of handwritten chits often arrive one item per line.
+ */
+const OCR_HEADER = /^(?:list|shopping\s*list|items?|grocery|kirana|note|notes|chit)$/i;
+
+export function cleanOcrList(text: string): string {
+  if (!text.trim()) return "";
+  const lines = text
+    .replace(/\r\n/g, "\n")
+    .replace(/```(?:\w+)?/g, " ")
+    .split("\n")
+    .map((line) => {
+      let out = line.trim();
+      out = out.replace(/^#{1,6}\s*/, "");
+      out = out.replace(/^[-*•·]+\s*/, "");
+      // "1. atta" / "2) biscuits" → keep the buy count, drop the markdown marker.
+      out = out.replace(/^(\d+)[.)]\s+/, "$1 ");
+      out = out.replace(/[*_`~]/g, "");
+      return out.replace(/\s+/g, " ").trim();
+    })
+    .filter((line) => line.length > 0 && !looksEmpty(line) && !OCR_HEADER.test(line));
+  if (lines.length === 0) return "";
+  // One line → keep as-is. Several lines → comma list for extractOrder / heuristics.
+  if (lines.length === 1) return lines[0]!;
+  return lines.join(", ");
+}
+
+/** Handwritten Indic / Latin chits that come back empty use the chat model as image input. */
 async function ocrFallback(file: MediaFile, format: string): Promise<string> {
   const mime = format === "png" ? "image/png" : format === "webp" ? "image/webp" : "image/jpeg";
   try {
@@ -182,7 +262,12 @@ async function ocrFallback(file: MediaFile, format: string): Promise<string> {
           content: [
             {
               type: "text",
-              text: "Transcribe this handwritten shopping note exactly. Keep Hindi or Hinglish. Return only the words on the page. If the page has no words, return an empty string.",
+              text: [
+                "Transcribe this handwritten shopping list exactly.",
+                "Keep Kannada, Tamil, Hindi, Hinglish, Kanglish, Tanglish, or any Latin mix as written.",
+                "One product per line. Return only the words on the page.",
+                "If the page has no words, return an empty string.",
+              ].join(" "),
             },
             {
               type: "image_url",
@@ -205,7 +290,7 @@ export function textFromExtract(item: Record<string, unknown> | undefined): stri
   if (typeof data === "string") return data;
   if (data && typeof data === "object") {
     const text = (data as { text?: unknown }).text;
-    if (typeof text === "string") return text;
+    if (typeof text === "string" && text.trim()) return text;
   }
   const entities = Array.isArray(item.entities) ? item.entities : [];
   const parts = entities
