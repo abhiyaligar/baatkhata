@@ -70,10 +70,42 @@ const milk: CatalogProduct = {
   id: "m1",
   sku: "MILK-1L",
   name: "Amul Taaza milk 1L",
-  aliases: ["milk", "doodh", "amul milk", "milk packet", "milk pack", "दूध"],
+  aliases: [
+    "milk",
+    "doodh",
+    "amul milk",
+    "amul taaza",
+    "milk packet",
+    "milk pack",
+    "1 litre milk",
+    "litre milk",
+    "दूध",
+  ],
   unit: "packet",
   pricePaise: 6000,
   onHand: 24,
+  supplierId: "s1",
+};
+
+const atta: CatalogProduct = {
+  id: "a1",
+  sku: "ATTA-5",
+  name: "Atta 5kg",
+  aliases: ["atta", "aata", "atta 5kg", "aata 5 kilo", "flour", "आटा", "आटा 5 किलो"],
+  unit: "bag",
+  pricePaise: 25000,
+  onHand: 12,
+  supplierId: "s1",
+};
+
+const soap: CatalogProduct = {
+  id: "s1p",
+  sku: "SOAP-LUX",
+  name: "Lux soap",
+  aliases: ["lux", "lux soap", "sabun lux", "soap", "sabun", "साबुन", "लक्स"],
+  unit: "pcs",
+  pricePaise: 4000,
+  onHand: 12,
   supplierId: "s1",
 };
 
@@ -130,16 +162,6 @@ describe("fuzzy brand and staple aliases", () => {
   });
 
   it("keeps Devanagari matras so किलो atta is not Colgate via क/ल", () => {
-    const atta: CatalogProduct = {
-      id: "a1",
-      sku: "ATTA-5",
-      name: "Atta 5kg",
-      aliases: ["atta 5kg", "aata 5 kilo", "आटा 5 किलो"],
-      unit: "bag",
-      pricePaise: 25000,
-      onHand: 12,
-      supplierId: "s1",
-    };
     const colgate: CatalogProduct = {
       id: "c1",
       sku: "COLGATE-RED",
@@ -155,8 +177,22 @@ describe("fuzzy brand and staple aliases", () => {
     expect(normalizeMatchPhrase("पाँच किलो atta")).toBe("atta");
     const ranked = rankAliasCandidates("पाँच किलो atta", [atta, colgate, milk, biscuit]);
     expect(ranked[0]?.product.sku).toBe("ATTA-5");
-    expect(ranked[0]!.score).toBeGreaterThanOrEqual(0.75);
+    expect(ranked[0]!.score).toBeGreaterThanOrEqual(0.95);
     expect(ranked.every((row) => row.product.sku !== "COLGATE-RED")).toBe(true);
+  });
+
+  it("resolves staple nicknames for soap, atta, and milk without pins", () => {
+    const catalogue = [milk, atta, soap, biscuit, rice, oilSun, oilMust, maggi, pins];
+    expect(rankAliasCandidates("soap", catalogue)[0]?.product.sku).toBe("SOAP-LUX");
+    expect(rankAliasCandidates("sabun", catalogue)[0]?.product.sku).toBe("SOAP-LUX");
+    expect(rankAliasCandidates("atta", catalogue)[0]?.product.sku).toBe("ATTA-5");
+    expect(rankAliasCandidates("1 litre milk", catalogue)[0]?.product.sku).toBe("MILK-1L");
+    expect(rankAliasCandidates("doodh", catalogue)[0]?.product.sku).toBe("MILK-1L");
+    expect(rankAliasCandidates("sunflower oil", catalogue)[0]?.product.sku).toBe("OIL-SUN");
+    expect(rankAliasCandidates("mustard oil", catalogue)[0]?.product.sku).toBe("OIL-MUST");
+    // Retired pins must not outrank staples even if still present in a stale catalogue.
+    expect(rankAliasCandidates("One pack milk", catalogue)[0]?.product.sku).toBe("MILK-1L");
+    expect(rankAliasCandidates("biscuit", catalogue)[0]?.product.sku).toBe("BISCUIT");
   });
 
   it("scores parle-g brand variants onto Parle-G", () => {

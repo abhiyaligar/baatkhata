@@ -877,7 +877,13 @@ export default function OwnerPage() {
         Array.isArray(trace) &&
         trace.some((row) => {
           const item = asRecord(row);
-          return item?.ok === true && (item.name === "create_sku" || item.name === "update_sku");
+          return (
+            item?.ok === true &&
+            (item.name === "create_sku" ||
+              item.name === "update_sku" ||
+              item.name === "bulk_retire_skus" ||
+              item.name === "bulk_update_aliases")
+          );
         });
       if (touched) {
         setNotice("Catalogue updated.");
