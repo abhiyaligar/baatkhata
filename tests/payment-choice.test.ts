@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { mergeFollowUp } from "../lib/agent/extract";
-import { isReopenCartText, paymentMethodFromText } from "../lib/payment-choice";
+import { applyMidCheckoutEdits, mergeFollowUp } from "../lib/agent/extract";
+import {
+  hasCartEditIntent,
+  hasMindChangeCue,
+  isClearOosText,
+  isRemoveLineText,
+  isReopenCartText,
+  isSubstituteText,
+  paymentMethodFromText,
+} from "../lib/payment-choice";
 
 describe("paymentMethodFromText", () => {
   it("maps counter and upi answers", () => {
@@ -20,6 +28,27 @@ describe("isReopenCartText", () => {
     expect(isReopenCartText("counter")).toBe(false);
     expect(isReopenCartText("upi")).toBe(false);
     expect(isReopenCartText("also 1 lux soap")).toBe(false);
+  });
+
+  it("treats mind-change cues as reopen", () => {
+    expect(hasMindChangeCue("I changed my mind")).toBe(true);
+    expect(isReopenCartText("actually wait")).toBe(true);
+    expect(isReopenCartText("ruko")).toBe(true);
+  });
+});
+
+describe("mid-order cart edit intents", () => {
+  it("detects remove, clear OOS, substitute, and edit-over-pay", () => {
+    expect(isRemoveLineText("remove milk")).toBe(true);
+    expect(isRemoveLineText("soap hatao")).toBe(true);
+    expect(isRemoveLineText("also 1 lux soap")).toBe(false);
+    expect(isClearOosText("skip oos")).toBe(true);
+    expect(isClearOosText("out of stock hatao")).toBe(true);
+    expect(isSubstituteText("uske jagah atta")).toBe(true);
+    expect(isSubstituteText("instead give biscuits")).toBe(true);
+    expect(hasCartEditIntent("wait I will pay counter later")).toBe(true);
+    expect(hasCartEditIntent("remove soap then counter")).toBe(true);
+    expect(hasCartEditIntent("counter")).toBe(false);
   });
 });
 
@@ -43,5 +72,82 @@ describe("mergeFollowUp mid-checkout", () => {
       "2 milk",
     );
     expect(bumped.map((line) => [line.gloss ?? line.phrase, line.qty])).toEqual([["milk", 2]]);
+  });
+
+  it("drops a line when follow qty is 0", () => {
+    const stored = [
+      { phrase: "milk", gloss: "milk", qty: 2, unit: null, qtyUnclear: false },
+      { phrase: "soap", gloss: "lux soap", qty: 1, unit: null, qtyUnclear: false },
+    ];
+    const next = mergeFollowUp(
+      stored,
+      [{ phrase: "milk", gloss: "milk", qty: 0, unit: null, qtyUnclear: false }],
+      "0 milk",
+    );
+    expect(next.map((line) => line.gloss)).toEqual(["lux soap"]);
+  });
+});
+
+describe("applyMidCheckoutEdits", () => {
+  const milk = { phrase: "One pack milk", gloss: "milk", qty: 1, unit: "packet" as string | null, qtyUnclear: false };
+  const rice = { phrase: "1 rice", gloss: "rice", qty: 1, unit: null, qtyUnclear: false };
+  const soap = { phrase: "lux soap", gloss: "lux soap", qty: 1, unit: null, qtyUnclear: false };
+
+  it("removes a named line", () => {
+    const next = applyMidCheckoutEdits({
+      stored: [milk, soap],
+      follow: [{ phrase: "soap", gloss: "lux soap", qty: 1, unit: null, qtyUnclear: false }],
+      drafts: [
+        { decision: "accept", rawPhrase: milk.phrase, productName: "Milk" },
+        { decision: "accept", rawPhrase: soap.phrase, productName: "Lux Soap" },
+      ],
+      text: "remove soap",
+    });
+    expect(next.map((line) => line.gloss)).toEqual(["milk"]);
+  });
+
+  it("clears OOS hold lines", () => {
+    const next = applyMidCheckoutEdits({
+      stored: [milk, rice],
+      follow: [],
+      drafts: [
+        { decision: "accept", rawPhrase: milk.phrase, productName: "Milk" },
+        { decision: "hold", rawPhrase: rice.phrase, productName: "Rice 1kg" },
+      ],
+      text: "skip oos",
+    });
+    expect(next.map((line) => line.gloss)).toEqual(["milk"]);
+  });
+
+  it("substitutes an OOS line with a new SKU", () => {
+    const next = applyMidCheckoutEdits({
+      stored: [milk, rice],
+      follow: [{ phrase: "atta", gloss: "atta", qty: 1, unit: null, qtyUnclear: false }],
+      drafts: [
+        { decision: "accept", rawPhrase: milk.phrase, productName: "Milk" },
+        { decision: "hold", rawPhrase: rice.phrase, productName: "Rice 1kg" },
+      ],
+      text: "uske jagah atta",
+    });
+    expect(next.map((line) => [line.gloss ?? line.phrase, line.qty])).toEqual([
+      ["milk", 1],
+      ["atta", 1],
+    ]);
+  });
+
+  it("changes qty on an existing line", () => {
+    const next = applyMidCheckoutEdits({
+      stored: [milk, soap],
+      follow: [{ phrase: "milk", gloss: "milk", qty: 3, unit: null, qtyUnclear: false }],
+      drafts: [
+        { decision: "accept", rawPhrase: milk.phrase, productName: "Milk" },
+        { decision: "accept", rawPhrase: soap.phrase, productName: "Lux Soap" },
+      ],
+      text: "3 milk",
+    });
+    expect(next.map((line) => [line.gloss ?? line.phrase, line.qty])).toEqual([
+      ["milk", 3],
+      ["lux soap", 1],
+    ]);
   });
 });

@@ -1,6 +1,12 @@
 import { models } from "../config/models";
 import { ITEMS_STATUS, STILL_READING_STATUS, withStatusTicks, type StatusEmitter } from "../inbound-stream";
 import { detectLanguage, isLanguageId, toAsciiDigits, type LanguageId } from "../languages";
+import {
+  hasAdditiveCue,
+  isClearOosText,
+  isRemoveLineText,
+  isSubstituteText,
+} from "../payment-choice";
 import { chat, SieRequestError } from "../sie";
 
 export type ExtractedLine = {
@@ -707,6 +713,11 @@ export function mergeFollowUp(stored: ExtractedLine[], follow: ExtractedLine[], 
   const next = stored.map((line) => ({ ...line }));
   for (const extra of follow) {
     const index = next.findIndex((line) => sharesProductWord(line, extra) || sharesProductWord(line, { ...extra, phrase: answer }));
+    // Explicit zero qty means drop the line (remove / "0 milk").
+    if (!extra.qtyUnclear && extra.qty === 0) {
+      if (index >= 0) next.splice(index, 1);
+      continue;
+    }
     if (index < 0) {
       next.push({ ...extra, gloss: specificGloss(extra, answer) ?? extra.gloss });
       continue;
@@ -723,7 +734,60 @@ export function mergeFollowUp(stored: ExtractedLine[], follow: ExtractedLine[], 
   return next;
 }
 
-function sharesProductWord(left: ExtractedLine, right: ExtractedLine): boolean {
+export type MidCheckoutDraftHint = {
+  decision: string;
+  rawPhrase: string;
+  productName: string | null;
+};
+
+/**
+ * Mid-checkout cart surgery: remove lines, clear OOS holds, swap substitutes, then merge adds/qty.
+ */
+export function applyMidCheckoutEdits(input: {
+  stored: ExtractedLine[];
+  follow: ExtractedLine[];
+  drafts: MidCheckoutDraftHint[];
+  text: string;
+}): ExtractedLine[] {
+  const text = input.text.trim();
+  let next = input.stored.map((line) => ({ ...line }));
+  const follow = input.follow.map((line) => ({ ...line }));
+
+  if (isClearOosText(text) || (isSubstituteText(text) && input.drafts.some((draft) => draft.decision === "hold"))) {
+    const holds = input.drafts.filter((draft) => draft.decision === "hold");
+    if (holds.length > 0) {
+      next = next.filter((line) => !holds.some((hold) => lineMatchesHint(line, hold)));
+    }
+  }
+
+  if (isRemoveLineText(text)) {
+    const targets = follow.length > 0 ? follow : [phraseAsLine(text)];
+    next = next.filter(
+      (line) =>
+        !targets.some(
+          (target) => sharesProductWord(line, target) || sharesProductWord(line, { ...target, phrase: text }),
+        ),
+    );
+    if (!hasAdditiveCue(text)) return next;
+    // "remove soap and also 2 milk" — merge only lines that were not remove targets.
+    const forMerge = follow.filter((extra) => !targets.some((target) => sharesProductWord(extra, target)));
+    return mergeFollowUp(next, forMerge, text);
+  }
+
+  if (follow.length === 0) return next;
+  return mergeFollowUp(next, follow, text);
+}
+
+function lineMatchesHint(line: ExtractedLine, hint: MidCheckoutDraftHint): boolean {
+  const hintLine = phraseAsLine(`${hint.productName ?? ""} ${hint.rawPhrase}`);
+  return sharesProductWord(line, hintLine) || sharesProductWord(line, { ...hintLine, phrase: hint.rawPhrase });
+}
+
+function phraseAsLine(phrase: string): ExtractedLine {
+  return { phrase, gloss: null, qty: null, unit: null, qtyUnclear: true };
+}
+
+export function sharesProductWord(left: ExtractedLine, right: ExtractedLine): boolean {
   const a = productWords(`${left.gloss ?? ""} ${left.phrase}`);
   const b = productWords(`${right.gloss ?? ""} ${right.phrase}`);
   return a.some((word) => b.includes(word));

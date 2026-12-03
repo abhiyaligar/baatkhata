@@ -3,7 +3,15 @@ import * as dbModule from "./db";
 import * as autonomyRules from "./rules/autonomy";
 import * as reorderRules from "./rules/reorder";
 import * as stockRules from "./rules/stock";
-import { extractOrder, fromDevanagariDigits, mergeFollowUp, spokenName, type ExtractedLine, type Extraction } from "./agent/extract";
+import {
+  applyMidCheckoutEdits,
+  extractOrder,
+  fromDevanagariDigits,
+  mergeFollowUp,
+  spokenName,
+  type ExtractedLine,
+  type Extraction,
+} from "./agent/extract";
 import { isLanguageId, toAsciiDigits, type LanguageId } from "./languages";
 import { normalizeMatchPhrase } from "./agent/alias-match";
 import { CatalogueError, matchPhrase, matchPhrases, type MatchCandidate, type PhraseMatch } from "./agent/match";
@@ -25,11 +33,25 @@ import { isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "./si
 import { resolveOrderCustomerName } from "./customer-contact";
 import { loadCustomerProfile } from "./customers";
 import { HttpError } from "./http-error";
-import { isReopenCartText, paymentMethodFromText } from "./payment-choice";
+import {
+  hasCartEditIntent,
+  isClearOosText,
+  isRemoveLineText,
+  isReopenCartText,
+  isSubstituteText,
+  paymentMethodFromText,
+} from "./payment-choice";
 import { loadCustomerEmailForOrder, sendOrderReceiptEmail } from "./trust-email";
 import { AsyncLocalStorage } from "async_hooks";
 
-export { paymentMethodFromText, isReopenCartText } from "./payment-choice";
+export {
+  paymentMethodFromText,
+  isReopenCartText,
+  hasCartEditIntent,
+  isClearOosText,
+  isRemoveLineText,
+  isSubstituteText,
+} from "./payment-choice";
 
 export type InboundOptions = {
   onStatus?: StatusEmitter;
@@ -474,7 +496,7 @@ async function continueClarification(
 }
 
 /**
- * Bill is ready but unpaid: accept Counter/UPI, reopen for edits, or merge more list lines.
+ * Bill is ready but unpaid: pay, mind-change/reopen, or mid-cart add/remove/qty/OOS edits.
  */
 async function continuePaymentChoice(
   shop: ShopRow,
@@ -482,20 +504,24 @@ async function continuePaymentChoice(
   text: string,
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
+  const editing = hasCartEditIntent(text);
   const method = paymentMethodFromText(text);
-  if (method) return payOrder(String(order.id), method);
+  // Graceful mind-change: cart-edit words win over a stray Counter/UPI token.
+  if (method && !editing) return payOrder(String(order.id), method);
 
   const language = languageOf(order);
   const drafts = await loadDrafts(String(order.id));
   const totals = totalsOf(drafts);
+  const structuralEdit =
+    isClearOosText(text) || isRemoveLineText(text) || isSubstituteText(text);
 
-  if (isReopenCartText(text)) {
+  if (isReopenCartText(text) && !structuralEdit) {
     const facts = baseFacts(language, "payment_choice", drafts.map(replyLine), totals.total);
     const reply = await composeReplyWithStatus(facts, options);
     const body =
       language === "hi"
-        ? `${reply.sent.body} बिल अभी खुला है — और सामान लिख सकते हैं, या काउंटर/UPI चुनें।`
-        : `${reply.sent.body} Bill is still open — add more items, or choose Counter / UPI.`;
+        ? `${reply.sent.body} ठीक है — बिल अभी खुला है। सामान हटाएँ, मात्रा बदलें, आउट-ऑफ़-स्टॉक छोड़ें, या काउंटर/UPI चुनें।`
+        : `${reply.sent.body} Got it — bill is still open. Remove an item, change qty, skip OOS, or choose Counter / UPI.`;
     const patched = { ...reply, sent: { ...reply.sent, body } };
     await withTransaction(async (client) => {
       await insertThreadOn(
@@ -509,6 +535,7 @@ async function continuePaymentChoice(
           ...(await orderDtoIn(client, String(order.id))),
           line_ids: drafts.map((line) => line.id).filter((id): id is string => Boolean(id)),
           cart_reopened: true,
+          mind_change: true,
         },
       );
     });
@@ -524,13 +551,16 @@ async function continuePaymentChoice(
     throw err;
   }
 
-  if (extraction.lines.length === 0) {
+  const stored = (await storedExtraction(String(order.id)))?.lines ?? draftsAsExtracted(drafts);
+  const baseStored = stored.length > 0 ? stored : draftsAsExtracted(drafts);
+
+  if (extraction.lines.length === 0 && !structuralEdit) {
     const facts = baseFacts(language, "payment_choice", drafts.map(replyLine), totals.total);
     const reply = await composeReplyWithStatus(facts, options);
     const body =
       language === "hi"
-        ? `${reply.sent.body} और सामान जोड़ने के लिए नाम लिखें, नहीं तो काउंटर या UPI बताएँ।`
-        : `${reply.sent.body} To add more, name the item — or reply Counter / UPI.`;
+        ? `${reply.sent.body} सामान जोड़ें/हटाएँ, मात्रा बदलें, या काउंटर/UPI बताएँ।`
+        : `${reply.sent.body} Add/remove items, change qty, or reply Counter / UPI.`;
     const patched = { ...reply, sent: { ...reply.sent, body } };
     await withTransaction(async (client) => {
       await insertThreadOn(
@@ -549,8 +579,16 @@ async function continuePaymentChoice(
     return inboundBody(await getOrder(String(order.id)), patched);
   }
 
-  const stored = (await storedExtraction(String(order.id)))?.lines ?? draftsAsExtracted(drafts);
-  const lines = mergeFollowUp(stored.length > 0 ? stored : draftsAsExtracted(drafts), extraction.lines, text);
+  const lines = applyMidCheckoutEdits({
+    stored: baseStored,
+    follow: extraction.lines,
+    drafts: drafts.map((line) => ({
+      decision: line.decision,
+      rawPhrase: line.rawPhrase,
+      productName: line.productName,
+    })),
+    text,
+  });
   const nextDrafts = await draftsFromLines(shop.id, lines, options);
   return saveSettled(
     shop,
@@ -817,12 +855,9 @@ async function saveSettled(
          WHERE id = $1`,
         [id, customerId, chatThreadId, status, totals.subtotal, totals.total, input.language],
       );
-      if (input.drafts.length > 0 && input.drafts.every((line) => line.id)) {
-        for (const line of input.drafts) await updateLine(client, line);
-      } else if (input.drafts.length > 0) {
-        await rowsOf(client, `DELETE FROM order_lines WHERE order_id = $1`, [id]);
-        for (const line of input.drafts) line.id = await insertLine(client, id, line);
-      }
+      // Always replace lines so mid-checkout remove / clear-OOS actually drops rows.
+      await rowsOf(client, `DELETE FROM order_lines WHERE order_id = $1`, [id]);
+      for (const line of input.drafts) line.id = await insertLine(client, id, line);
     }
     if (!id) throw new HttpError(500, "Order id was not created");
     if (!input.orderId) {
@@ -1631,26 +1666,6 @@ async function insertLine(client: Querier, orderId: string, line: DraftLine): Pr
     ],
   );
   return String(inserted[0].id);
-}
-
-async function updateLine(client: Querier, line: DraftLine): Promise<void> {
-  await rowsOf(
-    client,
-    `UPDATE order_lines SET product_id = $2, raw_phrase = $3, qty = $4, fulfilled_qty = $5, price_paise = $6,
-       line_total_paise = $7, match_confidence = $8, match_reason = $9, decision = $10 WHERE id = $1`,
-    [
-      line.id,
-      line.productId,
-      line.rawPhrase,
-      line.qty,
-      line.fulfilledQty,
-      line.pricePaise,
-      line.lineTotalPaise,
-      line.matchConfidence,
-      line.matchReason,
-      line.decision,
-    ],
-  );
 }
 
 async function logMatches(client: Querier, shopId: string, lines: DraftLine[]): Promise<void> {
