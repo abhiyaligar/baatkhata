@@ -39,10 +39,9 @@ export function Thread({
     if (hideEmpty) return null;
     return (
       <div className="bk-chat-empty">
-        <span className="bk-orb" data-state="idle" aria-hidden="true" />
         <div className="bk-empty-copy">
           <p className="bk-empty-title">{emptyLabel}</p>
-          <p className="hint">Tap a staple to draft a line, or type / speak / photo your list.</p>
+          <p className="hint">Type, speak, or photo a list — or tap a staple below.</p>
         </div>
         {skuOptions.length > 0 ? (
           <div className="bk-sku-picks" role="group" aria-label="Popular items">

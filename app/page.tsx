@@ -11,6 +11,31 @@ import "./glass-theme.css";
 import "./counter-chat.css";
 
 const FOLLOW_UP = new Set(["needs_name", "needs_clarification", "awaiting_payment_choice"]);
+const CHAT_NAV_MOBILE_MQ = "(max-width: 720px)";
+const CHAT_NAV_STORAGE_KEY = "baatkhata-counter-chat-nav";
+
+function isChatNavMobileViewport(): boolean {
+  return typeof window !== "undefined" && window.matchMedia(CHAT_NAV_MOBILE_MQ).matches;
+}
+
+function readDesktopChatNavOpen(): boolean {
+  try {
+    const stored = window.localStorage.getItem(CHAT_NAV_STORAGE_KEY);
+    if (stored === "closed") return false;
+    if (stored === "open") return true;
+  } catch {
+    /* ignore */
+  }
+  return true;
+}
+
+function writeDesktopChatNavOpen(open: boolean) {
+  try {
+    window.localStorage.setItem(CHAT_NAV_STORAGE_KEY, open ? "open" : "closed");
+  } catch {
+    /* ignore */
+  }
+}
 
 type ApiMessage = {
   id: string;
@@ -420,7 +445,8 @@ export default function CounterPage() {
   const [progressLines, setProgressLines] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
-  const [chatNavOpen, setChatNavOpen] = useState(true);
+  // Default closed to avoid desktop "open" bleeding into the mobile drawer before hydrate.
+  const [chatNavOpen, setChatNavOpen] = useState(false);
   const [skuOptions, setSkuOptions] = useState<SkuOption[]>([]);
   const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
   const busy = useRef(false);
@@ -432,23 +458,32 @@ export default function CounterPage() {
       if (stored === "dark") setDark(true);
       else if (stored === "light") setDark(false);
       else if (window.matchMedia("(prefers-color-scheme: dark)").matches) setDark(true);
-      const navStored = window.localStorage.getItem("baatkhata-counter-chat-nav");
-      if (navStored === "closed") setChatNavOpen(false);
-      else if (navStored === "open") setChatNavOpen(true);
-      else if (window.matchMedia("(max-width: 720px)").matches) setChatNavOpen(false);
     } catch {
       /* ignore */
     }
+    // Mobile drawer is ephemeral; only desktop open/closed is restored from storage.
+    setChatNavOpen(isChatNavMobileViewport() ? false : readDesktopChatNavOpen());
+  }, []);
+
+  useEffect(() => {
+    const mq = window.matchMedia(CHAT_NAV_MOBILE_MQ);
+    function onViewportChange() {
+      if (mq.matches) {
+        // Crossing into mobile: close drawer without rewriting the desktop preference.
+        setChatNavOpen(false);
+        return;
+      }
+      setChatNavOpen(readDesktopChatNavOpen());
+    }
+    mq.addEventListener("change", onViewportChange);
+    return () => mq.removeEventListener("change", onViewportChange);
   }, []);
 
   function toggleChatNav(next?: boolean) {
     setChatNavOpen((prev) => {
       const value = typeof next === "boolean" ? next : !prev;
-      try {
-        window.localStorage.setItem("baatkhata-counter-chat-nav", value ? "open" : "closed");
-      } catch {
-        /* ignore */
-      }
+      // Persist desktop preference only — mobile open must not poison desktop/mobile sync.
+      if (!isChatNavMobileViewport()) writeDesktopChatNavOpen(value);
       return value;
     });
   }
@@ -867,7 +902,7 @@ export default function CounterPage() {
                         onClick={() => {
                           setActiveChatId(chat.id);
                           setProgressLines([]);
-                          if (typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches) {
+                          if (isChatNavMobileViewport()) {
                             toggleChatNav(false);
                           }
                         }}
@@ -876,7 +911,7 @@ export default function CounterPage() {
                       </button>
                     ))
                   ) : (
-                    <p className="bk-chat-nav-empty">No chats yet — start one to order.</p>
+                    <p className="bk-chat-nav-empty">No chats yet.</p>
                   )}
                 </div>
               </aside>
@@ -948,11 +983,7 @@ export default function CounterPage() {
                           />
                         ) : (
                           <div className="bk-order-empty">
-                            <p className="empty">
-                              {sending
-                                ? "Building the order from your list…"
-                                : "No order yet — tap an item or tell us what you need."}
-                            </p>
+                            <p className="empty">{sending ? "Building order…" : "No order yet."}</p>
                           </div>
                         )}
                       </div>
@@ -960,9 +991,8 @@ export default function CounterPage() {
                   </div>
                 ) : (
                   <div className="bk-chat-empty bk-chat-empty-shell">
-                    <span className="bk-orb" data-state="idle" aria-hidden="true" />
                     <p className="bk-empty-title">Open a chat to start</p>
-                    <p className="empty">Use the chats menu, then send your list.</p>
+                    <p className="empty">Pick Chats, then send your list.</p>
                     <button
                       type="button"
                       className="bk-btn bk-btn-primary"
