@@ -4,7 +4,7 @@ import * as autonomyRules from "./rules/autonomy";
 import * as reorderRules from "./rules/reorder";
 import * as stockRules from "./rules/stock";
 import { extractOrder, fromDevanagariDigits, mergeFollowUp, spokenName, type ExtractedLine, type Extraction } from "./agent/extract";
-import { isLanguageId, type LanguageId } from "./languages";
+import { isLanguageId, toAsciiDigits, type LanguageId } from "./languages";
 import { CatalogueError, matchPhrase, matchPhrases, type MatchCandidate, type PhraseMatch } from "./agent/match";
 import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
 import { MATCHING_STATUS, REPLY_STATUS, type StatusEmitter } from "./inbound-stream";
@@ -1874,8 +1874,20 @@ function languageOf(order: Row): LanguageId {
 
 function matchText(line: ExtractedLine): string {
   const gloss = line.gloss?.trim();
-  if (gloss && gloss.toLowerCase() !== line.phrase.toLowerCase()) return `${gloss}. ${line.phrase}`;
-  return line.phrase;
+  const raw =
+    gloss && gloss.toLowerCase() !== line.phrase.toLowerCase() ? `${gloss}. ${line.phrase}` : line.phrase;
+  return forMatchPhrase(raw);
+}
+
+/** Strip a leading buy-count and a light English plural so "2 biscuits" hits alias "biscuit". */
+export function forMatchPhrase(text: string): string {
+  let out = toAsciiDigits(text).replace(/^\d+\s+/, "").trim();
+  out = out.replace(/\b([A-Za-z]{3,})s\b/g, (word, stem: string) => {
+    if (/ss$/i.test(word) || /ous$/i.test(word) || /ies$/i.test(word)) return word;
+    if (stem.length < 3) return word;
+    return stem;
+  });
+  return out.replace(/\s+/g, " ").trim() || text;
 }
 
 function assertUuid(value: string, label: string): void {

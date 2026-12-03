@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fallbackBody, proseAgrees } from "../lib/agent/reply";
+import { nativeTag } from "../lib/languages";
 import { OWNER_SKU_TOOLS } from "../lib/owner-assistant";
 import { pathRequiresOwnerAuth } from "../lib/owner-auth";
 import { missingCreateFields } from "../lib/products";
@@ -38,6 +39,44 @@ describe("natural counter prompts", () => {
     expect(body).toContain("नमस्ते");
     expect(body).toMatch(/नाम|बुलाएँ/);
     expect(proseAgrees(body, { language: "hi", purpose: "needs_name", lines: [], totalPaise: 0 }).ok).toBe(true);
+  });
+
+  it("does not append payment UPI tags onto ask_list for Tamil / Tanglish / Malayalish", () => {
+    for (const language of ["ta", "tanglish", "malayalish", "kanglish", "telgish", "gujlish"] as const) {
+      const body = fallbackBody({
+        language,
+        purpose: "ask_list",
+        lines: [],
+        totalPaise: 0,
+        catalogueHints: ["Atta 5kg", "Colgate Red 200g"],
+      });
+      expect(body).toContain("What would you like to order today?");
+      expect(body.toLowerCase()).not.toMatch(/upi/);
+      expect(body).not.toContain("கவுண்டர்");
+      expect(body.toLowerCase()).not.toMatch(/counteril|counterla|counter alli|counter daggara|counter par/);
+    }
+  });
+
+  it("still appends native payment tags on payment_choice", () => {
+    const body = fallbackBody({
+      language: "ta",
+      purpose: "payment_choice",
+      lines: [
+        {
+          rawPhrase: "colgate",
+          sku: "COLGATE-RED",
+          name: "Colgate Red 200g",
+          qty: 1,
+          fulfilledQty: 1,
+          pricePaise: 5500,
+          lineTotalPaise: 5500,
+          decision: "accept",
+        },
+      ],
+      totalPaise: 5500,
+    });
+    expect(body).toContain("UPI");
+    expect(body).toContain(nativeTag("ta"));
   });
 });
 
