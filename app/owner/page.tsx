@@ -240,7 +240,17 @@ function whatsAppHref(phone: string, body: string): string | null {
   return `https://wa.me/${digits}?text=${encodeURIComponent(body)}`;
 }
 
-function Header({ shopName }: { shopName: string | null }) {
+function Header({
+  shopName,
+  unlocked,
+  onLogout,
+  loggingOut,
+}: {
+  shopName: string | null;
+  unlocked: boolean;
+  onLogout?: () => void;
+  loggingOut?: boolean;
+}) {
   return (
     <header className="topbar">
       <p className="brand">
@@ -252,12 +262,21 @@ function Header({ shopName }: { shopName: string | null }) {
         <a href="/owner" aria-current="page">
           Owner
         </a>
+        {unlocked && onLogout ? (
+          <button type="button" className="linkish" onClick={onLogout} disabled={loggingOut}>
+            {loggingOut ? "Signing out…" : "Log out"}
+          </button>
+        ) : null}
       </nav>
     </header>
   );
 }
 
+type AuthState = "checking" | "locked" | "open" | "missing_pin";
+
 export default function OwnerPage() {
+  const [auth, setAuth] = useState<AuthState>("checking");
+  const [pin, setPin] = useState("");
   const [shopId, setShopId] = useState<string | null>(null);
   const [shopName, setShopName] = useState<string | null>(null);
   const [ownerPhone, setOwnerPhone] = useState<string | null>(null);
@@ -270,7 +289,7 @@ export default function OwnerPage() {
   const [activity, setActivity] = useState<ActivityRow[]>([]);
   const [channel, setChannel] = useState<ChannelView | null>(null);
   const [supplierId, setSupplierId] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -341,26 +360,102 @@ export default function OwnerPage() {
     }
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    load(controller.signal)
-      .catch((err: unknown) => {
-        if (isAbort(err) || controller.signal.aborted) return;
+  const unlockDesk = useCallback(
+    async (signal?: AbortSignal) => {
+      setAuth("open");
+      setLoading(true);
+      setError(null);
+      try {
+        await load(signal);
+      } catch (err) {
+        if (isAbort(err) || signal?.aborted) return;
         setError(err instanceof Error ? err.message : "Could not load the owner page.");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [load]);
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [load],
+  );
 
   useEffect(() => {
-    if (!shopId) return;
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const res = await fetch("/api/owner/session", { cache: "no-store", signal: controller.signal });
+        const body = await readBody(res);
+        if (controller.signal.aborted) return;
+        if (res.status === 503) {
+          setAuth("missing_pin");
+          setError(errorFrom(body, res.status));
+          return;
+        }
+        if (!res.ok) {
+          setAuth("locked");
+          return;
+        }
+        await unlockDesk(controller.signal);
+      } catch (err) {
+        if (isAbort(err) || controller.signal.aborted) return;
+        setAuth("locked");
+        setError(err instanceof Error ? err.message : "Could not check the owner session.");
+      }
+    })();
+    return () => controller.abort();
+  }, [unlockDesk]);
+
+  useEffect(() => {
+    if (auth !== "open" || !shopId) return;
     const timer = window.setInterval(() => {
       load().catch(() => undefined);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [load, shopId]);
+  }, [auth, load, shopId]);
+
+  async function submitPin(event: FormEvent) {
+    event.preventDefault();
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/owner/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin }),
+      });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      setPin("");
+      await unlockDesk();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not unlock the owner desk.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function logout() {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/owner/logout", { method: "POST" });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      setShopId(null);
+      setShopName(null);
+      setAuth("locked");
+      autonomyReady.current = false;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not log out.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
 
   async function checkShelf() {
     if (lock.current || !shopId) return;
@@ -622,9 +717,11 @@ export default function OwnerPage() {
     }
   }
 
+  const unlocked = auth === "open";
+
   return (
     <div className="page">
-      <Header shopName={shopName} />
+      <Header shopName={shopName} unlocked={unlocked} onLogout={() => void logout()} loggingOut={busy && unlocked} />
       <main className="stack">
         <h1>Owner</h1>
         {error ? (
@@ -633,9 +730,33 @@ export default function OwnerPage() {
           </p>
         ) : null}
         {notice ? <p className="notice">{notice}</p> : null}
-        {loading ? (
-          <p className="empty">Loading…</p>
-        ) : shopId ? (
+        {auth === "checking" ? <p className="empty">Checking access…</p> : null}
+        {auth === "missing_pin" ? (
+          <p className="empty">Set OWNER_PIN on the server, then refresh to unlock this desk.</p>
+        ) : null}
+        {auth === "locked" ? (
+          <form className="owner-lock" onSubmit={(event) => void submitPin(event)}>
+            <p className="hint">Enter the shop owner PIN. The counter stays open without it.</p>
+            <label>
+              Owner PIN
+              <input
+                type="password"
+                name="pin"
+                autoComplete="current-password"
+                inputMode="numeric"
+                value={pin}
+                onChange={(event) => setPin(event.target.value)}
+                disabled={busy}
+                required
+              />
+            </label>
+            <button type="submit" disabled={busy || !pin.trim()}>
+              {busy ? "Unlocking…" : "Unlock"}
+            </button>
+          </form>
+        ) : null}
+        {auth === "open" && loading ? <p className="empty">Loading…</p> : null}
+        {auth === "open" && !loading && shopId ? (
           <>
             <Tabs defaultValue="orders">
               <TabsList className="flex h-auto w-full flex-wrap justify-start">

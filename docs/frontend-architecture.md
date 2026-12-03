@@ -7,10 +7,10 @@ Next.js App Router. The UI is a demo of the agent, not a storefront. Every impor
 | Route | Who | Purpose |
 | --- | --- | --- |
 | `/` | Customer | WhatsApp-style thread and the current order. |
-| `/owner` | Owner | Stock, reorder cards, autonomy switch. |
+| `/owner` | Owner | Stock, reorder cards, autonomy switch. Locked by a PIN. |
 | `/orders/[id]` | Judge | One order: transcript, lines, message, and the JSON payload. |
 
-There is no login. The seeded `shop_id` is a public config value, `NEXT_PUBLIC_SHOP_ID`. That id cannot do anything except call this app's routes.
+There are no staff accounts. The seeded `shop_id` is a public config value, `NEXT_PUBLIC_SHOP_ID`. The counter stays public. `/owner` and the owner APIs need `OWNER_PIN` and an httpOnly session cookie (`bk_owner`). Log out clears the cookie.
 
 ## Counter page `/`
 
