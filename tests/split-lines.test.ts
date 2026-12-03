@@ -96,6 +96,18 @@ describe("merged shopping lines", () => {
     ]);
   });
 
+  it("treats पाँच किलो / 5 किलो as pack size not five bags", () => {
+    const extracted = sanitizeExtraction(
+      {
+        customer_name: null,
+        lines: [{ phrase: "5 किलो atta", gloss: "atta 5kg", qty: 5, unit: "kg" }],
+      },
+      "पाँच किलो atta",
+      false,
+    );
+    expect(extracted.lines.map((line) => [line.gloss ?? line.phrase, line.qty])).toEqual([["atta 5kg", 1]]);
+  });
+
   it("drops the string null for unit", () => {
     const extracted = sanitizeExtraction(
       {
