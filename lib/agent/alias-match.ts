@@ -99,15 +99,13 @@ export function aliasHitScore(phrase: string, alias: string): number {
     if (shorter >= 4) return 0.88;
   }
 
-  const phraseTokens = phraseSoft.split(" ").filter(Boolean);
-  const aliasTokens = aliasSoft.split(" ").filter(Boolean);
+  const phraseTokens = [...new Set(phraseSoft.split(" ").filter(Boolean).map(singularizeToken))];
+  const aliasTokens = [...new Set(aliasSoft.split(" ").filter(Boolean).map(singularizeToken))];
   let shared = 0;
   let fuzzyBrand = 0;
-  for (const left of phraseTokens) {
-    const leftSing = singularizeToken(left);
+  for (const leftSing of phraseTokens) {
     const leftCompact = compactNorm(leftSing);
-    for (const right of aliasTokens) {
-      const rightSing = singularizeToken(right);
+    for (const rightSing of aliasTokens) {
       const rightCompact = compactNorm(rightSing);
       if (leftSing === rightSing || leftCompact === rightCompact) {
         shared += 1;

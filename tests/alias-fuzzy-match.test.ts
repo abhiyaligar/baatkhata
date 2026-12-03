@@ -120,6 +120,29 @@ describe("fuzzy brand and staple aliases", () => {
   });
 });
 
+describe("gloss+phrase match text", () => {
+  it("does not let gloss+phrase joins ask between Parle-G and Glucose", () => {
+    const glucose: CatalogProduct = {
+      id: "b6",
+      sku: "PARLE-G-LIVE-FIX-700",
+      name: "Parle-G Glucose Biscuits",
+      aliases: ["Parle-G Live Fix", "Parle-G Glucose Biscuits 700g", "Parle-G Glucose Biscuits"],
+      unit: "pcs",
+      pricePaise: 1000,
+      onHand: 22,
+      supplierId: "s1",
+    };
+    // Broken join that live extract produced before matchText preferred gloss.
+    const broken = rankAliasCandidates("biscuit 2 biscuit", [biscuit, glucose, brush]);
+    expect(broken[0]?.product.sku).toBe("BISCUIT");
+    // After fix, matchText collapses to plain biscuit.
+    expect(forMatchPhrase("biscuit. 2 biscuits")).toBe("biscuit 2 biscuit");
+    const cleaned = rankAliasCandidates("biscuit", [biscuit, glucose, brush]);
+    expect(cleaned[0]?.product.sku).toBe("BISCUIT");
+    expect(cleaned[0]!.score - (cleaned[1]?.score ?? 0)).toBeGreaterThanOrEqual(0.12);
+  });
+});
+
 describe("spoken normalize for rice and parle", () => {
   it("folds rice and parle brand words", () => {
     expect(normalizeSpokenList("ek chawal aur 2 biscuits")).toContain("rice");
