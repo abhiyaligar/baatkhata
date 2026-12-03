@@ -150,4 +150,44 @@ describe("applyMidCheckoutEdits", () => {
       ["lux soap", 1],
     ]);
   });
+
+  it("stacks remove then qty when stored is the current cart (not the original list)", () => {
+    // After "remove soap", live drafts are milk+rice only — next "3 milk" must not revive soap.
+    const afterRemove = applyMidCheckoutEdits({
+      stored: [milk, rice, soap],
+      follow: [{ phrase: "soap", gloss: "lux soap", qty: 1, unit: null, qtyUnclear: false }],
+      drafts: [
+        { decision: "accept", rawPhrase: milk.phrase, productName: "Milk" },
+        { decision: "hold", rawPhrase: rice.phrase, productName: "Rice 1kg" },
+        { decision: "accept", rawPhrase: soap.phrase, productName: "Lux Soap" },
+      ],
+      text: "remove soap",
+    });
+    expect(afterRemove.map((line) => line.gloss)).toEqual(["milk", "rice"]);
+
+    const afterQty = applyMidCheckoutEdits({
+      stored: afterRemove,
+      follow: [{ phrase: "milk", gloss: "milk", qty: 3, unit: null, qtyUnclear: false }],
+      drafts: [
+        { decision: "accept", rawPhrase: milk.phrase, productName: "Milk" },
+        { decision: "hold", rawPhrase: rice.phrase, productName: "Rice 1kg" },
+      ],
+      text: "3 milk",
+    });
+    expect(afterQty.map((line) => [line.gloss ?? line.phrase, line.qty])).toEqual([
+      ["milk", 3],
+      ["rice", 1],
+    ]);
+
+    const afterClear = applyMidCheckoutEdits({
+      stored: afterQty,
+      follow: [],
+      drafts: [
+        { decision: "accept", rawPhrase: milk.phrase, productName: "Milk" },
+        { decision: "hold", rawPhrase: rice.phrase, productName: "Rice 1kg" },
+      ],
+      text: "skip oos",
+    });
+    expect(afterClear.map((line) => [line.gloss ?? line.phrase, line.qty])).toEqual([["milk", 3]]);
+  });
 });
