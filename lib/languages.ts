@@ -201,13 +201,13 @@ const LATIN_MIX: Array<{ id: LanguageId; words: string[] }> = [
   { id: "telgish", words: ["kavali", "isthara", "cheppandi", "okati", "okka", "inko", "mariyu"] },
   { id: "malayalish", words: ["venam", "tharamo", "parayu", "oru", "pinne", "koode"] },
   { id: "tanglish", words: ["venum", "tharuveengala", "sollunga", "oru", "innoru", "rendu"] },
-  { id: "marathish", words: ["pahije", "sanga", "ani"] },
+  { id: "marathish", words: ["pahije", "sanga", "dyal"] },
   { id: "banglish", words: ["lagbe", "bolen", "ekta"] },
   { id: "gujlish", words: ["joie", "aapso", "ane"] },
   { id: "punglish", words: ["chahida", "dasso", "ikk"] },
-  { id: "odlish", words: ["darkar", "kuhantu"] },
+  { id: "odlish", words: ["darkar", "kuhantu", "gotie"] },
   { id: "urdish", words: ["zaroorat", "bataiye"] },
-  { id: "nepalish", words: ["chahinchha", "bhannus"] },
+  { id: "nepalish", words: ["chahinchha", "bhannus", "eutaa", "malai"] },
   { id: "kokanish", words: ["zai", "mhaka"] },
 ];
 

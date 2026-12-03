@@ -28,6 +28,7 @@ const SAMPLES: Array<[string, LanguageId]> = [
   ["2 colgate red zaroorat hai", "urdish"],
   ["2 कोल्गेट रेड चाहिन्छ", "ne"],
   ["2 colgate red chahinchha", "nepalish"],
+  ["eutaa colgate red chahinchha ani atta", "nepalish"],
   ["2 कोलगेट रेड जाय", "kok"],
   ["mhaka 2 colgate red zai", "kokanish"],
   ["2 कोलगेट रेड अछि", "mai"],
