@@ -210,8 +210,13 @@ export async function getChannel(shopId: string): Promise<Record<string, unknown
     channel,
     telegram_chat_id: rows[0]?.telegram_chat_id ? String(rows[0].telegram_chat_id) : null,
     owner_phone: String(shops[0].owner_phone ?? ""),
-    whatsapp: { configured: env.whatsapp && env.whatsappPhoneId, token_set: env.whatsapp, phone_number_id_set: env.whatsappPhoneId },
-    telegram: { configured: env.telegram },
+    whatsapp: {
+      configured: env.whatsapp && env.whatsappPhoneId,
+      token_set: env.whatsapp,
+      phone_number_id_set: env.whatsappPhoneId,
+      verify_token_set: env.whatsappVerify,
+    },
+    telegram: { configured: env.telegram, webhook_secret_set: env.telegramWebhookSecret },
     gap: channelGap(channel),
   };
 }
