@@ -38,6 +38,47 @@ describe("Kanglish / Kannada shopping lists", () => {
     expect(normalizeSpokenList("oru lux soap venumna appuram sunflower oil")).toBe("1 lux soap aur sunflower oil");
   });
 
+  it("strips Kanglish nange and folds eradu/matte lists", () => {
+    expect(normalizeSpokenList("nange eradu lux soap matte onda sunflower yenni beku")).toBe(
+      "2 lux soap aur 1 sunflower oil",
+    );
+  });
+
+  it("folds Gujlish be=2 and Tamil biscuit/brush lists", () => {
+    expect(normalizeSpokenList("be biscuit joie ane ek toothbrush")).toBe("2 biscuit aur 1 toothbrush");
+    expect(normalizeSpokenList("இரண்டு பிஸ்கட் மற்றும் ஒரு டூத் பிரஷ்")).toBe("2 biscuit aur 1 toothbrush");
+  });
+
+  it("does not treat greetings as shopping lines", () => {
+    expect(heuristicListLines("vanakkam bro")).toEqual([]);
+    expect(heuristicListLines("hello ji")).toEqual([]);
+    expect(
+      sanitizeExtraction(
+        { customer_name: null, lines: [{ phrase: "hello ji", gloss: "hello ji", qty: 1, unit: null }] },
+        "hello ji",
+        false,
+      ).lines,
+    ).toEqual([]);
+  });
+
+  it("does not steal atta pack size onto colgate qty", () => {
+    const extracted = sanitizeExtraction(
+      {
+        customer_name: null,
+        lines: [
+          { phrase: "colgate red वाला", gloss: "colgate red", qty: 5, unit: "kg" },
+          { phrase: "atta पाँच किलो", gloss: "atta 5kg", qty: 1, unit: "kg" },
+        ],
+      },
+      "मुझे कोलगेट लाल वाला और आटा चाहिए पाँच किलो",
+      false,
+    );
+    expect(extracted.lines.map((line) => [line.gloss || line.phrase, line.qty])).toEqual([
+      ["colgate red", 1],
+      ["atta 5kg", 1],
+    ]);
+  });
+
   it("splits maggi + toothbrush when the model merges them", () => {
     const lines = heuristicListLines("maggi 12 wala box aur toothbrush");
     expect(lines.map((line) => line.phrase.toLowerCase())).toEqual(["maggi 12 wala box", "toothbrush"]);
