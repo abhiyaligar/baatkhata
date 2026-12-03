@@ -688,6 +688,17 @@
   padding: 0.65rem 0.85rem;
 }
 
+.owner-desk.dark .error {
+  color: #fecaca;
+  background: rgba(248, 113, 113, 0.16);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.owner-desk.dark .od-trend.down {
+  color: #fecaca;
+  background: rgba(248, 113, 113, 0.18);
+}
+
 .owner-desk .notice {
   color: #1d4ed8;
   background: var(--od-blue-soft);

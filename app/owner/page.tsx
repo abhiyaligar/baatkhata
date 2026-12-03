@@ -885,6 +885,18 @@ export default function OwnerPage() {
   }
 
   const unlocked = auth === "open";
+  const tabTitle: Record<string, string> = {
+    overview: "Overview",
+    orders: "Orders",
+    stock: "Stock",
+    analytics: "Analytics",
+    shelf: "Shelf",
+    vendors: "Vendors",
+    messages: "Messages",
+    autonomy: "Autonomy",
+    activity: "Activity",
+    channels: "Channels",
+  };
 
   return (
     <div className={`owner-desk${dark ? " dark" : ""}`}>
@@ -902,7 +914,7 @@ export default function OwnerPage() {
         <main className="stack">
           <div className="od-hero">
             <div>
-              <h1>Overview</h1>
+              <h1>{unlocked ? tabTitle[tab] ?? "Overview" : "Overview"}</h1>
               <p>Soft desk for stock, shelf drafts, vendors, and live counter orders — with a dark mode for late nights.</p>
             </div>
             {unlocked ? (
