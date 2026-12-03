@@ -420,6 +420,7 @@ export default function CounterPage() {
   const [progressLines, setProgressLines] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
+  const [chatNavOpen, setChatNavOpen] = useState(true);
   const [skuOptions, setSkuOptions] = useState<SkuOption[]>([]);
   const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
   const busy = useRef(false);
@@ -431,10 +432,35 @@ export default function CounterPage() {
       if (stored === "dark") setDark(true);
       else if (stored === "light") setDark(false);
       else if (window.matchMedia("(prefers-color-scheme: dark)").matches) setDark(true);
+      const navStored = window.localStorage.getItem("baatkhata-counter-chat-nav");
+      if (navStored === "closed") setChatNavOpen(false);
+      else if (navStored === "open") setChatNavOpen(true);
+      else if (window.matchMedia("(max-width: 720px)").matches) setChatNavOpen(false);
     } catch {
       /* ignore */
     }
   }, []);
+
+  function toggleChatNav(next?: boolean) {
+    setChatNavOpen((prev) => {
+      const value = typeof next === "boolean" ? next : !prev;
+      try {
+        window.localStorage.setItem("baatkhata-counter-chat-nav", value ? "open" : "closed");
+      } catch {
+        /* ignore */
+      }
+      return value;
+    });
+  }
+
+  useEffect(() => {
+    if (!chatNavOpen || !customer) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") toggleChatNav(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [chatNavOpen, customer]);
 
   function toggleDark() {
     setDark((prev) => {
@@ -788,101 +814,166 @@ export default function CounterPage() {
           ) : !customer ? (
             <AuthPanel mode={authMode} onMode={setAuthMode} onSubmit={submitAuth} busy={authBusy} error={null} />
           ) : shopId ? (
-            <div className="bk-counter-workspace">
-              <div className="bk-chat-tabs" role="tablist" aria-label="Your chats">
-                {chats.map((chat) => (
+            <div
+              className={`bk-counter-workspace${chatNavOpen ? " is-nav-open" : " is-nav-closed"}`}
+              data-chat-nav={chatNavOpen ? "open" : "closed"}
+            >
+              {chatNavOpen ? (
+                <button
+                  type="button"
+                  className="bk-chat-nav-scrim"
+                  aria-label="Close chats menu"
+                  onClick={() => toggleChatNav(false)}
+                />
+              ) : null}
+              <aside
+                id="bk-counter-chat-nav"
+                className="bk-chat-nav"
+                aria-label="Chats"
+                aria-hidden={!chatNavOpen}
+              >
+                <div className="bk-chat-nav-head">
+                  <div className="bk-chat-nav-title">
+                    <p className="bk-chat-nav-kicker">Chats</p>
+                    <p className="hint">{chats.length ? `${chats.length} open` : "None yet"}</p>
+                  </div>
                   <button
-                    key={chat.id}
                     type="button"
-                    role="tab"
-                    aria-selected={chat.id === activeChatId}
-                    disabled={sending || paying}
-                    onClick={() => {
-                      setActiveChatId(chat.id);
-                      setProgressLines([]);
-                    }}
+                    className="bk-chat-nav-toggle"
+                    aria-expanded={chatNavOpen}
+                    aria-controls="bk-counter-chat-nav"
+                    onClick={() => toggleChatNav(false)}
                   >
-                    {chat.title}
+                    Close
                   </button>
-                ))}
-                <button type="button" disabled={sending || paying || creatingChat} onClick={() => void createChat()}>
-                  {creatingChat ? "Opening…" : "+ New"}
+                </div>
+                <button
+                  type="button"
+                  className="bk-btn bk-btn-primary bk-chat-nav-new"
+                  disabled={sending || paying || creatingChat}
+                  onClick={() => void createChat()}
+                >
+                  {creatingChat ? "Opening…" : "New chat"}
                 </button>
-              </div>
-              {activeChatId ? (
-                <div className="bk-chat-layout">
-                  <section className="bk-chat-main" aria-label="Chat">
-                    <div className="bk-chat-scroll" ref={chatScrollRef}>
-                      <Thread
-                        messages={toThread(messages)}
-                        emptyLabel="What would you like to order today?"
-                        skuOptions={sending ? [] : skuOptions}
-                        hideEmpty={sending && progressLines.length > 0}
-                        onPickSku={(option) => {
-                          setDraft((prev) => ({
-                            text: `1 ${option.name}`,
-                            key: (prev?.key ?? 0) + 1,
-                          }));
-                        }}
-                      />
-                      <ChatThinking statuses={progressLines} running={sending} />
-                      <PayChoice
-                        status={current?.status ?? ""}
+                <div className="bk-chat-nav-list" role="tablist" aria-label="Your chats" aria-orientation="vertical">
+                  {chats.length ? (
+                    chats.map((chat) => (
+                      <button
+                        key={chat.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={chat.id === activeChatId}
                         disabled={sending || paying}
-                        totalPaise={current?.totalPaise}
-                        onChoose={(method) => void choosePayment(method)}
-                      />
-                    </div>
-                    <Composer
-                      disabled={sending || paying || !shopId || !activeChatId}
-                      onSend={send}
-                      draftText={draft?.text}
-                      draftKey={draft?.key}
-                      placeholder="What would you like to order today?"
-                    />
-                  </section>
-                  <aside className="bk-chat-side" aria-label="Order">
-                    <div className="bk-plan-order">
-                      <div className="bk-side-head">
-                        <h2>Order</h2>
-                        <p className="hint">Bill builds here as you chat.</p>
-                      </div>
-                      {current ? (
-                        <OrderCard
-                          id={current.id}
-                          status={current.status}
-                          payMethod={current.payMethod}
-                          lines={current.lines}
-                          totalPaise={current.totalPaise}
-                          upiLink={current.upiLink}
-                        />
-                      ) : (
-                        <div className="bk-order-empty">
-                          <p className="empty">
-                            {sending
-                              ? "Building the order from your list…"
-                              : "No order yet — tap an item or tell us what you need."}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </aside>
+                        onClick={() => {
+                          setActiveChatId(chat.id);
+                          setProgressLines([]);
+                          if (typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches) {
+                            toggleChatNav(false);
+                          }
+                        }}
+                      >
+                        <span className="bk-chat-nav-item-title">{chat.title}</span>
+                      </button>
+                    ))
+                  ) : (
+                    <p className="bk-chat-nav-empty">No chats yet — start one to order.</p>
+                  )}
                 </div>
-              ) : (
-                <div className="bk-chat-empty bk-chat-empty-shell">
-                  <span className="bk-orb" data-state="idle" aria-hidden="true" />
-                  <p className="bk-empty-title">Open a chat to start</p>
-                  <p className="empty">Create a chat tab, then send your list.</p>
+              </aside>
+              <div className="bk-chat-stage">
+                <div className="bk-chat-stage-bar">
                   <button
                     type="button"
-                    className="bk-btn bk-btn-primary"
-                    disabled={sending || paying || creatingChat}
-                    onClick={() => void createChat()}
+                    className="bk-chat-nav-toggle bk-chat-nav-open"
+                    aria-expanded={chatNavOpen}
+                    aria-controls="bk-counter-chat-nav"
+                    onClick={() => toggleChatNav(true)}
                   >
-                    {creatingChat ? "Opening…" : "New chat"}
+                    Chats{chats.length ? ` (${chats.length})` : ""}
                   </button>
+                  {activeChatId ? (
+                    <p className="bk-chat-stage-label">
+                      {chats.find((chat) => chat.id === activeChatId)?.title ?? "Chat"}
+                    </p>
+                  ) : (
+                    <p className="bk-chat-stage-label">Pick or start a chat</p>
+                  )}
                 </div>
-              )}
+                {activeChatId ? (
+                  <div className="bk-chat-layout">
+                    <section className="bk-chat-main" aria-label="Chat">
+                      <div className="bk-chat-scroll" ref={chatScrollRef}>
+                        <Thread
+                          messages={toThread(messages)}
+                          emptyLabel="What would you like to order today?"
+                          skuOptions={sending ? [] : skuOptions}
+                          hideEmpty={sending && progressLines.length > 0}
+                          onPickSku={(option) => {
+                            setDraft((prev) => ({
+                              text: `1 ${option.name}`,
+                              key: (prev?.key ?? 0) + 1,
+                            }));
+                          }}
+                        />
+                        <ChatThinking statuses={progressLines} running={sending} />
+                        <PayChoice
+                          status={current?.status ?? ""}
+                          disabled={sending || paying}
+                          totalPaise={current?.totalPaise}
+                          onChoose={(method) => void choosePayment(method)}
+                        />
+                      </div>
+                      <Composer
+                        disabled={sending || paying || !shopId || !activeChatId}
+                        onSend={send}
+                        draftText={draft?.text}
+                        draftKey={draft?.key}
+                        placeholder="What would you like to order today?"
+                      />
+                    </section>
+                    <aside className="bk-chat-side" aria-label="Order">
+                      <div className="bk-plan-order">
+                        <div className="bk-side-head">
+                          <h2>Order</h2>
+                          <p className="hint">Bill builds here as you chat.</p>
+                        </div>
+                        {current ? (
+                          <OrderCard
+                            id={current.id}
+                            status={current.status}
+                            payMethod={current.payMethod}
+                            lines={current.lines}
+                            totalPaise={current.totalPaise}
+                            upiLink={current.upiLink}
+                          />
+                        ) : (
+                          <div className="bk-order-empty">
+                            <p className="empty">
+                              {sending
+                                ? "Building the order from your list…"
+                                : "No order yet — tap an item or tell us what you need."}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </aside>
+                  </div>
+                ) : (
+                  <div className="bk-chat-empty bk-chat-empty-shell">
+                    <span className="bk-orb" data-state="idle" aria-hidden="true" />
+                    <p className="bk-empty-title">Open a chat to start</p>
+                    <p className="empty">Use the chats menu, then send your list.</p>
+                    <button
+                      type="button"
+                      className="bk-btn bk-btn-primary"
+                      disabled={sending || paying || creatingChat}
+                      onClick={() => void createChat()}
+                    >
+                      {creatingChat ? "Opening…" : "New chat"}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           ) : null}
         </main>

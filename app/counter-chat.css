@@ -1,17 +1,12 @@
 /* Counter chat — pointed edges only.
-   Tabs/chrome stick; chat thread + bill/order scroll independently. */
+   Closable left chat nav; chat thread + bill/order scroll independently. */
 
 .bk-app .bk-counter-workspace {
-  display: flex;
-  flex-direction: column;
-  gap: 0.7rem;
-  min-height: 0;
-}
-
-.bk-app .bk-chat-layout {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(15.5rem, 0.8fr);
+  grid-template-columns: minmax(12.5rem, 15rem) minmax(0, 1fr);
   gap: 0;
+  min-height: 0;
   /* Cap height so panes scroll instead of growing the page. */
   height: min(74dvh, 46rem);
   max-height: calc(100dvh - 10.75rem);
@@ -25,13 +20,271 @@
   animation: bk-rise 0.5s var(--bk-ease) both;
 }
 
+.bk-app .bk-counter-workspace.is-nav-closed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.bk-app .bk-chat-nav-scrim {
+  display: none;
+}
+
+.bk-app .bk-chat-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--bk-line);
+  background: color-mix(in oklab, var(--bk-surface-solid) 92%, transparent);
+  padding: 0.75rem 0.7rem 0.85rem;
+}
+
+.bk-app .bk-counter-workspace.is-nav-closed .bk-chat-nav {
+  display: none;
+}
+
+.bk-app .bk-chat-nav-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.55rem;
+}
+
+.bk-app .bk-chat-nav-title {
+  display: grid;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.bk-app .bk-chat-nav-kicker {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--bk-quiet);
+}
+
+.bk-app .bk-chat-nav-title .hint {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.bk-app .bk-chat-nav-toggle {
+  appearance: none;
+  border: 1px solid var(--bk-line);
+  border-radius: 0;
+  background: color-mix(in oklab, var(--bk-surface-solid) 88%, transparent);
+  color: var(--bk-ink);
+  padding: 0.38rem 0.55rem;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.bk-app .bk-chat-nav-toggle:hover {
+  background: color-mix(in oklab, var(--bk-ink) 5%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-chat-nav-toggle:focus-visible {
+  outline: 2px solid var(--bk-blue);
+  outline-offset: 1px;
+}
+
+.bk-app .bk-chat-nav-new {
+  width: 100%;
+}
+
+.bk-app .bk-chat-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1 1 auto;
+  padding-right: 0.1rem;
+}
+
+.bk-app .bk-chat-nav-list button {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--bk-quiet);
+  text-align: left;
+  padding: 0.55rem 0.6rem;
+  font: inherit;
+  font-weight: 650;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.bk-app .bk-chat-nav-list button:hover:not(:disabled):not([aria-selected="true"]) {
+  color: var(--bk-ink);
+  background: color-mix(in oklab, var(--bk-ink) 4%, transparent);
+}
+
+.bk-app .bk-chat-nav-list button:focus-visible {
+  outline: 2px solid var(--bk-blue);
+  outline-offset: -2px;
+  z-index: 1;
+}
+
+.bk-app .bk-chat-nav-list button[aria-selected="true"] {
+  background: var(--bk-solid);
+  color: var(--bk-solid-text);
+  border-color: var(--bk-solid);
+}
+
+.bk-app .bk-chat-nav-list button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.bk-app .bk-chat-nav-item-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bk-app .bk-chat-nav-empty {
+  margin: 0.35rem 0.15rem;
+  color: var(--bk-quiet);
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.bk-app .bk-chat-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.bk-app .bk-chat-stage-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-shrink: 0;
+  min-height: 2.55rem;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--bk-line);
+  background: color-mix(in oklab, var(--bk-surface-solid) 90%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.bk-app .bk-counter-workspace.is-nav-open .bk-chat-nav-open {
+  display: none;
+}
+
+.bk-app .bk-chat-stage-label {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--bk-ink);
+}
+
+.bk-app .bk-chat-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(15.5rem, 0.8fr);
+  gap: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  animation: none;
+}
+
+.bk-app .bk-chat-stage > .bk-chat-empty-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+  display: grid;
+  place-content: center;
+}
+
 @media (max-width: 900px) {
   .bk-app .bk-chat-layout {
     grid-template-columns: 1fr;
+    overflow: auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .bk-app .bk-counter-workspace,
+  .bk-app .bk-counter-workspace.is-nav-closed,
+  .bk-app .bk-counter-workspace.is-nav-open {
+    grid-template-columns: minmax(0, 1fr);
     height: auto;
     max-height: none;
     min-height: 0;
     overflow: visible;
+  }
+
+  .bk-app .bk-chat-nav-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 28;
+    border: 0;
+    border-radius: 0;
+    background: rgba(10, 12, 18, 0.46);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    cursor: pointer;
+  }
+
+  .bk-app .bk-counter-workspace.is-nav-closed .bk-chat-nav-scrim {
+    display: none;
+  }
+
+  .bk-app .bk-chat-nav {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(18.5rem, 88vw);
+    border-right: 1px solid var(--bk-line);
+    box-shadow: var(--bk-shadow);
+    transform: translateX(0);
+    transition: transform 0.22s var(--bk-ease);
+  }
+
+  .bk-app .bk-counter-workspace.is-nav-closed .bk-chat-nav {
+    display: flex;
+    transform: translateX(-105%);
+    pointer-events: none;
+  }
+
+  .bk-app .bk-counter-workspace.is-nav-open .bk-chat-nav-open {
+    display: inline-flex;
+  }
+
+  .bk-app .bk-chat-stage-bar {
+    position: sticky;
+    top: 0;
+    z-index: 4;
   }
 }
 
@@ -392,57 +645,6 @@
   margin: 0.65rem 0;
 }
 
-.bk-app .bk-chat-tabs {
-  position: sticky;
-  top: 0;
-  z-index: 4;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0;
-  border: 1px solid var(--bk-line);
-  background: color-mix(in oklab, var(--bk-surface-solid) 92%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  margin-bottom: 0;
-  flex-shrink: 0;
-}
-
-.bk-app .bk-chat-tabs button {
-  appearance: none;
-  border: 0;
-  border-right: 1px solid var(--bk-line);
-  border-radius: 0;
-  background: transparent;
-  color: var(--bk-quiet);
-  padding: 0.58rem 0.85rem;
-  font: inherit;
-  font-weight: 650;
-  font-size: 0.88rem;
-  cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease;
-}
-
-.bk-app .bk-chat-tabs button:hover:not(:disabled):not([aria-selected="true"]) {
-  color: var(--bk-ink);
-  background: color-mix(in oklab, var(--bk-ink) 4%, transparent);
-}
-
-.bk-app .bk-chat-tabs button:focus-visible {
-  outline: 2px solid var(--bk-blue);
-  outline-offset: -2px;
-  z-index: 1;
-}
-
-.bk-app .bk-chat-tabs button[aria-selected="true"] {
-  background: var(--bk-solid);
-  color: var(--bk-solid-text);
-}
-
-.bk-app .bk-chat-tabs button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
 /* Side panel owns scroll — don't nest sticky max-height from globals. */
 .bk-app .bk-plan-order .order-card {
   position: static;
@@ -485,11 +687,6 @@
     width: 100%;
   }
 
-  .bk-app .bk-chat-tabs button {
-    padding: 0.55rem 0.7rem;
-    font-size: 0.84rem;
-  }
-
   .bk-app .bk-composer-bar {
     grid-template-columns: 1fr;
     gap: 0.4rem;
@@ -519,8 +716,10 @@
 .bk-app .bk-orb,
 .bk-app .blocked-label,
 .bk-app .bk-chat-layout,
-.bk-app .bk-chat-tabs,
-.bk-app .bk-chat-tabs button,
+.bk-app .bk-counter-workspace,
+.bk-app .bk-chat-nav,
+.bk-app .bk-chat-nav-list button,
+.bk-app .bk-chat-nav-toggle,
 .bk-app .bk-composer-bar textarea,
 .bk-app .bk-icon-btn,
 .bk-app .bk-btn,
