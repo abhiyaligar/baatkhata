@@ -3,7 +3,7 @@ import type { BotChannel } from "./channels";
 import { missingBotEnv } from "./channels";
 import type { MediaFile } from "./agent/read";
 import { resolveBotPeer } from "./chats";
-import { getShop, handleInbound, HttpError, payOrder } from "./orders";
+import { getShop, handleInbound, HttpError } from "./orders";
 import { sendTelegramText } from "./webhooks/telegram";
 import { sendWhatsAppText } from "./webhooks/whatsapp";
 
@@ -15,26 +15,9 @@ export type BotMessageInput = {
   image: MediaFile | null;
 };
 
-const OPEN_STATUSES = new Set(["needs_name", "needs_clarification", "awaiting_payment_choice"]);
+export { paymentMethodFromText } from "./payment-choice";
 
-/** Map a free-text payment answer to counter or upi. */
-export function paymentMethodFromText(text: string): "counter" | "upi" | null {
-  const normalized = text.trim().toLowerCase();
-  if (!normalized) return null;
-  if (
-    /^(upi|gpay|google\s*pay|phonepe|paytm|online|contactless|scan)$/i.test(normalized) ||
-    /\b(upi|gpay|phonepe|paytm)\b/i.test(normalized)
-  ) {
-    return "upi";
-  }
-  if (
-    /^(counter|cash|dukaan|shop|store|नकद|कैश|काउंटर)$/i.test(normalized) ||
-    /\b(counter|cash|dukaan|at\s+shop|at\s+the\s+shop)\b/i.test(normalized)
-  ) {
-    return "counter";
-  }
-  return null;
-}
+const OPEN_STATUSES = new Set(["needs_name", "needs_clarification", "awaiting_payment_choice"]);
 
 export async function processBotInbound(input: BotMessageInput): Promise<Record<string, unknown>> {
   const gap = missingBotEnv(input.channel);
@@ -58,37 +41,25 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
   const open = await findOpenPeerOrder(shopId, input.channel, input.remoteId, peer.customerId);
 
   let result: Record<string, unknown>;
-  if (open?.status === "awaiting_payment_choice") {
-    if (!input.text) {
+  if (open && OPEN_STATUSES.has(open.status)) {
+    if (open.status === "awaiting_payment_choice" && !input.text && !input.audio && !input.image) {
       result = {
         order_id: open.id,
         status: open.status,
-        message: "Counter pe doge ya UPI?",
+        message: "Counter pe doge ya UPI? You can also add more items.",
         blocked: false,
       };
     } else {
-      const method = paymentMethodFromText(input.text);
-      if (!method) {
-        result = {
-          order_id: open.id,
-          status: open.status,
-          message: "Counter pe doge ya UPI? Reply with counter or UPI.",
-          blocked: false,
-        };
-      } else {
-        result = await payOrder(open.id, method);
-      }
+      result = await handleInbound({
+        shopId,
+        text: input.text,
+        audio: input.audio,
+        image: input.image,
+        orderId: open.id,
+        customerId: peer.customerId,
+        chatThreadId: peer.chatThreadId,
+      });
     }
-  } else if (open && (open.status === "needs_name" || open.status === "needs_clarification")) {
-    result = await handleInbound({
-      shopId,
-      text: input.text,
-      audio: input.audio,
-      image: input.image,
-      orderId: open.id,
-      customerId: peer.customerId,
-      chatThreadId: peer.chatThreadId,
-    });
   } else {
     result = await handleInbound({
       shopId,

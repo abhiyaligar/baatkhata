@@ -25,7 +25,10 @@ import { isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "./si
 import { resolveOrderCustomerName } from "./customer-contact";
 import { loadCustomerProfile } from "./customers";
 import { HttpError } from "./http-error";
+import { isReopenCartText, paymentMethodFromText } from "./payment-choice";
 import { AsyncLocalStorage } from "async_hooks";
+
+export { paymentMethodFromText, isReopenCartText } from "./payment-choice";
 
 export type InboundOptions = {
   onStatus?: StatusEmitter;
@@ -294,6 +297,9 @@ async function handleInboundScoped(
     const status = String(existing.status) as OrderStatus;
     if (status === "needs_name") return continueName(shop, existing, read.text, options);
     if (status === "needs_clarification") return continueClarification(shop, existing, read.text, options);
+    if (status === "awaiting_payment_choice") {
+      return continuePaymentChoice(shop, existing, read.text, options);
+    }
     throw new HttpError(409, "This order is not waiting for an answer.");
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError || err instanceof HttpError || err instanceof ReadInputError || err instanceof CatalogueError) {
@@ -464,6 +470,112 @@ async function continueClarification(
     },
     options,
   );
+}
+
+/**
+ * Bill is ready but unpaid: accept Counter/UPI, reopen for edits, or merge more list lines.
+ */
+async function continuePaymentChoice(
+  shop: ShopRow,
+  order: Row,
+  text: string,
+  options: InboundOptions = {},
+): Promise<Record<string, unknown>> {
+  const method = paymentMethodFromText(text);
+  if (method) return payOrder(String(order.id), method);
+
+  const language = languageOf(order);
+  const drafts = await loadDrafts(String(order.id));
+  const totals = totalsOf(drafts);
+
+  if (isReopenCartText(text)) {
+    const facts = baseFacts(language, "payment_choice", drafts.map(replyLine), totals.total);
+    const reply = await composeReplyWithStatus(facts, options);
+    const body =
+      language === "hi"
+        ? `${reply.sent.body} बिल अभी खुला है — और सामान लिख सकते हैं, या काउंटर/UPI चुनें।`
+        : `${reply.sent.body} Bill is still open — add more items, or choose Counter / UPI.`;
+    const patched = { ...reply, sent: { ...reply.sent, body } };
+    await withTransaction(async (client) => {
+      await insertThreadOn(
+        client,
+        String(order.id),
+        shop.id,
+        text,
+        { customer_name: null, language, lines: [] },
+        patched,
+        {
+          ...(await orderDtoIn(client, String(order.id))),
+          line_ids: drafts.map((line) => line.id).filter((id): id is string => Boolean(id)),
+          cart_reopened: true,
+        },
+      );
+    });
+    return inboundBody(await getOrder(String(order.id)), patched);
+  }
+
+  let extraction: Extraction;
+  try {
+    extraction = await extractOrder(text, { onStatus: options.onStatus });
+  } catch (err) {
+    if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
+    if (isSieOutage(err)) return saveUnreadable(shop, "text", null, text, String(order.id));
+    throw err;
+  }
+
+  if (extraction.lines.length === 0) {
+    const facts = baseFacts(language, "payment_choice", drafts.map(replyLine), totals.total);
+    const reply = await composeReplyWithStatus(facts, options);
+    const body =
+      language === "hi"
+        ? `${reply.sent.body} और सामान जोड़ने के लिए नाम लिखें, नहीं तो काउंटर या UPI बताएँ।`
+        : `${reply.sent.body} To add more, name the item — or reply Counter / UPI.`;
+    const patched = { ...reply, sent: { ...reply.sent, body } };
+    await withTransaction(async (client) => {
+      await insertThreadOn(
+        client,
+        String(order.id),
+        shop.id,
+        text,
+        extraction,
+        patched,
+        {
+          ...(await orderDtoIn(client, String(order.id))),
+          line_ids: drafts.map((line) => line.id).filter((id): id is string => Boolean(id)),
+        },
+      );
+    });
+    return inboundBody(await getOrder(String(order.id)), patched);
+  }
+
+  const stored = (await storedExtraction(String(order.id)))?.lines ?? draftsAsExtracted(drafts);
+  const lines = mergeFollowUp(stored.length > 0 ? stored : draftsAsExtracted(drafts), extraction.lines, text);
+  const nextDrafts = await draftsFromLines(shop.id, lines, options);
+  return saveSettled(
+    shop,
+    {
+      orderId: String(order.id),
+      format: "text",
+      text,
+      uploadPath: null,
+      language: extraction.language || language,
+      customerName: null,
+      extraction,
+      drafts: nextDrafts,
+      keepRaw: true,
+    },
+    options,
+  );
+}
+
+function draftsAsExtracted(drafts: DraftLine[]): ExtractedLine[] {
+  return drafts.map((line) => ({
+    phrase: line.rawPhrase,
+    gloss: line.productName ?? line.rawPhrase,
+    qty: line.qty > 0 ? line.qty : 1,
+    unit: null,
+    qtyUnclear: false,
+  }));
 }
 
 async function draftsFromExtraction(

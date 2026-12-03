@@ -56,7 +56,9 @@ describe("composeReply skips the chat model", () => {
   it("sends the payment template after one short guard call", async () => {
     chat.mockResolvedValue(safeGuard());
     const reply = await composeReply(payment);
-    expect(reply.sent.body).toBe("1 Parle-G ₹10.00 each, line ₹10.00. Total ₹10.00. Counter pe doge ya UPI?");
+    expect(reply.sent.body).toBe(
+      "1 Parle-G ₹10.00 each, line ₹10.00. Total ₹10.00. Counter pe doge ya UPI? Aur item add karna ho to likh do.",
+    );
     expect(reply.sent.blocked).toBe(false);
     expect(chat).toHaveBeenCalledTimes(1);
     expect(chat.mock.calls[0][0].model).toBe(models.guard);

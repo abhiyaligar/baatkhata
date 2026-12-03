@@ -714,6 +714,10 @@ export function mergeFollowUp(stored: ExtractedLine[], follow: ExtractedLine[], 
     next[index] = {
       ...next[index],
       gloss: specificGloss(extra, answer) ?? next[index].gloss,
+      // Mid-checkout "2 milk" should bump qty on the existing milk line.
+      qty: extra.qtyUnclear ? next[index].qty : (extra.qty ?? next[index].qty),
+      qtyUnclear: extra.qtyUnclear ? next[index].qtyUnclear : false,
+      unit: extra.unit ?? next[index].unit,
     };
   }
   return next;
