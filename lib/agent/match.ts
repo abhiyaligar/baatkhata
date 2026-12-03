@@ -28,6 +28,9 @@ export type PhraseMatch = {
 
 type QueryRows = (sql: string, params?: unknown[]) => Promise<Array<Record<string, unknown>>>;
 
+/** Matching calls should fail fast instead of sitting on the 150s default. */
+export const MATCH_CALL = { timeoutMs: 25_000, retry: false } as const;
+
 export class CatalogueError extends Error {
   status = 503;
   constructor(message: string) {
@@ -41,6 +44,46 @@ export class CatalogueError extends Error {
  * The chat model is not asked to pick a SKU.
  */
 export async function matchPhrase(shopId: string, phrase: string, query: QueryRows): Promise<PhraseMatch> {
+  const [result] = await matchPhrases(shopId, [phrase], query);
+  return result ?? {
+    kind: "no_match",
+    product: null,
+    confidence: null,
+    reason: `no match for "${phrase}"`,
+    candidates: [],
+  };
+}
+
+/**
+ * Batch-embed every phrase, then shortlist and rerank in parallel.
+ * One encode round-trip instead of one per line.
+ */
+export async function matchPhrases(shopId: string, phrases: string[], query: QueryRows): Promise<PhraseMatch[]> {
+  if (phrases.length === 0) return [];
+  await assertCatalogueReady(shopId, query);
+
+  let vectors: number[][];
+  try {
+    vectors = await encode(models.embed, phrases, MATCH_CALL);
+  } catch (err) {
+    throw err;
+  }
+  if (vectors.length !== phrases.length) {
+    throw new CatalogueError("The embedding model returned the wrong number of vectors.");
+  }
+
+  return Promise.all(
+    phrases.map(async (phrase, index) => {
+      const vector = vectors[index] ?? [];
+      if (vector.length === 0) {
+        throw new CatalogueError("The embedding model returned an empty vector.");
+      }
+      return matchFromVector(shopId, phrase, vector, query);
+    }),
+  );
+}
+
+async function assertCatalogueReady(shopId: string, query: QueryRows): Promise<void> {
   const counts = await query(
     `SELECT count(*)::int AS products, count(embedding)::int AS embedded
      FROM products WHERE shop_id = $1 AND active = true`,
@@ -54,17 +97,14 @@ export async function matchPhrase(shopId: string, phrase: string, query: QueryRo
   if (embedded === 0) {
     throw new CatalogueError("Product embeddings are missing. Run the seed encode script.");
   }
+}
 
-  let vector: number[];
-  try {
-    const encoded = await encode(models.embed, [phrase]);
-    vector = encoded[0] ?? [];
-  } catch (err) {
-    throw err;
-  }
-  if (vector.length === 0) {
-    throw new CatalogueError("The embedding model returned an empty vector.");
-  }
+async function matchFromVector(
+  shopId: string,
+  phrase: string,
+  vector: number[],
+  query: QueryRows,
+): Promise<PhraseMatch> {
   const literal = `[${vector.map((value) => {
     if (!Number.isFinite(value)) throw new CatalogueError("The embedding model returned a non-finite value.");
     return value.toString();
@@ -107,6 +147,7 @@ export async function matchPhrase(shopId: string, phrase: string, query: QueryRo
       id: product.id,
       text: `${product.name}. Aliases: ${product.aliases.join(", ")}. Unit ${product.unit}. SKU ${product.sku}.`,
     })),
+    MATCH_CALL,
   );
   const byId = new Map(shortlist.map((product) => [product.id, product]));
   const candidates = scored

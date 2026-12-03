@@ -77,4 +77,34 @@ describe("merged shopping lines", () => {
       ["atta 5kg", 1],
     ]);
   });
+
+  it("does not treat a pack size as the buy quantity", () => {
+    const extracted = sanitizeExtraction(
+      {
+        customer_name: null,
+        lines: [
+          { phrase: "5kg atta", gloss: "atta 5kg", qty: 5, unit: "kg" },
+          { phrase: "Maggi 12 wala box", gloss: "Maggi 12 wala box", qty: 12, unit: "box" },
+        ],
+      },
+      "5kg atta and Maggi 12 wala box",
+      false,
+    );
+    expect(extracted.lines.map((line) => [line.gloss, line.qty])).toEqual([
+      ["atta 5kg", 1],
+      ["Maggi 12 wala box", 1],
+    ]);
+  });
+
+  it("drops the string null for unit", () => {
+    const extracted = sanitizeExtraction(
+      {
+        customer_name: null,
+        lines: [{ phrase: "sunflower oil", gloss: "sunflower oil", qty: 1, unit: "null" }],
+      },
+      "1 sunflower oil",
+      false,
+    );
+    expect(extracted.lines[0]?.unit).toBeNull();
+  });
 });

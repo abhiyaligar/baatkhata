@@ -1,6 +1,11 @@
 export const READING_STATUS = "Reading the list…";
+export const ITEMS_STATUS = "Pulling out the items…";
+export const MATCHING_STATUS = "Matching the shelf…";
+export const REPLY_STATUS = "Writing the reply…";
+export const STILL_READING_STATUS = "Still reading the list…";
 
 export type SseEvent = { event: string; data: string };
+export type StatusEmitter = (text: string) => void;
 
 export function encodeSse(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -25,7 +30,30 @@ export function takeSseEvents(buffer: string): { events: SseEvent[]; rest: strin
   return { events, rest };
 }
 
-export function openInboundStream(work: () => Promise<Record<string, unknown>>): Response {
+/** Keep the counter alive while a slow SIE call is still running. */
+export async function withStatusTicks<T>(
+  emit: StatusEmitter | undefined,
+  stages: string[],
+  work: () => Promise<T>,
+  intervalMs = 8_000,
+): Promise<T> {
+  if (!emit || stages.length === 0) return work();
+  let index = 0;
+  emit(stages[0]!);
+  const timer = setInterval(() => {
+    index = Math.min(index + 1, stages.length - 1);
+    emit(stages[index]!);
+  }, intervalMs);
+  try {
+    return await work();
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+export function openInboundStream(
+  work: (emitStatus: StatusEmitter) => Promise<Record<string, unknown>>,
+): Response {
   const encoder = new TextEncoder();
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   const stream = new ReadableStream<Uint8Array>({
@@ -33,9 +61,18 @@ export function openInboundStream(work: () => Promise<Record<string, unknown>>):
       controller = next;
     },
   });
-  controller.enqueue(encoder.encode(encodeSse("status", { text: READING_STATUS })));
+  let closed = false;
+  const emitStatus: StatusEmitter = (text) => {
+    if (closed || !text.trim()) return;
+    try {
+      controller.enqueue(encoder.encode(encodeSse("status", { text })));
+    } catch {
+      // Stream already closed by the client.
+    }
+  };
+  emitStatus(READING_STATUS);
   Promise.resolve()
-    .then(work)
+    .then(() => work(emitStatus))
     .then((result) => {
       controller.enqueue(encoder.encode(encodeSse("result", result)));
     })
@@ -44,6 +81,7 @@ export function openInboundStream(work: () => Promise<Record<string, unknown>>):
       controller.enqueue(encoder.encode(encodeSse("error", { error: message })));
     })
     .finally(() => {
+      closed = true;
       controller.close();
     });
   return new Response(stream, {

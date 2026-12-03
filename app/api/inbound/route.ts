@@ -25,9 +25,9 @@ export async function POST(request: Request) {
       const result = await handleInbound(input);
       return NextResponse.json(result);
     }
-    return openInboundStream(async () => {
+    return openInboundStream(async (emitStatus) => {
       try {
-        return (await handleInbound(input)) as Record<string, unknown>;
+        return (await handleInbound(input, { onStatus: emitStatus })) as Record<string, unknown>;
       } catch (err) {
         throw new Error(httpFailure(err).body.error);
       }

@@ -36,7 +36,7 @@ If a handwritten Devanagari chit comes back empty, swap only the photo step to `
 
 ## 2. Structured lines
 
-Model: `Qwen/Qwen3.5-4B`, chat with a JSON schema.
+Model: `Qwen/Qwen3.5-4B`, chat with a JSON schema. The system prompt stays short; the schema is only in `response_format`. The call waits at most 45 seconds and is not retried.
 
 ```json
 {
@@ -55,7 +55,7 @@ Model: `Qwen/Qwen3.5-4B`, chat with a JSON schema.
 Model: `BAAI/bge-m3` via `POST /v1/encode/{model}` with `output_types: ["dense"]`.
 
 - Encode every product alias once at seed time. Store the vector on `products.embedding`.
-- Encode the customer phrase at request time.
+- Encode every customer phrase in one batch at request time, then shortlist and rerank those phrases in parallel. Encode and score calls wait at most 25 seconds.
 - Take the top 8 by pgvector cosine distance.
 - `bge-m3` dense size is 1024. If the first encode response has a different size, set the column to that size before seeding. Do not guess twice.
 - Swap model, if Hindi ranks poorly: `Qwen/Qwen3-Embedding-4B`.
@@ -102,7 +102,7 @@ The shop sentence is the factual template for that purpose. It already contains 
 5. If the guard marks the template unsafe, that wording is saved with `blocked = true` and is not the sent bubble. The counter still receives the template, because the prices in it match the JSON and the shop cannot go silent.
 6. A missing name does not call the chat model. The sent sentence asks for the name.
 
-The counter can ask `/api/inbound` for a stream (`stream=1` or `Accept: text/event-stream`). The first event is `Reading the list…`, then the same JSON result as the ordinary response. Callers that do not ask for a stream still get one JSON body.
+The counter can ask `/api/inbound` for a stream (`stream=1` or `Accept: text/event-stream`). Status events move through `Reading the list…`, `Pulling out the items…`, `Still reading the list…` (while extraction is slow), `Matching the shelf…`, and `Writing the reply…`, then the same JSON result as the ordinary response. Callers that do not ask for a stream still get one JSON body.
 
 ## 7. Reorder, in code
 

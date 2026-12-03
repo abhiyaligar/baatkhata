@@ -1,4 +1,5 @@
 import { models } from "../config/models";
+import { ITEMS_STATUS, STILL_READING_STATUS, withStatusTicks, type StatusEmitter } from "../inbound-stream";
 import { detectLanguage, isLanguageId, toAsciiDigits, type LanguageId } from "../languages";
 import { chat, SieRequestError } from "../sie";
 
@@ -15,6 +16,22 @@ export type Extraction = {
   language: LanguageId;
   lines: ExtractedLine[];
 };
+
+export type ExtractOptions = {
+  allowBareName?: boolean;
+  onStatus?: StatusEmitter;
+};
+
+/** Extraction must not sit on the 150s default chat timeout. */
+export const EXTRACT_CALL = { timeoutMs: 45_000, retry: false } as const;
+
+/** Compact system prompt. The JSON schema lives only in response_format. */
+export const EXTRACT_INSTRUCTION = [
+  "Extract a kirana shopping list from messy Indian / code-mixed text. JSON only.",
+  "customer_name is null unless a person is named. A name before mere/ke liye counts (e.g. 'chotu mere liye 2 biscuits'). Never invent a name from a product.",
+  "One product per lines[]. Split on commas and aur/and/और. phrase = customer's words; gloss = Latin product words.",
+  "qty = buy count only. Pack size like Maggi 12 or atta 5kg stays in phrase/gloss, not qty. qty=1 when clearly one with no count; qty=null for vague thoda/lots. unit = pcs|kg|bag|box|bottle or JSON null.",
+].join(" ");
 
 /** SIE rejects JSON Schema type arrays. Nullable fields use anyOf. */
 function nullable(type: "string" | "number") {
@@ -51,42 +68,39 @@ const NAME_CUE =
 
 const ADDRESS = new Set(["bhai", "bhaiya", "yaar", "dost", "bro", "sir", "madam", "uncle", "aunty", "ji", "please", "pls"]);
 
-export async function extractOrder(
-  rawText: string,
-  options: { allowBareName?: boolean } = {},
-): Promise<Extraction> {
+export async function extractOrder(rawText: string, options: ExtractOptions = {}): Promise<Extraction> {
   const text = rawText.trim();
   if (!text) {
     return { customer_name: null, language: "hinglish", lines: [] };
   }
   const forModel = toAsciiDigits(text);
-  const instruction = [
-    "Extract a kirana shopping list from messy Indian language or code-mixed text. Reply with JSON only.",
-    "The list may be Hindi, Hinglish, Kannada, Kanglish, Telugu, Telgish, Malayalam, Malayalish, Tamil, Tanglish, Marathi, Bengali, Gujarati, Punjabi, Odia, Assamese, Urdu, Nepali, Konkani, Kokanish, or another Indian language.",
-    "customer_name is null unless the message explicitly gives a person's name. Never invent a name from a product.",
-    "A name written before mere liye or ke liye is the customer, as in 'chotu mere liye 2 biscuits'.",
-    "lines are the products asked for. One product per line. Split on commas and on words such as aur, and, और. Never put two products in one line.",
-    "phrase keeps the customer's own words for that one product, not the person's name.",
-    "gloss is the same product in Latin letters, such as colgate red or atta 5kg. When the customer already wrote Latin, copy those product words into gloss.",
-    "qty is the count the customer asked to buy. A pack size such as '12' in 'Maggi 12 wala box' or '5kg' in 'atta 5kg' is part of the phrase, not the qty.",
-    "qty is 1 only when the message clearly means one item and gives no count.",
-    "qty is null when the amount is vague, such as 'lots of rice' or 'thoda'. Do not invent a number.",
-    "unit is pcs, kg, bag, box, bottle, or null.",
-  ].join(" ");
-
-  const completion = await chat({
+  const body = {
     model: models.chat,
     temperature: 0,
-    max_tokens: 900,
+    max_tokens: 500,
     messages: [
-      { role: "system", content: `${instruction}\n\nRequired JSON schema:\n${JSON.stringify(EXTRACTION_SCHEMA, null, 2)}` },
-      { role: "user", content: forModel },
+      { role: "system" as const, content: EXTRACT_INSTRUCTION },
+      { role: "user" as const, content: forModel },
     ],
     response_format: {
-      type: "json_schema",
+      type: "json_schema" as const,
       json_schema: { name: "order_lines", strict: true, schema: EXTRACTION_SCHEMA },
     },
-  });
+  };
+  const completion = await withStatusTicks(
+    options.onStatus,
+    [ITEMS_STATUS, STILL_READING_STATUS, STILL_READING_STATUS],
+    async () => {
+      try {
+        return await chat(body, EXTRACT_CALL);
+      } catch (err) {
+        // One cold-start retry, still bounded by EXTRACT_CALL rather than the 150s default.
+        if (!(err instanceof SieRequestError) || err.status !== 504) throw err;
+        options.onStatus?.(STILL_READING_STATUS);
+        return chat(body, EXTRACT_CALL);
+      }
+    },
+  );
   if (completion.finishReason === "length") {
     throw new SieRequestError("The extractor stopped before the JSON was complete.", 502);
   }
@@ -209,7 +223,7 @@ function sanitizeLine(raw: unknown, source: string): ExtractedLine | null {
   const phrase = typeof record.phrase === "string" ? record.phrase.trim() : "";
   if (!phrase) return null;
   const gloss = latinGloss(record.gloss);
-  const unit = typeof record.unit === "string" && record.unit.trim() ? record.unit.trim().slice(0, 32) : null;
+  const unit = cleanUnit(record.unit);
   const qtyRaw = typeof record.qty === "number" ? record.qty : typeof record.qty === "string" ? Number(record.qty) : null;
   const vague = VAGUE_QTY.test(phrase) || VAGUE_QTY.test(sourceSegment(source, phrase));
   const hasDigit = /\d/.test(toAsciiDigits(sourceSegment(source, phrase))) || /\d/.test(toAsciiDigits(phrase));
@@ -219,10 +233,16 @@ function sanitizeLine(raw: unknown, source: string): ExtractedLine | null {
     return { phrase: kept, gloss: keptGloss, qty: null, unit, qtyUnclear: true };
   }
   const stated = statedQty(kept, source);
-  if (qtyRaw == null || !Number.isFinite(qtyRaw) || qtyRaw <= 0) {
-    return { phrase: kept, gloss: keptGloss, qty: stated ?? 1, unit, qtyUnclear: false };
+  const packSize = packSizeNumber(kept) ?? packSizeNumber(keptGloss ?? "");
+  let qty = stated;
+  if (qty == null) {
+    if (qtyRaw != null && Number.isFinite(qtyRaw) && qtyRaw > 0 && qtyRaw !== packSize) {
+      qty = qtyRaw;
+    } else {
+      qty = 1;
+    }
   }
-  return { phrase: kept, gloss: keptGloss, qty: stated ?? qtyRaw, unit, qtyUnclear: false };
+  return { phrase: kept, gloss: keptGloss, qty, unit, qtyUnclear: false };
 }
 
 function latinGloss(value: unknown): string | null {
@@ -230,6 +250,23 @@ function latinGloss(value: unknown): string | null {
   const trimmed = value.trim();
   if (!/[A-Za-z]/.test(trimmed)) return null;
   return trimmed;
+}
+
+function cleanUnit(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim().slice(0, 32);
+  if (!trimmed || /^(null|none|nil|n\/a)$/i.test(trimmed)) return null;
+  return trimmed;
+}
+
+/** Digits that describe pack size (5kg, 12 wala), not the buy count. */
+function packSizeNumber(text: string): number | null {
+  const ascii = toAsciiDigits(text).trim();
+  const leading = ascii.match(/^(\d{1,4})\s*(?:kg|g|gm|ml|l)\b/i);
+  if (leading) return Number(leading[1]);
+  const wala = ascii.match(/\b(\d{1,4})\s*wala\b/i);
+  if (wala) return Number(wala[1]);
+  return null;
 }
 
 function sourceSegment(source: string, phrase: string): string {
