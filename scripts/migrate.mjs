@@ -18,11 +18,17 @@ const { Pool } = pg;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MIGRATIONS_DIR = path.join(ROOT, "db", "migrations");
 
+/** Fail fast on Render boot instead of hanging the health check with no listener. */
+export const CONNECT_TIMEOUT_MS = 15_000;
+
 /**
  * pg parses sslmode after Pool options and replaces ssl.
  * Strip sslmode=require so rejectUnauthorized: false sticks (external Render URL).
+ *
+ * @param {string} connectionString
+ * @returns {import("pg").PoolConfig}
  */
-function poolConfig(connectionString) {
+export function poolConfig(connectionString) {
   const externalTls = connectionString.includes("sslmode=require");
   let url = connectionString;
   if (externalTls) {
@@ -35,7 +41,12 @@ function poolConfig(connectionString) {
       url = query ? `${base}?${query}` : base;
     }
   }
-  const config = { connectionString: url, max: 2 };
+  /** @type {import("pg").PoolConfig} */
+  const config = {
+    connectionString: url,
+    max: 2,
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+  };
   if (externalTls) {
     config.ssl = { rejectUnauthorized: false };
   }
@@ -120,12 +131,37 @@ async function bootstrapLegacy(pool) {
   ]);
 }
 
+function formatMigrateError(err) {
+  if (!(err instanceof Error)) {
+    return String(err);
+  }
+  if (/timeout|ETIMEDOUT|ECONNREFUSED/i.test(err.message)) {
+    return (
+      `migrate: database connection failed (${err.message}). ` +
+      `Prefer the Render internal DATABASE_URL on the web service; ` +
+      `connectionTimeoutMillis=${CONNECT_TIMEOUT_MS}.`
+    );
+  }
+  return err.message;
+}
+
 async function main() {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   if (!databaseUrl) {
     throw new Error("DATABASE_URL is missing. Set it before running migrate.");
   }
 
+  const hostHint = (() => {
+    try {
+      return new URL(databaseUrl).hostname;
+    } catch {
+      return "(unparseable host)";
+    }
+  })();
+
+  console.log(
+    `migrate: connecting to ${hostHint} (timeout ${CONNECT_TIMEOUT_MS}ms)`,
+  );
   const pool = new Pool(poolConfig(databaseUrl));
   try {
     const result = await applyMigrations(pool);
@@ -152,7 +188,7 @@ const isDirect =
 
 if (isDirect) {
   main().catch((err) => {
-    console.error(err instanceof Error ? err.message : err);
+    console.error(formatMigrateError(err));
     process.exitCode = 1;
   });
 }
