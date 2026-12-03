@@ -100,6 +100,24 @@ describe("fuzzy brand and staple aliases", () => {
     const decision = classifyScores("oil", ranked);
     expect(decision.kind).toBe("ask");
   });
+
+  it("prefers exact biscuit alias over a long Parle glucose name", () => {
+    const glucose: CatalogProduct = {
+      id: "b6",
+      sku: "PARLE-G-QA",
+      name: "Parle-G Glucose Biscuits",
+      aliases: ["parle-g glucose", "glucose biscuits"],
+      unit: "pcs",
+      pricePaise: 1000,
+      onHand: 5,
+      supplierId: "s1",
+    };
+    const ranked = rankAliasCandidates("2 biscuits", [biscuit, glucose, brush]);
+    expect(ranked[0]?.product.sku).toBe("BISCUIT");
+    expect(ranked[0]!.score - (ranked[1]?.score ?? 0)).toBeGreaterThanOrEqual(0.12);
+    const parle = rankAliasCandidates("parle-g", [biscuit, glucose]);
+    expect(parle[0]?.product.sku).toBe("BISCUIT");
+  });
 });
 
 describe("spoken normalize for rice and parle", () => {

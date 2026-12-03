@@ -78,13 +78,25 @@ export function aliasHitScore(phrase: string, alias: string): number {
   if (phraseSoft === aliasSoft || phraseCompact === aliasCompact) {
     return 1;
   }
+  // Prefer the shorter string being a real alias, not a longer name/SKU that
+  // merely contains "biscuit" / "brush" / "oil" (e.g. "Parle-G Glucose Biscuits").
   if (phraseSoft.includes(aliasSoft) || aliasSoft.includes(phraseSoft)) {
-    return 0.92 + Math.min(phraseSoft.length, aliasSoft.length) / 1000;
+    const shorter = Math.min(phraseSoft.length, aliasSoft.length);
+    const phraseTokens = phraseSoft.split(" ").filter(Boolean);
+    const aliasTokens = aliasSoft.split(" ").filter(Boolean);
+    const phraseIsShorter = phraseSoft.length <= aliasSoft.length;
+    const longerHasMoreTokens = aliasTokens.length > phraseTokens.length;
+    if (phraseIsShorter && longerHasMoreTokens) {
+      return 0.68 + shorter / 1000;
+    }
+    return 0.92 + shorter / 1000;
   }
   if (phraseCompact.includes(aliasCompact) || aliasCompact.includes(phraseCompact)) {
-    if (Math.min(phraseCompact.length, aliasCompact.length) >= 4) {
-      return 0.88;
+    const shorter = Math.min(phraseCompact.length, aliasCompact.length);
+    if (shorter >= 4 && phraseCompact.length < aliasCompact.length) {
+      return 0.66;
     }
+    if (shorter >= 4) return 0.88;
   }
 
   const phraseTokens = phraseSoft.split(" ").filter(Boolean);
