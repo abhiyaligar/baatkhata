@@ -129,6 +129,36 @@ describe("fuzzy brand and staple aliases", () => {
     expect(rankAliasCandidates("Maggi 12-pack", catalogue)[0]?.product.sku).toBe("MAGGI-12");
   });
 
+  it("keeps Devanagari matras so किलो atta is not Colgate via क/ल", () => {
+    const atta: CatalogProduct = {
+      id: "a1",
+      sku: "ATTA-5",
+      name: "Atta 5kg",
+      aliases: ["atta 5kg", "aata 5 kilo", "आटा 5 किलो"],
+      unit: "bag",
+      pricePaise: 25000,
+      onHand: 12,
+      supplierId: "s1",
+    };
+    const colgate: CatalogProduct = {
+      id: "c1",
+      sku: "COLGATE-RED",
+      name: "Colgate Red 200g",
+      aliases: ["colgate lal", "colgate red", "लाल कोलगेट"],
+      unit: "pcs",
+      pricePaise: 5500,
+      onHand: 30,
+      supplierId: "s1",
+    };
+    expect(normalizeMatchPhrase("5 किलो atta")).toBe("atta");
+    expect(forMatchPhrase("5 किलो atta")).toBe("atta");
+    expect(normalizeMatchPhrase("पाँच किलो atta")).toBe("atta");
+    const ranked = rankAliasCandidates("पाँच किलो atta", [atta, colgate, milk, biscuit]);
+    expect(ranked[0]?.product.sku).toBe("ATTA-5");
+    expect(ranked[0]!.score).toBeGreaterThanOrEqual(0.75);
+    expect(ranked.every((row) => row.product.sku !== "COLGATE-RED")).toBe(true);
+  });
+
   it("scores parle-g brand variants onto Parle-G", () => {
     expect(aliasHitScore("parle-g", "parle g")).toBeGreaterThanOrEqual(0.95);
     expect(aliasHitScore("parleg", "parle-g")).toBeGreaterThanOrEqual(0.95);
