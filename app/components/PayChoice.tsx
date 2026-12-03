@@ -13,7 +13,7 @@ export function PayChoice({
 
   return (
     <div className="bk-quick pay-choice" role="group" aria-label="Payment">
-      <p className="bk-think-sub" style={{ width: "100%", margin: "0 0 0.15rem" }}>
+      <p className="bk-pay-prompt" style={{ width: "100%", margin: "0 0 0.15rem" }}>
         How will you pay?
       </p>
       <button type="button" className="bk-btn bk-btn-primary" disabled={disabled} onClick={() => onChoose("counter")}>

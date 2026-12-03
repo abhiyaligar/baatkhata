@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Composer, type ComposerPart } from "./components/Composer";
 import { OrderCard } from "./components/OrderCard";
 import { PayChoice } from "./components/PayChoice";
-import { ThinkingSteps } from "./components/ThinkingSteps";
+import { ChatThinking } from "./components/ChatThinking";
 import { Thread, type ThreadMessage } from "./components/Thread";
 import { READING_STATUS, readInboundStream } from "../lib/inbound-stream";
 import "./glass-theme.css";
@@ -412,12 +412,13 @@ export default function CounterPage() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [creatingChat, setCreatingChat] = useState(false);
-  const [progress, setProgress] = useState<string | null>(null);
+  const [progressLines, setProgressLines] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
   const [skuOptions, setSkuOptions] = useState<SkuOption[]>([]);
   const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
   const busy = useRef(false);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     try {
@@ -539,6 +540,13 @@ export default function CounterPage() {
     return () => controller.abort();
   }, [shopId, activeChatId, customer, refreshThread]);
 
+  useEffect(() => {
+    if (!sending || progressLines.length === 0) return;
+    const pane = chatScrollRef.current;
+    if (!pane) return;
+    pane.scrollTo({ top: pane.scrollHeight, behavior: "smooth" });
+  }, [sending, progressLines]);
+
   async function submitAuth(fields: { email: string; password: string; name: string; phone: string }) {
     setAuthBusy(true);
     setError(null);
@@ -634,7 +642,7 @@ export default function CounterPage() {
     if (!activeChatId) throw new Error("Open a chat tab first.");
     busy.current = true;
     setSending(true);
-    setProgress(READING_STATUS);
+    setProgressLines([READING_STATUS]);
     setError(null);
     let accepted = false;
     try {
@@ -655,7 +663,9 @@ export default function CounterPage() {
         headers: { Accept: "text/event-stream" },
       });
       const data = res.headers.get("content-type")?.includes("text/event-stream")
-        ? await readInboundStream(res, (text) => setProgress(text))
+        ? await readInboundStream(res, (text) => {
+            setProgressLines((prev) => (prev.at(-1) === text ? prev : [...prev, text]));
+          })
         : await readBody(res);
       if (!res.ok) throw new Error(errorFrom(data, res.status));
       accepted = true;
@@ -678,7 +688,7 @@ export default function CounterPage() {
     } finally {
       busy.current = false;
       setSending(false);
-      setProgress(null);
+      setProgressLines([]);
     }
   }
 
@@ -778,11 +788,12 @@ export default function CounterPage() {
               {activeChatId ? (
                 <div className="bk-chat-layout">
                   <section className="bk-chat-main" aria-label="Chat">
-                    <div className="bk-chat-scroll">
+                    <div className="bk-chat-scroll" ref={chatScrollRef}>
                       <Thread
                         messages={toThread(messages)}
                         emptyLabel="What would you like to order today?"
-                        skuOptions={skuOptions}
+                        skuOptions={sending ? [] : skuOptions}
+                        hideEmpty={sending && progressLines.length > 0}
                         onPickSku={(option) => {
                           setDraft((prev) => ({
                             text: `1 ${option.name}`,
@@ -790,6 +801,7 @@ export default function CounterPage() {
                           }));
                         }}
                       />
+                      <ChatThinking statuses={progressLines} running={sending} />
                       <PayChoice
                         status={current?.status ?? ""}
                         disabled={sending}
@@ -804,8 +816,7 @@ export default function CounterPage() {
                       placeholder="What would you like to order today?"
                     />
                   </section>
-                  <aside className="bk-chat-side" aria-label="Plan and order">
-                    <ThinkingSteps activeStatus={progress} running={sending} />
+                  <aside className="bk-chat-side" aria-label="Order">
                     <div className="bk-plan-order">
                       <h2 style={{ margin: "0 0 0.75rem", letterSpacing: "-0.03em" }}>Order</h2>
                       {current ? (

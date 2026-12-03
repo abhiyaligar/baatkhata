@@ -26,14 +26,17 @@ export function Thread({
   messages,
   emptyLabel = "What would you like to order today?",
   skuOptions = [],
+  hideEmpty = false,
   onPickSku,
 }: {
   messages: ThreadMessage[];
   emptyLabel?: string;
   skuOptions?: SkuOption[];
+  hideEmpty?: boolean;
   onPickSku?: (option: SkuOption) => void;
 }) {
   if (messages.length === 0) {
+    if (hideEmpty) return null;
     return (
       <div className="bk-chat-empty">
         <span className="bk-orb" data-state="idle" aria-hidden="true" />
