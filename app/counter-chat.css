@@ -1,37 +1,290 @@
 /* Counter chat — pointed edges only.
-   Tabs/chrome stick; chat thread + bill/order scroll independently. */
+   Closable left chat nav; chat thread + bill/order scroll independently. */
 
 .bk-app .bk-counter-workspace {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-  min-height: 0;
-}
-
-.bk-app .bk-chat-layout {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(16rem, 0.85fr);
+  grid-template-columns: minmax(12.5rem, 15rem) minmax(0, 1fr);
   gap: 0;
+  min-height: 0;
   /* Cap height so panes scroll instead of growing the page. */
-  height: min(72dvh, 44rem);
-  max-height: calc(100dvh - 11.5rem);
+  height: min(74dvh, 46rem);
+  max-height: calc(100dvh - 10.75rem);
   min-height: 22rem;
   overflow: hidden;
   border: 1px solid var(--bk-line);
   background: var(--bk-surface);
   box-shadow: var(--bk-shadow);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   animation: bk-rise 0.5s var(--bk-ease) both;
+}
+
+.bk-app .bk-counter-workspace.is-nav-closed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.bk-app .bk-chat-nav-scrim {
+  display: none;
+}
+
+.bk-app .bk-chat-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--bk-line);
+  background: color-mix(in oklab, var(--bk-surface-solid) 92%, transparent);
+  padding: 0.75rem 0.7rem 0.85rem;
+}
+
+.bk-app .bk-counter-workspace.is-nav-closed .bk-chat-nav {
+  display: none;
+}
+
+.bk-app .bk-chat-nav-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.55rem;
+}
+
+.bk-app .bk-chat-nav-title {
+  display: grid;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.bk-app .bk-chat-nav-kicker {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--bk-quiet);
+}
+
+.bk-app .bk-chat-nav-title .hint {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.bk-app .bk-chat-nav-toggle {
+  appearance: none;
+  border: 1px solid var(--bk-line);
+  border-radius: 0;
+  background: color-mix(in oklab, var(--bk-surface-solid) 88%, transparent);
+  color: var(--bk-ink);
+  padding: 0.38rem 0.55rem;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.bk-app .bk-chat-nav-toggle:hover {
+  background: color-mix(in oklab, var(--bk-ink) 5%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-chat-nav-toggle:focus-visible {
+  outline: 2px solid var(--bk-blue);
+  outline-offset: 1px;
+}
+
+.bk-app .bk-chat-nav-new {
+  width: 100%;
+}
+
+.bk-app .bk-chat-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1 1 auto;
+  padding-right: 0.1rem;
+}
+
+.bk-app .bk-chat-nav-list button {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--bk-quiet);
+  text-align: left;
+  padding: 0.55rem 0.6rem;
+  font: inherit;
+  font-weight: 650;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.bk-app .bk-chat-nav-list button:hover:not(:disabled):not([aria-selected="true"]) {
+  color: var(--bk-ink);
+  background: color-mix(in oklab, var(--bk-ink) 4%, transparent);
+}
+
+.bk-app .bk-chat-nav-list button:focus-visible {
+  outline: 2px solid var(--bk-blue);
+  outline-offset: -2px;
+  z-index: 1;
+}
+
+.bk-app .bk-chat-nav-list button[aria-selected="true"] {
+  background: var(--bk-solid);
+  color: var(--bk-solid-text);
+  border-color: var(--bk-solid);
+}
+
+.bk-app .bk-chat-nav-list button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.bk-app .bk-chat-nav-item-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bk-app .bk-chat-nav-empty {
+  margin: 0.35rem 0.15rem;
+  color: var(--bk-quiet);
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.bk-app .bk-chat-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.bk-app .bk-chat-stage-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-shrink: 0;
+  min-height: 2.55rem;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--bk-line);
+  background: color-mix(in oklab, var(--bk-surface-solid) 90%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.bk-app .bk-counter-workspace.is-nav-open .bk-chat-nav-open {
+  display: none;
+}
+
+.bk-app .bk-chat-stage-label {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--bk-ink);
+}
+
+.bk-app .bk-chat-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(15.5rem, 0.8fr);
+  gap: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  animation: none;
+}
+
+.bk-app .bk-chat-stage > .bk-chat-empty-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+  display: grid;
+  place-content: center;
 }
 
 @media (max-width: 900px) {
   .bk-app .bk-chat-layout {
     grid-template-columns: 1fr;
+    overflow: auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .bk-app .bk-counter-workspace,
+  .bk-app .bk-counter-workspace.is-nav-closed,
+  .bk-app .bk-counter-workspace.is-nav-open {
+    grid-template-columns: minmax(0, 1fr);
     height: auto;
     max-height: none;
     min-height: 0;
     overflow: visible;
+  }
+
+  .bk-app .bk-chat-nav-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 28;
+    border: 0;
+    border-radius: 0;
+    background: rgba(10, 12, 18, 0.46);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    cursor: pointer;
+  }
+
+  .bk-app .bk-counter-workspace.is-nav-closed .bk-chat-nav-scrim {
+    display: none;
+  }
+
+  .bk-app .bk-chat-nav {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(18.5rem, 88vw);
+    border-right: 1px solid var(--bk-line);
+    box-shadow: var(--bk-shadow);
+    transform: translateX(0);
+    transition: transform 0.22s var(--bk-ease);
+  }
+
+  .bk-app .bk-counter-workspace.is-nav-closed .bk-chat-nav {
+    display: flex;
+    transform: translateX(-105%);
+    pointer-events: none;
+  }
+
+  .bk-app .bk-counter-workspace.is-nav-open .bk-chat-nav-open {
+    display: inline-flex;
+  }
+
+  .bk-app .bk-chat-stage-bar {
+    position: sticky;
+    top: 0;
+    z-index: 4;
   }
 }
 
@@ -48,7 +301,7 @@
   .bk-app .bk-chat-main {
     border-right: 0;
     border-bottom: 1px solid var(--bk-line);
-    max-height: min(58dvh, 32rem);
+    max-height: min(62dvh, 34rem);
   }
 }
 
@@ -56,10 +309,10 @@
   flex: 1 1 auto;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 1rem 1.05rem;
+  padding: 1.05rem 1.1rem 1.15rem;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.85rem;
   /* Allow shrink so overflow:auto actually scrolls. */
   min-height: 0;
 }
@@ -68,9 +321,37 @@
   margin: auto;
   display: grid;
   justify-items: center;
-  gap: 0.75rem;
+  gap: 0.85rem;
   text-align: center;
-  padding: 2rem 1rem;
+  padding: 2.35rem 1.1rem;
+  max-width: 28rem;
+  animation: bk-rise 0.45s var(--bk-ease) both;
+}
+
+.bk-app .bk-chat-empty-shell {
+  margin: 0.35rem 0 0;
+  border: 1px solid var(--bk-line);
+  background: var(--bk-surface);
+  box-shadow: var(--bk-shadow-sm);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  max-width: none;
+  padding: 2.5rem 1.25rem;
+}
+
+.bk-app .bk-empty-copy {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: center;
+}
+
+.bk-app .bk-empty-title {
+  margin: 0;
+  color: var(--bk-ink);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
 }
 
 .bk-app .bk-sku-picks {
@@ -81,13 +362,13 @@
 
 .bk-app .bk-sku-picks-inline {
   width: 100%;
-  margin-top: 0.25rem;
+  margin-top: 0.15rem;
 }
 
 .bk-app .bk-sku-picks-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 0.4rem;
   justify-content: center;
 }
 
@@ -98,11 +379,15 @@
 .bk-app button.bk-sku-chip {
   cursor: pointer;
   border: 1px solid var(--bk-line);
-  background: color-mix(in srgb, var(--bk-surface) 88%, #ff8a3d 12%);
+  background: color-mix(in srgb, var(--bk-surface-solid) 90%, #ff8a3d 10%);
   color: inherit;
   font: inherit;
+  font-size: 0.82rem;
+  font-weight: 650;
   line-height: 1.3;
-  transition: transform 0.15s var(--bk-ease), border-color 0.15s var(--bk-ease);
+  padding: 0.38rem 0.55rem;
+  transition: transform 0.15s var(--bk-ease), border-color 0.15s var(--bk-ease),
+    background 0.15s ease;
 }
 
 .bk-app button.bk-sku-chip:hover {
@@ -110,9 +395,15 @@
   border-color: color-mix(in srgb, var(--bk-line) 40%, #ff5a1f 60%);
 }
 
+.bk-app button.bk-sku-chip:focus-visible {
+  outline: none;
+  border-color: color-mix(in oklab, var(--bk-blue) 55%, var(--bk-line));
+  box-shadow: 0 0 0 3px var(--bk-blue-soft);
+}
+
 .bk-app .bk-orb {
-  width: 3.2rem;
-  height: 3.2rem;
+  width: 2.75rem;
+  height: 2.75rem;
   border-radius: 0;
   background: linear-gradient(145deg, #ff8a3d, #ff5a1f 55%, #3b6eff);
   box-shadow: 0 10px 24px rgba(255, 90, 31, 0.28);
@@ -133,12 +424,12 @@
 .bk-app .bk-chat-thread {
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
+  gap: 0.8rem;
 }
 
 .bk-app .bk-bubble {
-  max-width: min(34rem, 92%);
-  padding: 0.7rem 0.85rem;
+  max-width: min(36rem, 94%);
+  padding: 0.78rem 0.9rem;
   border: 1px solid var(--bk-line);
   border-radius: 0;
   background: var(--bk-surface-solid);
@@ -165,60 +456,93 @@
   display: flex;
   gap: 0.5rem;
   align-items: center;
-  margin-bottom: 0.25rem;
-  font-size: 0.75rem;
+  margin-bottom: 0.28rem;
+  font-size: 0.72rem;
   font-weight: 700;
   color: var(--bk-quiet);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.045em;
 }
 
 .bk-app .bk-bubble .body {
   margin: 0;
   white-space: pre-wrap;
-  line-height: 1.45;
+  overflow-wrap: break-word;
+  line-height: 1.55;
+  font-size: 0.95rem;
 }
 
 .bk-app .bk-composer {
   flex-shrink: 0;
   border-top: 1px solid var(--bk-line);
-  padding: 0.75rem 0.85rem 0.9rem;
-  background: color-mix(in oklab, var(--bk-surface-solid) 88%, transparent);
+  padding: 0.7rem 0.85rem 0.8rem;
+  background: color-mix(in oklab, var(--bk-surface-solid) 90%, transparent);
 }
 
 .bk-app .bk-composer-attach {
   display: flex;
   gap: 0.5rem;
   align-items: center;
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.45rem;
 }
 
 .bk-app .bk-composer-bar {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 0.55rem;
+  gap: 0.5rem;
   align-items: end;
   border: 1px solid var(--bk-line);
   background: var(--bk-glass);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  padding: 0.45rem;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  padding: 0.42rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.bk-app .bk-composer-bar:focus-within {
+  border-color: color-mix(in oklab, var(--bk-blue) 55%, var(--bk-line));
+  box-shadow: 0 0 0 3px var(--bk-blue-soft);
+}
+
+.bk-app .bk-composer-bar.is-disabled {
+  opacity: 0.72;
 }
 
 .bk-app .bk-composer-bar textarea {
   border: 0;
-  box-shadow: none;
+  box-shadow: none !important;
   background: transparent;
   resize: none;
-  min-height: 2.6rem;
-  max-height: 8rem;
-  padding: 0.55rem 0.6rem;
+  min-height: 2.85rem;
+  max-height: 8.5rem;
+  padding: 0.6rem 0.65rem;
+  line-height: 1.45;
+  font-size: 0.95rem;
+}
+
+.bk-app .bk-composer-bar textarea:focus,
+.bk-app .bk-composer-bar textarea:focus-visible {
+  outline: none;
+  box-shadow: none !important;
 }
 
 .bk-app .bk-composer-actions {
   display: flex;
-  gap: 0.35rem;
+  gap: 0.3rem;
   align-items: center;
+  padding-bottom: 0.1rem;
+}
+
+.bk-app .bk-composer .bk-send {
+  min-width: 4.6rem;
+  padding-inline: 0.9rem;
+  font-weight: 700;
+}
+
+.bk-app .bk-composer-hint {
+  margin: 0.45rem 0 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
 }
 
 .bk-app .bk-file-hidden {
@@ -280,11 +604,38 @@
 }
 
 .bk-app .bk-plan-order {
-  padding: 1rem 1.05rem;
+  padding: 0.95rem 1rem 1.05rem;
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+}
+
+.bk-app .bk-side-head {
+  margin: 0 0 0.85rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--bk-line);
+}
+
+.bk-app .bk-side-head h2 {
+  margin: 0;
+  letter-spacing: -0.03em;
+  font-size: 1.05rem;
+  font-weight: 750;
+}
+
+.bk-app .bk-side-head .hint {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+}
+
+.bk-app .bk-order-empty {
+  padding: 0.35rem 0 0.15rem;
+}
+
+/* Avoid duplicate Order heading from OrderCard inside the side pane. */
+.bk-app .bk-plan-order .order-card > h2 {
+  display: none;
 }
 
 .bk-app .bk-quick {
@@ -294,42 +645,68 @@
   margin: 0.65rem 0;
 }
 
-.bk-app .bk-chat-tabs {
-  position: sticky;
-  top: 0;
-  z-index: 4;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0;
-  border: 1px solid var(--bk-line);
-  background: var(--bk-surface-solid);
-  margin-bottom: 0;
-  flex-shrink: 0;
-}
-
-.bk-app .bk-chat-tabs button {
-  appearance: none;
-  border: 0;
-  border-right: 1px solid var(--bk-line);
-  border-radius: 0;
-  background: transparent;
-  color: var(--bk-quiet);
-  padding: 0.6rem 0.85rem;
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.bk-app .bk-chat-tabs button[aria-selected="true"] {
-  background: var(--bk-solid);
-  color: var(--bk-solid-text);
-}
-
 /* Side panel owns scroll — don't nest sticky max-height from globals. */
 .bk-app .bk-plan-order .order-card {
   position: static;
   max-height: none;
   overflow: visible;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+
+.bk-app .bk-plan-order .order-card.order-card-settled {
+  border: 1px solid color-mix(in srgb, var(--bk-green) 35%, var(--bk-line));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--bk-green) 18%, transparent);
+  padding: 0.75rem 0.8rem;
+  background: color-mix(in oklab, var(--bk-green-soft) 35%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-loading {
+  margin: 1.5rem 0;
+  text-align: center;
+  animation: bk-thinking-soft 1.4s ease-in-out infinite;
+}
+
+@media (max-width: 640px) {
+  .bk-app .bk-shell {
+    padding: 0.85rem 0.8rem 1.75rem;
+  }
+
+  .bk-app .bk-hero {
+    align-items: start;
+    margin-bottom: 0.7rem;
+  }
+
+  .bk-app .bk-hero-actions {
+    width: 100%;
+  }
+
+  .bk-app .bk-hero-actions .bk-btn {
+    width: 100%;
+  }
+
+  .bk-app .bk-composer-bar {
+    grid-template-columns: 1fr;
+    gap: 0.4rem;
+  }
+
+  .bk-app .bk-composer-actions {
+    justify-content: flex-end;
+  }
+
+  .bk-app .bk-composer .bk-send {
+    flex: 1 1 auto;
+  }
+
+  .bk-app .bk-chat-main {
+    max-height: min(68dvh, 36rem);
+  }
+
+  .bk-app .bk-chat-side {
+    max-height: min(48dvh, 26rem);
+  }
 }
 
 /* Kill legacy rounded globals inside the Counter chat shell. */
@@ -339,8 +716,10 @@
 .bk-app .bk-orb,
 .bk-app .blocked-label,
 .bk-app .bk-chat-layout,
-.bk-app .bk-chat-tabs,
-.bk-app .bk-chat-tabs button,
+.bk-app .bk-counter-workspace,
+.bk-app .bk-chat-nav,
+.bk-app .bk-chat-nav-list button,
+.bk-app .bk-chat-nav-toggle,
 .bk-app .bk-composer-bar textarea,
 .bk-app .bk-icon-btn,
 .bk-app .bk-btn,

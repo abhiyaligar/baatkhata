@@ -305,7 +305,9 @@ function AuthPanel({
   const hint =
     mode === "reset"
       ? "Prove the email and contact number from signup, then choose a new password."
-      : "Name and contact go on your account so the counter can skip asking every time.";
+      : mode === "signup"
+        ? "Name and contact stay on your account so the counter can skip asking every time."
+        : "Sign in to pick up your chats and orders.";
   const submitLabel = mode === "signup" ? "Create account" : mode === "reset" ? "Save new password" : "Log in";
 
   return (
@@ -323,61 +325,63 @@ function AuthPanel({
           Reset
         </button>
       </div>
-      {mode === "signup" ? (
+      <div className="bk-fields">
+        {mode === "signup" ? (
+          <label>
+            Name
+            <input
+              type="text"
+              name="name"
+              autoComplete="name"
+              required
+              value={name}
+              disabled={busy}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+        ) : null}
+        {mode === "signup" || mode === "reset" ? (
+          <label>
+            Contact number
+            <input
+              type="tel"
+              name="phone"
+              autoComplete="tel"
+              inputMode="tel"
+              required
+              value={phone}
+              disabled={busy}
+              onChange={(event) => setPhone(event.target.value)}
+              placeholder="10-digit mobile"
+            />
+          </label>
+        ) : null}
         <label>
-          Name
+          Email
           <input
-            type="text"
-            name="name"
-            autoComplete="name"
+            type="email"
+            name="email"
+            autoComplete="email"
             required
-            value={name}
+            value={email}
             disabled={busy}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => setEmail(event.target.value)}
           />
         </label>
-      ) : null}
-      {mode === "signup" || mode === "reset" ? (
         <label>
-          Contact number
+          {mode === "reset" ? "New password" : "Password"}
           <input
-            type="tel"
-            name="phone"
-            autoComplete="tel"
-            inputMode="tel"
+            type="password"
+            name="password"
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
             required
-            value={phone}
+            minLength={8}
+            value={password}
             disabled={busy}
-            onChange={(event) => setPhone(event.target.value)}
-            placeholder="10-digit mobile"
+            onChange={(event) => setPassword(event.target.value)}
           />
         </label>
-      ) : null}
-      <label>
-        Email
-        <input
-          type="email"
-          name="email"
-          autoComplete="email"
-          required
-          value={email}
-          disabled={busy}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-      </label>
-      <label>
-        {mode === "reset" ? "New password" : "Password"}
-        <input
-          type="password"
-          name="password"
-          autoComplete={mode === "login" ? "current-password" : "new-password"}
-          required
-          minLength={8}
-          value={password}
-          disabled={busy}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-      </label>
+      </div>
       {error ? (
         <p className="error" role="alert">
           {error}
@@ -387,7 +391,7 @@ function AuthPanel({
         {busy ? "Please wait…" : submitLabel}
       </button>
       {mode === "login" ? (
-        <p className="hint">
+        <p className="hint bk-auth-footer">
           <button type="button" className="linkish" disabled={busy} onClick={() => onMode("reset")}>
             Forgot password?
           </button>
@@ -416,6 +420,7 @@ export default function CounterPage() {
   const [progressLines, setProgressLines] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
+  const [chatNavOpen, setChatNavOpen] = useState(true);
   const [skuOptions, setSkuOptions] = useState<SkuOption[]>([]);
   const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
   const busy = useRef(false);
@@ -423,11 +428,39 @@ export default function CounterPage() {
 
   useEffect(() => {
     try {
-      if (window.localStorage.getItem("baatkhata-theme") === "dark") setDark(true);
+      const stored = window.localStorage.getItem("baatkhata-theme");
+      if (stored === "dark") setDark(true);
+      else if (stored === "light") setDark(false);
+      else if (window.matchMedia("(prefers-color-scheme: dark)").matches) setDark(true);
+      const navStored = window.localStorage.getItem("baatkhata-counter-chat-nav");
+      if (navStored === "closed") setChatNavOpen(false);
+      else if (navStored === "open") setChatNavOpen(true);
+      else if (window.matchMedia("(max-width: 720px)").matches) setChatNavOpen(false);
     } catch {
       /* ignore */
     }
   }, []);
+
+  function toggleChatNav(next?: boolean) {
+    setChatNavOpen((prev) => {
+      const value = typeof next === "boolean" ? next : !prev;
+      try {
+        window.localStorage.setItem("baatkhata-counter-chat-nav", value ? "open" : "closed");
+      } catch {
+        /* ignore */
+      }
+      return value;
+    });
+  }
+
+  useEffect(() => {
+    if (!chatNavOpen || !customer) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") toggleChatNav(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [chatNavOpen, customer]);
 
   function toggleDark() {
     setDark((prev) => {
@@ -750,13 +783,18 @@ export default function CounterPage() {
               <h1>{customer ? "Counter" : "Sign in"}</h1>
               <p>
                 {customer
-                  ? "Chat with the counter — text, voice, or a photo. Status lines appear in the thread while it works."
-                  : "Create an account or log in. Reset with email + contact number — no OTP."}
+                  ? "Text, voice, or a photo list. Quiet status lines show in the thread while the counter works."
+                  : "Log in or create an account. Reset with email + contact number — no OTP."}
               </p>
             </div>
             {customer ? (
               <div className="bk-hero-actions">
-                <button type="button" className="bk-btn" disabled={sending || paying || creatingChat} onClick={() => void createChat()}>
+                <button
+                  type="button"
+                  className="bk-btn bk-btn-primary"
+                  disabled={sending || paying || creatingChat}
+                  onClick={() => void createChat()}
+                >
                   {creatingChat ? "Opening…" : "New chat"}
                 </button>
               </div>
@@ -768,7 +806,7 @@ export default function CounterPage() {
             </p>
           ) : null}
           {loading ? (
-            <p className="empty">Loading…</p>
+            <p className="empty bk-loading">Loading counter…</p>
           ) : !authConfigured ? (
             <p className="error" role="alert">
               Customer sign-in is not configured. Set SESSION_SECRET on the server.
@@ -776,84 +814,166 @@ export default function CounterPage() {
           ) : !customer ? (
             <AuthPanel mode={authMode} onMode={setAuthMode} onSubmit={submitAuth} busy={authBusy} error={null} />
           ) : shopId ? (
-            <div className="bk-counter-workspace">
-              <div className="bk-chat-tabs" role="tablist" aria-label="Your chats">
-                {chats.map((chat) => (
+            <div
+              className={`bk-counter-workspace${chatNavOpen ? " is-nav-open" : " is-nav-closed"}`}
+              data-chat-nav={chatNavOpen ? "open" : "closed"}
+            >
+              {chatNavOpen ? (
+                <button
+                  type="button"
+                  className="bk-chat-nav-scrim"
+                  aria-label="Close chats menu"
+                  onClick={() => toggleChatNav(false)}
+                />
+              ) : null}
+              <aside
+                id="bk-counter-chat-nav"
+                className="bk-chat-nav"
+                aria-label="Chats"
+                aria-hidden={!chatNavOpen}
+              >
+                <div className="bk-chat-nav-head">
+                  <div className="bk-chat-nav-title">
+                    <p className="bk-chat-nav-kicker">Chats</p>
+                    <p className="hint">{chats.length ? `${chats.length} open` : "None yet"}</p>
+                  </div>
                   <button
-                    key={chat.id}
                     type="button"
-                    role="tab"
-                    aria-selected={chat.id === activeChatId}
-                    disabled={sending || paying}
-                    onClick={() => {
-                      setActiveChatId(chat.id);
-                      setProgressLines([]);
-                    }}
+                    className="bk-chat-nav-toggle"
+                    aria-expanded={chatNavOpen}
+                    aria-controls="bk-counter-chat-nav"
+                    onClick={() => toggleChatNav(false)}
                   >
-                    {chat.title}
+                    Close
                   </button>
-                ))}
-                <button type="button" disabled={sending || paying || creatingChat} onClick={() => void createChat()}>
-                  {creatingChat ? "Opening…" : "+ New"}
-                </button>
-              </div>
-              {activeChatId ? (
-                <div className="bk-chat-layout">
-                  <section className="bk-chat-main" aria-label="Chat">
-                    <div className="bk-chat-scroll" ref={chatScrollRef}>
-                      <Thread
-                        messages={toThread(messages)}
-                        emptyLabel="What would you like to order today?"
-                        skuOptions={sending ? [] : skuOptions}
-                        hideEmpty={sending && progressLines.length > 0}
-                        onPickSku={(option) => {
-                          setDraft((prev) => ({
-                            text: `1 ${option.name}`,
-                            key: (prev?.key ?? 0) + 1,
-                          }));
-                        }}
-                      />
-                      <ChatThinking statuses={progressLines} running={sending} />
-                      <PayChoice
-                        status={current?.status ?? ""}
-                        disabled={sending || paying}
-                        totalPaise={current?.totalPaise}
-                        onChoose={(method) => void choosePayment(method)}
-                      />
-                    </div>
-                    <Composer
-                      disabled={sending || paying || !shopId || !activeChatId}
-                      onSend={send}
-                      draftText={draft?.text}
-                      draftKey={draft?.key}
-                      placeholder="What would you like to order today?"
-                    />
-                  </section>
-                  <aside className="bk-chat-side" aria-label="Order">
-                    <div className="bk-plan-order">
-                      <h2 style={{ margin: "0 0 0.75rem", letterSpacing: "-0.03em" }}>Order</h2>
-                      {current ? (
-                        <OrderCard
-                          id={current.id}
-                          status={current.status}
-                          payMethod={current.payMethod}
-                          lines={current.lines}
-                          totalPaise={current.totalPaise}
-                          upiLink={current.upiLink}
-                        />
-                      ) : (
-                        <p className="empty">
-                          {sending
-                            ? "Building the order from your list…"
-                            : "No order yet — tap an item or tell us what you need."}
-                        </p>
-                      )}
-                    </div>
-                  </aside>
                 </div>
-              ) : (
-                <p className="empty">Create a chat tab to start ordering.</p>
-              )}
+                <button
+                  type="button"
+                  className="bk-btn bk-btn-primary bk-chat-nav-new"
+                  disabled={sending || paying || creatingChat}
+                  onClick={() => void createChat()}
+                >
+                  {creatingChat ? "Opening…" : "New chat"}
+                </button>
+                <div className="bk-chat-nav-list" role="tablist" aria-label="Your chats" aria-orientation="vertical">
+                  {chats.length ? (
+                    chats.map((chat) => (
+                      <button
+                        key={chat.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={chat.id === activeChatId}
+                        disabled={sending || paying}
+                        onClick={() => {
+                          setActiveChatId(chat.id);
+                          setProgressLines([]);
+                          if (typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches) {
+                            toggleChatNav(false);
+                          }
+                        }}
+                      >
+                        <span className="bk-chat-nav-item-title">{chat.title}</span>
+                      </button>
+                    ))
+                  ) : (
+                    <p className="bk-chat-nav-empty">No chats yet — start one to order.</p>
+                  )}
+                </div>
+              </aside>
+              <div className="bk-chat-stage">
+                <div className="bk-chat-stage-bar">
+                  <button
+                    type="button"
+                    className="bk-chat-nav-toggle bk-chat-nav-open"
+                    aria-expanded={chatNavOpen}
+                    aria-controls="bk-counter-chat-nav"
+                    onClick={() => toggleChatNav(true)}
+                  >
+                    Chats{chats.length ? ` (${chats.length})` : ""}
+                  </button>
+                  {activeChatId ? (
+                    <p className="bk-chat-stage-label">
+                      {chats.find((chat) => chat.id === activeChatId)?.title ?? "Chat"}
+                    </p>
+                  ) : (
+                    <p className="bk-chat-stage-label">Pick or start a chat</p>
+                  )}
+                </div>
+                {activeChatId ? (
+                  <div className="bk-chat-layout">
+                    <section className="bk-chat-main" aria-label="Chat">
+                      <div className="bk-chat-scroll" ref={chatScrollRef}>
+                        <Thread
+                          messages={toThread(messages)}
+                          emptyLabel="What would you like to order today?"
+                          skuOptions={sending ? [] : skuOptions}
+                          hideEmpty={sending && progressLines.length > 0}
+                          onPickSku={(option) => {
+                            setDraft((prev) => ({
+                              text: `1 ${option.name}`,
+                              key: (prev?.key ?? 0) + 1,
+                            }));
+                          }}
+                        />
+                        <ChatThinking statuses={progressLines} running={sending} />
+                        <PayChoice
+                          status={current?.status ?? ""}
+                          disabled={sending || paying}
+                          totalPaise={current?.totalPaise}
+                          onChoose={(method) => void choosePayment(method)}
+                        />
+                      </div>
+                      <Composer
+                        disabled={sending || paying || !shopId || !activeChatId}
+                        onSend={send}
+                        draftText={draft?.text}
+                        draftKey={draft?.key}
+                        placeholder="What would you like to order today?"
+                      />
+                    </section>
+                    <aside className="bk-chat-side" aria-label="Order">
+                      <div className="bk-plan-order">
+                        <div className="bk-side-head">
+                          <h2>Order</h2>
+                          <p className="hint">Bill builds here as you chat.</p>
+                        </div>
+                        {current ? (
+                          <OrderCard
+                            id={current.id}
+                            status={current.status}
+                            payMethod={current.payMethod}
+                            lines={current.lines}
+                            totalPaise={current.totalPaise}
+                            upiLink={current.upiLink}
+                          />
+                        ) : (
+                          <div className="bk-order-empty">
+                            <p className="empty">
+                              {sending
+                                ? "Building the order from your list…"
+                                : "No order yet — tap an item or tell us what you need."}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </aside>
+                  </div>
+                ) : (
+                  <div className="bk-chat-empty bk-chat-empty-shell">
+                    <span className="bk-orb" data-state="idle" aria-hidden="true" />
+                    <p className="bk-empty-title">Open a chat to start</p>
+                    <p className="empty">Use the chats menu, then send your list.</p>
+                    <button
+                      type="button"
+                      className="bk-btn bk-btn-primary"
+                      disabled={sending || paying || creatingChat}
+                      onClick={() => void createChat()}
+                    >
+                      {creatingChat ? "Opening…" : "New chat"}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           ) : null}
         </main>

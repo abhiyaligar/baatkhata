@@ -40,10 +40,12 @@ export function Thread({
     return (
       <div className="bk-chat-empty">
         <span className="bk-orb" data-state="idle" aria-hidden="true" />
-        <p className="empty">{emptyLabel}</p>
+        <div className="bk-empty-copy">
+          <p className="bk-empty-title">{emptyLabel}</p>
+          <p className="hint">Tap a staple to draft a line, or type / speak / photo your list.</p>
+        </div>
         {skuOptions.length > 0 ? (
           <div className="bk-sku-picks" role="group" aria-label="Popular items">
-            <p className="hint">Tap an item to start, or type your own list.</p>
             <div className="bk-sku-picks-row">
               {skuOptions.slice(0, 8).map((option) => (
                 <button

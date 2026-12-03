@@ -121,7 +121,7 @@ export function Composer({
           </button>
         </div>
       ) : null}
-      <div className="bk-composer-bar">
+      <div className={`bk-composer-bar${locked ? " is-disabled" : ""}`}>
         <textarea
           name="text"
           lang="hi"
@@ -189,12 +189,12 @@ export function Composer({
           >
             ▤
           </button>
-          <button type="submit" className="bk-btn bk-btn-primary" disabled={locked}>
-            {inFlight ? "…" : "Send"}
+          <button type="submit" className="bk-btn bk-btn-primary bk-send" disabled={locked}>
+            {inFlight ? "Sending…" : "Send"}
           </button>
         </div>
       </div>
-      <p className="hint">Enter to send · Shift+Enter for a new line · one of text, voice, or photo</p>
+      <p className="hint bk-composer-hint">Enter to send · Shift+Enter for a new line · one of text, voice, or photo</p>
       {localError ? (
         <p className="error" role="alert">
           {localError}
