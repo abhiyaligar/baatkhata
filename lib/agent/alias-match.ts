@@ -1,6 +1,6 @@
 /**
  * Lexical / fuzzy alias scoring so brands like "parle-g" and staples like
- * "rice" / "biscuits" / "brush" resolve without waiting on embeddings.
+ * "rice" / "biscuits" / "brush" / "milk" resolve without waiting on embeddings.
  */
 
 export type AliasProduct = {
@@ -14,6 +14,60 @@ export type AliasCandidate = {
   product: AliasProduct;
   score: number;
 };
+
+/** Qty / pack / unit filler — never enough alone to pick a SKU. */
+const MATCH_STOPWORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "of",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "ek",
+  "do",
+  "teen",
+  "char",
+  "paanch",
+  "panch",
+  "pack",
+  "packet",
+  "packets",
+  "packs",
+  "box",
+  "boxe",
+  "bottle",
+  "pcs",
+  "piece",
+  "kg",
+  "gm",
+  "ml",
+  "litre",
+  "liter",
+  "litres",
+  "liters",
+  "kilo",
+  "kilos",
+  "bag",
+  "bags",
+  "pouch",
+  "pouche",
+  "wala",
+  "wali",
+  "wale",
+  "size",
+  "वाला",
+  "वाली",
+]);
+
+const DAIRY_TOKENS = new Set(["milk", "doodh", "दूध", "dairy", "amul", "taaza", "taza"]);
 
 export function compactNorm(value: string): string {
   return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "").trim();
@@ -37,13 +91,44 @@ export function singularizeToken(token: string): string {
   return lower;
 }
 
-export function normalizeMatchPhrase(text: string): string {
-  let out = softNorm(text).replace(/^\d+\s+/, "").trim();
-  out = out
+export function isMatchStopword(token: string): boolean {
+  const singular = singularizeToken(token);
+  if (MATCH_STOPWORDS.has(token) || MATCH_STOPWORDS.has(singular)) return true;
+  // "12pack" / "5kg" style tokens are size/qty, not product identity.
+  if (/^\d+(?:pack|packet|kg|g|gm|ml|l|litre|liter|kilo)?$/i.test(token)) return true;
+  return false;
+}
+
+/** Product-bearing tokens after dropping qty / pack / unit filler. */
+export function contentTokens(text: string): string[] {
+  return softNorm(text)
     .split(" ")
     .filter(Boolean)
     .map((token) => singularizeToken(token))
-    .join(" ");
+    .filter((token) => token.length > 0 && !isMatchStopword(token) && !/^\d+$/.test(token));
+}
+
+/**
+ * Strip leading buy-counts and pack/unit filler when a real product token remains
+ * so "One pack milk" / "1 litre milk" score as "milk", not as Maggi/pins via "pack".
+ */
+export function normalizeMatchPhrase(text: string): string {
+  let out = softNorm(text).replace(/^\d+\s+/, "").trim();
+  let tokens = out
+    .split(" ")
+    .filter(Boolean)
+    .map((token) => singularizeToken(token));
+
+  while (tokens.length > 0 && isMatchStopword(tokens[0]!) && contentTokens(tokens.slice(1).join(" ")).length > 0) {
+    tokens = tokens.slice(1);
+  }
+
+  const content = tokens.filter((token) => !isMatchStopword(token) || /^\d+$/.test(token));
+  if (contentTokens(tokens.join(" ")).length > 0) {
+    tokens = content.length > 0 ? content : tokens;
+  }
+
+  out = tokens.join(" ").trim();
   return out || softNorm(text);
 }
 
@@ -54,7 +139,7 @@ function editDistance(a: string, b: string): number {
   const prev = new Array<number>(b.length + 1);
   const next = new Array<number>(b.length + 1);
   for (let j = 0; j <= b.length; j += 1) prev[j] = j;
-  for (let i = 1; i <= a.length; i += 1) {
+  for (let i = 1; i < a.length + 1; i += 1) {
     next[0] = i;
     for (let j = 1; j <= b.length; j += 1) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
@@ -63,6 +148,23 @@ function editDistance(a: string, b: string): number {
     for (let j = 0; j <= b.length; j += 1) prev[j] = next[j]!;
   }
   return prev[b.length]!;
+}
+
+function hasContentOverlap(left: string, right: string): boolean {
+  const a = contentTokens(left);
+  const b = new Set(contentTokens(right));
+  if (a.length === 0) return false;
+  return a.some((token) => {
+    if (b.has(token)) return true;
+    const compact = compactNorm(token);
+    for (const other of b) {
+      const otherCompact = compactNorm(other);
+      if (compact && otherCompact && (compact === otherCompact || compact.includes(otherCompact) || otherCompact.includes(compact))) {
+        return true;
+      }
+    }
+    return false;
+  });
 }
 
 /** Score how well a phrase hits one alias / name string. Higher is better. */
@@ -75,12 +177,16 @@ export function aliasHitScore(phrase: string, alias: string): number {
   const aliasCompact = compactNorm(aliasSoft);
   if (!phraseCompact || !aliasCompact) return 0;
 
+  // Packing-only queries ("pack", "one pack") must not hitch a ride on "12-pack" names.
+  if (contentTokens(phraseSoft).length === 0) return 0;
+
   if (phraseSoft === aliasSoft || phraseCompact === aliasCompact) {
     return 1;
   }
   // Prefer the shorter string being a real alias, not a longer name/SKU that
   // merely contains "biscuit" / "brush" / "oil" (e.g. "Parle-G Glucose Biscuits").
   if (phraseSoft.includes(aliasSoft) || aliasSoft.includes(phraseSoft)) {
+    if (!hasContentOverlap(phraseSoft, aliasSoft)) return 0;
     const shorter = Math.min(phraseSoft.length, aliasSoft.length);
     const phraseTokens = phraseSoft.split(" ").filter(Boolean);
     const aliasTokens = aliasSoft.split(" ").filter(Boolean);
@@ -92,6 +198,7 @@ export function aliasHitScore(phrase: string, alias: string): number {
     return 0.92 + shorter / 1000;
   }
   if (phraseCompact.includes(aliasCompact) || aliasCompact.includes(phraseCompact)) {
+    if (!hasContentOverlap(phraseSoft, aliasSoft)) return 0;
     const shorter = Math.min(phraseCompact.length, aliasCompact.length);
     if (shorter >= 4 && phraseCompact.length < aliasCompact.length) {
       return 0.66;
@@ -99,8 +206,8 @@ export function aliasHitScore(phrase: string, alias: string): number {
     if (shorter >= 4) return 0.88;
   }
 
-  const phraseTokens = [...new Set(phraseSoft.split(" ").filter(Boolean).map(singularizeToken))];
-  const aliasTokens = [...new Set(aliasSoft.split(" ").filter(Boolean).map(singularizeToken))];
+  const phraseTokens = [...new Set(contentTokens(phraseSoft))];
+  const aliasTokens = [...new Set(contentTokens(aliasSoft))];
   let shared = 0;
   let fuzzyBrand = 0;
   for (const leftSing of phraseTokens) {
@@ -124,13 +231,22 @@ export function aliasHitScore(phrase: string, alias: string): number {
   return fuzzyBrand;
 }
 
+function dairyBoost(phrase: string, product: AliasProduct): number {
+  const want = contentTokens(normalizeMatchPhrase(phrase));
+  if (!want.some((token) => DAIRY_TOKENS.has(token))) return 0;
+  const hay = contentTokens([product.name, product.sku, ...product.aliases].join(" "));
+  if (!hay.some((token) => DAIRY_TOKENS.has(token))) return 0;
+  return 0.06;
+}
+
 export function bestAliasScore(phrase: string, product: AliasProduct): number {
   let best = aliasHitScore(phrase, product.name);
   best = Math.max(best, aliasHitScore(phrase, product.sku));
   for (const alias of product.aliases) {
     best = Math.max(best, aliasHitScore(phrase, alias));
   }
-  return best;
+  if (best <= 0) return 0;
+  return Math.min(1, best + dairyBoost(phrase, product));
 }
 
 export function rankAliasCandidates(phrase: string, products: AliasProduct[]): AliasCandidate[] {
@@ -138,4 +254,9 @@ export function rankAliasCandidates(phrase: string, products: AliasProduct[]): A
     .map((product) => ({ product, score: bestAliasScore(phrase, product) }))
     .filter((row) => row.score + 1e-9 >= 0.55)
     .sort((a, b) => b.score - a.score);
+}
+
+/** True when the query still names a product token that appears on the SKU. */
+export function sharesContentToken(phrase: string, product: AliasProduct): boolean {
+  return hasContentOverlap(normalizeMatchPhrase(phrase), [product.name, product.sku, ...product.aliases].join(" "));
 }

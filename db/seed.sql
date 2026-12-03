@@ -43,7 +43,7 @@ INSERT INTO products (
     '22222222-2222-4222-8222-222222222222',
     'MAGGI-12',
     'Maggi 12-pack',
-    ARRAY['Maggi 12 wala box', 'maggi 12', 'मैगी 12'],
+    ARRAY['Maggi 12 wala box', 'maggi 12', 'maggi', 'मैगी 12', 'मैगी'],
     'box',
     4800,
     20,
@@ -176,6 +176,20 @@ INSERT INTO products (
     3,
     NULL,
     true
+  ),
+  (
+    '33333333-3333-4333-8333-33333333330b',
+    '11111111-1111-4111-8111-111111111111',
+    '22222222-2222-4222-8222-222222222222',
+    'MILK-1L',
+    'Amul Taaza milk 1L',
+    ARRAY['milk', 'doodh', 'amul milk', 'milk packet', 'milk pack', 'दूध', 'अमूल दूध'],
+    'packet',
+    6000,
+    24,
+    3,
+    NULL,
+    true
   );
 
 -- One ledger row per product. delta is the seeded on_hand, including 0 for rice.
@@ -190,7 +204,8 @@ VALUES
   ('44444444-4444-4444-8444-444444444407', '33333333-3333-4333-8333-333333333307', 0, 'seed'),
   ('44444444-4444-4444-8444-444444444408', '33333333-3333-4333-8333-333333333308', 4, 'seed'),
   ('44444444-4444-4444-8444-444444444409', '33333333-3333-4333-8333-333333333309', 2, 'seed'),
-  ('44444444-4444-4444-8444-44444444440a', '33333333-3333-4333-8333-33333333330a', 12, 'seed');
+  ('44444444-4444-4444-8444-44444444440a', '33333333-3333-4333-8333-33333333330a', 12, 'seed'),
+  ('44444444-4444-4444-8444-44444444440b', '33333333-3333-4333-8333-33333333330b', 24, 'seed');
 
 INSERT INTO sales_daily (shop_id, product_id, day, qty, is_observed)
 SELECT
@@ -256,8 +271,8 @@ BEGIN
     RAISE EXCEPTION 'expected exactly one supplier';
   END IF;
 
-  IF (SELECT count(*) FROM products) <> 10 THEN
-    RAISE EXCEPTION 'expected 10 products';
+  IF (SELECT count(*) FROM products) <> 11 THEN
+    RAISE EXCEPTION 'expected 11 products';
   END IF;
 
   IF EXISTS (SELECT 1 FROM products WHERE embedding IS NOT NULL) THEN
@@ -277,8 +292,8 @@ BEGIN
     RAISE EXCEPTION 'on_hand does not match stock_ledger for % products', bad;
   END IF;
 
-  IF (SELECT count(*) FROM sales_daily) <> 70 THEN
-    RAISE EXCEPTION 'expected 70 sales_daily rows (10 products x 7 days)';
+  IF (SELECT count(*) FROM sales_daily) <> 77 THEN
+    RAISE EXCEPTION 'expected 77 sales_daily rows (11 products x 7 days)';
   END IF;
 
   IF (SELECT min(day) FROM sales_daily) <> DATE '2026-11-25'

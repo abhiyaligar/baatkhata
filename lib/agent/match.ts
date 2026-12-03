@@ -1,7 +1,13 @@
 import { models } from "../config/models";
 import { thresholds } from "../config/thresholds";
 import { encode, score } from "../sie";
-import { aliasHitScore, rankAliasCandidates, softNorm } from "./alias-match";
+import {
+  aliasHitScore,
+  contentTokens,
+  rankAliasCandidates,
+  sharesContentToken,
+  softNorm,
+} from "./alias-match";
 
 export type CatalogProduct = {
   id: string;
@@ -132,31 +138,7 @@ function classifyAliasScores(phrase: string, catalogue: CatalogProduct[]): Phras
     return { product, score: row.score };
   }).filter((row): row is MatchCandidate => row !== null);
   if (ranked.length === 0) return null;
-
-  const top = ranked[0]!;
-  const second = ranked[1];
-  const gap = second ? top.score - second.score : Number.POSITIVE_INFINITY;
-  const close = second ? gap + 1e-9 < thresholds.acceptGap : false;
-
-  if (top.score + 1e-9 >= thresholds.acceptScore && !close) {
-    return {
-      kind: "matched",
-      product: top.product,
-      confidence: top.score,
-      reason: matchReason(phrase, top.product),
-      candidates: ranked,
-    };
-  }
-  if (top.score + 1e-9 < thresholds.acceptScore) return null;
-
-  const options = second && second.score + 1e-9 >= thresholds.askScore ? [top, second] : [top];
-  return {
-    kind: "ask",
-    product: null,
-    confidence: top.score,
-    reason: `close: ${options.map((row) => row.product.name).join(" and ")}`,
-    candidates: ranked,
-  };
+  return classifyScores(phrase, ranked, { allowVectorFallback: true });
 }
 
 function noMatch(phrase: string): PhraseMatch {
@@ -237,19 +219,32 @@ async function matchFromVector(
     };
   }
   const normalized = normalizeScores(candidates);
-  return classifyScores(phrase, normalized);
+  return classifyScores(phrase, normalized) ?? noMatch(phrase);
 }
 
-export function classifyScores(phrase: string, candidates: MatchCandidate[]): PhraseMatch {
-  const ranked = [...candidates].sort((a, b) => b.score - a.score);
+export function classifyScores(
+  phrase: string,
+  candidates: MatchCandidate[],
+  options: { allowVectorFallback?: boolean } = {},
+): PhraseMatch | null {
+  // Packing-only queries ("one pack") and vector near-misses with no product-token
+  // overlap ("milk" → Maggi/pins) must not become a SKU pick or clarification.
+  if (contentTokens(phrase).length === 0) {
+    return { kind: "no_match", product: null, confidence: null, reason: `no match for "${phrase}"`, candidates: [] };
+  }
+  const ranked = candidates
+    .filter((row) => sharesContentToken(phrase, row.product))
+    .sort((a, b) => b.score - a.score);
   const top = ranked[0];
   const second = ranked[1];
   if (!top) {
+    if (options.allowVectorFallback) return null;
     return { kind: "no_match", product: null, confidence: null, reason: `no match for "${phrase}"`, candidates: [] };
   }
   const gap = second ? top.score - second.score : Number.POSITIVE_INFINITY;
   const close = second ? gap + 1e-9 < thresholds.acceptGap : false;
   if (top.score + 1e-9 < thresholds.askScore) {
+    if (options.allowVectorFallback) return null;
     return {
       kind: "no_match",
       product: null,
@@ -258,7 +253,10 @@ export function classifyScores(phrase: string, candidates: MatchCandidate[]): Ph
       candidates: ranked,
     };
   }
-  if (top.score + 1e-9 >= thresholds.acceptScore && !close) {
+  // Lexical path: mid scores still try embeddings. Vector path: ask / accept here.
+  if (top.score + 1e-9 < thresholds.acceptScore) {
+    if (options.allowVectorFallback) return null;
+  } else if (!close) {
     return {
       kind: "matched",
       product: top.product,
@@ -267,8 +265,8 @@ export function classifyScores(phrase: string, candidates: MatchCandidate[]): Ph
       candidates: ranked,
     };
   }
-  const options = second && second.score + 1e-9 >= thresholds.askScore ? [top, second] : [top];
-  const names = options.map((row) => row.product.name).join(" and ");
+  const optionsAsk = second && second.score + 1e-9 >= thresholds.askScore ? [top, second] : [top];
+  const names = optionsAsk.map((row) => row.product.name).join(" and ");
   return {
     kind: "ask",
     product: null,

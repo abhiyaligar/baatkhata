@@ -26,8 +26,10 @@ describe("match phrase normalization", () => {
     expect(forMatchPhrase("2 brushes")).toBe("brush");
     expect(forMatchPhrase("toothbrush")).toBe("toothbrush");
     expect(forMatchPhrase("parle-g")).toBe("parle g");
-    expect(forMatchPhrase("atta 5kg")).toBe("atta 5kg");
+    expect(forMatchPhrase("atta 5kg")).toBe("atta");
     expect(forMatchPhrase("sunflower oil")).toBe("sunflower oil");
+    expect(forMatchPhrase("One pack milk")).toBe("milk");
+    expect(forMatchPhrase("1 litre milk")).toBe("milk");
   });
 
   it("collapses gloss biscuit + phrase 2 biscuits to a single biscuit token", () => {
