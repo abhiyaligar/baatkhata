@@ -290,7 +290,7 @@ function hinglishFallback(facts: ReplyFacts): string {
     case "confirm_counter":
       return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Order counter pe hold hai.`;
     case "payment_choice":
-      return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Counter pe doge ya UPI?`;
+      return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Counter pe doge ya UPI? Aur item add karna ho to likh do.`;
     default:
       return askListSentence(facts, "hinglish");
   }
@@ -321,7 +321,7 @@ function hindiFallback(facts: ReplyFacts): string {
     case "confirm_counter":
       return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। ऑर्डर काउंटर पर रखा है।`;
     case "payment_choice":
-      return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। काउंटर पर देंगे या UPI?`;
+      return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। काउंटर पर देंगे या UPI? और सामान जोड़ना हो तो लिख दें।`;
     default:
       return askListSentence(facts, "hi");
   }
