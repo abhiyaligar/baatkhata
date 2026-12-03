@@ -44,6 +44,7 @@ export const config = {
     "/api/suppliers/:path*",
     "/api/ledger",
     "/api/activity",
+    "/api/analytics",
     "/api/autonomy",
     "/api/channels",
     "/api/channels/:path*",

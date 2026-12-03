@@ -72,6 +72,7 @@ describe("owner route gate", () => {
     expect(pathRequiresOwnerAuth("/api/suppliers", empty)).toBe(true);
     expect(pathRequiresOwnerAuth("/api/ledger", empty)).toBe(true);
     expect(pathRequiresOwnerAuth("/api/activity", empty)).toBe(true);
+    expect(pathRequiresOwnerAuth("/api/analytics", empty)).toBe(true);
     expect(pathRequiresOwnerAuth("/api/autonomy", empty)).toBe(true);
     expect(pathRequiresOwnerAuth("/api/channels", empty)).toBe(true);
     expect(pathRequiresOwnerAuth("/api/orders", empty)).toBe(true);
