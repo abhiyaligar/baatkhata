@@ -196,7 +196,7 @@ Owner session required. JSON or `multipart/form-data`.
 | history | Prior `{ role, content }` turns (JSON array, or a JSON string in multipart). |
 | image | Optional product photo (`multipart`). |
 
-Runs Qwen chat with tool calling (`list_skus`, `get_sku`, `create_sku`, `update_sku`, `list_vendors`). Response: `{ "message": string, "tool_trace": [ { "name", "ok", "summary" } ] }`.
+Runs Qwen chat with tool calling (`list_skus`, `get_sku`, `create_sku`, `update_sku`, `list_vendors`, `bulk_retire_skus`, `bulk_update_aliases`). Response: `{ "message": string, "tool_trace": [ { "name", "ok", "summary" } ] }`. Use `bulk_retire_skus` to hide QA junk (`active=false`) and `bulk_update_aliases` to refresh staple nicknames in one turn.
 
 ## POST /api/reorders/run
 

@@ -1304,8 +1304,8 @@ export function CatalogueAssistantPanel({
     <section className="panel od-assistant" aria-labelledby="catalogue-ai-heading">
       <h2 id="catalogue-ai-heading">Catalogue AI</h2>
       <p className="hint">
-        Chat to create or update SKUs. Send a pack photo — if price or stock is missing, the assistant asks before
-        calling tools.
+        Chat to create or update SKUs, retire QA junk in bulk, or refresh staple aliases. Send a pack photo — if price
+        or stock is missing, the assistant asks before calling tools.
       </p>
       <div className="od-assistant-thread" role="log" aria-live="polite">
         {turns.length === 0 ? (

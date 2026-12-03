@@ -113,6 +113,53 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "bulk_retire_skus",
+      description:
+        "Hide many SKUs at once by setting active=false (Owner QA junk, duplicates). Pass an array of sku codes. Inactive SKUs leave Counter matching and shop lists but stay visible in Owner Stock.",
+      parameters: {
+        type: "object",
+        properties: {
+          skus: {
+            type: "array",
+            items: { type: "string" },
+            description: "SKU codes to retire, for example QA-TEST-PIN-001",
+          },
+        },
+        required: ["skus"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "bulk_update_aliases",
+      description:
+        "Set aliases on several staple SKUs in one call. Each item needs sku plus aliases array (include the common spoken names).",
+      parameters: {
+        type: "object",
+        properties: {
+          updates: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                sku: { type: "string" },
+                aliases: { type: "array", items: { type: "string" } },
+              },
+              required: ["sku", "aliases"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["updates"],
+        additionalProperties: false,
+      },
+    },
+  },
 ];
 
 const SYSTEM_PROMPT = `You are BaatKhata's owner desk assistant for the kirana catalogue.
@@ -120,11 +167,12 @@ You help the owner add or update SKUs. Prefer calling tools instead of inventing
 When details are missing (especially sku, name, or price), ask one clear question. Do not invent prices.
 If the owner sends a product photo, read the pack label and propose sku/name/aliases/unit; still ask for price and stock if missing.
 When the owner sends a photo together with sku, price, and stock, call create_sku (or update_sku) in that same turn.
+For catalogue cleanup, prefer bulk_retire_skus for QA/duplicate junk and bulk_update_aliases for staple nicknames (milk, atta, rice, oil, biscuits, soap).
 Keep replies short and practical. Plain text only — no markdown.
-Confirm create/update only after a successful create_sku or update_sku tool result in this turn.
+Confirm create/update only after a successful create_sku, update_sku, bulk_retire_skus, or bulk_update_aliases tool result in this turn.
 Never claim a SKU was created, updated, or saved from earlier chat history alone.`;
 
-const WRITE_TOOLS = new Set(["create_sku", "update_sku"]);
+const WRITE_TOOLS = new Set(["create_sku", "update_sku", "bulk_retire_skus", "bulk_update_aliases"]);
 
 const HONEST_NO_WRITE =
   "I have not saved that SKU yet. Confirm the sku code, name, and price (and on hand if you want stock), and I will call the catalogue tools.";
@@ -277,6 +325,82 @@ async function runTool(
           ok: true,
           content: JSON.stringify({ updated: product }),
           summary: `Updated ${product.sku}`,
+        };
+      }
+      case "bulk_retire_skus": {
+        const raw = Array.isArray(args.skus) ? args.skus : [];
+        const skus = [...new Set(raw.map((item) => String(item).trim()).filter(Boolean))];
+        if (skus.length === 0) {
+          return { ok: false, content: JSON.stringify({ error: "skus is required" }), summary: "Missing skus" };
+        }
+        if (skus.length > 40) {
+          return {
+            ok: false,
+            content: JSON.stringify({ error: "Retire at most 40 SKUs per call" }),
+            summary: "Too many skus",
+          };
+        }
+        const retired: string[] = [];
+        const errors: Array<{ sku: string; error: string }> = [];
+        for (const sku of skus) {
+          try {
+            await updateProduct(shopId, sku, { active: false }, { source: "catalogue_ai" });
+            retired.push(sku);
+          } catch (err) {
+            errors.push({ sku, error: err instanceof Error ? err.message : "failed" });
+          }
+        }
+        return {
+          ok: retired.length > 0,
+          content: JSON.stringify({ retired, errors }),
+          summary:
+            retired.length > 0
+              ? `Retired ${retired.length} SKU${retired.length === 1 ? "" : "s"}`
+              : errors[0]?.error || "Retire failed",
+        };
+      }
+      case "bulk_update_aliases": {
+        const raw = Array.isArray(args.updates) ? args.updates : [];
+        if (raw.length === 0) {
+          return {
+            ok: false,
+            content: JSON.stringify({ error: "updates is required" }),
+            summary: "Missing updates",
+          };
+        }
+        if (raw.length > 20) {
+          return {
+            ok: false,
+            content: JSON.stringify({ error: "Update at most 20 SKUs per call" }),
+            summary: "Too many updates",
+          };
+        }
+        const updated: string[] = [];
+        const errors: Array<{ sku: string; error: string }> = [];
+        for (const row of raw) {
+          const item = asRecord(row);
+          const sku = typeof item.sku === "string" ? item.sku.trim() : "";
+          const aliases = Array.isArray(item.aliases)
+            ? item.aliases.map((alias) => String(alias)).filter(Boolean)
+            : [];
+          if (!sku || aliases.length === 0) {
+            errors.push({ sku: sku || "(missing)", error: "sku and aliases are required" });
+            continue;
+          }
+          try {
+            await updateProduct(shopId, sku, { aliases }, { source: "catalogue_ai" });
+            updated.push(sku);
+          } catch (err) {
+            errors.push({ sku, error: err instanceof Error ? err.message : "failed" });
+          }
+        }
+        return {
+          ok: updated.length > 0,
+          content: JSON.stringify({ updated, errors }),
+          summary:
+            updated.length > 0
+              ? `Updated aliases on ${updated.length} SKU${updated.length === 1 ? "" : "s"}`
+              : errors[0]?.error || "Alias update failed",
         };
       }
       default:
