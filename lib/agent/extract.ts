@@ -190,6 +190,9 @@ export function normalizeSpokenList(text: string): string {
       "innoru",
       "pinne",
       "koode",
+      "appuram",
+      "aparam",
+      "aprom",
       "um",
       "மற்றும்",
       "ഒപ്പം",
@@ -255,6 +258,7 @@ export function normalizeSpokenList(text: string): string {
       "venam",
       "venum",
       "venumna",
+      "venumaa",
       "joie",
       "જોઈએ",
       "pahije",
@@ -379,11 +383,40 @@ function itemParts(text: string): string[] {
   return parts;
 }
 
+/** Colour / size words that are not products on their own ("colgate red and white"). */
+const MODIFIER_ONLY = new Set([
+  "red",
+  "white",
+  "blue",
+  "green",
+  "black",
+  "lal",
+  "large",
+  "small",
+  "big",
+  "fresh",
+  "new",
+  "old",
+  "pack",
+  "box",
+  "bottle",
+  "wala",
+  "wali",
+  "wale",
+]);
+
 function looksLikeItem(text: string): boolean {
   if (text.length < 3) return false;
   if (/\d/.test(toAsciiDigits(text))) return true;
   const words = text.split(/\s+/).filter((word) => word.length > 2 && /[A-Za-z\p{L}]/u.test(word));
-  return words.length >= 2;
+  if (words.length >= 2) return true;
+  // Single product tokens: toothbrush, biscuits, colgate, maggi — not bare "white".
+  if (words.length === 1) {
+    const word = words[0]!.toLowerCase();
+    if (MODIFIER_ONLY.has(word)) return false;
+    return word.length >= 4;
+  }
+  return false;
 }
 
 function leadingQty(text: string): number | null {

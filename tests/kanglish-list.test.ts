@@ -32,6 +32,17 @@ describe("Kanglish / Kannada shopping lists", () => {
     expect(normalizeSpokenList("gotie colgate red darkar au atta 5kg")).toBe("1 colgate red aur atta 5kg");
   });
 
+  it("folds Tanglish venumna / appuram lists the same way", () => {
+    expect(detectLanguage("oru colgate red venumna pinne atta 5kg")).toBe("tanglish");
+    expect(detectLanguage("oru lux soap venumna appuram sunflower oil")).toBe("tanglish");
+    expect(normalizeSpokenList("oru lux soap venumna appuram sunflower oil")).toBe("1 lux soap aur sunflower oil");
+  });
+
+  it("splits maggi + toothbrush when the model merges them", () => {
+    const lines = heuristicListLines("maggi 12 wala box aur toothbrush");
+    expect(lines.map((line) => line.phrase.toLowerCase())).toEqual(["maggi 12 wala box", "toothbrush"]);
+  });
+
   it("builds heuristic lines when the model returns nothing", () => {
     const lines = heuristicListLines("onda lux soap maata onda sunflower yanni");
     expect(lines.map((line) => [line.qty, line.gloss || line.phrase])).toEqual([

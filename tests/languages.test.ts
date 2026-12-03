@@ -13,6 +13,8 @@ const SAMPLES: Array<[string, LanguageId]> = [
   ["2 colgate red venam", "malayalish"],
   ["2 கால்கேட் ரெட் வேணும்", "ta"],
   ["2 colgate red venum", "tanglish"],
+  ["oru colgate red venumna pinne atta 5kg", "tanglish"],
+  ["oru lux soap venumna appuram sunflower oil", "tanglish"],
   ["2 कोलगेट रेड पाहिजे", "mr"],
   ["2 colgate red pahije", "marathish"],
   ["2 কোলগেট রেড লাগবে", "bn"],

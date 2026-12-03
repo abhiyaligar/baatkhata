@@ -199,8 +199,9 @@ const LATIN_MIX: Array<{ id: LanguageId; words: string[] }> = [
     words: ["beku", "nange", "kodthira", "onda", "ondhu", "ondu", "eradu", "maata", "matte", "mattu", "yanni", "yenni", "enne", "yenna"],
   },
   { id: "telgish", words: ["kavali", "isthara", "cheppandi", "okati", "okka", "inko", "mariyu"] },
-  { id: "malayalish", words: ["venam", "tharamo", "parayu", "oru", "pinne", "koode"] },
-  { id: "tanglish", words: ["venum", "tharuveengala", "sollunga", "oru", "innoru", "rendu"] },
+  // Keep "oru" off both lists — it is shared Dravidian "one" and ties Malayalish vs Tanglish.
+  { id: "malayalish", words: ["venam", "tharamo", "parayu", "pinne", "koode", "kodukku"] },
+  { id: "tanglish", words: ["venum", "venumna", "tharuveengala", "sollunga", "innoru", "rendu", "appuram", "aparam", "illa"] },
   { id: "marathish", words: ["pahije", "sanga", "dyal"] },
   { id: "banglish", words: ["lagbe", "bolen", "ekta"] },
   { id: "gujlish", words: ["joie", "aapso", "ane"] },
@@ -347,13 +348,30 @@ function latinMix(text: string): LanguageId | null {
   let best: LanguageId | null = null;
   let bestScore = 0;
   for (const mix of LATIN_MIX) {
-    const score = mix.words.reduce((sum, word) => sum + (hasWord(text, word) ? 1 : 0), 0);
+    const score = mix.words.reduce((sum, word) => sum + (hasWord(text, word) ? mixWordWeight(word) : 0), 0);
     if (score > bestScore) {
       best = mix.id;
       bestScore = score;
     }
   }
   return bestScore > 0 ? best : null;
+}
+
+/** Desire verbs outweigh shared connectors so "venumna … pinne" stays Tanglish, not Malayalish. */
+function mixWordWeight(word: string): number {
+  if (
+    word === "pinne" ||
+    word === "koode" ||
+    word === "ane" ||
+    word === "te" ||
+    word === "ate" ||
+    word === "ar" ||
+    word === "au" ||
+    word === "aar"
+  ) {
+    return 1;
+  }
+  return 2;
 }
 
 function hasWord(text: string, word: string): boolean {

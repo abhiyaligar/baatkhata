@@ -258,8 +258,10 @@ function roundCover(value: number): number {
 export function fallbackBody(facts: ReplyFacts): string {
   if (facts.language === "hi") return hindiFallback(facts);
   if (facts.language === "hinglish") return hinglishFallback(facts);
-  const tag = nativeTag(facts.language);
   const base = hinglishFallback({ ...facts, language: "hinglish" });
+  // Payment / stock tags only — never append "Counter or UPI?" onto ask_list / name / clarify prompts.
+  if (!MONEY_PURPOSES.has(facts.purpose) && facts.purpose !== "rejected_stock") return base;
+  const tag = nativeTag(facts.language);
   return tag ? `${base} ${tag}` : base;
 }
 
