@@ -28,7 +28,7 @@ flowchart TD
 
 | Input | Model id | Endpoint | Notes |
 | --- | --- | --- | --- |
-| Voice | `openai/whisper-large-v3-turbo` | `POST /v1/extract/{model}` | Hindi-capable. Do not use Parakeet. |
+| Voice | `openai/whisper-large-v3` | `POST /v1/extract/{model}` | Multilingual (Kannada / Kanglish lists). Do not use Parakeet or turbo. |
 | Photo | `zai-org/GLM-OCR` | `POST /v1/extract/{model}` | Store the OCR text on the order. |
 | Text | none | | The raw text is the transcript. |
 

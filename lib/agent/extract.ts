@@ -27,10 +27,10 @@ export const EXTRACT_CALL = { timeoutMs: 45_000, retry: false } as const;
 
 /** Compact system prompt. The JSON schema lives only in response_format. */
 export const EXTRACT_INSTRUCTION = [
-  "Extract a kirana shopping list from messy Indian / code-mixed text. JSON only.",
+  "Extract a kirana shopping list from messy Indian / code-mixed text (Hinglish, Kanglish, Kannada, and the rest). JSON only.",
   "customer_name is null unless a person is named. A name before mere/ke liye counts (e.g. 'chotu mere liye 2 biscuits'). Never invent a name from a product.",
-  "One product per lines[]. Split on commas and aur/and/और. phrase = customer's words; gloss = Latin product words.",
-  "qty = buy count only. Pack size like Maggi 12 or atta 5kg stays in phrase/gloss, not qty. qty=1 when clearly one with no count; qty=null for vague thoda/lots. unit = pcs|kg|bag|box|bottle or JSON null.",
+  "One product per lines[]. Split on commas and aur/and/और/maata/matte/mattu. phrase = customer's words; gloss = Latin product words (yanni/enne/ಎಣ್ಣೆ → oil).",
+  "qty = buy count only. onda/ondhu/ಒಂದು = 1. Pack size like Maggi 12 or atta 5kg stays in phrase/gloss, not qty. qty=1 when clearly one; qty=null for vague thoda/lots. unit = pcs|kg|bag|box|bottle or JSON null.",
 ].join(" ");
 
 /** SIE rejects JSON Schema type arrays. Nullable fields use anyOf. */
@@ -73,7 +73,7 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
   if (!text) {
     return { customer_name: null, language: "hinglish", lines: [] };
   }
-  const forModel = toAsciiDigits(text);
+  const forModel = toAsciiDigits(normalizeSpokenList(text));
   const body = {
     model: models.chat,
     temperature: 0,
@@ -105,7 +105,67 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
     throw new SieRequestError("The extractor stopped before the JSON was complete.", 502);
   }
   const parsed = parseJson(completion.content);
-  return sanitizeExtraction(parsed, text, options.allowBareName === true);
+  const sanitized = sanitizeExtraction(parsed, text, options.allowBareName === true);
+  const heuristic = heuristicListLines(text);
+  // Prefer the deterministic Kanglish/Kannada split when the chat model drops or merges items.
+  if (heuristic.length > sanitized.lines.length) {
+    return sanitizeExtraction(
+      { customer_name: sanitized.customer_name, lines: heuristic },
+      text,
+      options.allowBareName === true,
+    );
+  }
+  return sanitized;
+}
+
+/**
+ * Fold common Kannada / Kanglish count and oil words into digits / English so
+ * the small extract model and the shelf matcher see a plain kirana list.
+ */
+export function normalizeSpokenList(text: string): string {
+  let out = toAsciiDigits(text);
+  const qtyWords: Array<[RegExp, string]> = [
+    [/(?:^|[^\p{L}\p{N}])(onda|ondhu|ondu|ಒಂದು)(?=$|[^\p{L}\p{N}])/giu, "1"],
+    [/(?:^|[^\p{L}\p{N}])(eradu|eradhu|ಎರಡು)(?=$|[^\p{L}\p{N}])/giu, "2"],
+    [/(?:^|[^\p{L}\p{N}])(mooru|ಮೂರು)(?=$|[^\p{L}\p{N}])/giu, "3"],
+    [/(?:^|[^\p{L}\p{N}])(naalku|nalku|ನಾಲ್ಕು)(?=$|[^\p{L}\p{N}])/giu, "4"],
+    [/(?:^|[^\p{L}\p{N}])(aidu|ಐದು)(?=$|[^\p{L}\p{N}])/giu, "5"],
+  ];
+  for (const [pattern, digit] of qtyWords) {
+    out = out.replace(pattern, (match) => match.replace(/[\p{L}\p{N}]+/gu, digit));
+  }
+  out = out.replace(
+    /(?:^|[^\p{L}\p{N}])(maata|matte|mattu|ಮತ್ತು)(?=$|[^\p{L}\p{N}])/giu,
+    (match) => match.replace(/[\p{L}\p{N}]+/gu, "aur"),
+  );
+  out = out.replace(
+    /(?:^|[^\p{L}\p{N}])(yanni|yenni|yenne|yenna|enne|enni|enney|ಎಣ್ಣೆ)(?=$|[^\p{L}\p{N}])/giu,
+    (match) => match.replace(/[\p{L}\p{N}]+/gu, "oil"),
+  );
+  return out.replace(/\s+/g, " ").trim();
+}
+
+/** Last-resort split when the chat model returns no lines for a clear list. */
+export function heuristicListLines(source: string): Array<{
+  phrase: string;
+  gloss: string;
+  qty: number;
+  unit: string | null;
+}> {
+  const normalized = normalizeSpokenList(source);
+  const parts = normalized
+    .split(/\s+(?:aur|and|और)\s+|[,;]/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return [];
+  const lines = parts.flatMap((part) => {
+    if (!looksLikeItem(part) && !/\d/.test(part)) return [];
+    const qty = leadingQty(part) ?? 1;
+    const phrase = part.replace(/^\d+\s+/, "").trim() || part;
+    if (phrase.length < 2) return [];
+    return [{ phrase, gloss: enrichOilGloss(phrase, source), qty, unit: null as string | null }];
+  });
+  return lines;
 }
 
 function parseJson(content: string): unknown {
@@ -175,7 +235,7 @@ function splitMergedLine(line: ExtractedLine): ExtractedLine[] {
 
 function itemParts(text: string): string[] {
   const parts = text
-    .split(/\s+(?:aur|and|और|आणि)\s+|[,;]/i)
+    .split(/\s+(?:aur|and|और|आणि|maata|matte|mattu|ಮತ್ತು)\s+|[,;]/i)
     .map((part) => part.trim())
     .filter(Boolean);
   if (parts.length < 2) return [];
@@ -222,17 +282,17 @@ function sanitizeLine(raw: unknown, source: string): ExtractedLine | null {
   const record = raw as Record<string, unknown>;
   const phrase = typeof record.phrase === "string" ? record.phrase.trim() : "";
   if (!phrase) return null;
-  const gloss = latinGloss(record.gloss);
+  const gloss = groundedGloss(phrase, latinGloss(record.gloss), source);
   const unit = cleanUnit(record.unit);
   const qtyRaw = typeof record.qty === "number" ? record.qty : typeof record.qty === "string" ? Number(record.qty) : null;
   const vague = VAGUE_QTY.test(phrase) || VAGUE_QTY.test(sourceSegment(source, phrase));
   const hasDigit = /\d/.test(toAsciiDigits(sourceSegment(source, phrase))) || /\d/.test(toAsciiDigits(phrase));
   const kept = phrase.slice(0, 240);
-  const keptGloss = gloss ? gloss.slice(0, 240) : null;
+  const keptGloss = gloss;
   if (vague && !hasDigit) {
     return { phrase: kept, gloss: keptGloss, qty: null, unit, qtyUnclear: true };
   }
-  const stated = statedQty(kept, source);
+  const stated = statedQty(kept, source) ?? statedQty(normalizeSpokenList(kept), normalizeSpokenList(source));
   const packSize = packSizeNumber(kept) ?? packSizeNumber(keptGloss ?? "");
   let qty = stated;
   if (qty == null) {
@@ -243,6 +303,38 @@ function sanitizeLine(raw: unknown, source: string): ExtractedLine | null {
     }
   }
   return { phrase: kept, gloss: keptGloss, qty, unit, qtyUnclear: false };
+}
+
+function groundedGloss(phrase: string, gloss: string | null, source: string): string | null {
+  const base =
+    gloss && sharesProductToken(phrase, gloss) ? gloss : /[A-Za-z]/.test(phrase) ? phrase.replace(/^\d+\s+/, "").trim() : gloss;
+  if (!base) return null;
+  const enriched = enrichOilGloss(base, `${phrase} ${source}`);
+  return /[A-Za-z]/.test(enriched) ? enriched.slice(0, 240) : null;
+}
+
+function sharesProductToken(left: string, right: string): boolean {
+  const a = productWords(left);
+  const b = productWords(right);
+  return a.some((word) => b.includes(word));
+}
+
+function enrichOilGloss(text: string, source: string): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  const lineLower = line.toLowerCase();
+  const oilCue = /(?:oil|tel|तेल|yanni|yenni|enne|enni|yenna|ಎಣ್ಣೆ)/i;
+  // Only rewrite this line when the line itself names the oil crop; do not bleed
+  // sunflower/mustard from elsewhere in the message onto lux soap etc.
+  if (/(?:sunflower|sun\s*flower|सूरजमुखी)/i.test(lineLower) && oilCue.test(`${line} ${source}`)) {
+    return "sunflower oil";
+  }
+  if (/(?:mustard|sarson|सरसों)/i.test(lineLower) && oilCue.test(`${line} ${source}`)) {
+    return "mustard oil";
+  }
+  if (oilCue.test(lineLower) && !/\boil\b/i.test(lineLower) && /[A-Za-z]/.test(line)) {
+    return `${line} oil`;
+  }
+  return line;
 }
 
 function latinGloss(value: unknown): string | null {
