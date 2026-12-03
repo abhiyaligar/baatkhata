@@ -305,7 +305,9 @@ function AuthPanel({
   const hint =
     mode === "reset"
       ? "Prove the email and contact number from signup, then choose a new password."
-      : "Name and contact go on your account so the counter can skip asking every time.";
+      : mode === "signup"
+        ? "Name and contact stay on your account so the counter can skip asking every time."
+        : "Sign in to pick up your chats and orders.";
   const submitLabel = mode === "signup" ? "Create account" : mode === "reset" ? "Save new password" : "Log in";
 
   return (
@@ -323,61 +325,63 @@ function AuthPanel({
           Reset
         </button>
       </div>
-      {mode === "signup" ? (
+      <div className="bk-fields">
+        {mode === "signup" ? (
+          <label>
+            Name
+            <input
+              type="text"
+              name="name"
+              autoComplete="name"
+              required
+              value={name}
+              disabled={busy}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+        ) : null}
+        {mode === "signup" || mode === "reset" ? (
+          <label>
+            Contact number
+            <input
+              type="tel"
+              name="phone"
+              autoComplete="tel"
+              inputMode="tel"
+              required
+              value={phone}
+              disabled={busy}
+              onChange={(event) => setPhone(event.target.value)}
+              placeholder="10-digit mobile"
+            />
+          </label>
+        ) : null}
         <label>
-          Name
+          Email
           <input
-            type="text"
-            name="name"
-            autoComplete="name"
+            type="email"
+            name="email"
+            autoComplete="email"
             required
-            value={name}
+            value={email}
             disabled={busy}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => setEmail(event.target.value)}
           />
         </label>
-      ) : null}
-      {mode === "signup" || mode === "reset" ? (
         <label>
-          Contact number
+          {mode === "reset" ? "New password" : "Password"}
           <input
-            type="tel"
-            name="phone"
-            autoComplete="tel"
-            inputMode="tel"
+            type="password"
+            name="password"
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
             required
-            value={phone}
+            minLength={8}
+            value={password}
             disabled={busy}
-            onChange={(event) => setPhone(event.target.value)}
-            placeholder="10-digit mobile"
+            onChange={(event) => setPassword(event.target.value)}
           />
         </label>
-      ) : null}
-      <label>
-        Email
-        <input
-          type="email"
-          name="email"
-          autoComplete="email"
-          required
-          value={email}
-          disabled={busy}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-      </label>
-      <label>
-        {mode === "reset" ? "New password" : "Password"}
-        <input
-          type="password"
-          name="password"
-          autoComplete={mode === "login" ? "current-password" : "new-password"}
-          required
-          minLength={8}
-          value={password}
-          disabled={busy}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-      </label>
+      </div>
       {error ? (
         <p className="error" role="alert">
           {error}
@@ -387,7 +391,7 @@ function AuthPanel({
         {busy ? "Please wait…" : submitLabel}
       </button>
       {mode === "login" ? (
-        <p className="hint">
+        <p className="hint bk-auth-footer">
           <button type="button" className="linkish" disabled={busy} onClick={() => onMode("reset")}>
             Forgot password?
           </button>
@@ -423,7 +427,10 @@ export default function CounterPage() {
 
   useEffect(() => {
     try {
-      if (window.localStorage.getItem("baatkhata-theme") === "dark") setDark(true);
+      const stored = window.localStorage.getItem("baatkhata-theme");
+      if (stored === "dark") setDark(true);
+      else if (stored === "light") setDark(false);
+      else if (window.matchMedia("(prefers-color-scheme: dark)").matches) setDark(true);
     } catch {
       /* ignore */
     }
@@ -750,13 +757,18 @@ export default function CounterPage() {
               <h1>{customer ? "Counter" : "Sign in"}</h1>
               <p>
                 {customer
-                  ? "Chat with the counter — text, voice, or a photo. Status lines appear in the thread while it works."
-                  : "Create an account or log in. Reset with email + contact number — no OTP."}
+                  ? "Text, voice, or a photo list. Quiet status lines show in the thread while the counter works."
+                  : "Log in or create an account. Reset with email + contact number — no OTP."}
               </p>
             </div>
             {customer ? (
               <div className="bk-hero-actions">
-                <button type="button" className="bk-btn" disabled={sending || paying || creatingChat} onClick={() => void createChat()}>
+                <button
+                  type="button"
+                  className="bk-btn bk-btn-primary"
+                  disabled={sending || paying || creatingChat}
+                  onClick={() => void createChat()}
+                >
                   {creatingChat ? "Opening…" : "New chat"}
                 </button>
               </div>
@@ -768,7 +780,7 @@ export default function CounterPage() {
             </p>
           ) : null}
           {loading ? (
-            <p className="empty">Loading…</p>
+            <p className="empty bk-loading">Loading counter…</p>
           ) : !authConfigured ? (
             <p className="error" role="alert">
               Customer sign-in is not configured. Set SESSION_SECRET on the server.
@@ -831,7 +843,10 @@ export default function CounterPage() {
                   </section>
                   <aside className="bk-chat-side" aria-label="Order">
                     <div className="bk-plan-order">
-                      <h2 style={{ margin: "0 0 0.75rem", letterSpacing: "-0.03em" }}>Order</h2>
+                      <div className="bk-side-head">
+                        <h2>Order</h2>
+                        <p className="hint">Bill builds here as you chat.</p>
+                      </div>
                       {current ? (
                         <OrderCard
                           id={current.id}
@@ -842,17 +857,31 @@ export default function CounterPage() {
                           upiLink={current.upiLink}
                         />
                       ) : (
-                        <p className="empty">
-                          {sending
-                            ? "Building the order from your list…"
-                            : "No order yet — tap an item or tell us what you need."}
-                        </p>
+                        <div className="bk-order-empty">
+                          <p className="empty">
+                            {sending
+                              ? "Building the order from your list…"
+                              : "No order yet — tap an item or tell us what you need."}
+                          </p>
+                        </div>
                       )}
                     </div>
                   </aside>
                 </div>
               ) : (
-                <p className="empty">Create a chat tab to start ordering.</p>
+                <div className="bk-chat-empty bk-chat-empty-shell">
+                  <span className="bk-orb" data-state="idle" aria-hidden="true" />
+                  <p className="bk-empty-title">Open a chat to start</p>
+                  <p className="empty">Create a chat tab, then send your list.</p>
+                  <button
+                    type="button"
+                    className="bk-btn bk-btn-primary"
+                    disabled={sending || paying || creatingChat}
+                    onClick={() => void createChat()}
+                  >
+                    {creatingChat ? "Opening…" : "New chat"}
+                  </button>
+                </div>
               )}
             </div>
           ) : null}
