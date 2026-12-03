@@ -1,0 +1,801 @@
+/* Soft glass owner desk — scoped so the counter keeps its own look. */
+
+.owner-desk {
+  --od-bg: #f3f4f8;
+  --od-bg-glow: radial-gradient(1200px 600px at 10% -10%, rgba(59, 110, 255, 0.12), transparent 55%),
+    radial-gradient(900px 500px at 90% 0%, rgba(255, 122, 89, 0.1), transparent 50%),
+    var(--od-bg);
+  --od-surface: rgba(255, 255, 255, 0.86);
+  --od-surface-solid: #ffffff;
+  --od-ink: #14161f;
+  --od-quiet: #6b7285;
+  --od-line: rgba(20, 22, 31, 0.08);
+  --od-blue: #3b6eff;
+  --od-blue-soft: rgba(59, 110, 255, 0.14);
+  --od-green: #16a34a;
+  --od-green-soft: rgba(22, 163, 74, 0.14);
+  --od-pink: #ec4899;
+  --od-pink-soft: rgba(236, 72, 153, 0.12);
+  --od-amber: #f59e0b;
+  --od-amber-soft: rgba(245, 158, 11, 0.16);
+  --od-danger: #dc2626;
+  --od-shadow: 0 18px 40px rgba(24, 32, 64, 0.08), 0 2px 8px rgba(24, 32, 64, 0.04);
+  --od-shadow-sm: 0 8px 20px rgba(24, 32, 64, 0.06);
+  --od-radius: 1.5rem;
+  --od-radius-sm: 999px;
+  --od-glass: rgba(255, 255, 255, 0.55);
+  --od-nav: rgba(255, 255, 255, 0.72);
+  --od-pill: #161822;
+  --od-pill-text: #fff;
+  --od-font: var(--font-owner), "Noto Sans Devanagari", sans-serif;
+  --od-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  min-height: 100dvh;
+  color: var(--od-ink);
+  background: var(--od-bg-glow);
+  font-family: var(--od-font);
+  transition: background 0.35s var(--od-ease), color 0.25s ease;
+}
+
+.owner-desk.dark {
+  color-scheme: dark;
+  --od-bg: #0f1117;
+  --od-bg-glow: radial-gradient(1000px 500px at 8% -8%, rgba(59, 110, 255, 0.18), transparent 55%),
+    radial-gradient(800px 420px at 92% 0%, rgba(236, 72, 153, 0.12), transparent 50%),
+    var(--od-bg);
+  --od-surface: rgba(28, 31, 42, 0.9);
+  --od-surface-solid: #1a1d28;
+  --od-ink: #f4f5f8;
+  --od-quiet: #9aa1b5;
+  --od-line: rgba(255, 255, 255, 0.08);
+  --od-shadow: 0 18px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --od-shadow-sm: 0 8px 18px rgba(0, 0, 0, 0.28);
+  --od-glass: rgba(28, 31, 42, 0.65);
+  --od-nav: rgba(22, 25, 34, 0.8);
+  --od-pill: #f4f5f8;
+  --od-pill-text: #12141c;
+}
+
+.owner-desk a {
+  color: var(--od-blue);
+}
+
+.owner-desk .od-shell {
+  max-width: 78rem;
+  margin: 0 auto;
+  padding: 1rem 1.15rem 2.5rem;
+}
+
+.owner-desk .od-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  margin-bottom: 1.35rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--od-line);
+  border-radius: var(--od-radius);
+  background: var(--od-nav);
+  box-shadow: var(--od-shadow-sm);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  animation: od-rise 0.55s var(--od-ease) both;
+}
+
+.owner-desk .od-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  font-size: 1.05rem;
+  color: var(--od-ink);
+}
+
+.owner-desk .od-brand-mark {
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 0.65rem;
+  background: linear-gradient(135deg, #3b6eff, #7aa0ff 45%, #ff8a65);
+  box-shadow: 0 8px 16px rgba(59, 110, 255, 0.28);
+}
+
+.owner-desk .od-nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.owner-desk .od-nav-links a,
+.owner-desk .od-nav-links button.od-nav-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--od-quiet);
+  text-decoration: none;
+  font: inherit;
+  font-weight: 560;
+  font-size: 0.92rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: var(--od-radius-sm);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, transform 0.2s var(--od-ease);
+}
+
+.owner-desk .od-nav-links a:hover,
+.owner-desk .od-nav-links button.od-nav-btn:hover {
+  color: var(--od-ink);
+  background: var(--od-blue-soft);
+}
+
+.owner-desk .od-nav-links a[aria-current="page"],
+.owner-desk .od-nav-links button.od-nav-btn[aria-current="page"] {
+  background: var(--od-pill);
+  color: var(--od-pill-text);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.12);
+}
+
+.owner-desk .od-nav-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.owner-desk .od-icon-btn {
+  position: relative;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--od-line);
+  background: var(--od-surface-solid);
+  color: var(--od-ink);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.2s var(--od-ease), box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.owner-desk .od-icon-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--od-shadow-sm);
+}
+
+.owner-desk .od-icon-btn .od-dot {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.4rem;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--od-danger);
+  box-shadow: 0 0 0 2px var(--od-surface-solid);
+  animation: od-pulse 1.6s ease-in-out infinite;
+}
+
+.owner-desk .od-avatar {
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--od-line);
+  background: linear-gradient(145deg, #dbe4ff, #fff1e8);
+  color: #1e3a8a;
+  display: inline-grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.owner-desk.dark .od-avatar {
+  background: linear-gradient(145deg, #243056, #3a2a28);
+  color: #dbe4ff;
+}
+
+.owner-desk .od-hero {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: end;
+  margin-bottom: 1.15rem;
+  animation: od-rise 0.6s var(--od-ease) 0.05s both;
+}
+
+.owner-desk .od-hero h1 {
+  margin: 0;
+  font-size: clamp(1.8rem, 3vw, 2.4rem);
+  letter-spacing: -0.045em;
+  font-weight: 760;
+  line-height: 1.1;
+}
+
+.owner-desk .od-hero p {
+  margin: 0.35rem 0 0;
+  color: var(--od-quiet);
+  max-width: 36rem;
+}
+
+.owner-desk .od-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.owner-desk .od-pill,
+.owner-desk button.od-pill {
+  appearance: none;
+  border: 1px solid var(--od-line);
+  background: var(--od-surface-solid);
+  color: var(--od-ink);
+  border-radius: var(--od-radius-sm);
+  padding: 0.55rem 0.95rem;
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+  box-shadow: var(--od-shadow-sm);
+  transition: transform 0.2s var(--od-ease), background 0.2s ease, color 0.2s ease;
+}
+
+.owner-desk .od-pill:hover,
+.owner-desk button.od-pill:hover {
+  transform: translateY(-1px);
+}
+
+.owner-desk .od-pill-primary,
+.owner-desk button.od-pill-primary {
+  background: var(--od-pill);
+  color: var(--od-pill-text);
+  border-color: transparent;
+}
+
+.owner-desk .od-pill:disabled,
+.owner-desk button.od-pill:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.owner-desk .od-card {
+  background: var(--od-surface);
+  border: 1px solid var(--od-line);
+  border-radius: var(--od-radius);
+  box-shadow: var(--od-shadow);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  padding: 1rem 1.1rem;
+  transition: transform 0.25s var(--od-ease), box-shadow 0.25s ease;
+}
+
+.owner-desk .od-card:hover {
+  transform: translateY(-2px);
+}
+
+.owner-desk .od-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+.owner-desk .od-overview {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: 1.4fr 1fr;
+  animation: od-rise 0.65s var(--od-ease) 0.08s both;
+}
+
+@media (max-width: 960px) {
+  .owner-desk .od-overview {
+    grid-template-columns: 1fr;
+  }
+}
+
+.owner-desk .od-kpi-row {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 720px) {
+  .owner-desk .od-kpi-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.owner-desk .od-kpi {
+  padding: 0.95rem 1rem;
+}
+
+.owner-desk .od-kpi .label {
+  margin: 0;
+  color: var(--od-quiet);
+  font-size: 0.86rem;
+  font-weight: 560;
+}
+
+.owner-desk .od-kpi .value {
+  margin: 0.35rem 0 0;
+  font-size: 1.7rem;
+  font-weight: 760;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+.owner-desk .od-trend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: 0.45rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.owner-desk .od-trend.up {
+  background: var(--od-green-soft);
+  color: var(--od-green);
+}
+
+.owner-desk .od-trend.down {
+  background: rgba(220, 38, 38, 0.12);
+  color: var(--od-danger);
+}
+
+.owner-desk .od-funnel {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 0.85rem;
+}
+
+.owner-desk .od-funnel-row {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr auto;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.owner-desk .od-funnel-row span {
+  color: var(--od-quiet);
+  font-size: 0.84rem;
+  font-weight: 560;
+}
+
+.owner-desk .od-bar {
+  height: 0.85rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--od-blue) 12%, transparent);
+  overflow: hidden;
+}
+
+.owner-desk .od-bar > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(59, 110, 255, 0.35),
+    rgba(59, 110, 255, 0.35) 6px,
+    rgba(59, 110, 255, 0.18) 6px,
+    rgba(59, 110, 255, 0.18) 12px
+  );
+  animation: od-fill 0.9s var(--od-ease) forwards;
+}
+
+.owner-desk .od-bar > i.solid {
+  background: linear-gradient(90deg, #3b6eff, #6f93ff);
+}
+
+.owner-desk .od-bar-meta {
+  font-size: 0.8rem;
+  font-weight: 650;
+  min-width: 2.5rem;
+  text-align: right;
+}
+
+.owner-desk .od-glass-input {
+  margin-top: 1rem;
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+  padding: 0.7rem 0.85rem;
+  border-radius: 1.1rem;
+  border: 1px solid var(--od-line);
+  background: var(--od-glass);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.owner-desk .od-glass-input input {
+  flex: 1;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--od-ink);
+  font: inherit;
+  min-width: 0;
+}
+
+.owner-desk .od-glass-input input::placeholder {
+  color: var(--od-quiet);
+}
+
+.owner-desk .od-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.15rem 0.5rem;
+  background: var(--od-amber-soft);
+  color: #b45309;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.owner-desk.dark .od-chip {
+  color: #fbbf24;
+}
+
+.owner-desk .od-progress {
+  display: grid;
+  gap: 0.7rem;
+  margin-top: 0.85rem;
+}
+
+.owner-desk .od-progress-row {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.owner-desk .od-progress-row header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  color: var(--od-quiet);
+}
+
+.owner-desk .od-progress-track {
+  height: 0.55rem;
+  border-radius: 999px;
+  background: var(--od-line);
+  overflow: hidden;
+}
+
+.owner-desk .od-progress-track > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  animation: od-fill 1s var(--od-ease) forwards;
+}
+
+.owner-desk .od-progress-track > i.blue {
+  background: linear-gradient(90deg, #3b6eff, #8eb0ff);
+}
+.owner-desk .od-progress-track > i.green {
+  background: linear-gradient(90deg, #16a34a, #86efac);
+}
+.owner-desk .od-progress-track > i.pink {
+  background: linear-gradient(90deg, #ec4899, #f9a8d4);
+}
+
+.owner-desk .od-spark {
+  display: flex;
+  align-items: end;
+  gap: 0.22rem;
+  height: 2.6rem;
+  margin-top: 0.7rem;
+}
+
+.owner-desk .od-spark span {
+  flex: 1;
+  border-radius: 999px 999px 4px 4px;
+  background: linear-gradient(180deg, #86efac, #16a34a);
+  transform-origin: bottom;
+  animation: od-grow 0.7s var(--od-ease) both;
+  opacity: 0.85;
+}
+
+.owner-desk .od-spark.blue span {
+  background: linear-gradient(180deg, #93c5fd, #3b6eff);
+}
+
+.owner-desk .od-insight {
+  background: linear-gradient(135deg, #3b6eff 0%, #6d8dff 42%, #ff8f6b 100%);
+  color: #fff;
+  border: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.owner-desk .od-insight::after {
+  content: "";
+  position: absolute;
+  inset: auto -20% -40% 40%;
+  height: 140%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.28), transparent 60%);
+  animation: od-drift 8s ease-in-out infinite alternate;
+}
+
+.owner-desk .od-insight > * {
+  position: relative;
+  z-index: 1;
+}
+
+.owner-desk .od-insight .value {
+  font-size: 2.4rem;
+  font-weight: 780;
+  letter-spacing: -0.05em;
+  margin: 0.2rem 0 0.35rem;
+}
+
+.owner-desk .od-insight p {
+  margin: 0;
+  opacity: 0.92;
+  max-width: 18rem;
+  line-height: 1.4;
+}
+
+.owner-desk .od-status-list {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.owner-desk .od-status-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.9rem;
+  background: color-mix(in oklab, var(--od-surface-solid) 70%, transparent);
+  border: 1px solid var(--od-line);
+}
+
+.owner-desk .od-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.owner-desk .od-badge.ok {
+  background: var(--od-green-soft);
+  color: var(--od-green);
+}
+.owner-desk .od-badge.warn {
+  background: var(--od-amber-soft);
+  color: #b45309;
+}
+.owner-desk .od-badge.off {
+  background: rgba(107, 114, 133, 0.16);
+  color: var(--od-quiet);
+}
+
+.owner-desk .od-lock {
+  max-width: 24rem;
+  margin: 2rem auto;
+  padding: 1.35rem;
+  animation: od-rise 0.5s var(--od-ease) both;
+}
+
+.owner-desk .od-lock label {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.85rem 0;
+  color: var(--od-quiet);
+  font-size: 0.9rem;
+}
+
+.owner-desk .od-lock input,
+.owner-desk input[type="search"],
+.owner-desk input[type="text"],
+.owner-desk input[type="number"],
+.owner-desk input[type="password"],
+.owner-desk select,
+.owner-desk textarea {
+  border: 1px solid var(--od-line);
+  border-radius: 0.9rem;
+  padding: 0.65rem 0.8rem;
+  background: var(--od-surface-solid);
+  color: var(--od-ink);
+  font: inherit;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.owner-desk .od-lock input:focus,
+.owner-desk input:focus,
+.owner-desk select:focus,
+.owner-desk textarea:focus {
+  outline: none;
+  border-color: color-mix(in oklab, var(--od-blue) 55%, var(--od-line));
+  box-shadow: 0 0 0 4px var(--od-blue-soft);
+}
+
+.owner-desk .od-tabs [data-slot="tabs-list"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  height: auto;
+  width: 100%;
+  justify-content: flex-start;
+  background: transparent;
+  padding: 0;
+  border: 0;
+  margin-bottom: 1rem;
+}
+
+.owner-desk .od-tabs [data-slot="tabs-trigger"] {
+  border-radius: var(--od-radius-sm);
+  border: 1px solid var(--od-line);
+  background: var(--od-surface-solid);
+  color: var(--od-quiet);
+  box-shadow: var(--od-shadow-sm);
+  padding: 0.5rem 0.9rem;
+  font-weight: 600;
+  transition: transform 0.2s var(--od-ease), background 0.2s ease, color 0.2s ease;
+}
+
+.owner-desk .od-tabs [data-slot="tabs-trigger"]:hover {
+  transform: translateY(-1px);
+  color: var(--od-ink);
+}
+
+.owner-desk .od-tabs [data-slot="tabs-trigger"][data-active],
+.owner-desk .od-tabs [data-slot="tabs-trigger"][aria-selected="true"] {
+  background: var(--od-pill);
+  color: var(--od-pill-text);
+  border-color: transparent;
+}
+
+.owner-desk .od-tabs [data-slot="tabs-content"] {
+  animation: od-rise 0.4s var(--od-ease) both;
+}
+
+.owner-desk .panel,
+.owner-desk [data-slot="card"] {
+  background: var(--od-surface) !important;
+  border: 1px solid var(--od-line) !important;
+  border-radius: var(--od-radius) !important;
+  box-shadow: var(--od-shadow) !important;
+  color: var(--od-ink);
+}
+
+.owner-desk .panel {
+  padding: 1rem 1.1rem;
+}
+
+.owner-desk .hint,
+.owner-desk .muted,
+.owner-desk .empty,
+.owner-desk .text-muted-foreground {
+  color: var(--od-quiet) !important;
+}
+
+.owner-desk .error {
+  color: var(--od-danger);
+  background: rgba(220, 38, 38, 0.08);
+  border: 1px solid rgba(220, 38, 38, 0.18);
+  border-radius: 0.9rem;
+  padding: 0.65rem 0.85rem;
+}
+
+.owner-desk .notice {
+  color: #1d4ed8;
+  background: var(--od-blue-soft);
+  border: 1px solid rgba(59, 110, 255, 0.2);
+  border-radius: 0.9rem;
+  padding: 0.65rem 0.85rem;
+}
+
+.owner-desk.dark .notice {
+  color: #93c5fd;
+}
+
+.owner-desk table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.owner-desk th,
+.owner-desk td {
+  text-align: left;
+  padding: 0.65rem 0.5rem;
+  border-bottom: 1px solid var(--od-line);
+  vertical-align: top;
+}
+
+.owner-desk th {
+  color: var(--od-quiet);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.owner-desk button:not([data-slot]):not(.od-pill):not(.od-icon-btn):not(.od-nav-btn):not(.linkish) {
+  background: var(--od-pill);
+  color: var(--od-pill-text);
+  border: 1px solid transparent;
+  border-radius: var(--od-radius-sm);
+  padding: 0.55rem 0.95rem;
+  font-weight: 650;
+}
+
+.owner-desk button.secondary:not([data-slot]) {
+  background: var(--od-surface-solid);
+  color: var(--od-ink);
+  border-color: var(--od-line);
+}
+
+.owner-desk .reorder-card,
+.owner-desk .order-card {
+  background: var(--od-surface-solid);
+  border: 1px solid var(--od-line);
+  border-radius: 1.15rem;
+  box-shadow: var(--od-shadow-sm);
+}
+
+@keyframes od-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes od-fill {
+  to {
+    width: var(--od-w, 50%);
+  }
+}
+
+@keyframes od-grow {
+  from {
+    transform: scaleY(0.15);
+    opacity: 0;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 0.85;
+  }
+}
+
+@keyframes od-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 0.7;
+  }
+}
+
+@keyframes od-drift {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-12%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .owner-desk *,
+  .owner-desk *::before,
+  .owner-desk *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

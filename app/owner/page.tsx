@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { OrdersDesk, type DeskOrder } from "./OrdersDesk";
+import { Overview } from "./Overview";
 import {
   ActivityPanel,
   AnalyticsPanel,
@@ -21,6 +22,7 @@ import {
   type VendorView,
 } from "./panels";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import "./owner.css";
 
 type Draft = DraftView;
 
@@ -300,31 +302,64 @@ function whatsAppHref(phone: string, body: string): string | null {
 function Header({
   shopName,
   unlocked,
+  dark,
+  alertCount,
+  onToggleDark,
+  onAlerts,
   onLogout,
   loggingOut,
 }: {
   shopName: string | null;
   unlocked: boolean;
+  dark: boolean;
+  alertCount: number;
+  onToggleDark: () => void;
+  onAlerts?: () => void;
   onLogout?: () => void;
   loggingOut?: boolean;
 }) {
   return (
-    <header className="topbar">
-      <p className="brand">
+    <header className="od-nav">
+      <p className="od-brand">
+        <span className="od-brand-mark" aria-hidden="true" />
         BaatKhata
         {shopName ? <span className="muted"> · {shopName}</span> : null}
       </p>
-      <nav aria-label="Demo">
+      <nav className="od-nav-links" aria-label="Demo">
         <a href="/">Counter</a>
         <a href="/owner" aria-current="page">
           Owner
         </a>
         {unlocked && onLogout ? (
-          <button type="button" className="linkish" onClick={onLogout} disabled={loggingOut}>
+          <button type="button" className="od-nav-btn" onClick={onLogout} disabled={loggingOut}>
             {loggingOut ? "Signing out…" : "Log out"}
           </button>
         ) : null}
       </nav>
+      <div className="od-nav-tools">
+        <button
+          type="button"
+          className="od-icon-btn"
+          aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+          onClick={onToggleDark}
+        >
+          {dark ? "☀" : "☾"}
+        </button>
+        <button
+          type="button"
+          className="od-icon-btn"
+          aria-label={`${alertCount} stock alerts`}
+          title="Stock alerts"
+          onClick={onAlerts}
+          disabled={!onAlerts}
+        >
+          🔔
+          {alertCount > 0 ? <span className="od-dot" /> : null}
+        </button>
+        <span className="od-avatar" aria-hidden="true">
+          {shopName?.slice(0, 1)?.toUpperCase() || "B"}
+        </span>
+      </div>
     </header>
   );
 }
@@ -356,8 +391,31 @@ export default function OwnerPage() {
   const [enabled, setEnabled] = useState(false);
   const [maxRupees, setMaxRupees] = useState("");
   const [minConfidence, setMinConfidence] = useState("");
+  const [tab, setTab] = useState("overview");
+  const [dark, setDark] = useState(false);
   const lock = useRef(false);
   const autonomyReady = useRef(false);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem("baatkhata-owner-theme");
+      if (stored === "dark") setDark(true);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  function toggleDark() {
+    setDark((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("baatkhata-owner-theme", next ? "dark" : "light");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const shopRes = await fetch("/api/shop", { cache: "no-store", signal });
@@ -829,46 +887,72 @@ export default function OwnerPage() {
   const unlocked = auth === "open";
 
   return (
-    <div className="page">
-      <Header shopName={shopName} unlocked={unlocked} onLogout={() => void logout()} loggingOut={busy && unlocked} />
-      <main className="stack">
-        <h1>Owner</h1>
-        {error ? (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {notice ? <p className="notice">{notice}</p> : null}
-        {auth === "checking" ? <p className="empty">Checking access…</p> : null}
-        {auth === "missing_pin" ? (
-          <p className="empty">Set OWNER_PIN on the server, then refresh to unlock this desk.</p>
-        ) : null}
-        {auth === "locked" ? (
-          <form className="owner-lock" onSubmit={(event) => void submitPin(event)}>
-            <p className="hint">Enter the shop owner PIN. The counter stays open without it.</p>
-            <label>
-              Owner PIN
-              <input
-                type="password"
-                name="pin"
-                autoComplete="current-password"
-                inputMode="numeric"
-                value={pin}
-                onChange={(event) => setPin(event.target.value)}
-                disabled={busy}
-                required
-              />
-            </label>
-            <button type="submit" disabled={busy || !pin.trim()}>
-              {busy ? "Unlocking…" : "Unlock"}
-            </button>
-          </form>
-        ) : null}
-        {auth === "open" && loading ? <p className="empty">Loading…</p> : null}
-        {auth === "open" && !loading && shopId ? (
-          <>
-            <Tabs defaultValue="orders">
-              <TabsList className="flex h-auto w-full flex-wrap justify-start">
+    <div className={`owner-desk${dark ? " dark" : ""}`}>
+      <div className="od-shell">
+        <Header
+          shopName={shopName}
+          unlocked={unlocked}
+          dark={dark}
+          alertCount={alerts.length}
+          onToggleDark={toggleDark}
+          onAlerts={unlocked ? () => setTab("stock") : undefined}
+          onLogout={() => void logout()}
+          loggingOut={busy && unlocked}
+        />
+        <main className="stack">
+          <div className="od-hero">
+            <div>
+              <h1>Overview</h1>
+              <p>Soft desk for stock, shelf drafts, vendors, and live counter orders — with a dark mode for late nights.</p>
+            </div>
+            {unlocked ? (
+              <div className="od-hero-actions">
+                <button type="button" className="od-pill" disabled={busy || loading} onClick={() => void load()}>
+                  Refresh
+                </button>
+                <button type="button" className="od-pill od-pill-primary" disabled={busy || !shopId} onClick={() => void checkShelf()}>
+                  {busy ? "Working…" : "Check shelf"}
+                </button>
+              </div>
+            ) : null}
+          </div>
+          {error ? (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          {notice ? <p className="notice">{notice}</p> : null}
+          {auth === "checking" ? <p className="empty">Checking access…</p> : null}
+          {auth === "missing_pin" ? (
+            <p className="empty">Set OWNER_PIN on the server, then refresh to unlock this desk.</p>
+          ) : null}
+          {auth === "locked" ? (
+            <form className="od-card od-lock" onSubmit={(event) => void submitPin(event)}>
+              <h2 style={{ margin: 0, letterSpacing: "-0.03em" }}>Owner PIN</h2>
+              <p className="hint">Unlock the desk. The counter stays on customer login.</p>
+              <label>
+                PIN
+                <input
+                  type="password"
+                  name="pin"
+                  autoComplete="current-password"
+                  inputMode="numeric"
+                  value={pin}
+                  onChange={(event) => setPin(event.target.value)}
+                  disabled={busy}
+                  required
+                />
+              </label>
+              <button type="submit" className="od-pill od-pill-primary" disabled={busy || !pin.trim()}>
+                {busy ? "Unlocking…" : "Unlock desk"}
+              </button>
+            </form>
+          ) : null}
+          {auth === "open" && loading ? <p className="empty">Loading…</p> : null}
+          {auth === "open" && !loading && shopId ? (
+            <Tabs className="od-tabs" value={tab} onValueChange={setTab}>
+              <TabsList>
+                <TabsTrigger value="overview">Home</TabsTrigger>
                 <TabsTrigger value="orders">Orders</TabsTrigger>
                 <TabsTrigger value="stock">Stock</TabsTrigger>
                 <TabsTrigger value="analytics">Analytics</TabsTrigger>
@@ -879,6 +963,21 @@ export default function OwnerPage() {
                 <TabsTrigger value="activity">Activity</TabsTrigger>
                 <TabsTrigger value="channels">Channels</TabsTrigger>
               </TabsList>
+              <TabsContent value="overview">
+                <Overview
+                  shopName={shopName}
+                  orders={orders.filter((order) => order.id)}
+                  drafts={drafts}
+                  alerts={alerts}
+                  analytics={analytics}
+                  vendors={vendors}
+                  channel={channel}
+                  autonomyEnabled={enabled}
+                  busy={busy}
+                  onCheckShelf={() => void checkShelf()}
+                  onJump={setTab}
+                />
+              </TabsContent>
               <TabsContent value="orders">
                 <OrdersDesk orders={orders.filter((order) => order.id)} />
               </TabsContent>
@@ -934,9 +1033,9 @@ export default function OwnerPage() {
                 <ChannelsPanel channel={channel} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />
               </TabsContent>
             </Tabs>
-          </>
-        ) : null}
-      </main>
+          ) : null}
+        </main>
+      </div>
     </div>
   );
 }
