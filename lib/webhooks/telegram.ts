@@ -1,5 +1,5 @@
 import type { MediaFile } from "../agent/read";
-import { missingBotEnv, requireEnv } from "../channels";
+import { missingBotEnv, providerFailureMessage, requireEnv } from "../channels";
 
 export type TelegramInbound = {
   remoteId: string;
@@ -127,7 +127,10 @@ export async function sendTelegramText(chatId: string, text: string): Promise<vo
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4000) }),
   });
-  if (!response.ok) throw new Error("Telegram did not accept the reply.");
+  const body = await response.json().catch(() => null);
+  if (!response.ok || (body && typeof body === "object" && (body as { ok?: boolean }).ok === false)) {
+    throw new Error(providerFailureMessage("Telegram", body, "Telegram did not accept the reply."));
+  }
 }
 
 function largestPhoto(photos: TelegramPhoto[] | undefined): TelegramPhoto | null {

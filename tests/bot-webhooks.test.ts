@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { paymentMethodFromText } from "../lib/bot-inbound";
-import { channelEnv, missingBotEnv, requireEnv } from "../lib/channels";
+import {
+  channelEnv,
+  channelInboundReady,
+  channelOutboundReady,
+  missingBotEnv,
+  providerFailureMessage,
+  requireEnv,
+  whatsappInboundGap,
+} from "../lib/channels";
 import { describeTelegramUpdate, telegramSecretOk } from "../lib/webhooks/telegram";
 import { describeWhatsAppPayload, verifyWhatsAppChallenge } from "../lib/webhooks/whatsapp";
 
@@ -86,6 +94,30 @@ describe("bot webhook parsing", () => {
     ).toMatchObject({ remoteId: "9198", mediaId: "media-1", mediaKind: "audio" });
   });
 
+  it("keeps whatsapp image captions with the photo", () => {
+    expect(
+      describeWhatsAppPayload({
+        entry: [
+          {
+            changes: [
+              {
+                value: {
+                  messages: [
+                    {
+                      from: "9198",
+                      type: "image",
+                      image: { id: "img-1", mime_type: "image/jpeg", caption: "  Maggi 2  " },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    ).toMatchObject({ remoteId: "9198", text: "Maggi 2", mediaId: "img-1", mediaKind: "image" });
+  });
+
   it("ignores delivery receipts", () => {
     expect(
       describeWhatsAppPayload({
@@ -146,6 +178,41 @@ describe("webhook secrets and missing env", () => {
     expect(env.whatsappVerify).toBe(true);
     expect(env.telegramWebhookSecret).toBe(true);
     expect(JSON.stringify(env)).not.toMatch(/hook-secret|\"v\"/);
+  });
+
+  it("treats WhatsApp inbound as optional until all Meta secrets exist", () => {
+    stashEnv();
+    delete process.env.WHATSAPP_TOKEN;
+    delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+    delete process.env.WHATSAPP_VERIFY_TOKEN;
+    expect(channelOutboundReady("whatsapp")).toBe(false);
+    expect(channelInboundReady("whatsapp")).toBe(false);
+    expect(whatsappInboundGap()).toMatch(/WHATSAPP_TOKEN/);
+    process.env.WHATSAPP_TOKEN = "tok";
+    expect(whatsappInboundGap()).toMatch(/WHATSAPP_PHONE_NUMBER_ID/);
+    process.env.WHATSAPP_PHONE_NUMBER_ID = "123";
+    expect(channelOutboundReady("whatsapp")).toBe(true);
+    expect(channelInboundReady("whatsapp")).toBe(false);
+    expect(whatsappInboundGap()).toMatch(/WHATSAPP_VERIFY_TOKEN/);
+    process.env.WHATSAPP_VERIFY_TOKEN = "verify";
+    expect(channelInboundReady("whatsapp")).toBe(true);
+    expect(whatsappInboundGap()).toBeNull();
+  });
+
+  it("surfaces provider errors without leaking tokens", () => {
+    expect(
+      providerFailureMessage("Telegram", { ok: false, description: "Bad Request: chat not found" }, "fallback"),
+    ).toMatch(/chat not found/);
+    expect(
+      providerFailureMessage(
+        "WhatsApp",
+        { error: { message: "Invalid OAuth access token", error_user_msg: "Token invalid" } },
+        "fallback",
+      ),
+    ).toMatch(/Token invalid/);
+    expect(
+      providerFailureMessage("WhatsApp", { error: { message: "Bearer EAA_fake_token_value_here" } }, "fallback"),
+    ).toMatch(/\[redacted\]/);
   });
 });
 

@@ -40,8 +40,11 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
   const gap = missingBotEnv(input.channel);
   if (gap) throw new HttpError(503, gap);
 
-  const present = [input.text, input.audio, input.image].filter(Boolean).length;
-  if (present !== 1) {
+  // Text alone, audio alone, image alone, or captioned image (text+image) are OK.
+  if (input.audio && (input.text || input.image)) {
+    throw new HttpError(400, "Send exactly one of text, audio, or image.");
+  }
+  if (!input.text && !input.audio && !input.image) {
     throw new HttpError(400, "Send exactly one of text, audio, or image.");
   }
 
