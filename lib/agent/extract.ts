@@ -168,12 +168,16 @@ export function normalizeSpokenList(text: string): string {
   );
   out = replaceSpokenWord(
     out,
-    ["eradu", "eradhu", "ಎರಡು", "rendu", "ரெண்டு", "രണ്ട്", "दो", "দুই", "બે", "ਦੋ"],
+    ["eradu", "eradhu", "ಎರಡು", "rendu", "ரெண்டு", "இரண்டு", "രണ്ട്", "दो", "দুই", "બે", "be", "ਦੋ"],
     "2",
   );
-  out = replaceSpokenWord(out, ["mooru", "ಮೂರು", "moodu", "மூன்று", "മൂന്ന്", "तीन"], "3");
+  out = replaceSpokenWord(out, ["mooru", "ಮೂರು", "moodu", "மூன்று", "മൂന്ന്", "तीन", "teen"], "3");
   out = replaceSpokenWord(out, ["naalku", "nalku", "ನಾಲ್ಕು", "naalugu", "நாலு", "നാല്", "चार"], "4");
-  out = replaceSpokenWord(out, ["aidu", "ಐದು", "aidhu", "ஐந்து", "അഞ്ച്", "पांच", "পাঁচ"], "5");
+  out = replaceSpokenWord(
+    out,
+    ["aidu", "ಐದು", "aidhu", "ஐந்து", "അഞ്ച്", "पांच", "पाँच", "পাঁচ", "paanch", "panch"],
+    "5",
+  );
 
   // "and" / next-item cues → aur
   out = replaceSpokenWord(
@@ -243,6 +247,18 @@ export function normalizeSpokenList(text: string): string {
   );
   out = replaceSpokenWord(
     out,
+    ["biscuit", "biscuits", "பிஸ்கட்", "ബിസ്ക്കറ്റ്", "बिस्किट", "বিস্কুট"],
+    "biscuit",
+  );
+  out = out.replace(/\btooth\s*brush\b/gi, "toothbrush");
+  out = out.replace(/டூத்\s*பிரஷ்/gi, "toothbrush");
+  out = replaceSpokenWord(
+    out,
+    ["toothbrush", "டூத்பிரஷ்", "brush", "பிரஷ்", "ब्रश", "टूथब्रश"],
+    "toothbrush",
+  );
+  out = replaceSpokenWord(
+    out,
     ["sunflower", "ಸನ್‌ಫ್ಲವರ್", "సన్‌ఫ్లవర్", "சன்ஃப்ளவர்", "സൺഫ്ലവർ", "सूरजमुखी", "সূর্যমুখী"],
     "sunflower",
   );
@@ -268,6 +284,7 @@ export function normalizeSpokenList(text: string): string {
       "chahiye",
       "chahie",
       "chahinchha",
+      "चाहिए",
       "چاہیے",
       "लागবে",
       "darkar",
@@ -278,6 +295,37 @@ export function normalizeSpokenList(text: string): string {
       "toothpaste",
       "pahije",
       "पाहिजे",
+      "dena",
+      "dijiye",
+      "bhejo",
+      "bhej",
+    ],
+    " ",
+  );
+
+  // Pronouns / "for me" cues that stick onto the first product otherwise.
+  out = replaceSpokenWord(
+    out,
+    [
+      "nange",
+      "nangge",
+      "nanage",
+      "enge",
+      "enakku",
+      "enaku",
+      "mule",
+      "mala",
+      "malaa",
+      "amar",
+      "amake",
+      "mujhe",
+      "मुझे",
+      "mera",
+      "mere",
+      "meri",
+      "main",
+      "i",
+      "me",
     ],
     " ",
   );
@@ -323,7 +371,8 @@ export function sanitizeExtraction(raw: unknown, source: string, allowBareName: 
   const linesIn = Array.isArray(record.lines) ? record.lines.slice(0, 30) : [];
   const lines = linesIn
     .map((line) => sanitizeLine(line, source))
-    .filter((line): line is ExtractedLine => line !== null);
+    .filter((line): line is ExtractedLine => line !== null)
+    .filter((line) => !isGreetingOnly(line.phrase) && !isGreetingOnly(line.gloss ?? ""));
   let customerName = typeof record.customer_name === "string" ? record.customer_name.trim() : null;
   if (customerName && !nameIsReal(customerName, source, lines, allowBareName)) {
     customerName = null;
@@ -403,20 +452,50 @@ const MODIFIER_ONLY = new Set([
   "wala",
   "wali",
   "wale",
+  "वाला",
+  "वाली",
+]);
+
+const GREETING_WORDS = new Set([
+  "hello",
+  "hallo",
+  "hi",
+  "hey",
+  "yo",
+  "sup",
+  "vanakkam",
+  "namaste",
+  "namaskar",
+  "hola",
+  "good",
+  "morning",
+  "evening",
+  "afternoon",
 ]);
 
 function looksLikeItem(text: string): boolean {
   if (text.length < 3) return false;
+  if (isGreetingOnly(text)) return false;
   if (/\d/.test(toAsciiDigits(text))) return true;
   const words = text.split(/\s+/).filter((word) => word.length > 2 && /[A-Za-z\p{L}]/u.test(word));
   if (words.length >= 2) return true;
   // Single product tokens: toothbrush, biscuits, colgate, maggi — not bare "white".
   if (words.length === 1) {
     const word = words[0]!.toLowerCase();
-    if (MODIFIER_ONLY.has(word)) return false;
+    if (MODIFIER_ONLY.has(word) || GREETING_WORDS.has(word) || ADDRESS.has(word)) return false;
     return word.length >= 4;
   }
   return false;
+}
+
+function isGreetingOnly(text: string): boolean {
+  const words = text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return false;
+  return words.every((word) => GREETING_WORDS.has(word) || ADDRESS.has(word));
 }
 
 function leadingQty(text: string): number | null {
@@ -465,13 +544,32 @@ function sanitizeLine(raw: unknown, source: string): ExtractedLine | null {
   const packSize = packSizeNumber(kept) ?? packSizeNumber(keptGloss ?? "");
   let qty = stated;
   if (qty == null) {
-    if (qtyRaw != null && Number.isFinite(qtyRaw) && qtyRaw > 0 && qtyRaw !== packSize) {
+    if (
+      qtyRaw != null &&
+      Number.isFinite(qtyRaw) &&
+      qtyRaw > 0 &&
+      qtyRaw !== packSize &&
+      !(onlyPackSizeInSource(source, qtyRaw) && leadingQty(kept) == null)
+    ) {
       qty = qtyRaw;
     } else {
       qty = 1;
     }
   }
   return { phrase: kept, gloss: keptGloss, qty, unit, qtyUnclear: false };
+}
+
+/** True when the digit only appears as a pack size (5kg / 5 किलो), not as a buy count. */
+function onlyPackSizeInSource(source: string, qty: number): boolean {
+  const ascii = toAsciiDigits(normalizeSpokenList(source));
+  // Avoid \\b — it does not treat Devanagari as word characters.
+  const asPack = new RegExp(
+    `(?:^|[^\\d])${qty}\\s*(?:kg|g|gm|ml|l|kilo|किलो)(?=$|[^\\p{L}\\p{N}])`,
+    "iu",
+  );
+  if (!asPack.test(ascii)) return false;
+  const asBuy = new RegExp(`(?:^|[^\\d])${qty}\\s+(?!kg|g|gm|ml|l|kilo|किलो)`, "iu");
+  return !asBuy.test(ascii);
 }
 
 function groundedGloss(phrase: string, gloss: string | null, source: string): string | null {
