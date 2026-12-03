@@ -25,10 +25,11 @@ describe("Kanglish / Kannada shopping lists", () => {
     );
   });
 
-  it("folds Telgish / Malayalish / Gujlish and-lists the same way", () => {
+  it("folds Telgish / Malayalish / Gujlish / Odlish and-lists the same way", () => {
     expect(normalizeSpokenList("okati colgate red kavali inko atta 5kg")).toBe("1 colgate red aur atta 5kg");
     expect(normalizeSpokenList("oru colgate red venam pinne atta 5kg")).toBe("1 colgate red aur atta 5kg");
     expect(normalizeSpokenList("ek colgate red joie ane atta 5kg")).toBe("1 colgate red aur atta 5kg");
+    expect(normalizeSpokenList("gotie colgate red darkar au atta 5kg")).toBe("1 colgate red aur atta 5kg");
   });
 
   it("builds heuristic lines when the model returns nothing", () => {
