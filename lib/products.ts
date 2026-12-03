@@ -23,6 +23,13 @@ export type ProductInput = {
   active?: boolean;
 };
 
+/** Where a catalogue/stock write came from — recorded on action_log. */
+export type CatalogueWriteSource = "manual" | "catalogue_ai";
+
+export type CatalogueWriteOptions = {
+  source?: CatalogueWriteSource;
+};
+
 function assertUuid(value: string, label: string): void {
   if (!UUID_RE.test(value)) throw new HttpError(400, `${label} must be a uuid`);
 }
@@ -177,12 +184,17 @@ export function missingCreateFields(input: ProductInput): string[] {
   return missing;
 }
 
-export async function createProduct(shopId: string, input: ProductInput): Promise<Record<string, unknown>> {
+export async function createProduct(
+  shopId: string,
+  input: ProductInput,
+  options: CatalogueWriteOptions = {},
+): Promise<Record<string, unknown>> {
   assertUuid(shopId, "shop_id");
   const missing = missingCreateFields(input);
   if (missing.length > 0) {
     throw new HttpError(400, `Missing required fields: ${missing.join(", ")}`);
   }
+  const source: CatalogueWriteSource = options.source === "catalogue_ai" ? "catalogue_ai" : "manual";
   const sku = input.sku!.trim().toUpperCase();
   const name = input.name!.trim();
   const aliases = parseAliases(input, name);
@@ -216,8 +228,32 @@ export async function createProduct(shopId: string, input: ProductInput): Promis
     }
     await client.query(
       `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'sku_created', $2::jsonb)`,
-      [shopId, JSON.stringify({ sku, name, price_paise: pricePaise, on_hand: onHand })],
+      [
+        shopId,
+        JSON.stringify({
+          sku,
+          name,
+          price_paise: pricePaise,
+          on_hand: onHand,
+          source,
+        }),
+      ],
     );
+    if (onHand > 0) {
+      await client.query(
+        `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'stock_adjusted', $2::jsonb)`,
+        [
+          shopId,
+          JSON.stringify({
+            sku,
+            delta: onHand,
+            on_hand: onHand,
+            reason: "seed",
+            source,
+          }),
+        ],
+      );
+    }
     await client.query("COMMIT");
   } catch (err) {
     await client.query("ROLLBACK");
@@ -236,16 +272,19 @@ export async function updateProduct(
   shopId: string,
   sku: string,
   input: ProductInput,
+  options: CatalogueWriteOptions = {},
 ): Promise<Record<string, unknown>> {
   assertUuid(shopId, "shop_id");
   const existing = await getProductBySku(shopId, sku);
   const productId = String(existing.id);
+  const source: CatalogueWriteSource = options.source === "catalogue_ai" ? "catalogue_ai" : "manual";
 
   let nextName = String(existing.name);
   let nextAliases = textArray(existing.aliases);
   let reembed = false;
   const sets: string[] = [];
   const params: unknown[] = [];
+  const patch: Record<string, unknown> = {};
 
   const add = (column: string, value: unknown, cast = "") => {
     params.push(value);
@@ -255,41 +294,60 @@ export async function updateProduct(
   if (typeof input.name === "string" && input.name.trim()) {
     nextName = input.name.trim();
     add("name", nextName);
+    patch.name = nextName;
     reembed = true;
   }
   if (input.aliases) {
     nextAliases = parseAliases({ aliases: input.aliases }, nextName);
     add("aliases", nextAliases, "::text[]");
+    patch.aliases = nextAliases;
     reembed = true;
   } else if (reembed) {
     nextAliases = parseAliases({ aliases: nextAliases }, nextName);
     add("aliases", nextAliases, "::text[]");
+    patch.aliases = nextAliases;
   }
   if (typeof input.unit === "string" && input.unit.trim()) {
-    add("unit", input.unit.trim().slice(0, 32));
+    const unit = input.unit.trim().slice(0, 32);
+    add("unit", unit);
+    patch.unit = unit;
   }
   const price = parsePricePaise(input);
-  if (price != null) add("price_paise", price);
-  if (typeof input.safety_days === "number" && Number.isFinite(input.safety_days)) {
-    add("safety_days", Math.max(0, Math.round(input.safety_days)));
+  if (price != null) {
+    add("price_paise", price);
+    patch.price_paise = price;
   }
-  if (typeof input.active === "boolean") add("active", input.active);
+  if (typeof input.safety_days === "number" && Number.isFinite(input.safety_days)) {
+    const safety = Math.max(0, Math.round(input.safety_days));
+    add("safety_days", safety);
+    patch.safety_days = safety;
+  }
+  if (typeof input.active === "boolean") {
+    add("active", input.active);
+    patch.active = input.active;
+  }
   if (typeof input.supplier_id === "string" && input.supplier_id.trim()) {
-    add("supplier_id", await defaultSupplierId(shopId, input.supplier_id.trim()));
+    const supplierId = await defaultSupplierId(shopId, input.supplier_id.trim());
+    add("supplier_id", supplierId);
+    patch.supplier_id = supplierId;
   }
   let nextSku = String(existing.sku);
   if (typeof input.sku === "string" && input.sku.trim()) {
     nextSku = input.sku.trim().toUpperCase();
-    if (nextSku !== String(existing.sku)) add("sku", nextSku);
+    if (nextSku !== String(existing.sku)) {
+      add("sku", nextSku);
+      patch.sku = nextSku;
+    }
   }
   if (reembed) {
     const embedding = await embedPhrases([nextName, ...nextAliases]);
     if (embedding) add("embedding", embedding, "::vector");
   }
 
+  const previousOnHand = Number(existing.on_hand);
   const onHandDelta =
     typeof input.on_hand === "number" && Number.isFinite(input.on_hand)
-      ? Math.max(0, Number(input.on_hand)) - Number(existing.on_hand)
+      ? Math.max(0, Number(input.on_hand)) - previousOnHand
       : null;
 
   if (sets.length === 0 && (onHandDelta == null || onHandDelta === 0)) {
@@ -304,6 +362,7 @@ export async function updateProduct(
       params.push(productId);
       await client.query(`UPDATE products SET ${sets.join(", ")} WHERE id = $${params.length}`, params);
     }
+    let nextOnHand = previousOnHand;
     if (onHandDelta != null && onHandDelta !== 0) {
       await client.query(`SELECT id FROM products WHERE id = $1 FOR UPDATE`, [productId]);
       await client.query(`UPDATE products SET on_hand = on_hand + $1::numeric WHERE id = $2`, [
@@ -315,11 +374,31 @@ export async function updateProduct(
          VALUES ($1, $2::numeric, 'owner_adjust', NULL)`,
         [productId, onHandDelta],
       );
+      nextOnHand = previousOnHand + onHandDelta;
+      patch.on_hand = nextOnHand;
+      patch.on_hand_delta = onHandDelta;
     }
-    await client.query(
-      `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'sku_updated', $2::jsonb)`,
-      [shopId, JSON.stringify({ sku: existing.sku, patch: input })],
-    );
+    if (Object.keys(patch).length > 0) {
+      await client.query(
+        `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'sku_updated', $2::jsonb)`,
+        [shopId, JSON.stringify({ sku: existing.sku, next_sku: nextSku, patch, source })],
+      );
+    }
+    if (onHandDelta != null && onHandDelta !== 0) {
+      await client.query(
+        `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'stock_adjusted', $2::jsonb)`,
+        [
+          shopId,
+          JSON.stringify({
+            sku: nextSku,
+            delta: onHandDelta,
+            on_hand: nextOnHand,
+            reason: "owner_adjust",
+            source,
+          }),
+        ],
+      );
+    }
     await client.query("COMMIT");
   } catch (err) {
     await client.query("ROLLBACK");

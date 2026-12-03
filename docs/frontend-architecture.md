@@ -10,7 +10,7 @@ Next.js App Router. The UI is a demo of the agent, not a storefront. Every impor
 | `/owner` | Owner | Stock, reorder cards, autonomy switch. Locked by a PIN. |
 | `/orders/[id]` | Judge | One order: transcript, lines, message, and the JSON payload. |
 
-There are no staff accounts. Customers sign up with email + password (`SESSION_SECRET`, cookie `bk_customer`). The seeded `shop_id` is a public config value, `NEXT_PUBLIC_SHOP_ID`. `/owner` and the owner APIs need `OWNER_PIN` and an httpOnly session cookie (`bk_owner`). Log out clears the matching cookie.
+There are no staff accounts. Customers sign up with email + password (`SESSION_SECRET`, cookie `bk_customer`), and can reset with email + contact number. The seeded `shop_id` is a public config value, `NEXT_PUBLIC_SHOP_ID`. `/owner` and the owner APIs need `OWNER_PIN` and an httpOnly session cookie (`bk_owner`). Log out clears the matching cookie.
 
 ## Counter page `/`
 
@@ -36,7 +36,7 @@ Shared soft-glass theme (Plus Jakarta Sans, pointed edges, light/dark mode) acro
 - **Vendors.** Name, lead time, phone, preferred channel, Telegram chat id, notes, the SKUs they supply, and open purchases. The owner can add a vendor, edit one, or move a SKU. Forms open in popup dialogs.
 - **Messages.** Owner messages, including the `wa.me` link built from `owner_phone` and the message body.
 - **Autonomy.** Enabled, vendor (or any supplier), max rupees (the UI converts to paise), min confidence. Saving calls `PUT /api/autonomy`. The seeded rule starts off.
-- **Activity.** Recent `action_log` rows, including a reorder blocked from auto-create.
+- **Activity.** Recent `action_log` rows, including catalogue/stock writes (`sku_created`, `sku_updated`, `stock_adjusted`) and a reorder blocked from auto-create.
 - **Channels.** Choose in-app only, WhatsApp, or Telegram for owner notes. Tokens are read from `TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and (for Meta verify) `WHATSAPP_VERIFY_TOKEN`. Live customer inbound uses `/api/webhooks/telegram` and `/api/webhooks/whatsapp` (see [api.md](api.md)). The desk shows outbound vs inbound readiness; WhatsApp stays optional until Meta secrets are set. It never displays or stores the secret.
 
 ## Order page `/orders/[id]`

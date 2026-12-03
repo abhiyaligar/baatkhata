@@ -144,7 +144,8 @@ export function pathRequiresCustomerAuth(pathname: string, searchParams: URLSear
     pathname === "/api/auth/signup" ||
     pathname === "/api/auth/login" ||
     pathname === "/api/auth/logout" ||
-    pathname === "/api/auth/session"
+    pathname === "/api/auth/session" ||
+    pathname === "/api/auth/reset-password"
   ) {
     return false;
   }

@@ -58,7 +58,7 @@ export async function POST(request: Request) {
     if (typeof record.shop_id !== "string" || !record.shop_id.trim()) {
       return NextResponse.json({ error: "shop_id is required" }, { status: 400 });
     }
-    const product = await createProduct(record.shop_id.trim(), asInput(record));
+    const product = await createProduct(record.shop_id.trim(), asInput(record), { source: "manual" });
     return NextResponse.json({ product }, { status: 201 });
   } catch (err) {
     const failure = httpFailure(err);

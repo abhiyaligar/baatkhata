@@ -1160,11 +1160,40 @@ export function AutonomyPanel({
   );
 }
 
+function formatActivityDetail(detail: string): string {
+  const trimmed = detail.trim();
+  if (!trimmed) return "—";
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return trimmed;
+    const record = parsed as Record<string, unknown>;
+    const parts: string[] = [];
+    if (typeof record.sku === "string") parts.push(`sku ${record.sku}`);
+    if (typeof record.next_sku === "string" && record.next_sku !== record.sku) {
+      parts.push(`→ ${record.next_sku}`);
+    }
+    if (typeof record.name === "string") parts.push(record.name);
+    if (typeof record.delta === "number") {
+      parts.push(`Δ ${record.delta > 0 ? "+" : ""}${record.delta}`);
+    }
+    if (typeof record.on_hand === "number") parts.push(`on hand ${record.on_hand}`);
+    if (typeof record.source === "string") parts.push(record.source.replace(/_/g, " "));
+    if (typeof record.reason === "string") parts.push(record.reason);
+    if (parts.length > 0) return parts.join(" · ");
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
 export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
   return (
     <section className="panel" aria-labelledby="activity-heading">
       <h2 id="activity-heading">Activity</h2>
-      <p className="hint">Agent and owner actions, including a reorder that was blocked from auto-create.</p>
+      <p className="hint">
+        Agent matches, owner reorders, and catalogue/stock writes (`sku_created`, `sku_updated`, `stock_adjusted`) with
+        manual vs Catalogue AI source.
+      </p>
       {rows.length === 0 ? (
         <p className="empty">No activity yet.</p>
       ) : (
@@ -1184,7 +1213,7 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
                   <td>{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
                   <td>{row.actor}</td>
                   <td>{row.action}</td>
-                  <td>{row.detail}</td>
+                  <td>{formatActivityDetail(row.detail)}</td>
                 </tr>
               ))}
             </tbody>

@@ -12,7 +12,7 @@ import {
   validatePassword,
   verifyPassword,
 } from "./customer-auth";
-import { validatePhone } from "./customer-contact";
+import { phonesMatch, validatePhone } from "./customer-contact";
 import { createChatThread, ensureDefaultChat } from "./chats";
 import { HttpError } from "./http-error";
 import { getShop } from "./orders";
@@ -137,6 +137,63 @@ export async function loginCustomer(input: {
       email,
       name: String(row.name ?? displayNameFromEmail(email)),
       phone: row.phone ? String(row.phone) : null,
+    },
+    token,
+  };
+}
+
+/**
+ * Reset a web account password by proving email + the contact number from signup.
+ * No email/SMS OTP in this demo — the phone already on the account is the second factor.
+ */
+export async function resetCustomerPassword(input: {
+  email: unknown;
+  phone: unknown;
+  password: unknown;
+}): Promise<{ customer: PublicCustomer; token: string }> {
+  if (!customerAuthConfigured()) {
+    throw new HttpError(503, "SESSION_SECRET is not configured on the server");
+  }
+  const email = normalizeEmail(input.email);
+  const phone = validatePhone(input.phone);
+  const password = validatePassword(input.password);
+  if (!email) throw new HttpError(400, "A valid email is required");
+  if (!phone) throw new HttpError(400, "A valid contact number is required");
+  if (!password) throw new HttpError(400, "Password must be at least 8 characters");
+
+  const shop = await getShop(null);
+  const shopId = String(shop.id);
+  const found = await getPool().query(
+    `SELECT id, name, phone, email, password_hash
+     FROM customers
+     WHERE shop_id = $1 AND lower(email) = $2 AND password_hash IS NOT NULL
+     LIMIT 1`,
+    [shopId, email],
+  );
+  if (found.rows.length === 0 || !phonesMatch(found.rows[0].phone, phone)) {
+    throw new HttpError(401, "Email and contact number did not match an account");
+  }
+  const row = found.rows[0];
+  const customerId = String(row.id);
+  const passwordHash = hashPassword(password);
+  await getPool().query(`UPDATE customers SET password_hash = $1 WHERE id = $2 AND shop_id = $3`, [
+    passwordHash,
+    customerId,
+    shopId,
+  ]);
+
+  await ensureDefaultChat(customerId, shopId);
+
+  const token = createCustomerSessionToken({ id: customerId, shopId, email });
+  if (!token) throw new HttpError(503, "SESSION_SECRET is not configured on the server");
+
+  return {
+    customer: {
+      id: customerId,
+      shop_id: shopId,
+      email,
+      name: String(row.name ?? displayNameFromEmail(email)),
+      phone: row.phone ? String(row.phone) : phone,
     },
     token,
   };
