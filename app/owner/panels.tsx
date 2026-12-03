@@ -5,7 +5,15 @@ import { ReorderCard } from "../components/ReorderCard";
 import { formatRupees, showValue } from "../components/OrderCard";
 import { htmlLang } from "../../lib/languages";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export type DraftView = {
   key: string;
@@ -54,6 +62,76 @@ export type ChannelView = {
   telegramConfigured: boolean;
   gap: string | null;
 };
+
+const FORM_DIALOG_CLASS =
+  "max-h-[min(90dvh,44rem)] w-full overflow-y-auto sm:max-w-md";
+
+function emptyVendorFields(): VendorFields {
+  return {
+    name: "",
+    leadTimeDays: 2,
+    phone: "",
+    notes: "",
+    preferredChannel: "none",
+    telegramChatId: "",
+  };
+}
+
+function fieldsFromVendor(vendor: VendorView): VendorFields {
+  return {
+    name: vendor.name,
+    leadTimeDays: vendor.leadTimeDays,
+    phone: vendor.phone ?? "",
+    notes: vendor.notes ?? "",
+    preferredChannel: vendor.preferredChannel || "none",
+    telegramChatId: vendor.telegramChatId ?? "",
+  };
+}
+
+function ConfirmActionDialog({
+  open,
+  title,
+  description,
+  confirmLabel,
+  busy,
+  onOpenChange,
+  onConfirm,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  busy: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: () => void | Promise<void>;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className={FORM_DIALOG_CLASS} showCloseButton={!busy}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <button type="button" className="secondary" disabled={busy} onClick={() => onOpenChange(false)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              void Promise.resolve(onConfirm())
+                .then(() => onOpenChange(false))
+                .catch(() => undefined);
+            }}
+          >
+            {busy ? "Working…" : confirmLabel}
+          </button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export function StockPanel({ products, ledger }: { products: Record<string, unknown>[]; ledger: LedgerRow[] }) {
   return (
@@ -137,11 +215,39 @@ export function ShelfPanel({
   drafts: DraftView[];
   busy: boolean;
   onCheck: () => void;
-  onYes: (id: string) => void;
-  onNo: (id: string) => void;
-  onReceive: (id: string) => void;
-  onSendVendor: (id: string) => void;
+  onYes: (id: string) => Promise<void> | void;
+  onNo: (id: string) => Promise<void> | void;
+  onReceive: (id: string) => Promise<void> | void;
+  onSendVendor: (id: string) => Promise<void> | void;
 }) {
+  const [confirm, setConfirm] = useState<null | {
+    id: string;
+    kind: "yes" | "no" | "receive" | "send";
+  }>(null);
+
+  const confirmCopy: Record<"yes" | "no" | "receive" | "send", { title: string; description: string; label: string }> = {
+    yes: {
+      title: "Confirm this reorder?",
+      description: "Yes confirms the purchase and, when the vendor has a preferred channel and contact, sends a WhatsApp or Telegram PO.",
+      label: "Yes, confirm",
+    },
+    no: {
+      title: "Reject this reorder?",
+      description: "No discards this draft. You can run Check shelf again later.",
+      label: "Reject draft",
+    },
+    receive: {
+      title: "Mark delivered?",
+      description: "This records stock from the delivery. It does not invent a supplier API.",
+      label: "Mark delivered",
+    },
+    send: {
+      title: "Send PO to vendor?",
+      description: "Retries the WhatsApp or Telegram purchase order for this confirmed draft.",
+      label: "Send to vendor",
+    },
+  };
+
   return (
     <section className="panel" aria-labelledby="drafts-heading" aria-busy={busy}>
       <div className="section-head">
@@ -151,8 +257,7 @@ export function ShelfPanel({
         </button>
       </div>
       <p className="hint">
-        Yes confirms the purchase and, when the vendor has a preferred channel and contact, sends a WhatsApp or Telegram PO.
-        Send to vendor retries that message. Mark delivered records stock — it does not invent a supplier API.
+        Confirm or reject pending drafts in a dialog. Send to vendor retries the PO message. Mark delivered records stock.
       </p>
       {drafts.length === 0 ? (
         <p className="empty">No reorder drafts.</p>
@@ -170,15 +275,96 @@ export function ShelfPanel({
               costPaise={draft.costPaise}
               status={draft.status}
               disabled={busy}
-              onYes={onYes}
-              onNo={onNo}
-              onReceive={onReceive}
-              onSendVendor={onSendVendor}
+              onYes={(id) => setConfirm({ id, kind: "yes" })}
+              onNo={(id) => setConfirm({ id, kind: "no" })}
+              onReceive={(id) => setConfirm({ id, kind: "receive" })}
+              onSendVendor={(id) => setConfirm({ id, kind: "send" })}
             />
           ))}
         </div>
       )}
+      {confirm ? (
+        <ConfirmActionDialog
+          open
+          title={confirmCopy[confirm.kind].title}
+          description={confirmCopy[confirm.kind].description}
+          confirmLabel={confirmCopy[confirm.kind].label}
+          busy={busy}
+          onOpenChange={(open) => {
+            if (!open && !busy) setConfirm(null);
+          }}
+          onConfirm={async () => {
+            if (confirm.kind === "yes") await onYes(confirm.id);
+            else if (confirm.kind === "no") await onNo(confirm.id);
+            else if (confirm.kind === "receive") await onReceive(confirm.id);
+            else await onSendVendor(confirm.id);
+          }}
+        />
+      ) : null}
     </section>
+  );
+}
+
+function VendorFormFields({
+  name,
+  lead,
+  phone,
+  notes,
+  preferredChannel,
+  telegramChatId,
+  busy,
+  onName,
+  onLead,
+  onPhone,
+  onNotes,
+  onPreferredChannel,
+  onTelegramChatId,
+}: {
+  name: string;
+  lead: string;
+  phone: string;
+  notes: string;
+  preferredChannel: string;
+  telegramChatId: string;
+  busy: boolean;
+  onName: (value: string) => void;
+  onLead: (value: string) => void;
+  onPhone: (value: string) => void;
+  onNotes: (value: string) => void;
+  onPreferredChannel: (value: string) => void;
+  onTelegramChatId: (value: string) => void;
+}) {
+  return (
+    <>
+      <label>
+        Name
+        <input type="text" value={name} onChange={(event) => onName(event.target.value)} required disabled={busy} />
+      </label>
+      <label>
+        Lead time days
+        <input type="number" min="0" max="365" step="1" value={lead} onChange={(event) => onLead(event.target.value)} required disabled={busy} />
+      </label>
+      <label>
+        Phone
+        <input type="text" value={phone} onChange={(event) => onPhone(event.target.value)} disabled={busy} />
+      </label>
+      <label>
+        Preferred channel
+        <select value={preferredChannel} disabled={busy} onChange={(event) => onPreferredChannel(event.target.value)}>
+          <option value="none">None</option>
+          <option value="whatsapp">WhatsApp</option>
+          <option value="telegram">Telegram</option>
+        </select>
+      </label>
+      <label>
+        Telegram chat id
+        <input type="text" value={telegramChatId} onChange={(event) => onTelegramChatId(event.target.value)} disabled={busy} />
+      </label>
+      <label>
+        Notes
+        <input type="text" value={notes} onChange={(event) => onNotes(event.target.value)} disabled={busy} />
+      </label>
+    </>
   );
 }
 
@@ -197,26 +383,27 @@ export function VendorsPanel({
   onSave: (id: string, fields: VendorFields & { active: boolean }) => Promise<void>;
   onAssign: (id: string, sku: string) => Promise<void>;
 }) {
-  const [name, setName] = useState("");
-  const [lead, setLead] = useState("2");
-  const [phone, setPhone] = useState("");
-  const [notes, setNotes] = useState("");
-  const [preferredChannel, setPreferredChannel] = useState("none");
-  const [telegramChatId, setTelegramChatId] = useState("");
-  const [selected, setSelected] = useState<string>("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [assignId, setAssignId] = useState<string | null>(null);
+  const [fields, setFields] = useState<VendorFields>(emptyVendorFields);
   const [sku, setSku] = useState("");
-  const current = vendors.find((vendor) => vendor.id === selected) ?? null;
+  const editing = vendors.find((vendor) => vendor.id === editId) ?? null;
+  const assigning = vendors.find((vendor) => vendor.id === assignId) ?? null;
 
-  function fieldsForSave(active?: boolean): VendorFields & { active: boolean } {
-    return {
-      name,
-      leadTimeDays: Number(lead),
-      phone,
-      notes,
-      preferredChannel,
-      telegramChatId,
-      active: active ?? current?.active ?? true,
-    };
+  function openCreate() {
+    setFields(emptyVendorFields());
+    setCreateOpen(true);
+  }
+
+  function openEdit(vendor: VendorView) {
+    setFields(fieldsFromVendor(vendor));
+    setEditId(vendor.id);
+  }
+
+  function openAssign(vendor: VendorView) {
+    setSku("");
+    setAssignId(vendor.id);
   }
 
   return (
@@ -227,6 +414,11 @@ export function VendorsPanel({
           <CardDescription>
             Lead time drives the shelf check. Preferred channel and contact are used to message a confirmed PO on WhatsApp or Telegram.
           </CardDescription>
+          <CardAction>
+            <button type="button" disabled={busy} onClick={openCreate}>
+              Add vendor
+            </button>
+          </CardAction>
         </CardHeader>
         <CardContent className="grid gap-3">
           {vendors.length === 0 ? <p className="empty">No vendors.</p> : null}
@@ -254,111 +446,195 @@ export function VendorsPanel({
               {vendor.products.length > 0 ? (
                 <p className="hint">{vendor.products.map((product) => product.sku).join(", ")}</p>
               ) : null}
-              <button type="button" className="secondary" onClick={() => {
-                setSelected(vendor.id);
-                setName(vendor.name);
-                setLead(String(vendor.leadTimeDays));
-                setPhone(vendor.phone ?? "");
-                setNotes(vendor.notes ?? "");
-                setPreferredChannel(vendor.preferredChannel || "none");
-                setTelegramChatId(vendor.telegramChatId ?? "");
-              }}>
-                Edit
-              </button>
+              <div className="row-actions">
+                <button type="button" className="secondary" disabled={busy} onClick={() => openEdit(vendor)}>
+                  Edit
+                </button>
+                <button type="button" className="secondary" disabled={busy} onClick={() => openAssign(vendor)}>
+                  Assign SKU
+                </button>
+              </div>
             </article>
           ))}
         </CardContent>
       </Card>
 
-      <section className="panel">
-        <h2>{current ? `Edit ${current.name}` : "Add a vendor"}</h2>
-        <form
-          className="autonomy"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (current) {
-              void onSave(current.id, fieldsForSave(current.active));
-              return;
-            }
-            void onCreate({
-              name,
-              leadTimeDays: Number(lead),
-              phone,
-              notes,
-              preferredChannel,
-              telegramChatId,
-            }).then(() => {
-              setName("");
-              setPhone("");
-              setNotes("");
-              setPreferredChannel("none");
-              setTelegramChatId("");
-            });
-          }}
-        >
-          <label>
-            Name
-            <input type="text" value={name} onChange={(event) => setName(event.target.value)} required disabled={busy} />
-          </label>
-          <label>
-            Lead time days
-            <input type="number" min="0" max="365" step="1" value={lead} onChange={(event) => setLead(event.target.value)} required disabled={busy} />
-          </label>
-          <label>
-            Phone
-            <input type="text" value={phone} onChange={(event) => setPhone(event.target.value)} disabled={busy} />
-          </label>
-          <label>
-            Preferred channel
-            <select value={preferredChannel} disabled={busy} onChange={(event) => setPreferredChannel(event.target.value)}>
-              <option value="none">None</option>
-              <option value="whatsapp">WhatsApp</option>
-              <option value="telegram">Telegram</option>
-            </select>
-          </label>
-          <label>
-            Telegram chat id
-            <input type="text" value={telegramChatId} onChange={(event) => setTelegramChatId(event.target.value)} disabled={busy} />
-          </label>
-          <label>
-            Notes
-            <input type="text" value={notes} onChange={(event) => setNotes(event.target.value)} disabled={busy} />
-          </label>
-          <button type="submit" disabled={busy}>{current ? "Save vendor" : "Add vendor"}</button>
-          {current ? (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => void onSave(current.id, fieldsForSave(!current.active))}
-            >
-              {current.active ? "Mark inactive" : "Mark active"}
-            </button>
-          ) : null}
-        </form>
-        {current ? (
+      <Dialog open={createOpen} onOpenChange={(open) => !busy && setCreateOpen(open)}>
+        <DialogContent className={FORM_DIALOG_CLASS} showCloseButton={!busy}>
+          <DialogHeader>
+            <DialogTitle>Add a vendor</DialogTitle>
+            <DialogDescription>New vendors start active. You can assign SKUs after saving.</DialogDescription>
+          </DialogHeader>
           <form
             className="autonomy"
             onSubmit={(event) => {
               event.preventDefault();
-              void onAssign(current.id, sku);
+              void onCreate({
+                name: fields.name,
+                leadTimeDays: Number(fields.leadTimeDays),
+                phone: fields.phone,
+                notes: fields.notes,
+                preferredChannel: fields.preferredChannel,
+                telegramChatId: fields.telegramChatId,
+              })
+                .then(() => {
+                  setCreateOpen(false);
+                  setFields(emptyVendorFields());
+                })
+                .catch(() => undefined);
             }}
           >
-            <label>
-              Move a SKU to this vendor
-              <select value={sku} onChange={(event) => setSku(event.target.value)} disabled={busy}>
-                <option value="">Choose a SKU</option>
-                {products.map((product) => (
-                  <option key={String(product.sku)} value={String(product.sku)}>
-                    {String(product.sku)} · {String(product.name ?? "")}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="submit" disabled={busy || !sku}>Assign SKU</button>
+            <VendorFormFields
+              name={fields.name}
+              lead={String(fields.leadTimeDays)}
+              phone={fields.phone}
+              notes={fields.notes}
+              preferredChannel={fields.preferredChannel}
+              telegramChatId={fields.telegramChatId}
+              busy={busy}
+              onName={(value) => setFields((prev) => ({ ...prev, name: value }))}
+              onLead={(value) => setFields((prev) => ({ ...prev, leadTimeDays: Number(value) }))}
+              onPhone={(value) => setFields((prev) => ({ ...prev, phone: value }))}
+              onNotes={(value) => setFields((prev) => ({ ...prev, notes: value }))}
+              onPreferredChannel={(value) => setFields((prev) => ({ ...prev, preferredChannel: value }))}
+              onTelegramChatId={(value) => setFields((prev) => ({ ...prev, telegramChatId: value }))}
+            />
+            <DialogFooter>
+              <button type="button" className="secondary" disabled={busy} onClick={() => setCreateOpen(false)}>
+                Cancel
+              </button>
+              <button type="submit" disabled={busy}>
+                {busy ? "Saving…" : "Add vendor"}
+              </button>
+            </DialogFooter>
           </form>
-        ) : null}
-      </section>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(editing)}
+        onOpenChange={(open) => {
+          if (!open && !busy) setEditId(null);
+        }}
+      >
+        <DialogContent className={FORM_DIALOG_CLASS} showCloseButton={!busy}>
+          <DialogHeader>
+            <DialogTitle>{editing ? `Edit ${editing.name}` : "Edit vendor"}</DialogTitle>
+            <DialogDescription>Lead time and preferred channel apply the next time you confirm a PO.</DialogDescription>
+          </DialogHeader>
+          {editing ? (
+            <form
+              className="autonomy"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void onSave(editing.id, {
+                  name: fields.name,
+                  leadTimeDays: Number(fields.leadTimeDays),
+                  phone: fields.phone,
+                  notes: fields.notes,
+                  preferredChannel: fields.preferredChannel,
+                  telegramChatId: fields.telegramChatId,
+                  active: editing.active,
+                })
+                  .then(() => setEditId(null))
+                  .catch(() => undefined);
+              }}
+            >
+              <VendorFormFields
+                name={fields.name}
+                lead={String(fields.leadTimeDays)}
+                phone={fields.phone}
+                notes={fields.notes}
+                preferredChannel={fields.preferredChannel}
+                telegramChatId={fields.telegramChatId}
+                busy={busy}
+                onName={(value) => setFields((prev) => ({ ...prev, name: value }))}
+                onLead={(value) => setFields((prev) => ({ ...prev, leadTimeDays: Number(value) }))}
+                onPhone={(value) => setFields((prev) => ({ ...prev, phone: value }))}
+                onNotes={(value) => setFields((prev) => ({ ...prev, notes: value }))}
+                onPreferredChannel={(value) => setFields((prev) => ({ ...prev, preferredChannel: value }))}
+                onTelegramChatId={(value) => setFields((prev) => ({ ...prev, telegramChatId: value }))}
+              />
+              <DialogFooter className="sm:flex-wrap">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void onSave(editing.id, {
+                      name: fields.name,
+                      leadTimeDays: Number(fields.leadTimeDays),
+                      phone: fields.phone,
+                      notes: fields.notes,
+                      preferredChannel: fields.preferredChannel,
+                      telegramChatId: fields.telegramChatId,
+                      active: !editing.active,
+                    })
+                      .then(() => setEditId(null))
+                      .catch(() => undefined)
+                  }
+                >
+                  {editing.active ? "Mark inactive" : "Mark active"}
+                </button>
+                <button type="button" className="secondary" disabled={busy} onClick={() => setEditId(null)}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={busy}>
+                  {busy ? "Saving…" : "Save vendor"}
+                </button>
+              </DialogFooter>
+            </form>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(assigning)}
+        onOpenChange={(open) => {
+          if (!open && !busy) setAssignId(null);
+        }}
+      >
+        <DialogContent className={FORM_DIALOG_CLASS} showCloseButton={!busy}>
+          <DialogHeader>
+            <DialogTitle>{assigning ? `Assign SKU to ${assigning.name}` : "Assign SKU"}</DialogTitle>
+            <DialogDescription>Moves the product so shelf checks and POs use this vendor.</DialogDescription>
+          </DialogHeader>
+          {assigning ? (
+            <form
+              className="autonomy"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void onAssign(assigning.id, sku)
+                  .then(() => {
+                    setAssignId(null);
+                    setSku("");
+                  })
+                  .catch(() => undefined);
+              }}
+            >
+              <label>
+                Move a SKU to this vendor
+                <select value={sku} onChange={(event) => setSku(event.target.value)} disabled={busy}>
+                  <option value="">Choose a SKU</option>
+                  {products.map((product) => (
+                    <option key={String(product.sku)} value={String(product.sku)}>
+                      {String(product.sku)} · {String(product.name ?? "")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <DialogFooter>
+                <button type="button" className="secondary" disabled={busy} onClick={() => setAssignId(null)}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={busy || !sku}>
+                  {busy ? "Saving…" : "Assign SKU"}
+                </button>
+              </DialogFooter>
+            </form>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -426,36 +702,78 @@ export function AutonomyPanel({
   onSupplier: (value: string) => void;
   onMax: (value: string) => void;
   onMin: (value: string) => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void> | void;
 }) {
+  const [open, setOpen] = useState(false);
+  const supplierName = vendors.find((vendor) => vendor.id === supplierId)?.name;
+
   return (
     <section className="panel" aria-labelledby="autonomy-heading">
-      <h2 id="autonomy-heading">Autonomy</h2>
-      <form className="autonomy" onSubmit={onSubmit}>
-        <label className="check">
-          <input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => onEnabled(event.target.checked)} />
-          Enabled
-        </label>
-        <label>
-          Vendor
-          <select value={supplierId} disabled={busy} onChange={(event) => onSupplier(event.target.value)}>
-            <option value="">Any supplier</option>
-            {vendors.filter((vendor) => vendor.active).map((vendor) => (
-              <option key={vendor.id} value={vendor.id}>{vendor.name}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Max rupees
-          <input type="number" min="0" step="0.01" inputMode="decimal" value={maxRupees} placeholder="200" disabled={busy} onChange={(event) => onMax(event.target.value)} />
-        </label>
-        <label>
-          Min confidence
-          <input type="number" min="0" max="1" step="any" inputMode="decimal" value={minConfidence} placeholder="0.9" disabled={busy} onChange={(event) => onMin(event.target.value)} />
-        </label>
-        <p className="hint">Max amount is in rupees. Below 0.70 confidence never auto-creates, even when this is on.</p>
-        <button type="submit" disabled={busy}>Save</button>
-      </form>
+      <div className="section-head">
+        <h2 id="autonomy-heading">Autonomy</h2>
+        <button type="button" disabled={busy} onClick={() => setOpen(true)}>
+          Edit autonomy
+        </button>
+      </div>
+      <p className="hint">Auto-create stays inside your max amount and minimum confidence. Below 0.70 confidence never auto-creates.</p>
+      <dl className="facts">
+        <dt>Status</dt>
+        <dd>{enabled ? "Enabled" : "Off"}</dd>
+        <dt>Vendor</dt>
+        <dd>{supplierName || "Any supplier"}</dd>
+        <dt>Max rupees</dt>
+        <dd>{maxRupees.trim() ? maxRupees : "—"}</dd>
+        <dt>Min confidence</dt>
+        <dd>{minConfidence.trim() ? minConfidence : "—"}</dd>
+      </dl>
+
+      <Dialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
+        <DialogContent className={FORM_DIALOG_CLASS} showCloseButton={!busy}>
+          <DialogHeader>
+            <DialogTitle>Edit autonomy</DialogTitle>
+            <DialogDescription>Max amount is in rupees. Changes apply on the next shelf check.</DialogDescription>
+          </DialogHeader>
+          <form
+            className="autonomy"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void Promise.resolve(onSubmit(event))
+                .then(() => setOpen(false))
+                .catch(() => undefined);
+            }}
+          >
+            <label className="check">
+              <input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => onEnabled(event.target.checked)} />
+              Enabled
+            </label>
+            <label>
+              Vendor
+              <select value={supplierId} disabled={busy} onChange={(event) => onSupplier(event.target.value)}>
+                <option value="">Any supplier</option>
+                {vendors.filter((vendor) => vendor.active).map((vendor) => (
+                  <option key={vendor.id} value={vendor.id}>{vendor.name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Max rupees
+              <input type="number" min="0" step="0.01" inputMode="decimal" value={maxRupees} placeholder="200" disabled={busy} onChange={(event) => onMax(event.target.value)} />
+            </label>
+            <label>
+              Min confidence
+              <input type="number" min="0" max="1" step="any" inputMode="decimal" value={minConfidence} placeholder="0.9" disabled={busy} onChange={(event) => onMin(event.target.value)} />
+            </label>
+            <DialogFooter>
+              <button type="button" className="secondary" disabled={busy} onClick={() => setOpen(false)}>
+                Cancel
+              </button>
+              <button type="submit" disabled={busy}>
+                {busy ? "Saving…" : "Save"}
+              </button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
@@ -495,6 +813,12 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
   );
 }
 
+function channelLabel(value: string | null | undefined): string {
+  if (value === "whatsapp") return "WhatsApp";
+  if (value === "telegram") return "Telegram";
+  return "In the app only";
+}
+
 export function ChannelsPanel({
   channel,
   busy,
@@ -508,50 +832,101 @@ export function ChannelsPanel({
   onProbe: () => Promise<void>;
   onNotify: () => Promise<void>;
 }) {
+  const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState(channel?.channel ?? "none");
   const [chatId, setChatId] = useState(channel?.telegramChatId ?? "");
   const seeded = useRef(false);
+
   useEffect(() => {
     if (!channel || seeded.current) return;
     seeded.current = true;
     setChoice(channel.channel);
     setChatId(channel.telegramChatId ?? "");
   }, [channel]);
+
+  function openEditor() {
+    setChoice(channel?.channel ?? "none");
+    setChatId(channel?.telegramChatId ?? "");
+    setOpen(true);
+  }
+
   const shownChoice = choice || "none";
+
   return (
     <section className="panel" aria-labelledby="channels-heading">
-      <h2 id="channels-heading">WhatsApp or Telegram</h2>
+      <div className="section-head">
+        <h2 id="channels-heading">WhatsApp or Telegram</h2>
+        <button type="button" disabled={busy} onClick={openEditor}>
+          Edit channel
+        </button>
+      </div>
       <p className="hint">
         Customer lists still arrive on the counter. This only sends owner notes. Tokens stay in the server environment
         (`TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`) and are never saved in the shop.
       </p>
-      <form
-        className="autonomy"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void onSave(shownChoice, chatId);
-        }}
-      >
-        <label>
-          Channel
-          <select value={shownChoice} disabled={busy} onChange={(event) => setChoice(event.target.value)}>
-            <option value="none">In the app only</option>
-            <option value="whatsapp">WhatsApp</option>
-            <option value="telegram">Telegram</option>
-          </select>
-        </label>
-        <label>
-          Telegram chat id
-          <input type="text" value={chatId} onChange={(event) => setChatId(event.target.value)} placeholder="123456789" disabled={busy} />
-        </label>
-        <p className="hint">
-          WhatsApp token: {channel?.whatsappConfigured ? "configured" : "not set"}. Telegram token: {channel?.telegramConfigured ? "configured" : "not set"}.
-          {channel?.gap ? ` ${channel.gap}` : ""}
-        </p>
-        <button type="submit" disabled={busy}>Save channel</button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void onProbe()}>Check connection</button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void onNotify()}>Send latest note</button>
-      </form>
+      <dl className="facts">
+        <dt>Channel</dt>
+        <dd>{channelLabel(channel?.channel)}</dd>
+        <dt>Telegram chat</dt>
+        <dd>{channel?.telegramChatId || "—"}</dd>
+        <dt>WhatsApp token</dt>
+        <dd>{channel?.whatsappConfigured ? "configured" : "not set"}</dd>
+        <dt>Telegram token</dt>
+        <dd>{channel?.telegramConfigured ? "configured" : "not set"}</dd>
+      </dl>
+      {channel?.gap ? <p className="hint">{channel.gap}</p> : null}
+      <div className="row-actions">
+        <button type="button" className="secondary" disabled={busy} onClick={() => void onProbe()}>
+          Check connection
+        </button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void onNotify()}>
+          Send latest note
+        </button>
+      </div>
+
+      <Dialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
+        <DialogContent className={FORM_DIALOG_CLASS} showCloseButton={!busy}>
+          <DialogHeader>
+            <DialogTitle>Edit channel</DialogTitle>
+            <DialogDescription>Choose how owner notes leave the desk. Tokens stay in the server environment.</DialogDescription>
+          </DialogHeader>
+          <form
+            className="autonomy"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void onSave(shownChoice, chatId)
+                .then(() => setOpen(false))
+                .catch(() => undefined);
+            }}
+          >
+            <label>
+              Channel
+              <select value={shownChoice} disabled={busy} onChange={(event) => setChoice(event.target.value)}>
+                <option value="none">In the app only</option>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="telegram">Telegram</option>
+              </select>
+            </label>
+            <label>
+              Telegram chat id
+              <input type="text" value={chatId} onChange={(event) => setChatId(event.target.value)} placeholder="123456789" disabled={busy} />
+            </label>
+            <p className="hint">
+              WhatsApp token: {channel?.whatsappConfigured ? "configured" : "not set"}. Telegram token:{" "}
+              {channel?.telegramConfigured ? "configured" : "not set"}.
+              {channel?.gap ? ` ${channel.gap}` : ""}
+            </p>
+            <DialogFooter>
+              <button type="button" className="secondary" disabled={busy} onClick={() => setOpen(false)}>
+                Cancel
+              </button>
+              <button type="submit" disabled={busy}>
+                {busy ? "Saving…" : "Save channel"}
+              </button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

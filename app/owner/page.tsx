@@ -511,6 +511,7 @@ export default function OwnerPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update the draft.");
+      throw err;
     } finally {
       lock.current = false;
       setBusy(false);
@@ -519,18 +520,18 @@ export default function OwnerPage() {
 
   async function saveAutonomy(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (lock.current || !shopId) return;
+    if (lock.current || !shopId) throw new Error("Owner desk is busy.");
     const rupees = Number(maxRupees);
     const confidence = Number(minConfidence);
     if (maxRupees.trim() === "" || !Number.isFinite(rupees) || rupees < 0) {
       setNotice(null);
       setError("Enter a max amount in rupees.");
-      return;
+      throw new Error("Enter a max amount in rupees.");
     }
     if (minConfidence.trim() === "" || !Number.isFinite(confidence) || confidence < 0) {
       setNotice(null);
       setError("Enter a minimum confidence.");
-      return;
+      throw new Error("Enter a minimum confidence.");
     }
 
     lock.current = true;
@@ -555,6 +556,7 @@ export default function OwnerPage() {
       setNotice("Saved.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save autonomy.");
+      throw err;
     } finally {
       lock.current = false;
       setBusy(false);
@@ -562,7 +564,7 @@ export default function OwnerPage() {
   }
 
   async function createVendor(fields: VendorFields) {
-    if (lock.current || !shopId) return;
+    if (lock.current || !shopId) throw new Error("Owner desk is busy.");
     lock.current = true;
     setBusy(true);
     setError(null);
@@ -586,6 +588,7 @@ export default function OwnerPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add the vendor.");
+      throw err;
     } finally {
       lock.current = false;
       setBusy(false);
@@ -593,7 +596,7 @@ export default function OwnerPage() {
   }
 
   async function saveVendor(id: string, fields: VendorFields & { active: boolean }) {
-    if (lock.current || !shopId) return;
+    if (lock.current || !shopId) throw new Error("Owner desk is busy.");
     lock.current = true;
     setBusy(true);
     setError(null);
@@ -617,6 +620,7 @@ export default function OwnerPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the vendor.");
+      throw err;
     } finally {
       lock.current = false;
       setBusy(false);
@@ -624,7 +628,7 @@ export default function OwnerPage() {
   }
 
   async function assignSku(id: string, sku: string) {
-    if (lock.current || !shopId) return;
+    if (lock.current || !shopId) throw new Error("Owner desk is busy.");
     lock.current = true;
     setBusy(true);
     setError(null);
@@ -640,6 +644,7 @@ export default function OwnerPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not assign the SKU.");
+      throw err;
     } finally {
       lock.current = false;
       setBusy(false);
@@ -659,6 +664,7 @@ export default function OwnerPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not record the delivery.");
+      throw err;
     } finally {
       lock.current = false;
       setBusy(false);
@@ -681,6 +687,7 @@ export default function OwnerPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not message the vendor.");
+      throw err;
     } finally {
       lock.current = false;
       setBusy(false);
@@ -688,7 +695,7 @@ export default function OwnerPage() {
   }
 
   async function saveChannel(next: string, telegramChatId: string) {
-    if (lock.current || !shopId) return;
+    if (lock.current || !shopId) throw new Error("Owner desk is busy.");
     lock.current = true;
     setBusy(true);
     setError(null);
@@ -705,6 +712,7 @@ export default function OwnerPage() {
       setNotice("Channel saved.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the channel.");
+      throw err;
     } finally {
       lock.current = false;
       setBusy(false);
@@ -820,10 +828,10 @@ export default function OwnerPage() {
                   drafts={drafts}
                   busy={busy}
                   onCheck={() => void checkShelf()}
-                  onYes={(id) => void decide(id, "confirm")}
-                  onNo={(id) => void decide(id, "reject")}
-                  onReceive={(id) => void receive(id)}
-                  onSendVendor={(id) => void sendVendor(id)}
+                  onYes={(id) => decide(id, "confirm")}
+                  onNo={(id) => decide(id, "reject")}
+                  onReceive={(id) => receive(id)}
+                  onSendVendor={(id) => sendVendor(id)}
                 />
               </TabsContent>
               <TabsContent value="vendors">
@@ -851,7 +859,7 @@ export default function OwnerPage() {
                   onSupplier={setSupplierId}
                   onMax={setMaxRupees}
                   onMin={setMinConfidence}
-                  onSubmit={(event) => void saveAutonomy(event)}
+                  onSubmit={(event) => saveAutonomy(event)}
                 />
               </TabsContent>
               <TabsContent value="activity">
