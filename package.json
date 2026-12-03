@@ -9,7 +9,8 @@
     "test": "vitest run --passWithNoTests",
     "migrate": "node scripts/migrate.mjs",
     "seed": "tsx scripts/seed.ts",
-    "cases": "tsx scripts/run-cases.ts"
+    "cases": "tsx scripts/run-cases.ts",
+    "doctor:channels": "tsx scripts/channel-doctor.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

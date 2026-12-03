@@ -7,6 +7,7 @@ import {
   missingBotEnv,
   providerFailureMessage,
   requireEnv,
+  telegramInboundGap,
   whatsappInboundGap,
 } from "../lib/channels";
 import { describeTelegramUpdate, telegramSecretOk } from "../lib/webhooks/telegram";
@@ -46,18 +47,33 @@ describe("bot webhook parsing", () => {
     expect(parsed).toMatchObject({ remoteId: "42", text: "Maggi 2", voiceFileId: null, photoFileId: null });
   });
 
-  it("prefers telegram photo over caption text", () => {
+  it("keeps telegram photo captions with the image", () => {
     const parsed = describeTelegramUpdate({
       message: {
         chat: { id: -100 },
-        caption: "list",
+        caption: "  Maggi 2  ",
         photo: [
           { file_id: "small", file_size: 10 },
           { file_id: "large", file_size: 99 },
         ],
       },
     });
-    expect(parsed).toMatchObject({ remoteId: "-100", text: null, photoFileId: "large" });
+    expect(parsed).toMatchObject({ remoteId: "-100", text: "Maggi 2", photoFileId: "large" });
+  });
+
+  it("reads telegram image documents", () => {
+    const parsed = describeTelegramUpdate({
+      message: {
+        chat: { id: 7 },
+        document: { file_id: "doc-1", mime_type: "image/png", file_name: "list.png" },
+      },
+    });
+    expect(parsed).toMatchObject({
+      remoteId: "7",
+      photoFileId: "doc-1",
+      photoMime: "image/png",
+      photoName: "list.png",
+    });
   });
 
   it("reads whatsapp text and voice payloads", () => {
@@ -197,6 +213,16 @@ describe("webhook secrets and missing env", () => {
     process.env.WHATSAPP_VERIFY_TOKEN = "verify";
     expect(channelInboundReady("whatsapp")).toBe(true);
     expect(whatsappInboundGap()).toBeNull();
+  });
+
+  it("soft-fails Telegram inbound when the bot token is missing", () => {
+    stashEnv();
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    expect(channelInboundReady("telegram")).toBe(false);
+    expect(telegramInboundGap()).toMatch(/TELEGRAM_BOT_TOKEN/);
+    process.env.TELEGRAM_BOT_TOKEN = "bot-token";
+    expect(channelInboundReady("telegram")).toBe(true);
+    expect(telegramInboundGap()).toBeNull();
   });
 
   it("surfaces provider errors without leaking tokens", () => {

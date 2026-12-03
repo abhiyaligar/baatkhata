@@ -61,6 +61,16 @@ export function whatsappInboundGap(): string | null {
 }
 
 /**
+ * Why Telegram inbound is not ready.
+ * Soft-fail: Counter and the rest of the shop keep working; only bot routes soft-fail.
+ */
+export function telegramInboundGap(): string | null {
+  const env = channelEnv();
+  if (!env.telegram) return "Set TELEGRAM_BOT_TOKEN on the server. The token is not stored in the app.";
+  return null;
+}
+
+/**
  * Turn a Telegram or Meta Graph error body into a short operator message.
  * Never returns tokens or authorization headers.
  */

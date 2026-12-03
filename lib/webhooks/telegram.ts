@@ -38,6 +38,8 @@ export function describeTelegramUpdate(body: unknown): {
   voiceFileId: string | null;
   voiceMime: string | null;
   photoFileId: string | null;
+  photoMime: string | null;
+  photoName: string | null;
 } | null {
   if (!body || typeof body !== "object") return null;
   const update = body as TelegramUpdate;
@@ -46,17 +48,20 @@ export function describeTelegramUpdate(body: unknown): {
   if (chatId == null || !message) return null;
 
   const voice = message.voice ?? message.audio ?? audioDocument(message.document);
-  const photo = largestPhoto(message.photo);
+  const photo = largestPhoto(message.photo) ?? imageDocument(message.document);
   const text = trimOrNull(message.text);
   const caption = trimOrNull(message.caption);
 
   if (photo) {
     return {
       remoteId: String(chatId),
-      text: null,
+      // Keep captions with photos (Counter/WhatsApp parity for captioned lists).
+      text: caption,
       voiceFileId: null,
       voiceMime: null,
       photoFileId: photo.file_id,
+      photoMime: photo.mime_type || "image/jpeg",
+      photoName: photo.file_name || "photo.jpg",
     };
   }
   if (voice) {
@@ -66,6 +71,8 @@ export function describeTelegramUpdate(body: unknown): {
       voiceFileId: voice.file_id,
       voiceMime: voice.mime_type || "audio/ogg",
       photoFileId: null,
+      photoMime: null,
+      photoName: null,
     };
   }
   if (!text && !caption) return null;
@@ -75,15 +82,14 @@ export function describeTelegramUpdate(body: unknown): {
     voiceFileId: null,
     voiceMime: null,
     photoFileId: null,
+    photoMime: null,
+    photoName: null,
   };
 }
 
 export async function loadTelegramInbound(body: unknown): Promise<TelegramInbound | null> {
   const described = describeTelegramUpdate(body);
   if (!described) return null;
-  if (described.text) {
-    return { remoteId: described.remoteId, text: described.text, audio: null, image: null };
-  }
   if (described.voiceFileId) {
     const audio = await downloadTelegramFile(
       described.voiceFileId,
@@ -93,8 +99,15 @@ export async function loadTelegramInbound(body: unknown): Promise<TelegramInboun
     return { remoteId: described.remoteId, text: null, audio, image: null };
   }
   if (described.photoFileId) {
-    const image = await downloadTelegramFile(described.photoFileId, "image/jpeg", "photo.jpg");
-    return { remoteId: described.remoteId, text: null, audio: null, image };
+    const image = await downloadTelegramFile(
+      described.photoFileId,
+      described.photoMime || "image/jpeg",
+      described.photoName || "photo.jpg",
+    );
+    return { remoteId: described.remoteId, text: described.text, audio: null, image };
+  }
+  if (described.text) {
+    return { remoteId: described.remoteId, text: described.text, audio: null, image: null };
   }
   return null;
 }
@@ -133,7 +146,7 @@ export async function sendTelegramText(chatId: string, text: string): Promise<vo
   }
 }
 
-function largestPhoto(photos: TelegramPhoto[] | undefined): TelegramPhoto | null {
+function largestPhoto(photos: TelegramPhoto[] | undefined): (TelegramPhoto & { mime_type?: string; file_name?: string }) | null {
   if (!Array.isArray(photos) || photos.length === 0) return null;
   return photos.reduce((best, item) => ((item.file_size ?? 0) >= (best.file_size ?? 0) ? item : best));
 }
@@ -143,6 +156,24 @@ function audioDocument(doc: TelegramFile | undefined): TelegramFile | null {
   const mime = (doc.mime_type || "").toLowerCase();
   if (mime.startsWith("audio/") || mime.includes("ogg") || mime.includes("mpeg")) return doc;
   return null;
+}
+
+/** Uncompressed shopping-list photos often arrive as documents. */
+function imageDocument(doc: TelegramFile | undefined): TelegramFile | null {
+  if (!doc?.file_id) return null;
+  const mime = (doc.mime_type || "").toLowerCase();
+  const name = (doc.file_name || "").toLowerCase();
+  if (mime.startsWith("image/")) return doc;
+  if (/\.(jpe?g|png|webp)$/.test(name)) {
+    return { ...doc, mime_type: doc.mime_type || mimeFromName(name) };
+  }
+  return null;
+}
+
+function mimeFromName(name: string): string {
+  if (name.endsWith(".png")) return "image/png";
+  if (name.endsWith(".webp")) return "image/webp";
+  return "image/jpeg";
 }
 
 function trimOrNull(value: string | undefined): string | null {

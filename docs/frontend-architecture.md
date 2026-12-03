@@ -37,7 +37,7 @@ Shared soft-glass theme (Plus Jakarta Sans, pointed edges, light/dark mode) acro
 - **Messages.** Owner messages, including the `wa.me` link built from `owner_phone` and the message body.
 - **Autonomy.** Enabled, vendor (or any supplier), max rupees (the UI converts to paise), min confidence. Saving calls `PUT /api/autonomy`. The seeded rule starts off.
 - **Activity.** Recent `action_log` rows, including catalogue/stock writes (`sku_created`, `sku_updated`, `stock_adjusted`) and a reorder blocked from auto-create.
-- **Channels.** Choose in-app only, WhatsApp, or Telegram for owner notes. Tokens are read from `TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and (for Meta verify) `WHATSAPP_VERIFY_TOKEN`. Live customer inbound uses `/api/webhooks/telegram` and `/api/webhooks/whatsapp` (see [api.md](api.md)). The desk shows outbound vs inbound readiness; WhatsApp stays optional until Meta secrets are set. It never displays or stores the secret.
+- **Channels.** Choose in-app only, WhatsApp, or Telegram for owner notes. Tokens are read from `TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and (for Meta verify) `WHATSAPP_VERIFY_TOKEN`. Live customer inbound uses `/api/webhooks/telegram` and `/api/webhooks/whatsapp` into the same Counter extract/match/pay agent (see [api.md](api.md)). Production Telegram webhook: `https://baatkhata.onrender.com/api/webhooks/telegram`. The desk shows outbound vs inbound readiness and gaps; Telegram soft-fails without a token, WhatsApp stays optional until Meta secrets are set. It never displays or stores the secret.
 
 ## Order page `/orders/[id]`
 

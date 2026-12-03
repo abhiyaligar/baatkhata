@@ -321,13 +321,15 @@ Latest `action_log` rows (up to 60).
     "configured": false,
     "webhook_secret_set": false,
     "outbound_ready": false,
-    "inbound_ready": false
+    "inbound_ready": false,
+    "inbound_gap": "Set TELEGRAM_BOT_TOKEN on the server. The token is not stored in the app.",
+    "webhook_url": "/api/webhooks/telegram"
   },
   "gap": null
 }
 ```
 
-`configured` / `outbound_ready` are true when send/probe secrets are present (`WHATSAPP_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID`, or `TELEGRAM_BOT_TOKEN`). WhatsApp `inbound_ready` also needs `WHATSAPP_VERIFY_TOKEN` for the Meta GET handshake. `inbound_gap` names the first missing WhatsApp secret (WhatsApp stays optional until Meta is wired). `verify_token_set` / `webhook_secret_set` reflect webhook handshake secrets. The response never includes the token.
+`configured` / `outbound_ready` are true when send/probe secrets are present (`WHATSAPP_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID`, or `TELEGRAM_BOT_TOKEN`). WhatsApp `inbound_ready` also needs `WHATSAPP_VERIFY_TOKEN` for the Meta GET handshake. `whatsapp.inbound_gap` / `telegram.inbound_gap` name the first missing secret (Telegram soft-fails; WhatsApp stays optional until Meta is wired). `telegram.webhook_url` is the relative inbound path. `verify_token_set` / `webhook_secret_set` reflect webhook handshake secrets. The response never includes the token.
 
 ## PUT /api/channels
 
@@ -363,11 +365,15 @@ Configure the Meta app webhook callback URL to `https://<host>/api/webhooks/what
 
 ### POST /api/webhooks/telegram
 
-Telegram does not use a GET challenge. Set the bot webhook to `https://<host>/api/webhooks/telegram` (for example `setWebhook`). Supported updates: text, voice/audio, and photo.
+Telegram does not use a GET challenge. Production webhook URL:
+
+`https://baatkhata.onrender.com/api/webhooks/telegram`
+
+Set the bot webhook with `setWebhook` to that URL (or `https://<host>/api/webhooks/telegram` on another host). Supported updates: text, voice/audio, photo, and image documents. Captions stay with photos (same extract/match/pay path as Counter).
 
 Optional: set `TELEGRAM_WEBHOOK_SECRET` and pass the same value as `secret_token` to `setWebhook`. The route then requires header `X-Telegram-Bot-Api-Secret-Token`.
 
-Required env: `TELEGRAM_BOT_TOKEN`.
+Required env: `TELEGRAM_BOT_TOKEN`. When it is missing the route soft-fails with **503** `{ "ok": false, "skipped": true, "error": "…" }` naming the variable; Counter keeps working. WhatsApp remains optional.
 
 ## Owner session
 
