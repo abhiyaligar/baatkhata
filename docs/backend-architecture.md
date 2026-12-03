@@ -20,11 +20,16 @@ One Next.js App Router process. Route handlers are the API. There is no second s
 | `lib/orders.ts` | Transactions: order, lines, ledger, on_hand, messages, log. |
 | `lib/owner-ops.ts` | Vendors, ledger list, activity, channel preference, delivery receipt. |
 | `lib/channels.ts` | Channel names and which bot secrets are present. Tokens are not returned. |
+| `lib/bot-inbound.ts` | Maps Telegram/WhatsApp peer messages into `handleInbound` / `payOrder` and replies on the same chat. |
+| `lib/webhooks/telegram.ts` | Parse Telegram updates, download voice/photo, send replies. |
+| `lib/webhooks/whatsapp.ts` | WhatsApp verify challenge, parse Cloud API payloads, download media, send replies. |
 | `app/api/**` | HTTP. See [api.md](api.md). |
 
 On process start, if `fixtures/` files are missing under `UPLOAD_DIR`, copy them. The disk is not mounted during `docker build`, so this copy runs at boot.
 
 ## Request flow
+
+`POST /api/webhooks/telegram` and `POST /api/webhooks/whatsapp` download any media, resolve the seeded shop, resume an open order for that chat when one exists, then call the same `handleInbound` / `payOrder` path. The customer reply is sent back on Telegram or WhatsApp. The in-app counter continues to use `POST /api/inbound` unchanged.
 
 `POST /api/inbound`
 

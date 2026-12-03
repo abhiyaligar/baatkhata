@@ -60,6 +60,7 @@ When the file is written, it should declare:
 - Env `SIE_API_KEY` as a secret, `sync: false` so the blueprint does not overwrite a dashboard secret.
 - Env `UPLOAD_DIR` = `/var/data/uploads`.
 - Env `NEXT_PUBLIC_SHOP_ID` after the seed prints the shop id. This one is public.
+- Env `TELEGRAM_BOT_TOKEN`, optional `TELEGRAM_WEBHOOK_SECRET`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `WHATSAPP_VERIFY_TOKEN` as secrets (`sync: false`) when live bot inbound is enabled.
 
 ## Dockerfile notes
 
