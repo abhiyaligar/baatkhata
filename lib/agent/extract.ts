@@ -253,15 +253,25 @@ export function normalizeSpokenList(text: string): string {
   );
   out = replaceSpokenWord(
     out,
-    ["biscuit", "biscuits", "பிஸ்கட்", "ബിസ്ക്കറ്റ്", "बिस्किट", "বিস্কুট"],
+    ["biscuit", "biscuits", "பிஸ்கட்", "ബിസ്ക്കറ്റ്", "बिस्किट", "বিস্কুট", "ಬಿಸ್ಕೆಟ್"],
     "biscuit",
+  );
+  out = replaceSpokenWord(
+    out,
+    ["parle-g", "parleg", "parle g", "parle", "पार्ले", "पारले"],
+    "parle g",
   );
   out = out.replace(/\btooth\s*brush\b/gi, "toothbrush");
   out = out.replace(/டூத்\s*பிரஷ்/gi, "toothbrush");
   out = replaceSpokenWord(
     out,
-    ["toothbrush", "டூத்பிரஷ்", "brush", "பிரஷ்", "ब्रश", "टूथब्रश"],
+    ["toothbrush", "டூத்பிரஷ்", "brush", "brushes", "பிரஷ்", "ब्रश", "टूथब्रश"],
     "toothbrush",
+  );
+  out = replaceSpokenWord(
+    out,
+    ["rice", "chawal", "chaawal", "chaval", "चावल", "அரிசி", "അരി", "ಅಕ್ಕಿ", "బియ్యం", "চাল", "ચોખા"],
+    "rice",
   );
   out = replaceSpokenWord(
     out,

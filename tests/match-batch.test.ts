@@ -48,6 +48,7 @@ describe("matchPhrases batches embeddings", () => {
     });
 
     const matches = await matchPhrases("shop", ["biscuit", "sunflower oil"], query);
+    // Catalogue mock returns [] for the alias SELECT, so both phrases use embeddings.
     expect(encode).toHaveBeenCalledTimes(1);
     expect(encode.mock.calls[0][1]).toEqual(["biscuit", "sunflower oil"]);
     expect(encode.mock.calls[0][2]).toEqual(MATCH_CALL);
@@ -58,5 +59,25 @@ describe("matchPhrases batches embeddings", () => {
     expect(matches[0]?.product?.sku).toBe("BISCUIT");
     expect(matches[1]?.kind).toBe("matched");
     expect(matches[1]?.product?.sku).toBe("OIL");
+  });
+
+  it("accepts strong alias hits without calling encode", async () => {
+    encode.mockResolvedValue([]);
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes("count(*)")) return [{ products: 2, embedded: 2 }];
+      if (sql.includes("FROM products") && !sql.includes("ORDER BY embedding")) {
+        return [biscuit, oil];
+      }
+      return [];
+    });
+
+    const matches = await matchPhrases("shop", ["biscuit", "parle-g"], query);
+    expect(encode).not.toHaveBeenCalled();
+    expect(matches).toHaveLength(2);
+    expect(matches[0]?.kind).toBe("matched");
+    expect(matches[0]?.product?.sku).toBe("BISCUIT");
+    expect(matches[1]?.kind).toBe("matched");
+    expect(matches[1]?.product?.sku).toBe("BISCUIT");
+    expect(matches[0]?.reason.toLowerCase()).toMatch(/alias|name/);
   });
 });

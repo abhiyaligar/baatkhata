@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest";
+import {
+  aliasHitScore,
+  bestAliasScore,
+  normalizeMatchPhrase,
+  rankAliasCandidates,
+  singularizeToken,
+} from "../lib/agent/alias-match";
+import { classifyScores, type CatalogProduct } from "../lib/agent/match";
+import { fallbackBody, proseAgrees } from "../lib/agent/reply";
+import { forMatchPhrase } from "../lib/orders";
+import { normalizeSpokenList } from "../lib/agent/extract";
+
+const biscuit: CatalogProduct = {
+  id: "b1",
+  sku: "BISCUIT",
+  name: "Parle-G",
+  aliases: ["parle g", "parle-g", "parleg", "parle", "biscuit", "biscuits", "बिस्किट"],
+  unit: "pcs",
+  pricePaise: 1000,
+  onHand: 2,
+  supplierId: "s1",
+};
+
+const brush: CatalogProduct = {
+  id: "b2",
+  sku: "BRUSH",
+  name: "Toothbrush",
+  aliases: ["toothbrush", "brush", "tooth brush", "brushes", "टूथब्रश"],
+  unit: "pcs",
+  pricePaise: 2500,
+  onHand: 3,
+  supplierId: "s1",
+};
+
+const rice: CatalogProduct = {
+  id: "b3",
+  sku: "RICE-1",
+  name: "Rice 1kg",
+  aliases: ["rice", "rice 1kg", "chawal", "chawal 1kg", "चावल"],
+  unit: "kg",
+  pricePaise: 6000,
+  onHand: 0,
+  supplierId: "s1",
+};
+
+const oilSun: CatalogProduct = {
+  id: "b4",
+  sku: "OIL-SUN",
+  name: "Sunflower oil 1L",
+  aliases: ["sunflower oil", "सूरजमुखी तेल"],
+  unit: "bottle",
+  pricePaise: 14000,
+  onHand: 8,
+  supplierId: "s1",
+};
+
+const oilMust: CatalogProduct = {
+  id: "b5",
+  sku: "OIL-MUST",
+  name: "Mustard oil 1L",
+  aliases: ["mustard oil", "sarson tel", "सरसों तेल"],
+  unit: "bottle",
+  pricePaise: 15000,
+  onHand: 8,
+  supplierId: "s1",
+};
+
+describe("fuzzy brand and staple aliases", () => {
+  it("singularizes biscuits and brushes", () => {
+    expect(singularizeToken("biscuits")).toBe("biscuit");
+    expect(singularizeToken("brushes")).toBe("brush");
+    expect(singularizeToken("toothbrushes")).toBe("toothbrush");
+    expect(forMatchPhrase("2 biscuits")).toBe("biscuit");
+    expect(forMatchPhrase("2 brushes")).toBe("brush");
+    expect(normalizeMatchPhrase("parle-g")).toBe("parle g");
+  });
+
+  it("scores parle-g brand variants onto Parle-G", () => {
+    expect(aliasHitScore("parle-g", "parle g")).toBeGreaterThanOrEqual(0.95);
+    expect(aliasHitScore("parleg", "parle-g")).toBeGreaterThanOrEqual(0.95);
+    expect(bestAliasScore("parle g", biscuit)).toBeGreaterThanOrEqual(0.95);
+    expect(bestAliasScore("2 biscuits", biscuit)).toBeGreaterThanOrEqual(0.95);
+  });
+
+  it("resolves biscuit / brush / rice phrases uniquely", () => {
+    const catalogue = [biscuit, brush, rice, oilSun, oilMust];
+    expect(rankAliasCandidates("biscuit", catalogue)[0]?.product.sku).toBe("BISCUIT");
+    expect(rankAliasCandidates("brushes", catalogue)[0]?.product.sku).toBe("BRUSH");
+    expect(rankAliasCandidates("rice", catalogue)[0]?.product.sku).toBe("RICE-1");
+    expect(rankAliasCandidates("chawal", catalogue)[0]?.product.sku).toBe("RICE-1");
+    expect(rankAliasCandidates("parleg", catalogue)[0]?.product.sku).toBe("BISCUIT");
+  });
+
+  it("still asks when oil is ambiguous", () => {
+    const ranked = rankAliasCandidates("oil", [oilSun, oilMust, biscuit]).map((row) => ({
+      product: row.product as CatalogProduct,
+      score: row.score,
+    }));
+    const decision = classifyScores("oil", ranked);
+    expect(decision.kind).toBe("ask");
+  });
+});
+
+describe("spoken normalize for rice and parle", () => {
+  it("folds rice and parle brand words", () => {
+    expect(normalizeSpokenList("ek chawal aur 2 biscuits")).toContain("rice");
+    expect(normalizeSpokenList("ek chawal aur 2 biscuits")).toContain("biscuit");
+    expect(normalizeSpokenList("1 parle-g")).toContain("parle g");
+  });
+});
+
+describe("OOS clarity vs extract failure", () => {
+  it("rejected_stock names the matched SKU and says out of stock", () => {
+    const facts = {
+      language: "hinglish" as const,
+      purpose: "rejected_stock" as const,
+      lines: [
+        {
+          rawPhrase: "rice",
+          sku: "RICE-1",
+          name: "Rice 1kg",
+          qty: 1,
+          fulfilledQty: 0,
+          pricePaise: 6000,
+          lineTotalPaise: 0,
+          decision: "hold" as const,
+        },
+      ],
+      totalPaise: 0,
+    };
+    const body = fallbackBody(facts);
+    expect(body.toLowerCase()).toContain("out of stock");
+    expect(body.toLowerCase()).toMatch(/catalogue|stock mein nahi|hold/);
+    expect(body.toLowerCase()).not.toMatch(/doosra naam|padh nahi/);
+    expect(proseAgrees(body, facts).ok).toBe(true);
+  });
+
+  it("ask_rename stays an extract/match failure, not an OOS claim", () => {
+    const body = fallbackBody({
+      language: "hinglish",
+      purpose: "ask_rename",
+      lines: [],
+      totalPaise: 0,
+      ask: { phrase: "xyzunknown" },
+    });
+    expect(body.toLowerCase()).toContain("naam");
+    expect(body.toLowerCase()).not.toContain("out of stock");
+  });
+});

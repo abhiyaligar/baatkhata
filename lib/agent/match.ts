@@ -1,6 +1,7 @@
 import { models } from "../config/models";
 import { thresholds } from "../config/thresholds";
 import { encode, score } from "../sie";
+import { aliasHitScore, rankAliasCandidates, softNorm } from "./alias-match";
 
 export type CatalogProduct = {
   id: string;
@@ -41,7 +42,8 @@ export class CatalogueError extends Error {
 
 /**
  * Embed the phrase, take the top 8 by pgvector cosine distance, rerank those 8.
- * The chat model is not asked to pick a SKU.
+ * Strong lexical alias / fuzzy brand hits win first so rice/biscuit/brush resolve
+ * even when embeddings are stale. The chat model is not asked to pick a SKU.
  */
 export async function matchPhrase(shopId: string, phrase: string, query: QueryRows): Promise<PhraseMatch> {
   const [result] = await matchPhrases(shopId, [phrase], query);
@@ -55,32 +57,46 @@ export async function matchPhrase(shopId: string, phrase: string, query: QueryRo
 }
 
 /**
- * Batch-embed every phrase, then shortlist and rerank in parallel.
- * One encode round-trip instead of one per line.
+ * Lexical alias pass first, then batch-embed leftovers and rerank in parallel.
+ * One encode round-trip for phrases that need the vector path.
  */
 export async function matchPhrases(shopId: string, phrases: string[], query: QueryRows): Promise<PhraseMatch[]> {
   if (phrases.length === 0) return [];
   await assertCatalogueReady(shopId, query);
 
+  const catalogue = await loadCatalogue(shopId, query);
+  const results: Array<PhraseMatch | null> = phrases.map((phrase) => classifyAliasScores(phrase, catalogue));
+  const pending = phrases
+    .map((phrase, index) => ({ phrase, index }))
+    .filter((row) => results[row.index] == null);
+  if (pending.length === 0) {
+    return results.map((row, index) => row ?? noMatch(phrases[index]!));
+  }
+
   let vectors: number[][];
   try {
-    vectors = await encode(models.embed, phrases, MATCH_CALL);
+    vectors = await encode(
+      models.embed,
+      pending.map((row) => row.phrase),
+      MATCH_CALL,
+    );
   } catch (err) {
     throw err;
   }
-  if (vectors.length !== phrases.length) {
+  if (vectors.length !== pending.length) {
     throw new CatalogueError("The embedding model returned the wrong number of vectors.");
   }
 
-  return Promise.all(
-    phrases.map(async (phrase, index) => {
-      const vector = vectors[index] ?? [];
+  await Promise.all(
+    pending.map(async (row, vectorIndex) => {
+      const vector = vectors[vectorIndex] ?? [];
       if (vector.length === 0) {
         throw new CatalogueError("The embedding model returned an empty vector.");
       }
-      return matchFromVector(shopId, phrase, vector, query);
+      results[row.index] = await matchFromVector(shopId, row.phrase, vector, query);
     }),
   );
+  return results.map((row, index) => row ?? noMatch(phrases[index]!));
 }
 
 async function assertCatalogueReady(shopId: string, query: QueryRows): Promise<void> {
@@ -97,6 +113,60 @@ async function assertCatalogueReady(shopId: string, query: QueryRows): Promise<v
   if (embedded === 0) {
     throw new CatalogueError("Product embeddings are missing. Run the seed encode script.");
   }
+}
+
+async function loadCatalogue(shopId: string, query: QueryRows): Promise<CatalogProduct[]> {
+  const rows = await query(
+    `SELECT id, sku, name, aliases, unit, price_paise, on_hand, supplier_id
+     FROM products
+     WHERE shop_id = $1 AND active = true`,
+    [shopId],
+  );
+  return rows.map(readProduct);
+}
+
+function classifyAliasScores(phrase: string, catalogue: CatalogProduct[]): PhraseMatch | null {
+  const ranked = rankAliasCandidates(phrase, catalogue).map((row) => {
+    const product = catalogue.find((item) => item.id === row.product.id);
+    if (!product) return null;
+    return { product, score: row.score };
+  }).filter((row): row is MatchCandidate => row !== null);
+  if (ranked.length === 0) return null;
+
+  const top = ranked[0]!;
+  const second = ranked[1];
+  const gap = second ? top.score - second.score : Number.POSITIVE_INFINITY;
+  const close = second ? gap + 1e-9 < thresholds.acceptGap : false;
+
+  if (top.score + 1e-9 >= thresholds.acceptScore && !close) {
+    return {
+      kind: "matched",
+      product: top.product,
+      confidence: top.score,
+      reason: matchReason(phrase, top.product),
+      candidates: ranked,
+    };
+  }
+  if (top.score + 1e-9 < thresholds.acceptScore) return null;
+
+  const options = second && second.score + 1e-9 >= thresholds.askScore ? [top, second] : [top];
+  return {
+    kind: "ask",
+    product: null,
+    confidence: top.score,
+    reason: `close: ${options.map((row) => row.product.name).join(" and ")}`,
+    candidates: ranked,
+  };
+}
+
+function noMatch(phrase: string): PhraseMatch {
+  return {
+    kind: "no_match",
+    product: null,
+    confidence: null,
+    reason: `no match for "${phrase}"`,
+    candidates: [],
+  };
 }
 
 async function matchFromVector(
@@ -221,30 +291,17 @@ export function matchReason(phrase: string, product: CatalogProduct): string {
 }
 
 function bestAlias(phrase: string, product: CatalogProduct): string | null {
-  const phraseNorm = norm(phrase);
   let best: { alias: string; score: number } | null = null;
   for (const alias of product.aliases) {
-    const aliasNorm = norm(alias);
-    if (!aliasNorm) continue;
-    let score = 0;
-    if (phraseNorm === aliasNorm) score = 1000 + aliasNorm.length;
-    else if (phraseNorm.includes(aliasNorm) || aliasNorm.includes(phraseNorm)) score = Math.min(phraseNorm.length, aliasNorm.length);
-    else score = sharedTokens(phraseNorm, aliasNorm);
+    const score = aliasHitScore(phrase, alias);
     if (!best || score > best.score) best = { alias, score };
+  }
+  const nameScore = aliasHitScore(phrase, product.name);
+  if ((!best || nameScore > best.score) && nameScore > 0 && softNorm(product.name)) {
+    return null;
   }
   if (!best || best.score <= 0) return product.aliases[0] ?? null;
   return best.alias;
-}
-
-function sharedTokens(a: string, b: string): number {
-  const left = new Set(a.split(" ").filter(Boolean));
-  let n = 0;
-  for (const token of b.split(" ")) if (left.has(token)) n += 1;
-  return n;
-}
-
-function norm(value: string): string {
-  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim();
 }
 
 function readProduct(row: Record<string, unknown>): CatalogProduct {
