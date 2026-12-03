@@ -231,6 +231,28 @@ Optional: set `TELEGRAM_WEBHOOK_SECRET` and pass the same value as `secret_token
 
 Required env: `TELEGRAM_BOT_TOKEN`.
 
+## Owner session
+
+Light PIN gate for the one seeded shop. No staff accounts.
+
+### POST /api/owner/login
+
+```json
+{ "pin": "string matching OWNER_PIN" }
+```
+
+Sets httpOnly cookie `bk_owner`. Wrong PIN → 401. Missing `OWNER_PIN` on the server → 503.
+
+### POST /api/owner/logout
+
+Clears `bk_owner`.
+
+### GET /api/owner/session
+
+`{ "ok": true, "configured": true }` when the cookie is valid. 401 when locked. 503 when `OWNER_PIN` is unset.
+
+Owner-only routes (`/api/reorders`, `/api/suppliers`, `/api/ledger`, `/api/activity`, `/api/autonomy`, `/api/channels`, `GET /api/orders`, and `GET /api/messages?audience=owner`) return 401 without that cookie. Counter routes stay open.
+
 ## Health
 
 `GET /api/health` returns `{ "ok": true }` without calling SIE. Render's health check can use it.
