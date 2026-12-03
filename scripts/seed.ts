@@ -1,12 +1,15 @@
 /**
- * Apply schema + SQL seed when needed, then fill products.embedding via SIE.
+ * Apply pending migrations + SQL seed when needed, then fill products.embedding via SIE.
  *
- * Requires DATABASE_URL and SIE_API_KEY.
+ * Requires DATABASE_URL. SIE_API_KEY is required unless --migrate-only is passed.
  * Optional SIE_BASE_URL (defaults to https://api.superlinked.com).
+ *
+ * Migrations also run on Render boot via scripts/migrate.mjs when DATABASE_URL is set.
  *
  * Usage:
  *   npx tsx scripts/seed.ts
  *   npx tsx scripts/seed.ts --force-embed
+ *   npx tsx scripts/seed.ts --migrate-only
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -14,6 +17,7 @@ import { Pool } from "pg";
 import { embed as embedModel } from "../lib/config/models";
 import { poolConfig } from "../lib/db";
 import { encode, sieBaseUrl } from "../lib/sie";
+import { applyMigrations } from "./migrate.mjs";
 
 const SHOP_ID = "11111111-1111-4111-8111-111111111111";
 const ROOT = path.join(process.cwd());
@@ -28,12 +32,29 @@ type ProductRow = {
 
 async function main(): Promise<void> {
   const forceEmbed = process.argv.includes("--force-embed");
+  const migrateOnly = process.argv.includes("--migrate-only");
   const databaseUrl = requireEnv("DATABASE_URL");
-  requireEnv("SIE_API_KEY");
+  if (!migrateOnly) {
+    requireEnv("SIE_API_KEY");
+  }
 
   const pool = new Pool(poolConfig(databaseUrl));
   try {
-    await ensureSchema(pool);
+    const migration = await applyMigrations(pool);
+    if (migrateOnly) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            migrate_only: true,
+            newly_applied: migration.ran,
+          },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
     await ensureSqlSeed(pool);
     const embedded = await embedProducts(pool, forceEmbed);
     console.log(
@@ -45,6 +66,7 @@ async function main(): Promise<void> {
           embed_model: embedModel,
           products_embedded: embedded,
           force_embed: forceEmbed,
+          newly_applied: migration.ran,
         },
         null,
         2,
@@ -61,22 +83,6 @@ function requireEnv(name: string): string {
     throw new Error(`${name} is missing. Set it before running scripts/seed.ts.`);
   }
   return value;
-}
-
-async function ensureSchema(pool: Pool): Promise<void> {
-  const { rows } = await pool.query<{ exists: boolean }>(
-    `SELECT to_regclass('public.products') IS NOT NULL AS exists`,
-  );
-  if (!rows[0]?.exists) {
-    const sql = await readFile(path.join(ROOT, "db/migrations/001_init.sql"), "utf8");
-    console.log("schema: applying db/migrations/001_init.sql");
-    await pool.query(sql);
-  } else {
-    console.log("schema: products table already present");
-  }
-  const ops = await readFile(path.join(ROOT, "db/migrations/002_owner_ops.sql"), "utf8");
-  console.log("schema: applying db/migrations/002_owner_ops.sql");
-  await pool.query(ops);
 }
 
 async function ensureSqlSeed(pool: Pool): Promise<void> {

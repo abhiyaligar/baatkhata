@@ -27,6 +27,8 @@ The product docs live in this folder. Application code, schema, UI, and API rout
 | GitHub repo `abhiyaligar/infrathon` | Exists. Private. Must be public before submit. |
 | Application code, schema migration, Dockerfile, UI, API | On `main` (PRs #1–#5 merged). |
 | Fixtures / proof script | case-01..04 plus `expected.md`, `scripts/seed.ts`, `scripts/run-cases.ts` on the seed/scripts branch. |
+| Schema migrations | `db/migrations/*.sql` applied by `scripts/migrate.mjs` on Render boot and by `npm run seed` / `npm run migrate`. See [infrastructure.md](infrastructure.md). |
+| CI | GitHub Actions: `tsc --noEmit` + Vitest. Not the live SIE proof script. |
 | Product embeddings | Filled by `npm run seed` after DATABASE_URL + SIE_API_KEY are available. |
 | SIE account and `SIE_API_KEY` | Add in Cursor secrets / agent env. Optional `SIE_BASE_URL`. |
 | Render Postgres and web service | Blueprint in `render.yaml`. Services not created yet. |

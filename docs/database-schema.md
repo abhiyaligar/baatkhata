@@ -2,7 +2,7 @@
 
 Postgres 16 on Render. Enable `vector` before the tables that use it. Money is `integer` paise. Ids are `uuid` with `gen_random_uuid()`. Timestamps are `timestamptz` default `now()`.
 
-The migration files, when written, belong in `db/migrations/` and must match this document. Apply them with `psql` and the **external** database URL (`sslmode=require`). See [infrastructure.md](infrastructure.md).
+The migration files belong in `db/migrations/` and must match this document. Apply them with `npm run migrate` (or `psql`) using the **external** database URL (`sslmode=require`). On Render, the web service applies pending files on every boot. See [infrastructure.md](infrastructure.md).
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;

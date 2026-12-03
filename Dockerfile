@@ -33,10 +33,14 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/fixtures ./fixtures
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
+# Migrations run on every boot when DATABASE_URL is set (schema_migrations tracks applied files).
+COPY --from=builder --chown=nextjs:nodejs /app/db/migrations ./db/migrations
+COPY --from=builder --chown=nextjs:nodejs /app/scripts/migrate.mjs ./scripts/migrate.mjs
 
 EXPOSE 10000
 
 # The upload disk is mounted only at runtime and is root-owned.
 # Drop to nextjs after chown. Docker sets HOSTNAME to the container id;
 # override it so the standalone server binds 0.0.0.0. exec leaves node as PID 1.
-CMD ["sh", "-c", "mkdir -p \"${UPLOAD_DIR:-/var/data/uploads}\" && chown nextjs:nodejs \"${UPLOAD_DIR:-/var/data/uploads}\" && exec setpriv --reuid=nextjs --regid=nodejs --init-groups env HOSTNAME=0.0.0.0 node server.js"]
+# Apply pending SQL migrations before serving (idempotent via schema_migrations).
+CMD ["sh", "-c", "mkdir -p \"${UPLOAD_DIR:-/var/data/uploads}\" && chown nextjs:nodejs \"${UPLOAD_DIR:-/var/data/uploads}\" && if [ -n \"$DATABASE_URL\" ]; then node scripts/migrate.mjs; fi && exec setpriv --reuid=nextjs --regid=nodejs --init-groups env HOSTNAME=0.0.0.0 node server.js"]

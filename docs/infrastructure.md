@@ -67,6 +67,33 @@ When the file is written, it should declare:
 - `NODE_ENV=production`.
 - `next build` in the builder stage. Run `next start` with `-H 0.0.0.0 -p $PORT`, or the standalone server bound the same way.
 - `exec` the node process so it receives SIGTERM.
+- The runner image includes `db/migrations/` and `scripts/migrate.mjs`. On every boot, if `DATABASE_URL` is set, the entrypoint runs migrations before starting the server.
+
+## Schema migrations
+
+SQL files live in `db/migrations/` and are named so lexical order is apply order (`001_init.sql`, `002_owner_ops.sql`, …).
+
+`scripts/migrate.mjs` (also `npm run migrate`) applies any file not yet recorded in `schema_migrations`. It needs `DATABASE_URL` only — no SIE key. Use the **external** URL with `sslmode=require` from a laptop or Cloud Agent; the web service uses the **internal** URL on boot.
+
+| When | How |
+| --- | --- |
+| Render deploy / restart | Docker `CMD` runs `node scripts/migrate.mjs` when `DATABASE_URL` is set, then starts the server. |
+| Local seed | `npm run seed` calls the same migrator before SQL seed + SIE embed. |
+| Migrate without embed | `npm run migrate` or `npx tsx scripts/seed.ts --migrate-only`. |
+
+Do not paste connection strings or keys into the repo. Set `DATABASE_URL` and `SIE_API_KEY` in the environment (Render dashboard secrets, Cursor secrets, or a local `.env` that stays gitignored).
+
+Databases that already had `001_init.sql` applied before tracking existed are bootstrapped: `001_init.sql` is recorded without re-running when `products` already exists. Later files still apply normally.
+
+## CI
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests:
+
+1. `npm ci`
+2. `npm run typecheck` (`tsc --noEmit`)
+3. `npm test` (Vitest unit tests; no live database or SIE)
+
+`npm run cases` is **not** in CI. It needs a seeded Postgres and a live `SIE_API_KEY`. Run it locally or against Render after seed.
 
 ## What is not provisioned yet
 
