@@ -27,8 +27,8 @@ Tabs, so the owner can track the shop without leaving the page. The client does 
 
 - **Orders.** Newest customer orders: name, status, line count, total, and the original list. Refreshes on its own. Each row opens `/orders/[id]`.
 - **Stock.** Products: name, sku, vendor, on hand, price, safety days. Under that, the latest stock ledger rows (reason `order_hold`, `seed`, or `delivery`).
-- **Shelf.** Reorder cards. Each card shows the explanation sentence (average daily sales, days of cover, suggested qty, confidence), the vendor, line cost, and status. `pending_owner` cards have Yes and No. Yes sets `confirmed` and does not call a supplier. Confirmed and auto-created cards have Mark delivered, which adds a `delivery` ledger row. Button "Check shelf" calls `POST /api/reorders/run`.
-- **Vendors.** Name, lead time, phone, notes, the SKUs they supply, and open purchases. The owner can add a vendor, edit one, or move a SKU.
+- **Shelf.** Reorder cards. Each card shows the explanation sentence (average daily sales, days of cover, suggested qty, confidence), the vendor, line cost, and status. `pending_owner` cards have Yes and No. Yes sets `confirmed` and may message the vendor PO when channel contacts are set. Confirmed and auto-created cards have Send to vendor and Mark delivered; delivery adds a `delivery` ledger row. Button "Check shelf" calls `POST /api/reorders/run`.
+- **Vendors.** Name, lead time, phone, preferred channel, Telegram chat id, notes, the SKUs they supply, and open purchases. The owner can add a vendor, edit one, or move a SKU.
 - **Messages.** Owner messages, including the `wa.me` link built from `owner_phone` and the message body.
 - **Autonomy.** Enabled, vendor (or any supplier), max rupees (the UI converts to paise), min confidence. Saving calls `PUT /api/autonomy`. The seeded rule starts off.
 - **Activity.** Recent `action_log` rows, including a reorder blocked from auto-create.

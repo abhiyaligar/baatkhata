@@ -69,3 +69,52 @@ export function missingBotEnv(channel: BotChannel): string | null {
   if (!env.whatsappPhoneId) return "Set WHATSAPP_PHONE_NUMBER_ID on the server.";
   return null;
 }
+
+export type VendorNotifyContact = {
+  preferredChannel: ShopChannel;
+  phone: string | null;
+  telegramChatId: string | null;
+};
+
+/** Why a vendor cannot receive a PO on their preferred channel. */
+export function vendorNotifyGap(contact: VendorNotifyContact): string | null {
+  if (contact.preferredChannel === "none") {
+    return "Set the vendor preferred channel to WhatsApp or Telegram before sending a PO.";
+  }
+  const envGap = channelGap(contact.preferredChannel);
+  if (envGap) return envGap;
+  if (contact.preferredChannel === "telegram" && !contact.telegramChatId) {
+    return "Add the vendor Telegram chat id before sending a PO.";
+  }
+  if (contact.preferredChannel === "whatsapp") {
+    const digits = (contact.phone ?? "").replace(/\D/g, "");
+    if (!digits) return "Add the vendor phone before sending a WhatsApp PO.";
+  }
+  return null;
+}
+
+export type PurchaseOrderLines = {
+  shopName: string;
+  vendorName: string;
+  sku: string;
+  productName: string;
+  qty: number;
+  unit: string;
+  lineCostDisplay: string;
+  reorderId: string;
+};
+
+/** Plain-language purchase order for WhatsApp or Telegram. */
+export function formatVendorPoMessage(po: PurchaseOrderLines): string {
+  const qty = Number.isFinite(po.qty) ? String(po.qty) : po.qty;
+  return [
+    `Purchase order from ${po.shopName}`,
+    `Vendor: ${po.vendorName}`,
+    `SKU: ${po.sku}`,
+    `Item: ${po.productName}`,
+    `Qty: ${qty} ${po.unit}`.trim(),
+    `Line cost: ${po.lineCostDisplay}`,
+    `PO ref: ${po.reorderId}`,
+    "Please confirm availability and delivery date.",
+  ].join("\n");
+}

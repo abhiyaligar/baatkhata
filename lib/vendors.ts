@@ -1,9 +1,13 @@
+import { parseChannel, parseTelegramChatId, type ShopChannel } from "./channels";
+
 export type VendorFields = {
   name: string;
   leadTimeDays: number;
   phone: string | null;
   notes: string | null;
   active: boolean;
+  preferredChannel: ShopChannel;
+  telegramChatId: string | null;
 };
 
 export function parseVendor(body: Record<string, unknown>, partial: boolean): Partial<VendorFields> & { name?: string } {
@@ -26,6 +30,22 @@ export function parseVendor(body: Record<string, unknown>, partial: boolean): Pa
   }
   if (!partial || "notes" in body) {
     out.notes = optionalText(body.notes, 500, "notes");
+  }
+  if (!partial || "preferred_channel" in body) {
+    try {
+      out.preferredChannel = parseChannel(body.preferred_channel ?? "none");
+    } catch {
+      throw new Error("preferred_channel must be none, whatsapp, or telegram");
+    }
+  } else if (!partial) {
+    out.preferredChannel = "none";
+  }
+  if (!partial || "telegram_chat_id" in body) {
+    try {
+      out.telegramChatId = parseTelegramChatId(body.telegram_chat_id);
+    } catch (err) {
+      throw new Error(err instanceof Error ? err.message : "telegram_chat_id must be a numeric chat id");
+    }
   }
   if ("active" in body) {
     if (typeof body.active !== "boolean") throw new Error("active must be true or false.");

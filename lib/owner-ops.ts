@@ -1,7 +1,18 @@
 import { getPool } from "./db";
-import { channelEnv, channelGap, parseChannel, parseTelegramChatId, type ShopChannel } from "./channels";
+import {
+  channelEnv,
+  channelGap,
+  formatVendorPoMessage,
+  parseChannel,
+  parseTelegramChatId,
+  vendorNotifyGap,
+  type ShopChannel,
+} from "./channels";
+import { formatPaise } from "./agent/reply";
 import { HttpError } from "./orders";
 import { parseVendor } from "./vendors";
+import { sendTelegramText } from "./webhooks/telegram";
+import { sendWhatsAppText } from "./webhooks/whatsapp";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -23,6 +34,12 @@ function iso(value: unknown): string | null {
 }
 
 function vendorDto(row: Row, products: Row[]): Record<string, unknown> {
+  let preferredChannel: ShopChannel = "none";
+  try {
+    preferredChannel = parseChannel(row.preferred_channel ?? "none");
+  } catch {
+    preferredChannel = "none";
+  }
   return {
     id: String(row.id),
     shop_id: String(row.shop_id),
@@ -30,6 +47,8 @@ function vendorDto(row: Row, products: Row[]): Record<string, unknown> {
     lead_time_days: Number(row.lead_time_days ?? 0),
     phone: row.phone ? String(row.phone) : null,
     notes: row.notes ? String(row.notes) : null,
+    preferred_channel: preferredChannel,
+    telegram_chat_id: row.telegram_chat_id ? String(row.telegram_chat_id) : null,
     active: row.active !== false && row.active !== "f",
     product_count: Number(row.product_count ?? 0),
     open_drafts: Number(row.open_drafts ?? 0),
@@ -54,6 +73,7 @@ export async function listVendors(shopId: string): Promise<Array<Record<string, 
   assertUuid(shopId, "shop_id");
   const rows = await query(
     `SELECT s.id, s.shop_id, s.name, s.lead_time_days, s.phone, s.notes, s.active,
+            s.preferred_channel, s.telegram_chat_id,
             (SELECT count(*)::int FROM products p WHERE p.supplier_id = s.id AND p.active = true) AS product_count,
             (SELECT count(*)::int FROM reorder_drafts d
               WHERE d.supplier_id = s.id AND d.status IN ('pending_owner', 'auto_created', 'confirmed')) AS open_drafts
@@ -78,10 +98,19 @@ export async function createVendor(shopId: string, body: Record<string, unknown>
     throw new HttpError(400, err instanceof Error ? err.message : "Invalid vendor");
   }
   const rows = await query(
-    `INSERT INTO suppliers (shop_id, name, lead_time_days, phone, notes, active)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO suppliers (shop_id, name, lead_time_days, phone, notes, active, preferred_channel, telegram_chat_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING id`,
-    [shopId, fields.name, fields.leadTimeDays, fields.phone ?? null, fields.notes ?? null, fields.active ?? true],
+    [
+      shopId,
+      fields.name,
+      fields.leadTimeDays,
+      fields.phone ?? null,
+      fields.notes ?? null,
+      fields.active ?? true,
+      fields.preferredChannel ?? "none",
+      fields.telegramChatId ?? null,
+    ],
   );
   const [vendor] = (await listVendors(shopId)).filter((item) => item.id === String(rows[0].id));
   return vendor;
@@ -107,6 +136,8 @@ export async function updateVendor(id: string, body: Record<string, unknown>): P
   if (fields.leadTimeDays != null) add("lead_time_days", fields.leadTimeDays);
   if ("phone" in fields) add("phone", fields.phone);
   if ("notes" in fields) add("notes", fields.notes);
+  if (fields.preferredChannel != null) add("preferred_channel", fields.preferredChannel);
+  if ("telegramChatId" in fields) add("telegram_chat_id", fields.telegramChatId);
   if (fields.active != null) add("active", fields.active);
   if (sets.length === 0) throw new HttpError(400, "No vendor fields to update");
   params.push(id);
@@ -288,33 +319,126 @@ export async function notifyOwner(shopId: string): Promise<Record<string, unknow
   );
   if (notes.length === 0) throw new HttpError(404, "There is no owner note to send.");
   const text = String(notes[0].body);
-  if (channel === "telegram") {
-    const token = process.env.TELEGRAM_BOT_TOKEN?.trim() ?? "";
-    const chatId = String(saved.telegram_chat_id ?? "");
-    const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text }),
-    });
-    if (!response.ok) throw new HttpError(502, "Telegram did not accept the note.");
-    return { ok: true, channel, sent: true };
+  try {
+    if (channel === "telegram") {
+      await sendTelegramText(String(saved.telegram_chat_id ?? ""), text);
+    } else {
+      const to = String(saved.owner_phone ?? "");
+      if (!to.replace(/\D/g, "")) throw new HttpError(400, "The shop has no owner phone for WhatsApp.");
+      await sendWhatsAppText(to, text);
+    }
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(502, err instanceof Error ? err.message : "Channel did not accept the note.");
   }
-  const token = process.env.WHATSAPP_TOKEN?.trim() ?? "";
-  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() ?? "";
-  const to = String(saved.owner_phone ?? "").replace(/\D/g, "");
-  if (!to) throw new HttpError(400, "The shop has no owner phone for WhatsApp.");
-  const response = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}/messages`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      to,
-      type: "text",
-      text: { body: text },
-    }),
-  });
-  if (!response.ok) throw new HttpError(502, "WhatsApp did not accept the note.");
   return { ok: true, channel, sent: true };
+}
+
+export type VendorNotifyResult = {
+  ok: boolean;
+  sent: boolean;
+  skipped: boolean;
+  channel: ShopChannel;
+  error: string | null;
+  message: string | null;
+};
+
+/**
+ * Send a purchase-order message to the vendor on their preferred channel.
+ * Does not invent a supplier API — WhatsApp/Telegram text only.
+ * Mark delivered remains a separate ledger receive.
+ */
+export async function notifyVendorForReorder(
+  id: string,
+  options: { requireSend?: boolean } = {},
+): Promise<VendorNotifyResult> {
+  assertUuid(id, "reorder id");
+  const requireSend = options.requireSend === true;
+  const rows = await query(
+    `SELECT d.id, d.shop_id, d.status, d.suggested_qty, d.supplier_id,
+            p.sku, p.name AS product_name, p.unit, p.price_paise,
+            s.name AS vendor_name, s.phone, s.preferred_channel, s.telegram_chat_id,
+            sh.name AS shop_name
+     FROM reorder_drafts d
+     JOIN products p ON p.id = d.product_id
+     JOIN suppliers s ON s.id = d.supplier_id
+     JOIN shops sh ON sh.id = d.shop_id
+     WHERE d.id = $1`,
+    [id],
+  );
+  if (rows.length === 0) throw new HttpError(404, "Reorder draft not found");
+  const status = String(rows[0].status);
+  if (status !== "confirmed" && status !== "auto_created") {
+    throw new HttpError(409, "Confirm the purchase before sending it to the vendor.");
+  }
+
+  let preferredChannel: ShopChannel = "none";
+  try {
+    preferredChannel = parseChannel(rows[0].preferred_channel ?? "none");
+  } catch {
+    preferredChannel = "none";
+  }
+  const contact = {
+    preferredChannel,
+    phone: rows[0].phone ? String(rows[0].phone) : null,
+    telegramChatId: rows[0].telegram_chat_id ? String(rows[0].telegram_chat_id) : null,
+  };
+
+  if (preferredChannel === "none" && !requireSend) {
+    return { ok: true, sent: false, skipped: true, channel: "none", error: null, message: null };
+  }
+
+  const gap = vendorNotifyGap(contact);
+  if (gap) {
+    if (requireSend) throw new HttpError(400, gap);
+    return { ok: false, sent: false, skipped: false, channel: preferredChannel, error: gap, message: null };
+  }
+
+  const qty = Number(rows[0].suggested_qty ?? 0);
+  const price = Math.round(Number(rows[0].price_paise ?? 0));
+  const lineCost = Math.round(qty * price);
+  const text = formatVendorPoMessage({
+    shopName: String(rows[0].shop_name),
+    vendorName: String(rows[0].vendor_name),
+    sku: String(rows[0].sku),
+    productName: String(rows[0].product_name),
+    qty,
+    unit: String(rows[0].unit ?? ""),
+    lineCostDisplay: formatPaise(lineCost),
+    reorderId: id,
+  });
+
+  try {
+    if (preferredChannel === "telegram") {
+      await sendTelegramText(String(contact.telegramChatId ?? ""), text);
+    } else {
+      await sendWhatsAppText(String(contact.phone ?? ""), text);
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Channel did not accept the PO.";
+    if (requireSend) throw new HttpError(502, message);
+    return { ok: false, sent: false, skipped: false, channel: preferredChannel, error: message, message: text };
+  }
+
+  const shopId = String(rows[0].shop_id);
+  const sku = String(rows[0].sku);
+  const ownerNote = `${sku} PO sent to vendor on ${preferredChannel}.`;
+  await query(
+    `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'reorder_vendor_notified', $2::jsonb)`,
+    [shopId, JSON.stringify({ reorder_id: id, sku, channel: preferredChannel, supplier_called: false })],
+  );
+  await query(
+    `INSERT INTO messages (shop_id, reorder_id, direction, audience, language, body, blocked, payload)
+     VALUES ($1, $2, 'out', 'owner', 'hinglish', $3, false, $4::jsonb)`,
+    [
+      shopId,
+      id,
+      ownerNote,
+      JSON.stringify({ reorder_id: id, status, channel: preferredChannel, vendor_notified: true, po_body: text }),
+    ],
+  );
+
+  return { ok: true, sent: true, skipped: false, channel: preferredChannel, error: null, message: text };
 }
 
 export async function receiveReorder(id: string, qtyInput?: number): Promise<Record<string, unknown>> {

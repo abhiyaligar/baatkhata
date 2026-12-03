@@ -106,7 +106,11 @@ Response: the current drafts after recomputation.
 
 ## POST /api/reorders/:id/reject
 
-Empty body. Response is the draft plus the owner message.
+Empty body. Response is the draft plus the owner message. Confirm also attempts a vendor PO when the supplier has a preferred channel and contact; the result is in `vendor_notify` (`sent`, `skipped`, `channel`, `error`). Missing tokens or contacts do not roll back the confirm.
+
+## POST /api/reorders/:id/notify-vendor
+
+Empty body. Sends the purchase-order text on the vendor preferred channel for a `confirmed` or `auto_created` draft. Missing token or contact is a 400 that names what to set. Delivery is still `POST .../receive`.
 
 ## GET /api/reorders?shop_id=
 
@@ -132,17 +136,25 @@ The seeded rule: `enabled`, `supplier_id`, `max_paise`, `min_confidence`.
 
 ## GET /api/suppliers?shop_id=
 
-Vendors for the shop, with lead time, phone, notes, product count, open drafts, and the SKUs they supply.
+Vendors for the shop, with lead time, phone, notes, preferred channel, Telegram chat id, product count, open drafts, and the SKUs they supply.
 
 ## POST /api/suppliers
 
 ```json
-{ "shop_id": "uuid", "name": "Sharma Wholesale", "lead_time_days": 2, "phone": null, "notes": null }
+{
+  "shop_id": "uuid",
+  "name": "Sharma Wholesale",
+  "lead_time_days": 2,
+  "phone": null,
+  "notes": null,
+  "preferred_channel": "none",
+  "telegram_chat_id": null
+}
 ```
 
 ## PATCH /api/suppliers/:id
 
-Any of `name`, `lead_time_days`, `phone`, `notes`, `active`.
+Any of `name`, `lead_time_days`, `phone`, `notes`, `preferred_channel`, `telegram_chat_id`, `active`.
 
 ## POST /api/suppliers/:id/assign
 
