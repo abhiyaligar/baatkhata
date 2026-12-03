@@ -14,6 +14,7 @@ import {
   type ChannelView,
   type DraftView,
   type LedgerRow,
+  type VendorFields,
   type VendorView,
 } from "./panels";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -190,6 +191,8 @@ function mapVendor(raw: Record<string, unknown>): VendorView {
     leadTimeDays: Number(raw.lead_time_days ?? 0),
     phone: typeof raw.phone === "string" ? raw.phone : null,
     notes: typeof raw.notes === "string" ? raw.notes : null,
+    preferredChannel: typeof raw.preferred_channel === "string" ? raw.preferred_channel : "none",
+    telegramChatId: typeof raw.telegram_chat_id === "string" ? raw.telegram_chat_id : null,
     active: raw.active !== false,
     productCount: Number(raw.product_count ?? 0),
     openDrafts: Number(raw.open_drafts ?? 0),
@@ -399,6 +402,17 @@ export default function OwnerPage() {
       });
       const data = await readBody(res);
       if (!res.ok) throw new Error(errorFrom(data, res.status));
+      if (action === "confirm") {
+        const root = asRecord(data);
+        const vendorNotify = root ? asRecord(root.vendor_notify) : null;
+        if (vendorNotify?.sent === true) {
+          setNotice(`Confirmed. PO sent on ${String(vendorNotify.channel ?? "channel")}.`);
+        } else if (typeof vendorNotify?.error === "string" && vendorNotify.error) {
+          setNotice(`Confirmed. Vendor message skipped: ${vendorNotify.error}`);
+        } else {
+          setNotice("Confirmed. Set a vendor channel to message the PO.");
+        }
+      }
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update the draft.");
@@ -452,7 +466,7 @@ export default function OwnerPage() {
     }
   }
 
-  async function createVendor(fields: { name: string; leadTimeDays: number; phone: string; notes: string }) {
+  async function createVendor(fields: VendorFields) {
     if (lock.current || !shopId) return;
     lock.current = true;
     setBusy(true);
@@ -467,6 +481,8 @@ export default function OwnerPage() {
           lead_time_days: fields.leadTimeDays,
           phone: fields.phone || null,
           notes: fields.notes || null,
+          preferred_channel: fields.preferredChannel || "none",
+          telegram_chat_id: fields.telegramChatId || null,
         }),
       });
       const data = await readBody(res);
@@ -481,7 +497,7 @@ export default function OwnerPage() {
     }
   }
 
-  async function saveVendor(id: string, fields: { name: string; leadTimeDays: number; phone: string; notes: string; active: boolean }) {
+  async function saveVendor(id: string, fields: VendorFields & { active: boolean }) {
     if (lock.current || !shopId) return;
     lock.current = true;
     setBusy(true);
@@ -495,6 +511,8 @@ export default function OwnerPage() {
           lead_time_days: fields.leadTimeDays,
           phone: fields.phone || null,
           notes: fields.notes || null,
+          preferred_channel: fields.preferredChannel || "none",
+          telegram_chat_id: fields.telegramChatId || null,
           active: fields.active,
         }),
       });
@@ -546,6 +564,28 @@ export default function OwnerPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not record the delivery.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function sendVendor(id: string) {
+    if (lock.current || !shopId) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/reorders/${encodeURIComponent(id)}/notify-vendor`, { method: "POST" });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      const root = asRecord(data);
+      const vendorNotify = root ? asRecord(root.vendor_notify) : null;
+      setNotice(`PO sent on ${String(vendorNotify?.channel ?? "channel")}.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not message the vendor.");
     } finally {
       lock.current = false;
       setBusy(false);
@@ -662,6 +702,7 @@ export default function OwnerPage() {
                   onYes={(id) => void decide(id, "confirm")}
                   onNo={(id) => void decide(id, "reject")}
                   onReceive={(id) => void receive(id)}
+                  onSendVendor={(id) => void sendVendor(id)}
                 />
               </TabsContent>
               <TabsContent value="vendors">

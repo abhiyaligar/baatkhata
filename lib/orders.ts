@@ -962,8 +962,8 @@ async function resolveReorder(id: string, status: "confirmed" | "rejected", acti
   const shop = await loadShop(String(rows[0].shop_id));
   const body = status === "confirmed"
     ? shop.ownerLanguage === "hi"
-      ? `${rows[0].sku} के ड्राफ्ट पर हाँ दर्ज हो गया। सप्लायर को कॉल नहीं किया।`
-      : `${rows[0].sku} draft confirmed. Supplier ko call nahi kiya.`
+      ? `${rows[0].sku} के ड्राफ्ट पर हाँ दर्ज हो गया।`
+      : `${rows[0].sku} draft confirmed.`
     : shop.ownerLanguage === "hi"
       ? `${rows[0].sku} का ड्राफ्ट रद्द किया।`
       : `${rows[0].sku} draft rejected.`;
@@ -978,7 +978,7 @@ async function resolveReorder(id: string, status: "confirmed" | "rejected", acti
       blocked: [],
     };
   }
-  const message = reply.sent.body.includes("Supplier") || reply.sent.body.includes("सप्लायर") || reply.sent.body.includes("draft") || reply.sent.body.includes("ड्राफ्ट")
+  const message = reply.sent.body.includes("draft") || reply.sent.body.includes("ड्राफ्ट") || reply.sent.body.includes("रद्द")
     ? reply.sent.body
     : body;
   await withTransaction(async (client) => {
@@ -992,7 +992,7 @@ async function resolveReorder(id: string, status: "confirmed" | "rejected", acti
     await rowsOf(
       client,
       `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', $2, $3::jsonb)`,
-      [shop.id, action, JSON.stringify({ reorder_id: id, sku: rows[0].sku, supplier_called: false })],
+      [shop.id, action, JSON.stringify({ reorder_id: id, sku: rows[0].sku, supplier_api: false })],
     );
     await insertMessage(client, {
       shopId: shop.id,

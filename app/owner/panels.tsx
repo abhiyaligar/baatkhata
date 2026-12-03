@@ -26,10 +26,22 @@ export type VendorView = {
   leadTimeDays: number;
   phone: string | null;
   notes: string | null;
+  preferredChannel: string;
+  telegramChatId: string | null;
   active: boolean;
   productCount: number;
   openDrafts: number;
   products: VendorProduct[];
+};
+
+export type VendorFields = {
+  name: string;
+  leadTimeDays: number;
+  phone: string;
+  notes: string;
+  preferredChannel: string;
+  telegramChatId: string;
+  active?: boolean;
 };
 
 export type LedgerRow = { id: string; sku: string; name: string; delta: number; reason: string; createdAt: string };
@@ -120,6 +132,7 @@ export function ShelfPanel({
   onYes,
   onNo,
   onReceive,
+  onSendVendor,
 }: {
   drafts: DraftView[];
   busy: boolean;
@@ -127,6 +140,7 @@ export function ShelfPanel({
   onYes: (id: string) => void;
   onNo: (id: string) => void;
   onReceive: (id: string) => void;
+  onSendVendor: (id: string) => void;
 }) {
   return (
     <section className="panel" aria-labelledby="drafts-heading" aria-busy={busy}>
@@ -136,7 +150,10 @@ export function ShelfPanel({
           Check shelf
         </button>
       </div>
-      <p className="hint">Yes confirms the purchase. It does not call the vendor. Mark delivered when the goods are in the shop.</p>
+      <p className="hint">
+        Yes confirms the purchase and, when the vendor has a preferred channel and contact, sends a WhatsApp or Telegram PO.
+        Send to vendor retries that message. Mark delivered records stock — it does not invent a supplier API.
+      </p>
       {drafts.length === 0 ? (
         <p className="empty">No reorder drafts.</p>
       ) : (
@@ -156,6 +173,7 @@ export function ShelfPanel({
               onYes={onYes}
               onNo={onNo}
               onReceive={onReceive}
+              onSendVendor={onSendVendor}
             />
           ))}
         </div>
@@ -175,24 +193,40 @@ export function VendorsPanel({
   vendors: VendorView[];
   products: Record<string, unknown>[];
   busy: boolean;
-  onCreate: (fields: { name: string; leadTimeDays: number; phone: string; notes: string }) => Promise<void>;
-  onSave: (id: string, fields: { name: string; leadTimeDays: number; phone: string; notes: string; active: boolean }) => Promise<void>;
+  onCreate: (fields: VendorFields) => Promise<void>;
+  onSave: (id: string, fields: VendorFields & { active: boolean }) => Promise<void>;
   onAssign: (id: string, sku: string) => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [lead, setLead] = useState("2");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
+  const [preferredChannel, setPreferredChannel] = useState("none");
+  const [telegramChatId, setTelegramChatId] = useState("");
   const [selected, setSelected] = useState<string>("");
   const [sku, setSku] = useState("");
   const current = vendors.find((vendor) => vendor.id === selected) ?? null;
+
+  function fieldsForSave(active?: boolean): VendorFields & { active: boolean } {
+    return {
+      name,
+      leadTimeDays: Number(lead),
+      phone,
+      notes,
+      preferredChannel,
+      telegramChatId,
+      active: active ?? current?.active ?? true,
+    };
+  }
 
   return (
     <div className="grid gap-4">
       <Card>
         <CardHeader>
           <CardTitle>Vendors</CardTitle>
-          <CardDescription>Lead time is what the shelf check uses. Confirming a draft does not place a live supplier order.</CardDescription>
+          <CardDescription>
+            Lead time drives the shelf check. Preferred channel and contact are used to message a confirmed PO on WhatsApp or Telegram.
+          </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3">
           {vendors.length === 0 ? <p className="empty">No vendors.</p> : null}
@@ -207,6 +241,10 @@ export function VendorsPanel({
                 <dd>{vendor.leadTimeDays} days</dd>
                 <dt>Phone</dt>
                 <dd>{vendor.phone || "—"}</dd>
+                <dt>Channel</dt>
+                <dd>{vendor.preferredChannel}</dd>
+                <dt>Telegram chat</dt>
+                <dd>{vendor.telegramChatId || "—"}</dd>
                 <dt>Products</dt>
                 <dd>{vendor.productCount}</dd>
                 <dt>Open purchases</dt>
@@ -222,6 +260,8 @@ export function VendorsPanel({
                 setLead(String(vendor.leadTimeDays));
                 setPhone(vendor.phone ?? "");
                 setNotes(vendor.notes ?? "");
+                setPreferredChannel(vendor.preferredChannel || "none");
+                setTelegramChatId(vendor.telegramChatId ?? "");
               }}>
                 Edit
               </button>
@@ -237,13 +277,22 @@ export function VendorsPanel({
           onSubmit={(event) => {
             event.preventDefault();
             if (current) {
-              void onSave(current.id, { name, leadTimeDays: Number(lead), phone, notes, active: current.active });
+              void onSave(current.id, fieldsForSave(current.active));
               return;
             }
-            void onCreate({ name, leadTimeDays: Number(lead), phone, notes }).then(() => {
+            void onCreate({
+              name,
+              leadTimeDays: Number(lead),
+              phone,
+              notes,
+              preferredChannel,
+              telegramChatId,
+            }).then(() => {
               setName("");
               setPhone("");
               setNotes("");
+              setPreferredChannel("none");
+              setTelegramChatId("");
             });
           }}
         >
@@ -260,6 +309,18 @@ export function VendorsPanel({
             <input type="text" value={phone} onChange={(event) => setPhone(event.target.value)} disabled={busy} />
           </label>
           <label>
+            Preferred channel
+            <select value={preferredChannel} disabled={busy} onChange={(event) => setPreferredChannel(event.target.value)}>
+              <option value="none">None</option>
+              <option value="whatsapp">WhatsApp</option>
+              <option value="telegram">Telegram</option>
+            </select>
+          </label>
+          <label>
+            Telegram chat id
+            <input type="text" value={telegramChatId} onChange={(event) => setTelegramChatId(event.target.value)} disabled={busy} />
+          </label>
+          <label>
             Notes
             <input type="text" value={notes} onChange={(event) => setNotes(event.target.value)} disabled={busy} />
           </label>
@@ -269,7 +330,7 @@ export function VendorsPanel({
               type="button"
               className="secondary"
               disabled={busy}
-              onClick={() => void onSave(current.id, { name, leadTimeDays: Number(lead), phone, notes, active: !current.active })}
+              onClick={() => void onSave(current.id, fieldsForSave(!current.active))}
             >
               {current.active ? "Mark inactive" : "Mark active"}
             </button>

@@ -53,7 +53,7 @@ On process start, if `fixtures/` files are missing under `UPLOAD_DIR`, copy them
 
 `POST /api/reorders/run` repeats the math for the whole catalogue. The owner button calls it. It is the daily check. It does not change stock.
 
-`POST /api/reorders/:id/confirm` and `.../reject` are the owner's yes and no. Confirm does not call a supplier.
+`POST /api/reorders/:id/confirm` and `.../reject` are the owner's yes and no. Confirm may send a WhatsApp or Telegram PO using vendor contact fields and env tokens; `.../notify-vendor` retries that send. There is no fake supplier API.
 
 ## Transactions
 

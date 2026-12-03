@@ -15,6 +15,7 @@ export function ReorderCard({
   onYes,
   onNo,
   onReceive,
+  onSendVendor,
 }: {
   id: string | null;
   sku: string;
@@ -28,6 +29,7 @@ export function ReorderCard({
   onYes: (id: string) => void;
   onNo: (id: string) => void;
   onReceive?: (id: string) => void;
+  onSendVendor?: (id: string) => void;
 }) {
   return (
     <article className="reorder-card" data-status={status}>
@@ -56,11 +58,18 @@ export function ReorderCard({
           </button>
         </div>
       ) : null}
-      {(status === "confirmed" || status === "auto_created") && id && onReceive ? (
+      {(status === "confirmed" || status === "auto_created") && id ? (
         <div className="row-actions">
-          <button type="button" disabled={disabled} onClick={() => onReceive(id)}>
-            Mark delivered
-          </button>
+          {onSendVendor ? (
+            <button type="button" className="secondary" disabled={disabled} onClick={() => onSendVendor(id)}>
+              Send to vendor
+            </button>
+          ) : null}
+          {onReceive ? (
+            <button type="button" disabled={disabled} onClick={() => onReceive(id)}>
+              Mark delivered
+            </button>
+          ) : null}
         </div>
       ) : null}
     </article>

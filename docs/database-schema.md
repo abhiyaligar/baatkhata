@@ -32,9 +32,13 @@ One row in the demo.
 | shop_id | uuid not null | fk shops |
 | name | text not null | |
 | lead_time_days | integer not null | Check ≥ 0. |
-| phone | text | Nullable. |
+| phone | text | Nullable. Used for WhatsApp PO messages. |
 | notes | text | Nullable. |
+| preferred_channel | text not null | `none`, `whatsapp`, or `telegram`. Default `none`. |
+| telegram_chat_id | text | Numeric chat id. Null unless Telegram POs are used. |
 | active | boolean not null | Default true. |
+
+Bot tokens are not stored on this table. They live in `TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, and `WHATSAPP_PHONE_NUMBER_ID`.
 
 ## products
 
