@@ -59,7 +59,10 @@ export type ChannelView = {
   telegramChatId: string | null;
   ownerPhone: string;
   whatsappConfigured: boolean;
+  whatsappInboundReady: boolean;
+  whatsappInboundGap: string | null;
   telegramConfigured: boolean;
+  telegramInboundReady: boolean;
   gap: string | null;
 };
 
@@ -1387,18 +1390,22 @@ export function ChannelsPanel({
       </div>
       <p className="hint">
         Customer lists still arrive on the counter. This only sends owner notes. Tokens stay in the server environment
-        (`TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`) and are never saved in the shop.
+        (`TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`) and are never saved in
+        the shop. WhatsApp Cloud is optional until those Meta secrets are set on Render.
       </p>
       <dl className="facts">
         <dt>Channel</dt>
         <dd>{channelLabel(channel?.channel)}</dd>
         <dt>Telegram chat</dt>
         <dd>{channel?.telegramChatId || "—"}</dd>
-        <dt>WhatsApp token</dt>
-        <dd>{channel?.whatsappConfigured ? "configured" : "not set"}</dd>
-        <dt>Telegram token</dt>
-        <dd>{channel?.telegramConfigured ? "configured" : "not set"}</dd>
+        <dt>WhatsApp outbound</dt>
+        <dd>{channel?.whatsappConfigured ? "ready" : "not set"}</dd>
+        <dt>WhatsApp inbound</dt>
+        <dd>{channel?.whatsappInboundReady ? "ready" : "not ready"}</dd>
+        <dt>Telegram</dt>
+        <dd>{channel?.telegramConfigured ? (channel.telegramInboundReady ? "ready" : "token set") : "not set"}</dd>
       </dl>
+      {channel?.whatsappInboundGap ? <p className="hint">{channel.whatsappInboundGap}</p> : null}
       {channel?.gap ? <p className="hint">{channel.gap}</p> : null}
       <div className="row-actions">
         <button type="button" className="secondary" disabled={busy} onClick={() => void onProbe()}>
@@ -1437,8 +1444,10 @@ export function ChannelsPanel({
               <input type="text" value={chatId} onChange={(event) => setChatId(event.target.value)} placeholder="123456789" disabled={busy} />
             </label>
             <p className="hint">
-              WhatsApp token: {channel?.whatsappConfigured ? "configured" : "not set"}. Telegram token:{" "}
-              {channel?.telegramConfigured ? "configured" : "not set"}.
+              WhatsApp outbound: {channel?.whatsappConfigured ? "ready" : "not set"}. WhatsApp inbound:{" "}
+              {channel?.whatsappInboundReady ? "ready" : "not ready"}. Telegram:{" "}
+              {channel?.telegramConfigured ? "ready" : "not set"}.
+              {channel?.whatsappInboundGap ? ` ${channel.whatsappInboundGap}` : ""}
               {channel?.gap ? ` ${channel.gap}` : ""}
             </p>
             <DialogFooter>

@@ -1,5 +1,5 @@
 import type { MediaFile } from "../agent/read";
-import { missingBotEnv, requireEnv } from "../channels";
+import { missingBotEnv, providerFailureMessage, requireEnv } from "../channels";
 
 export type WhatsAppInbound = {
   remoteId: string;
@@ -83,9 +83,10 @@ export function describeWhatsAppPayload(body: unknown): {
       if (type === "image") {
         const media = message.image;
         if (!media?.id) return null;
+        const caption = media.caption?.trim() || null;
         return {
           remoteId,
-          text: null,
+          text: caption,
           mediaId: media.id,
           mediaKind: "image",
           mime: media.mime_type || "image/jpeg",
@@ -99,16 +100,16 @@ export function describeWhatsAppPayload(body: unknown): {
 export async function loadWhatsAppInbound(body: unknown): Promise<WhatsAppInbound | null> {
   const described = describeWhatsAppPayload(body);
   if (!described) return null;
-  if (described.text) {
-    return { remoteId: described.remoteId, text: described.text, audio: null, image: null };
-  }
   if (described.mediaId && described.mediaKind === "audio") {
     const audio = await downloadWhatsAppMedia(described.mediaId, described.mime || "audio/ogg", "voice.ogg");
     return { remoteId: described.remoteId, text: null, audio, image: null };
   }
   if (described.mediaId && described.mediaKind === "image") {
     const image = await downloadWhatsAppMedia(described.mediaId, described.mime || "image/jpeg", "photo.jpg");
-    return { remoteId: described.remoteId, text: null, audio: null, image };
+    return { remoteId: described.remoteId, text: described.text, audio: null, image };
+  }
+  if (described.text) {
+    return { remoteId: described.remoteId, text: described.text, audio: null, image: null };
   }
   return null;
 }
@@ -120,8 +121,10 @@ export async function downloadWhatsAppMedia(mediaId: string, mime: string, filen
   const metaRes = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(mediaId)}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!metaRes.ok) throw new Error("WhatsApp did not return media metadata.");
-  const meta = (await metaRes.json().catch(() => null)) as { url?: string; mime_type?: string } | null;
+  const meta = (await metaRes.json().catch(() => null)) as { url?: string; mime_type?: string; error?: unknown } | null;
+  if (!metaRes.ok) {
+    throw new Error(providerFailureMessage("WhatsApp", meta, "WhatsApp did not return media metadata."));
+  }
   if (!meta?.url) throw new Error("WhatsApp media URL was missing.");
   const fileRes = await fetch(meta.url, { headers: { Authorization: `Bearer ${token}` } });
   if (!fileRes.ok) throw new Error("WhatsApp media download failed.");
@@ -134,15 +137,20 @@ export async function sendWhatsAppText(to: string, text: string): Promise<void> 
   if (gap) throw new Error(gap);
   const token = requireEnv("WHATSAPP_TOKEN");
   const phoneId = requireEnv("WHATSAPP_PHONE_NUMBER_ID");
+  const digits = to.replace(/\D/g, "");
+  if (!digits) throw new Error("WhatsApp needs a phone number with digits.");
   const response = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       messaging_product: "whatsapp",
-      to: to.replace(/\D/g, ""),
+      to: digits,
       type: "text",
       text: { body: text.slice(0, 4000) },
     }),
   });
-  if (!response.ok) throw new Error("WhatsApp did not accept the reply.");
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(providerFailureMessage("WhatsApp", body, "WhatsApp did not accept the reply."));
+  }
 }

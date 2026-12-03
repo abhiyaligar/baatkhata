@@ -286,13 +286,26 @@ Latest `action_log` rows.
   "channel": "none",
   "telegram_chat_id": null,
   "owner_phone": "919800000000",
-  "whatsapp": { "configured": false, "token_set": false, "phone_number_id_set": false, "verify_token_set": false },
-  "telegram": { "configured": false, "webhook_secret_set": false },
+  "whatsapp": {
+    "configured": false,
+    "token_set": false,
+    "phone_number_id_set": false,
+    "verify_token_set": false,
+    "outbound_ready": false,
+    "inbound_ready": false,
+    "inbound_gap": "Set WHATSAPP_TOKEN on the server. The token is not stored in the app."
+  },
+  "telegram": {
+    "configured": false,
+    "webhook_secret_set": false,
+    "outbound_ready": false,
+    "inbound_ready": false
+  },
   "gap": null
 }
 ```
 
-`configured` is true only when the server has the matching environment variable. `verify_token_set` / `webhook_secret_set` reflect webhook handshake secrets. The response never includes the token.
+`configured` / `outbound_ready` are true when send/probe secrets are present (`WHATSAPP_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID`, or `TELEGRAM_BOT_TOKEN`). WhatsApp `inbound_ready` also needs `WHATSAPP_VERIFY_TOKEN` for the Meta GET handshake. `inbound_gap` names the first missing WhatsApp secret (WhatsApp stays optional until Meta is wired). `verify_token_set` / `webhook_secret_set` reflect webhook handshake secrets. The response never includes the token.
 
 ## PUT /api/channels
 
@@ -320,11 +333,11 @@ Bot tokens are environment variables only. They are never stored in Postgres or 
 
 **Verify (Meta):** `GET` with `hub.mode=subscribe`, `hub.verify_token`, and `hub.challenge`. The server compares `hub.verify_token` to `WHATSAPP_VERIFY_TOKEN` and returns the challenge as plain text.
 
-**Receive:** `POST` JSON from the WhatsApp Cloud API. Supported message types: `text`, `audio` / `voice`, `image`. Other callbacks are acknowledged with `{ "ok": true, "ignored": true }`.
+**Receive:** `POST` JSON from the WhatsApp Cloud API. Supported message types: `text`, `audio` / `voice`, `image` (optional caption is kept with the photo). Other callbacks are acknowledged with `{ "ok": true, "ignored": true }`.
 
-Required env: `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` (for the GET handshake).
+Required env (optional until Meta is enabled): `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `WHATSAPP_VERIFY_TOKEN` for the GET handshake. Outbound owner notes / vendor POs need only the token and phone-number id.
 
-Configure the Meta app webhook callback URL to `https://<host>/api/webhooks/whatsapp` and subscribe to `messages`.
+Configure the Meta app webhook callback URL to `https://<host>/api/webhooks/whatsapp` and subscribe to `messages`. Use the same string for Meta’s verify token and `WHATSAPP_VERIFY_TOKEN`.
 
 ### POST /api/webhooks/telegram
 

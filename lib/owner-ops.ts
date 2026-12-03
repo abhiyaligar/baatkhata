@@ -13,10 +13,14 @@ import { getPool } from "./db";
 import {
   channelEnv,
   channelGap,
+  channelInboundReady,
+  channelOutboundReady,
   formatVendorPoMessage,
   parseChannel,
   parseTelegramChatId,
+  providerFailureMessage,
   vendorNotifyGap,
+  whatsappInboundGap,
   type ShopChannel,
 } from "./channels";
 import { formatPaise } from "./agent/reply";
@@ -381,8 +385,16 @@ export async function getChannel(shopId: string): Promise<Record<string, unknown
       token_set: env.whatsapp,
       phone_number_id_set: env.whatsappPhoneId,
       verify_token_set: env.whatsappVerify,
+      outbound_ready: channelOutboundReady("whatsapp"),
+      inbound_ready: channelInboundReady("whatsapp"),
+      inbound_gap: whatsappInboundGap(),
     },
-    telegram: { configured: env.telegram, webhook_secret_set: env.telegramWebhookSecret },
+    telegram: {
+      configured: env.telegram,
+      webhook_secret_set: env.telegramWebhookSecret,
+      outbound_ready: channelOutboundReady("telegram"),
+      inbound_ready: channelInboundReady("telegram"),
+    },
     gap: channelGap(channel),
   };
 }
@@ -425,8 +437,10 @@ export async function probeChannel(shopId: string): Promise<Record<string, unkno
 async function probeTelegram(): Promise<Record<string, unknown>> {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim() ?? "";
   const response = await fetch(`https://api.telegram.org/bot${token}/getMe`);
-  const body = (await response.json().catch(() => null)) as { ok?: boolean; result?: { username?: string } } | null;
-  if (!response.ok || !body?.ok) throw new HttpError(502, "Telegram did not accept the bot token.");
+  const body = (await response.json().catch(() => null)) as { ok?: boolean; result?: { username?: string }; description?: string } | null;
+  if (!response.ok || !body?.ok) {
+    throw new HttpError(502, providerFailureMessage("Telegram", body, "Telegram did not accept the bot token."));
+  }
   return { ok: true, channel: "telegram", username: body.result?.username ?? null };
 }
 
@@ -436,8 +450,13 @@ async function probeWhatsApp(): Promise<Record<string, unknown>> {
   const response = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!response.ok) throw new HttpError(502, "WhatsApp did not accept the token.");
-  const body = (await response.json().catch(() => null)) as { display_phone_number?: string } | null;
+  const body = (await response.json().catch(() => null)) as {
+    display_phone_number?: string;
+    error?: unknown;
+  } | null;
+  if (!response.ok) {
+    throw new HttpError(502, providerFailureMessage("WhatsApp", body, "WhatsApp did not accept the token."));
+  }
   return { ok: true, channel: "whatsapp", display_phone_number: body?.display_phone_number ?? null };
 }
 

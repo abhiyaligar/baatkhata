@@ -212,13 +212,19 @@ export function Overview({
               <span className={`od-badge ${channelOk ? "ok" : "off"}`}>{channelOk ? channel?.channel : "in-app only"}</span>
             </li>
             <li>
-              <span>WhatsApp token</span>
+              <span>WhatsApp outbound</span>
               <span className={`od-badge ${channel?.whatsappConfigured ? "ok" : "off"}`}>
-                {channel?.whatsappConfigured ? "ready" : "missing"}
+                {channel?.whatsappConfigured ? "ready" : "optional"}
               </span>
             </li>
             <li>
-              <span>Telegram token</span>
+              <span>WhatsApp inbound</span>
+              <span className={`od-badge ${channel?.whatsappInboundReady ? "ok" : "off"}`}>
+                {channel?.whatsappInboundReady ? "ready" : "optional"}
+              </span>
+            </li>
+            <li>
+              <span>Telegram</span>
               <span className={`od-badge ${channel?.telegramConfigured ? "ok" : "off"}`}>
                 {channel?.telegramConfigured ? "ready" : "missing"}
               </span>

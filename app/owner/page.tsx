@@ -253,7 +253,10 @@ function mapChannel(body: unknown): ChannelView | null {
     telegramChatId: typeof raw.telegram_chat_id === "string" ? raw.telegram_chat_id : null,
     ownerPhone: typeof raw.owner_phone === "string" ? raw.owner_phone : "",
     whatsappConfigured: whatsapp?.configured === true,
+    whatsappInboundReady: whatsapp?.inbound_ready === true,
+    whatsappInboundGap: typeof whatsapp?.inbound_gap === "string" ? whatsapp.inbound_gap : null,
     telegramConfigured: telegram?.configured === true,
+    telegramInboundReady: telegram?.inbound_ready === true,
     gap: typeof raw.gap === "string" ? raw.gap : null,
   };
 }

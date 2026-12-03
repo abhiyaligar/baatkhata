@@ -37,6 +37,57 @@ export function channelEnv(): {
   };
 }
 
+/** Outbound send/probe needs token (+ WhatsApp phone id). Meta verify token is inbound-only. */
+export function channelOutboundReady(channel: BotChannel): boolean {
+  const env = channelEnv();
+  if (channel === "telegram") return env.telegram;
+  return env.whatsapp && env.whatsappPhoneId;
+}
+
+/** Live inbound webhooks: WhatsApp also needs WHATSAPP_VERIFY_TOKEN for the Meta GET handshake. */
+export function channelInboundReady(channel: BotChannel): boolean {
+  const env = channelEnv();
+  if (channel === "telegram") return env.telegram;
+  return env.whatsapp && env.whatsappPhoneId && env.whatsappVerify;
+}
+
+/** Why WhatsApp Cloud inbound is not ready yet (optional until Meta secrets are set). */
+export function whatsappInboundGap(): string | null {
+  const env = channelEnv();
+  if (!env.whatsapp) return "Set WHATSAPP_TOKEN on the server. The token is not stored in the app.";
+  if (!env.whatsappPhoneId) return "Set WHATSAPP_PHONE_NUMBER_ID on the server.";
+  if (!env.whatsappVerify) return "Set WHATSAPP_VERIFY_TOKEN on the server for the Meta webhook handshake.";
+  return null;
+}
+
+/**
+ * Turn a Telegram or Meta Graph error body into a short operator message.
+ * Never returns tokens or authorization headers.
+ */
+export function providerFailureMessage(provider: "Telegram" | "WhatsApp", body: unknown, fallback: string): string {
+  if (!body || typeof body !== "object") return fallback;
+  const record = body as Record<string, unknown>;
+  const description = typeof record.description === "string" ? record.description.trim() : "";
+  if (description) return `${provider}: ${scrubProviderText(description)}`;
+  const error = record.error;
+  if (error && typeof error === "object") {
+    const err = error as Record<string, unknown>;
+    const userMsg = typeof err.error_user_msg === "string" ? err.error_user_msg.trim() : "";
+    const message = typeof err.message === "string" ? err.message.trim() : "";
+    const picked = userMsg || message;
+    if (picked) return `${provider}: ${scrubProviderText(picked)}`;
+  }
+  return fallback;
+}
+
+function scrubProviderText(text: string): string {
+  return text
+    .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, "Bearer [redacted]")
+    .replace(/\bEAA[A-Za-z0-9]+/g, "[redacted]")
+    .replace(/\d{8,}:[A-Za-z0-9_-]{20,}/g, "[redacted]")
+    .slice(0, 300);
+}
+
 export function channelGap(channel: ShopChannel): string | null {
   const env = channelEnv();
   if (channel === "telegram" && !env.telegram) {
