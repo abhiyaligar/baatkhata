@@ -9,6 +9,8 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { createChatThread } from "../lib/chats";
+import { getPool } from "../lib/db";
 import {
   handleInbound,
   payOrder,
@@ -28,9 +30,17 @@ type CaseResult = {
   detail: string;
 };
 
+type CaseScope = {
+  customerId: string;
+  chatThreadId: string;
+};
+
+let caseScope: CaseScope | null = null;
+
 async function main(): Promise<void> {
   requireEnv("DATABASE_URL");
   requireEnv("SIE_API_KEY");
+  caseScope = await ensureCaseScope();
 
   const results: CaseResult[] = [];
   results.push(await case1());
@@ -44,6 +54,29 @@ async function main(): Promise<void> {
   if (failed.length > 0) {
     process.exitCode = 1;
   }
+}
+
+async function ensureCaseScope(): Promise<CaseScope> {
+  const existing = await getPool().query(
+    `SELECT id FROM customers
+     WHERE shop_id = $1 AND email = 'cases@baatkhata.local'
+     LIMIT 1`,
+    [SHOP_ID],
+  );
+  let customerId: string;
+  if (existing.rows.length > 0) {
+    customerId = String(existing.rows[0].id);
+  } else {
+    const inserted = await getPool().query(
+      `INSERT INTO customers (shop_id, name, language, email, password_hash)
+       VALUES ($1, $2, 'hinglish', 'cases@baatkhata.local', 'scrypt$cases$unused')
+       RETURNING id`,
+      [SHOP_ID, CUSTOMER],
+    );
+    customerId = String(inserted.rows[0].id);
+  }
+  const thread = await createChatThread(customerId, SHOP_ID, "Demo cases");
+  return { customerId, chatThreadId: thread.id };
 }
 
 function requireEnv(name: string): string {
@@ -79,13 +112,7 @@ async function case2(): Promise<CaseResult> {
   const name = "case-02";
   try {
     const audio = await mediaFile("case-02.wav", "audio/wav");
-    const started = await handleInbound({
-      shopId: SHOP_ID,
-      text: null,
-      audio,
-      image: null,
-      orderId: null,
-    });
+    const started = await inboundMedia({ audio });
     let orderId = String(started.order_id);
     let order = await getOrder(orderId);
     if (!order) throw new Error("order missing after voice inbound");
@@ -117,13 +144,7 @@ async function case3(): Promise<CaseResult> {
   const name = "case-03";
   try {
     const image = await mediaFile("case-03.jpg", "image/jpeg");
-    const started = await handleInbound({
-      shopId: SHOP_ID,
-      text: null,
-      audio: null,
-      image,
-      orderId: null,
-    });
+    const started = await inboundMedia({ image });
     let orderId = String(started.order_id);
     let order = await getOrder(orderId);
     if (!order) throw new Error("order missing after image inbound");
@@ -227,12 +248,28 @@ async function case5(): Promise<CaseResult> {
 }
 
 async function inboundText(text: string, orderId: string | null = null) {
+  if (!caseScope) throw new Error("case chat scope was not initialized");
   return handleInbound({
     shopId: SHOP_ID,
     text,
     audio: null,
     image: null,
     orderId,
+    customerId: caseScope.customerId,
+    chatThreadId: caseScope.chatThreadId,
+  });
+}
+
+async function inboundMedia(input: { audio?: MediaFile; image?: MediaFile }) {
+  if (!caseScope) throw new Error("case chat scope was not initialized");
+  return handleInbound({
+    shopId: SHOP_ID,
+    text: null,
+    audio: input.audio ?? null,
+    image: input.image ?? null,
+    orderId: null,
+    customerId: caseScope.customerId,
+    chatThreadId: caseScope.chatThreadId,
   });
 }
 

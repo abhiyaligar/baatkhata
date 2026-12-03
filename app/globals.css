@@ -168,6 +168,22 @@ button:disabled {
   color: var(--ink);
 }
 
+.auth-panel {
+  max-width: 24rem;
+}
+
+.auth-mode {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.chat-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
 h1 {
   font-size: 1.5rem;
   margin: 0 0 0.75rem;

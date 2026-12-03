@@ -183,15 +183,16 @@ export default function OrderPage() {
         if (!shopId) throw new Error("The shop response did not include a shop id.");
         setShopName(shopNameFrom(shopBody));
 
-        const query = new URLSearchParams({ shop_id: shopId, audience: "customer" });
+        const query = new URLSearchParams({
+          shop_id: shopId,
+          audience: "customer",
+          order_id: orderId,
+        });
         const msgRes = await fetch(`/api/messages?${query.toString()}`, { cache: "no-store", signal });
         const msgBody = await readBody(msgRes);
         if (!msgRes.ok) throw new Error(errorFrom(msgBody, msgRes.status));
         if (signal.aborted) return;
-        const forOrder = listFrom(msgBody, ["messages"])
-          .map(mapMessage)
-          .filter((message) => message.order_id === orderId);
-        setMessages(forOrder);
+        setMessages(listFrom(msgBody, ["messages"]).map(mapMessage));
       } catch (err) {
         if (isAbort(err) || signal.aborted) return;
         setError(err instanceof Error ? err.message : "Could not load the order.");

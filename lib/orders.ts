@@ -21,23 +21,33 @@ import {
   type ReplyPurpose,
 } from "./agent/reply";
 import { isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "./sie";
+import { HttpError } from "./http-error";
+import { AsyncLocalStorage } from "async_hooks";
 
 export type InboundOptions = {
   onStatus?: StatusEmitter;
+  customerId?: string;
+  chatThreadId?: string;
 };
 
-export { CatalogueError, ReadInputError, SieAuthError, SieConfigError, SieRequestError };
+export type ChatScope = {
+  customerId: string;
+  chatThreadId: string;
+};
+
+const chatScope = new AsyncLocalStorage<ChatScope>();
+
+export function runWithChatScope<T>(scope: ChatScope, fn: () => Promise<T>): Promise<T> {
+  return chatScope.run(scope, fn);
+}
+
+function currentChatScope(): ChatScope | undefined {
+  return chatScope.getStore();
+}
+
+export { CatalogueError, ReadInputError, SieAuthError, SieConfigError, SieRequestError, HttpError };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-export class HttpError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.name = "HttpError";
-    this.status = status;
-  }
-}
 
 type Row = Record<string, unknown>;
 type Querier = {
@@ -238,8 +248,35 @@ export async function handleInbound(
     audio: MediaFile | null;
     image: MediaFile | null;
     orderId: string | null;
+    customerId?: string | null;
+    chatThreadId?: string | null;
   },
   options: InboundOptions = {},
+): Promise<Record<string, unknown>> {
+  const scopeCustomerId = input.customerId?.trim() || options.customerId?.trim() || "";
+  const scopeThreadId = input.chatThreadId?.trim() || options.chatThreadId?.trim() || "";
+  if (Boolean(scopeCustomerId) !== Boolean(scopeThreadId)) {
+    throw new HttpError(400, "customer_id and chat_thread_id must be provided together");
+  }
+  if (scopeCustomerId && scopeThreadId) {
+    assertUuid(scopeCustomerId, "customer_id");
+    assertUuid(scopeThreadId, "chat_thread_id");
+    return runWithChatScope({ customerId: scopeCustomerId, chatThreadId: scopeThreadId }, () =>
+      handleInboundScoped(input, { ...options, customerId: scopeCustomerId, chatThreadId: scopeThreadId }),
+    );
+  }
+  return handleInboundScoped(input, options);
+}
+
+async function handleInboundScoped(
+  input: {
+    shopId: string;
+    text: string | null;
+    audio: MediaFile | null;
+    image: MediaFile | null;
+    orderId: string | null;
+  },
+  options: InboundOptions,
 ): Promise<Record<string, unknown>> {
   const shop = await loadShop(input.shopId);
   await ensureUploadFixtures().catch(() => undefined);
@@ -250,6 +287,7 @@ export async function handleInbound(
     if (!input.orderId) return startOrder(shop, read.format, read.text, read.uploadPath, options);
     const existing = await loadOrderRow(input.orderId);
     if (!existing || String(existing.shop_id) !== shop.id) throw new HttpError(404, "Order not found");
+    await assertOrderInChatScope(existing);
     const status = String(existing.status) as OrderStatus;
     if (status === "needs_name") return continueName(shop, existing, read.text, options);
     if (status === "needs_clarification") return continueClarification(shop, existing, read.text, options);
@@ -261,6 +299,19 @@ export async function handleInbound(
     if (err instanceof MediaReadError) return saveUnreadable(shop, err.format, err.uploadPath, "");
     if (isSieOutage(err)) return saveUnreadable(shop, input.audio ? "voice" : input.image ? "image" : "text", null, input.text ?? "");
     throw err;
+  }
+}
+
+async function assertOrderInChatScope(order: Row): Promise<void> {
+  const scope = currentChatScope();
+  if (!scope) return;
+  const orderCustomer = order.customer_id ? String(order.customer_id) : null;
+  const orderThread = order.chat_thread_id ? String(order.chat_thread_id) : null;
+  if (orderCustomer && orderCustomer !== scope.customerId) {
+    throw new HttpError(404, "Order not found");
+  }
+  if (orderThread && orderThread !== scope.chatThreadId) {
+    throw new HttpError(404, "Order not found");
   }
 }
 
@@ -334,11 +385,12 @@ async function continueName(
     const reply = await composeReplyWithStatus(facts, options);
     await withTransaction(async (client) => {
       const customerId = await customerIdFor(client, shop.id, customerName, language);
-      await rowsOf(client, `UPDATE orders SET customer_id = $2, status = 'needs_clarification', language = $3 WHERE id = $1`, [
-        order.id,
-        customerId,
-        language,
-      ]);
+      await rowsOf(
+        client,
+        `UPDATE orders SET customer_id = $2, chat_thread_id = COALESCE($3, chat_thread_id),
+           status = 'needs_clarification', language = $4 WHERE id = $1`,
+        [order.id, customerId, scopedChatThreadId(), language],
+      );
       await insertThreadOn(client, String(order.id), shop.id, text, extraction, reply, null);
     });
     return inboundBody(await getOrder(String(order.id)), reply);
@@ -573,9 +625,9 @@ async function saveNeedsName(
   const orderId = await withTransaction(async (client) => {
     const inserted = await rowsOf(
       client,
-      `INSERT INTO orders (shop_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
-       VALUES ($1, 'needs_name', 0, 0, $2, $3, $4, $5) RETURNING id`,
-      [shop.id, format, extraction.language, text, uploadPath],
+      `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
+       VALUES ($1, $2, $3, 'needs_name', 0, 0, $4, $5, $6, $7) RETURNING id`,
+      [shop.id, scopedCustomerId(), scopedChatThreadId(), format, extraction.language, text, uploadPath],
     );
     const id = String(inserted[0].id);
     await insertThreadOn(client, id, shop.id, text, extraction, reply, null);
@@ -610,21 +662,36 @@ async function saveSettled(
   const reply = await composeReplyWithStatus(facts, options);
   const orderId = await withTransaction(async (client) => {
     let id = input.orderId;
-    const customerId = input.customerName ? await customerIdFor(client, shop.id, input.customerName, input.language) : null;
+    const customerId = input.customerName
+      ? await customerIdFor(client, shop.id, input.customerName, input.language)
+      : scopedCustomerId();
+    const chatThreadId = scopedChatThreadId();
     if (!id) {
       const inserted = await rowsOf(
         client,
-        `INSERT INTO orders (shop_id, customer_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-        [shop.id, customerId, status, totals.subtotal, totals.total, input.format, input.language, input.text, input.uploadPath],
+        `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+        [
+          shop.id,
+          customerId,
+          chatThreadId,
+          status,
+          totals.subtotal,
+          totals.total,
+          input.format,
+          input.language,
+          input.text,
+          input.uploadPath,
+        ],
       );
       id = String(inserted[0].id);
     } else {
       await rowsOf(
         client,
-        `UPDATE orders SET customer_id = COALESCE($2, customer_id), status = $3, subtotal_paise = $4, total_paise = $5, language = $6
+        `UPDATE orders SET customer_id = COALESCE($2, customer_id), chat_thread_id = COALESCE($3, chat_thread_id),
+           status = $4, subtotal_paise = $5, total_paise = $6, language = $7
          WHERE id = $1`,
-        [id, customerId, status, totals.subtotal, totals.total, input.language],
+        [id, customerId, chatThreadId, status, totals.subtotal, totals.total, input.language],
       );
       if (input.drafts.length > 0 && input.drafts.every((line) => line.id)) {
         for (const line of input.drafts) await updateLine(client, line);
@@ -710,9 +777,9 @@ async function saveUnreadable(
     if (!idValue) {
       const inserted = await rowsOf(
         client,
-        `INSERT INTO orders (shop_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
-         VALUES ($1, 'rejected', 0, 0, $2, $3, $4, $5) RETURNING id`,
-        [shop.id, format, language, text, uploadPath],
+        `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
+         VALUES ($1, $2, $3, 'rejected', 0, 0, $4, $5, $6, $7) RETURNING id`,
+        [shop.id, scopedCustomerId(), scopedChatThreadId(), format, language, text, uploadPath],
       );
       idValue = String(inserted[0].id);
     }
@@ -759,6 +826,19 @@ export async function payOrder(orderId: string, method: "counter" | "upi"): Prom
   if (String(existing.status) !== "awaiting_payment_choice") {
     throw new HttpError(409, "Payment was already recorded for this order");
   }
+  const customerId = existing.customer_id ? String(existing.customer_id) : scopedCustomerId();
+  const chatThreadId = existing.chat_thread_id ? String(existing.chat_thread_id) : scopedChatThreadId();
+  if (!customerId || !chatThreadId) {
+    throw new HttpError(409, "Order is missing a private chat thread");
+  }
+  return runWithChatScope({ customerId, chatThreadId }, () => payOrderScoped(orderId, method, existing));
+}
+
+async function payOrderScoped(
+  orderId: string,
+  method: "counter" | "upi",
+  existing: Row,
+): Promise<Record<string, unknown>> {
   const shop = await loadShop(String(existing.shop_id));
   const drafts = await loadDrafts(orderId);
   const totals = totalsOf(drafts);
@@ -837,16 +917,61 @@ export async function getOrder(orderId: string): Promise<OrderDto | null> {
   return dtoFromRow(rows[0], lines);
 }
 
-export async function listMessages(shopId: string, audience: string): Promise<Array<Record<string, unknown>>> {
+export async function listMessages(
+  shopId: string,
+  audience: string,
+  scope?: { customerId?: string; chatThreadId?: string; orderId?: string },
+): Promise<Array<Record<string, unknown>>> {
   assertUuid(shopId, "shop_id");
   if (audience !== "customer" && audience !== "owner") throw new HttpError(400, "audience must be customer or owner");
+
+  if (audience === "customer") {
+    const orderId = scope?.orderId?.trim() ?? "";
+    if (orderId) {
+      assertUuid(orderId, "order_id");
+      const rows = await query(
+        `SELECT id, direction, audience, language, body, blocked, payload, order_id, reorder_id, customer_id, chat_thread_id, created_at
+         FROM messages
+         WHERE shop_id = $1
+           AND audience = 'customer'
+           AND order_id = $2
+         ORDER BY created_at ASC, id ASC`,
+        [shopId, orderId],
+      );
+      return rows.map(mapMessageRow);
+    }
+
+    const customerId = scope?.customerId?.trim() ?? "";
+    const chatThreadId = scope?.chatThreadId?.trim() ?? "";
+    if (!customerId || !chatThreadId) {
+      throw new HttpError(401, "Sign in to view your chats");
+    }
+    assertUuid(customerId, "customer_id");
+    assertUuid(chatThreadId, "chat_id");
+    const rows = await query(
+      `SELECT id, direction, audience, language, body, blocked, payload, order_id, reorder_id, customer_id, chat_thread_id, created_at
+       FROM messages
+       WHERE shop_id = $1
+         AND audience = 'customer'
+         AND customer_id = $2
+         AND chat_thread_id = $3
+       ORDER BY created_at ASC, id ASC`,
+      [shopId, customerId, chatThreadId],
+    );
+    return rows.map(mapMessageRow);
+  }
+
   const rows = await query(
-    `SELECT id, direction, audience, language, body, blocked, payload, order_id, reorder_id, created_at
+    `SELECT id, direction, audience, language, body, blocked, payload, order_id, reorder_id, customer_id, chat_thread_id, created_at
      FROM messages WHERE shop_id = $1 AND audience = $2
      ORDER BY created_at ASC, id ASC`,
     [shopId, audience],
   );
-  return rows.map((row) => ({
+  return rows.map(mapMessageRow);
+}
+
+function mapMessageRow(row: Row): Record<string, unknown> {
+  return {
     id: String(row.id),
     direction: String(row.direction),
     audience: String(row.audience),
@@ -856,8 +981,10 @@ export async function listMessages(shopId: string, audience: string): Promise<Ar
     payload: row.payload ?? {},
     order_id: row.order_id ? String(row.order_id) : null,
     reorder_id: row.reorder_id ? String(row.reorder_id) : null,
+    customer_id: row.customer_id ? String(row.customer_id) : null,
+    chat_thread_id: row.chat_thread_id ? String(row.chat_thread_id) : null,
     created_at: iso(row.created_at),
-  }));
+  };
 }
 
 export async function listOrders(shopId: string): Promise<Array<Record<string, unknown>>> {
@@ -1258,7 +1385,11 @@ function shopFrom(row: Row): ShopRow {
 }
 
 async function loadOrderRow(orderId: string): Promise<Row | null> {
-  const rows = await query(`SELECT id, shop_id, status, language, input_format, raw_text, upload_path, customer_id FROM orders WHERE id = $1`, [orderId]);
+  const rows = await query(
+    `SELECT id, shop_id, status, language, input_format, raw_text, upload_path, customer_id, chat_thread_id
+     FROM orders WHERE id = $1`,
+    [orderId],
+  );
   return rows[0] ?? null;
 }
 
@@ -1286,9 +1417,18 @@ async function storedExtraction(orderId: string): Promise<Extraction | null> {
 }
 
 async function customerIdFor(client: Querier, shopId: string, name: string, language: string): Promise<string> {
+  const scope = currentChatScope();
+  if (scope?.customerId) {
+    await rowsOf(
+      client,
+      `UPDATE customers SET name = $2, language = $3 WHERE id = $1 AND shop_id = $4`,
+      [scope.customerId, name, language, shopId],
+    );
+    return scope.customerId;
+  }
   const existing = await rowsOf(
     client,
-    `SELECT id FROM customers WHERE shop_id = $1 AND lower(name) = lower($2) ORDER BY id ASC LIMIT 1`,
+    `SELECT id FROM customers WHERE shop_id = $1 AND lower(name) = lower($2) AND email IS NULL ORDER BY id ASC LIMIT 1`,
     [shopId, name],
   );
   if (existing.length > 0) return String(existing[0].id);
@@ -1298,6 +1438,14 @@ async function customerIdFor(client: Querier, shopId: string, name: string, lang
     [shopId, name, language],
   );
   return String(inserted[0].id);
+}
+
+function scopedCustomerId(): string | null {
+  return currentChatScope()?.customerId ?? null;
+}
+
+function scopedChatThreadId(): string | null {
+  return currentChatScope()?.chatThreadId ?? null;
 }
 
 async function insertLine(client: Querier, orderId: string, line: DraftLine): Promise<string> {
@@ -1482,11 +1630,18 @@ async function insertMessage(
     verdict: unknown;
   },
 ): Promise<void> {
+  const scope = currentChatScope();
+  const customerId = message.audience === "customer" ? scope?.customerId ?? null : null;
+  const chatThreadId = message.audience === "customer" ? scope?.chatThreadId ?? null : null;
+  if (message.audience === "customer" && (!customerId || !chatThreadId)) {
+    throw new HttpError(500, "Customer messages require an authenticated chat thread");
+  }
   await rowsOf(
     client,
     `INSERT INTO messages (
-       shop_id, order_id, reorder_id, direction, audience, language, body, guard_verdict, blocked, payload, created_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, clock_timestamp())`,
+       shop_id, order_id, reorder_id, direction, audience, language, body, guard_verdict, blocked, payload,
+       customer_id, chat_thread_id, created_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, clock_timestamp())`,
     [
       message.shopId,
       message.orderId,
@@ -1498,8 +1653,13 @@ async function insertMessage(
       message.verdict == null ? null : JSON.stringify(message.verdict),
       message.blocked,
       JSON.stringify(message.payload ?? {}),
+      customerId,
+      chatThreadId,
     ],
   );
+  if (chatThreadId) {
+    await rowsOf(client, `UPDATE chat_threads SET updated_at = clock_timestamp() WHERE id = $1`, [chatThreadId]);
+  }
 }
 
 function inboundBody(order: OrderDto | null, reply: ComposedReply): Record<string, unknown> {

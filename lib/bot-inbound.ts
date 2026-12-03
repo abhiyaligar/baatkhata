@@ -2,6 +2,7 @@ import { getPool } from "./db";
 import type { BotChannel } from "./channels";
 import { missingBotEnv } from "./channels";
 import type { MediaFile } from "./agent/read";
+import { resolveBotPeer } from "./chats";
 import { getShop, handleInbound, HttpError, payOrder } from "./orders";
 import { sendTelegramText } from "./webhooks/telegram";
 import { sendWhatsAppText } from "./webhooks/whatsapp";
@@ -46,7 +47,12 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
 
   const shop = await getShop(null);
   const shopId = String(shop.id);
-  const open = await findOpenPeerOrder(shopId, input.channel, input.remoteId);
+  const peer = await resolveBotPeer({
+    shopId,
+    channel: input.channel,
+    remoteId: input.remoteId,
+  });
+  const open = await findOpenPeerOrder(shopId, input.channel, input.remoteId, peer.customerId);
 
   let result: Record<string, unknown>;
   if (open?.status === "awaiting_payment_choice") {
@@ -77,6 +83,8 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
       audio: input.audio,
       image: input.image,
       orderId: open.id,
+      customerId: peer.customerId,
+      chatThreadId: peer.chatThreadId,
     });
   } else {
     result = await handleInbound({
@@ -85,6 +93,8 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
       audio: input.audio,
       image: input.image,
       orderId: null,
+      customerId: peer.customerId,
+      chatThreadId: peer.chatThreadId,
     });
   }
 
@@ -117,8 +127,9 @@ async function findOpenPeerOrder(
   shopId: string,
   channel: BotChannel,
   remoteId: string,
+  customerId: string,
 ): Promise<{ id: string; status: string } | null> {
-  const result = await getPool().query(
+  const byPeer = await getPool().query(
     `SELECT o.id, o.status
      FROM orders o
      WHERE o.shop_id = $1
@@ -133,8 +144,22 @@ async function findOpenPeerOrder(
      LIMIT 1`,
     [shopId, [...OPEN_STATUSES], channel, remoteId],
   );
-  if (result.rows.length === 0) return null;
-  return { id: String(result.rows[0].id), status: String(result.rows[0].status) };
+  if (byPeer.rows.length > 0) {
+    return { id: String(byPeer.rows[0].id), status: String(byPeer.rows[0].status) };
+  }
+
+  const byCustomer = await getPool().query(
+    `SELECT o.id, o.status
+     FROM orders o
+     WHERE o.shop_id = $1
+       AND o.customer_id = $2
+       AND o.status = ANY($3::text[])
+     ORDER BY o.created_at DESC
+     LIMIT 1`,
+    [shopId, customerId, [...OPEN_STATUSES]],
+  );
+  if (byCustomer.rows.length === 0) return null;
+  return { id: String(byCustomer.rows[0].id), status: String(byCustomer.rows[0].status) };
 }
 
 async function tagPeerMessage(orderId: string, channel: BotChannel, remoteId: string): Promise<void> {

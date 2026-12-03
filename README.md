@@ -24,3 +24,8 @@ npm run cases                            # live proof script (needs seeded DB + 
 ```
 
 On Render, the Docker entrypoint runs `scripts/migrate.mjs` whenever `DATABASE_URL` is set, then starts the server. Details: [docs/infrastructure.md](docs/infrastructure.md).
+
+## Auth
+
+- Counter customers: email + password, cookie `bk_customer`. Set `SESSION_SECRET`. See [docs/customer-auth.md](docs/customer-auth.md).
+- Owner desk: `OWNER_PIN`, cookie `bk_owner`.
