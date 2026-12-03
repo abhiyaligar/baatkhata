@@ -245,94 +245,38 @@
   }
 }
 
-.bk-app .bk-think {
-  flex-shrink: 0;
-  padding: 1rem 1.05rem;
-  border-bottom: 1px solid var(--bk-line);
-  animation: bk-rise 0.4s var(--bk-ease) both;
-}
-
-.bk-app .bk-think-head {
+/* Quiet Grok-style thinking lines inside the chat transcript. */
+.bk-app .bk-chat-thinking {
   display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  margin-bottom: 0.85rem;
+  flex-direction: column;
+  gap: 0.28rem;
+  align-self: flex-start;
+  max-width: min(34rem, 92%);
+  padding: 0.1rem 0 0.2rem;
 }
 
-.bk-app .bk-think-head .bk-orb {
-  width: 2.4rem;
-  height: 2.4rem;
-  flex-shrink: 0;
-}
-
-.bk-app .bk-think-title {
+.bk-app .bk-thinking-line {
   margin: 0;
-  font-weight: 750;
-  letter-spacing: -0.03em;
-}
-
-.bk-app .bk-think-sub {
-  margin: 0.15rem 0 0;
   color: var(--bk-quiet);
-  font-size: 0.86rem;
-}
-
-.bk-app .bk-think-steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.35rem;
-}
-
-.bk-app .bk-think-step {
-  display: grid;
-  grid-template-columns: 1.5rem 1fr auto;
-  gap: 0.55rem;
-  align-items: center;
-  padding: 0.55rem 0.6rem;
-  border: 1px solid var(--bk-line);
-  background: var(--bk-surface-solid);
-  animation: bk-rise 0.35s var(--bk-ease) both;
-}
-
-.bk-app .bk-think-marker {
-  width: 1.35rem;
-  height: 1.35rem;
-  display: inline-grid;
-  place-items: center;
-  font-size: 0.72rem;
-  font-weight: 760;
-  border: 1px solid var(--bk-line);
-  color: var(--bk-quiet);
-}
-
-.bk-app .bk-think-active .bk-think-marker {
-  background: var(--bk-solid);
-  color: var(--bk-solid-text);
-  border-color: transparent;
-}
-
-.bk-app .bk-think-done .bk-think-marker {
-  background: var(--bk-green-soft);
-  color: var(--bk-green);
-  border-color: transparent;
-}
-
-.bk-app .bk-think-label {
   font-size: 0.9rem;
-  font-weight: 600;
+  font-weight: 450;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+  animation: bk-rise 0.28s var(--bk-ease) both;
 }
 
-.bk-app .bk-think-pending {
+.bk-app .bk-thinking-line-done {
   opacity: 0.55;
 }
 
-.bk-app .bk-think-pulse {
-  width: 0.45rem;
-  height: 0.45rem;
-  background: var(--bk-blue);
-  animation: bk-pulse 1s ease-in-out infinite;
+.bk-app .bk-thinking-line-active {
+  animation: bk-thinking-soft 1.55s ease-in-out infinite;
+}
+
+.bk-app .bk-pay-prompt {
+  margin: 0;
+  color: var(--bk-quiet);
+  font-size: 0.86rem;
 }
 
 .bk-app .bk-plan-order {
@@ -392,8 +336,6 @@
 .bk-app .bubble,
 .bk-app .bk-bubble,
 .bk-app .bk-composer-bar,
-.bk-app .bk-think-step,
-.bk-app .bk-think-marker,
 .bk-app .bk-orb,
 .bk-app .blocked-label,
 .bk-app .bk-chat-layout,
@@ -426,5 +368,15 @@
   50% {
     transform: scale(1.06);
     filter: saturate(1.2);
+  }
+}
+
+@keyframes bk-thinking-soft {
+  0%,
+  100% {
+    opacity: 0.52;
+  }
+  50% {
+    opacity: 0.95;
   }
 }
