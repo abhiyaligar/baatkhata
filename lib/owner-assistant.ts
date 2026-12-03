@@ -3,13 +3,16 @@
  */
 import { models } from "./config/models";
 import { HttpError } from "./http-error";
-import { listVendors } from "./owner-ops";
+import { assignSku, listVendors } from "./owner-ops";
 import {
+  bulkCreateProducts,
   createProduct,
   getProductBySku,
   listProducts,
   missingCreateFields,
+  undoLastCatalogueChange,
   updateProduct,
+  type BulkImportItem,
   type ProductInput,
 } from "./products";
 import {
@@ -22,6 +25,18 @@ import {
 } from "./sie";
 
 const MAX_TOOL_ROUNDS = 6;
+
+const skuItemProperties = {
+  sku: { type: "string" },
+  name: { type: "string" },
+  aliases: { type: "array", items: { type: "string" } },
+  unit: { type: "string" },
+  price_rupees: { type: "number" },
+  price_paise: { type: "number" },
+  on_hand: { type: "number" },
+  safety_days: { type: "number" },
+  supplier_id: { type: "string" },
+} as const;
 
 export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
   {
@@ -71,17 +86,7 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
         "Create a catalogue SKU. Required: sku, name, and price_rupees (or price_paise). Optional: aliases, unit, on_hand, safety_days, supplier_id. Ask the owner for any missing required field before calling.",
       parameters: {
         type: "object",
-        properties: {
-          sku: { type: "string" },
-          name: { type: "string" },
-          aliases: { type: "array", items: { type: "string" } },
-          unit: { type: "string" },
-          price_rupees: { type: "number" },
-          price_paise: { type: "number" },
-          on_hand: { type: "number" },
-          safety_days: { type: "number" },
-          supplier_id: { type: "string" },
-        },
+        properties: { ...skuItemProperties },
         required: ["sku", "name"],
         additionalProperties: false,
       },
@@ -160,25 +165,92 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "bulk_import_skus",
+      description:
+        "Create many catalogue SKUs in one call. Each item needs sku, name, and price_rupees (or price_paise). Use when the owner pastes a list or spreadsheet-like rows. Skip incomplete rows and report them.",
+      parameters: {
+        type: "object",
+        properties: {
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { ...skuItemProperties },
+              required: ["sku", "name"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["items"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "link_vendor_sku",
+      description:
+        "Assign an existing SKU to a vendor. Prefer supplier_id from list_vendors; vendor_name is accepted when the owner names the supplier in chat.",
+      parameters: {
+        type: "object",
+        properties: {
+          sku: { type: "string", description: "Existing SKU code" },
+          supplier_id: { type: "string", description: "Vendor uuid from list_vendors" },
+          vendor_name: { type: "string", description: "Vendor display name if id is unknown" },
+        },
+        required: ["sku"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "undo_last_change",
+      description:
+        "Undo the most recent catalogue write (create, update, bulk import, or vendor link). Prefer this when the owner says undo, revert, or take that back.",
+      parameters: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+    },
+  },
 ];
 
 const SYSTEM_PROMPT = `You are BaatKhata's owner desk assistant for the kirana catalogue.
-You help the owner add or update SKUs. Prefer calling tools instead of inventing catalogue rows.
+You help the owner add or update SKUs, bulk-import lists, link SKUs to vendors, clean up QA junk, refresh staple aliases, and undo the last catalogue change.
+Prefer calling tools instead of inventing catalogue rows.
 When details are missing (especially sku, name, or price), ask one clear question. Do not invent prices.
 If the owner sends a product photo, read the pack label and propose sku/name/aliases/unit; still ask for price and stock if missing.
 When the owner sends a photo together with sku, price, and stock, call create_sku (or update_sku) in that same turn.
+For many SKUs at once, call bulk_import_skus once with every complete row.
+To move a SKU to a vendor, call list_vendors if needed, then link_vendor_sku.
 For catalogue cleanup, prefer bulk_retire_skus for QA/duplicate junk and bulk_update_aliases for staple nicknames (milk, atta, rice, oil, biscuits, soap).
+When the owner asks to undo or revert, call undo_last_change.
 Keep replies short and practical. Plain text only — no markdown.
-Confirm create/update only after a successful create_sku, update_sku, bulk_retire_skus, or bulk_update_aliases tool result in this turn.
-Never claim a SKU was created, updated, or saved from earlier chat history alone.`;
+Confirm create/update/import/link/retire/alias/undo only after a successful matching tool result in this turn.
+Never claim a SKU was created, updated, imported, linked, retired, or undone from earlier chat history alone.`;
 
-const WRITE_TOOLS = new Set(["create_sku", "update_sku", "bulk_retire_skus", "bulk_update_aliases"]);
+const WRITE_TOOLS = new Set([
+  "create_sku",
+  "update_sku",
+  "bulk_import_skus",
+  "bulk_retire_skus",
+  "bulk_update_aliases",
+  "link_vendor_sku",
+  "undo_last_change",
+]);
 
 const HONEST_NO_WRITE =
   "I have not saved that SKU yet. Confirm the sku code, name, and price (and on hand if you want stock), and I will call the catalogue tools.";
 
 const TOOL_NUDGE =
-  "Stop. You did not call create_sku or update_sku. Call the correct tool now with the fields I already gave you. Do not claim success until the tool returns.";
+  "Stop. You did not call a catalogue write tool. Call create_sku, update_sku, bulk_import_skus, bulk_retire_skus, bulk_update_aliases, link_vendor_sku, or undo_last_change now with the fields I already gave you. Do not claim success until the tool returns.";
 
 export type OwnerChatTurn = {
   role: "user" | "assistant";
@@ -198,15 +270,18 @@ export function claimsWriteSuccess(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
   if (
-    /created successfully|updated successfully|has been (created|updated|saved|added)|successfully (created|updated|saved|added)/i.test(
+    /created successfully|updated successfully|imported successfully|linked successfully|undone successfully|has been (created|updated|saved|added|imported|linked|undone)|successfully (created|updated|saved|added|imported|linked|undone)/i.test(
       trimmed,
     )
   ) {
     return true;
   }
   const lower = trimmed.toLowerCase();
-  const action = /\b(created|updated|saved|added)\b/.test(lower);
-  const target = /\b(sku|product|catalogue|catalog)\b/.test(lower) || /₹|rs\.?|rupees?|on hand|on_hand/.test(lower);
+  const action = /\b(created|updated|saved|added|imported|linked|undone|reverted)\b/.test(lower);
+  const target =
+    /\b(sku|product|catalogue|catalog|vendor|bulk)\b/.test(lower) ||
+    /₹|rs\.?|rupees?|on hand|on_hand/.test(lower) ||
+    /[A-Z0-9]+-[A-Z0-9-]+/.test(trimmed);
   return action && target;
 }
 
@@ -248,6 +323,34 @@ function productInputFromArgs(args: Record<string, unknown>): ProductInput {
     supplier_id: typeof args.supplier_id === "string" ? args.supplier_id : undefined,
     active: typeof args.active === "boolean" ? args.active : undefined,
   };
+}
+
+function bulkItemsFromArgs(args: Record<string, unknown>): BulkImportItem[] {
+  const raw = Array.isArray(args.items) ? args.items : [];
+  return raw.map((item) => {
+    const row = asRecord(item);
+    return productInputFromArgs(row) as BulkImportItem;
+  });
+}
+
+async function resolveVendorId(
+  shopId: string,
+  supplierId?: string,
+  vendorName?: string,
+): Promise<string> {
+  if (supplierId?.trim()) return supplierId.trim();
+  const name = vendorName?.trim();
+  if (!name) throw new HttpError(400, "supplier_id or vendor_name is required");
+  const vendors = await listVendors(shopId);
+  const needle = name.toLowerCase();
+  const matches = vendors.filter((row) => String(row.name).toLowerCase() === needle);
+  if (matches.length === 1) return String(matches[0]!.id);
+  const fuzzy = vendors.filter((row) => String(row.name).toLowerCase().includes(needle));
+  if (fuzzy.length === 1) return String(fuzzy[0]!.id);
+  if (fuzzy.length === 0 && matches.length === 0) {
+    throw new HttpError(404, `No vendor named ${name}`);
+  }
+  throw new HttpError(409, `Multiple vendors match ${name}; pass supplier_id`);
 }
 
 async function runTool(
@@ -327,6 +430,7 @@ async function runTool(
           summary: `Updated ${product.sku}`,
         };
       }
+
       case "bulk_retire_skus": {
         const raw = Array.isArray(args.skus) ? args.skus : [];
         const skus = [...new Set(raw.map((item) => String(item).trim()).filter(Boolean))];
@@ -401,6 +505,76 @@ async function runTool(
             updated.length > 0
               ? `Updated aliases on ${updated.length} SKU${updated.length === 1 ? "" : "s"}`
               : errors[0]?.error || "Alias update failed",
+        };
+      }
+      case "bulk_import_skus": {
+        const items = bulkItemsFromArgs(args);
+        if (items.length === 0) {
+          return {
+            ok: false,
+            content: JSON.stringify({ error: "items must be a non-empty array" }),
+            summary: "No items",
+          };
+        }
+        const incomplete: Array<{ sku: string; missing: string[] }> = [];
+        const ready: BulkImportItem[] = [];
+        for (const item of items) {
+          const missing = missingCreateFields(item);
+          if (missing.length > 0) {
+            incomplete.push({
+              sku: typeof item.sku === "string" && item.sku.trim() ? item.sku.trim() : "(missing sku)",
+              missing,
+            });
+            continue;
+          }
+          ready.push(item);
+        }
+        if (ready.length === 0) {
+          return {
+            ok: false,
+            content: JSON.stringify({ error: "No complete rows to import", incomplete }),
+            summary: "No complete rows",
+          };
+        }
+        const result = await bulkCreateProducts(shopId, ready);
+        const ok = result.created.length > 0;
+        return {
+          ok,
+          content: JSON.stringify({ ...result, incomplete }),
+          summary: ok
+            ? `Imported ${result.created.length}, failed ${result.failed.length}`
+            : `Import failed for ${result.failed.length} rows`,
+        };
+      }
+      case "link_vendor_sku": {
+        const sku = typeof args.sku === "string" ? args.sku : "";
+        if (!sku.trim()) {
+          return { ok: false, content: JSON.stringify({ error: "sku is required" }), summary: "Missing sku" };
+        }
+        const supplierId =
+          typeof args.supplier_id === "string" && args.supplier_id.trim()
+            ? args.supplier_id.trim()
+            : undefined;
+        const vendorName =
+          typeof args.vendor_name === "string" && args.vendor_name.trim()
+            ? args.vendor_name.trim()
+            : undefined;
+        const vendorId = await resolveVendorId(shopId, supplierId, vendorName);
+        const linked = await assignSku(vendorId, sku);
+        return {
+          ok: true,
+          content: JSON.stringify({ linked }),
+          summary: linked.unchanged
+            ? `${linked.sku} already on that vendor`
+            : `Linked ${linked.sku} to vendor`,
+        };
+      }
+      case "undo_last_change": {
+        const undone = await undoLastCatalogueChange(shopId);
+        return {
+          ok: true,
+          content: JSON.stringify({ undone }),
+          summary: String(undone.summary ?? "Undone"),
         };
       }
       default:

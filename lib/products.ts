@@ -28,6 +28,7 @@ export type CatalogueWriteSource = "manual" | "catalogue_ai";
 
 export type CatalogueWriteOptions = {
   source?: CatalogueWriteSource;
+  skipActionLog?: boolean;
 };
 
 function assertUuid(value: string, label: string): void {
@@ -184,6 +185,20 @@ export function missingCreateFields(input: ProductInput): string[] {
   return missing;
 }
 
+function undoSnapshot(product: Record<string, unknown>): Record<string, unknown> {
+  return {
+    sku: String(product.sku),
+    name: String(product.name),
+    aliases: textArray(product.aliases),
+    unit: String(product.unit),
+    price_paise: Number(product.price_paise ?? 0),
+    on_hand: Number(product.on_hand ?? 0),
+    safety_days: Number(product.safety_days ?? 0),
+    supplier_id: String(product.supplier_id),
+    active: product.active !== false && product.active !== "f",
+  };
+}
+
 export async function createProduct(
   shopId: string,
   input: ProductInput,
@@ -226,33 +241,36 @@ export async function createProduct(
         [productId, onHand],
       );
     }
-    await client.query(
-      `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'sku_created', $2::jsonb)`,
-      [
-        shopId,
-        JSON.stringify({
-          sku,
-          name,
-          price_paise: pricePaise,
-          on_hand: onHand,
-          source,
-        }),
-      ],
-    );
-    if (onHand > 0) {
+    if (!options.skipActionLog) {
       await client.query(
-        `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'stock_adjusted', $2::jsonb)`,
+        `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'sku_created', $2::jsonb)`,
         [
           shopId,
           JSON.stringify({
             sku,
-            delta: onHand,
+            name,
+            price_paise: pricePaise,
             on_hand: onHand,
-            reason: "seed",
             source,
+            undo: { kind: "sku_created", sku },
           }),
         ],
       );
+      if (onHand > 0) {
+        await client.query(
+          `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'stock_adjusted', $2::jsonb)`,
+          [
+            shopId,
+            JSON.stringify({
+              sku,
+              delta: onHand,
+              on_hand: onHand,
+              reason: "seed",
+              source,
+            }),
+          ],
+        );
+      }
     }
     await client.query("COMMIT");
   } catch (err) {
@@ -268,6 +286,52 @@ export async function createProduct(
   return getProductBySku(shopId, sku);
 }
 
+export type BulkImportItem = ProductInput & { sku: string; name: string };
+
+export type BulkImportResult = {
+  created: Array<Record<string, unknown>>;
+  failed: Array<{ sku: string; error: string }>;
+};
+
+export async function bulkCreateProducts(shopId: string, items: BulkImportItem[]): Promise<BulkImportResult> {
+  assertUuid(shopId, "shop_id");
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new HttpError(400, "items must be a non-empty array");
+  }
+  if (items.length > 40) throw new HttpError(400, "Bulk import is limited to 40 SKUs per call");
+
+  const created: Array<Record<string, unknown>> = [];
+  const failed: Array<{ sku: string; error: string }> = [];
+
+  for (const item of items) {
+    const skuLabel = typeof item.sku === "string" && item.sku.trim() ? item.sku.trim().toUpperCase() : "(missing sku)";
+    try {
+      const product = await createProduct(shopId, item, { source: "catalogue_ai", skipActionLog: true });
+      created.push(product);
+    } catch (err) {
+      const message = err instanceof HttpError ? err.message : err instanceof Error ? err.message : "Create failed";
+      failed.push({ sku: skuLabel, error: message });
+    }
+  }
+
+  if (created.length > 0) {
+    await query(
+      `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'sku_bulk_import', $2::jsonb)`,
+      [
+        shopId,
+        JSON.stringify({
+          created_skus: created.map((row) => String(row.sku)),
+          failed,
+          source: "catalogue_ai",
+          undo: { kind: "sku_bulk_import", skus: created.map((row) => String(row.sku)) },
+        }),
+      ],
+    );
+  }
+
+  return { created, failed };
+}
+
 export async function updateProduct(
   shopId: string,
   sku: string,
@@ -278,6 +342,7 @@ export async function updateProduct(
   const existing = await getProductBySku(shopId, sku);
   const productId = String(existing.id);
   const source: CatalogueWriteSource = options.source === "catalogue_ai" ? "catalogue_ai" : "manual";
+  const before = undoSnapshot(existing);
 
   let nextName = String(existing.name);
   let nextAliases = textArray(existing.aliases);
@@ -378,26 +443,37 @@ export async function updateProduct(
       patch.on_hand = nextOnHand;
       patch.on_hand_delta = onHandDelta;
     }
-    if (Object.keys(patch).length > 0) {
-      await client.query(
-        `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'sku_updated', $2::jsonb)`,
-        [shopId, JSON.stringify({ sku: existing.sku, next_sku: nextSku, patch, source })],
-      );
-    }
-    if (onHandDelta != null && onHandDelta !== 0) {
-      await client.query(
-        `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'stock_adjusted', $2::jsonb)`,
-        [
-          shopId,
-          JSON.stringify({
-            sku: nextSku,
-            delta: onHandDelta,
-            on_hand: nextOnHand,
-            reason: "owner_adjust",
-            source,
-          }),
-        ],
-      );
+    if (!options.skipActionLog) {
+      if (Object.keys(patch).length > 0) {
+        await client.query(
+          `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'sku_updated', $2::jsonb)`,
+          [
+            shopId,
+            JSON.stringify({
+              sku: existing.sku,
+              next_sku: nextSku,
+              patch,
+              source,
+              undo: { kind: "sku_updated", sku: nextSku, before },
+            }),
+          ],
+        );
+      }
+      if (onHandDelta != null && onHandDelta !== 0) {
+        await client.query(
+          `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'stock_adjusted', $2::jsonb)`,
+          [
+            shopId,
+            JSON.stringify({
+              sku: nextSku,
+              delta: onHandDelta,
+              on_hand: nextOnHand,
+              reason: "owner_adjust",
+              source,
+            }),
+          ],
+        );
+      }
     }
     await client.query("COMMIT");
   } catch (err) {
@@ -412,4 +488,101 @@ export async function updateProduct(
   }
 
   return getProductBySku(shopId, nextSku);
+}
+
+async function deactivateSku(shopId: string, sku: string): Promise<Record<string, unknown> | null> {
+  try {
+    return await updateProduct(shopId, sku, { active: false }, { source: "catalogue_ai", skipActionLog: true });
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+async function markActionUndone(actionId: string): Promise<void> {
+  await query(
+    `UPDATE action_log
+     SET detail = coalesce(detail, '{}'::jsonb) || jsonb_build_object('undone', true, 'undone_at', $2::text)
+     WHERE id = $1`,
+    [actionId, new Date().toISOString()],
+  );
+}
+
+export async function undoLastCatalogueChange(shopId: string): Promise<Record<string, unknown>> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(
+    `SELECT id, action, detail
+     FROM action_log
+     WHERE shop_id = $1
+       AND action IN ('sku_created', 'sku_updated', 'sku_linked', 'sku_bulk_import')
+       AND coalesce((detail->>'undone')::boolean, false) = false
+       AND detail ? 'undo'
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [shopId],
+  );
+  if (rows.length === 0) throw new HttpError(404, "Nothing to undo");
+
+  const actionId = String(rows[0]!.id);
+  const action = String(rows[0]!.action);
+  const detail = (rows[0]!.detail ?? {}) as Record<string, unknown>;
+  const undo = (detail.undo ?? {}) as Record<string, unknown>;
+  const kind = typeof undo.kind === "string" ? undo.kind : action;
+
+  let summary = "";
+  let restored: Record<string, unknown> | null = null;
+
+  if (kind === "sku_created") {
+    const sku = String(undo.sku ?? detail.sku ?? "").trim();
+    if (!sku) throw new HttpError(400, "Undo snapshot is missing sku");
+    restored = await deactivateSku(shopId, sku);
+    summary = restored ? `Deactivated ${sku}` : `SKU ${sku} was already gone`;
+  } else if (kind === "sku_bulk_import") {
+    const skus = Array.isArray(undo.skus) ? undo.skus.map((item) => String(item)) : [];
+    const deactivated: string[] = [];
+    for (const sku of skus) {
+      const row = await deactivateSku(shopId, sku);
+      if (row) deactivated.push(sku);
+    }
+    summary = `Deactivated ${deactivated.length} of ${skus.length} bulk SKUs`;
+    restored = { skus: deactivated };
+  } else if (kind === "sku_updated") {
+    const before = (undo.before ?? {}) as Record<string, unknown>;
+    const currentSku = String(undo.sku ?? detail.sku ?? "").trim();
+    if (!currentSku) throw new HttpError(400, "Undo snapshot is missing sku");
+    const patch: ProductInput = {
+      sku: typeof before.sku === "string" ? before.sku : undefined,
+      name: typeof before.name === "string" ? before.name : undefined,
+      aliases: Array.isArray(before.aliases) ? before.aliases.map((item) => String(item)) : undefined,
+      unit: typeof before.unit === "string" ? before.unit : undefined,
+      price_paise: typeof before.price_paise === "number" ? before.price_paise : undefined,
+      on_hand: typeof before.on_hand === "number" ? before.on_hand : undefined,
+      safety_days: typeof before.safety_days === "number" ? before.safety_days : undefined,
+      supplier_id: typeof before.supplier_id === "string" ? before.supplier_id : undefined,
+      active: typeof before.active === "boolean" ? before.active : undefined,
+    };
+    restored = await updateProduct(shopId, currentSku, patch, { source: "catalogue_ai", skipActionLog: true });
+    summary = `Restored ${String(restored.sku)}`;
+  } else if (kind === "sku_linked") {
+    const sku = String(undo.sku ?? "").trim();
+    const previousSupplierId = String(undo.previous_supplier_id ?? "").trim();
+    if (!sku || !previousSupplierId) throw new HttpError(400, "Undo snapshot is missing vendor link details");
+    restored = await updateProduct(
+      shopId,
+      sku,
+      { supplier_id: previousSupplierId },
+      { source: "catalogue_ai", skipActionLog: true },
+    );
+    summary = `Relinked ${sku} to previous vendor`;
+  } else {
+    throw new HttpError(400, `Cannot undo action kind ${kind}`);
+  }
+
+  await markActionUndone(actionId);
+  await query(
+    `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'sku_undone', $2::jsonb)`,
+    [shopId, JSON.stringify({ undone_action_id: actionId, kind, summary, source: "catalogue_ai" })],
+  );
+
+  return { undone_action: action, kind, summary, result: restored };
 }

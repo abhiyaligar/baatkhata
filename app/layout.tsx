@@ -13,6 +13,10 @@ const ownerSans = Plus_Jakarta_Sans({
 
 export const metadata: Metadata = {
   title: "BaatKhata",
+  icons: {
+    icon: [{ url: "/favicon.ico" }, { url: "/icon.svg", type: "image/svg+xml" }],
+    shortcut: "/favicon.ico",
+  },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

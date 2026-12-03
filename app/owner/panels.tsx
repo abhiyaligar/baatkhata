@@ -1460,12 +1460,16 @@ export function CatalogueAssistantPanel({
     <section className="panel od-assistant" aria-labelledby="catalogue-ai-heading">
       <h2 id="catalogue-ai-heading">Catalogue AI</h2>
       <p className="hint">
-        Chat to create or update SKUs, retire QA junk in bulk, or refresh staple aliases. Send a pack photo — if price
-        or stock is missing, the assistant asks before calling tools.
+        Chat to create or update SKUs, bulk-import a list, link a SKU to a vendor, retire QA junk, refresh staple
+        aliases, or say “undo” for the last change. Send a pack photo — if price or stock is missing, the assistant
+        asks before calling tools.
       </p>
       <div className="od-assistant-thread" role="log" aria-live="polite">
         {turns.length === 0 ? (
-          <p className="empty">Try “Add a SKU for Parle-G biscuits at ₹5” or attach a product photo.</p>
+          <p className="empty">
+            Try “Add a SKU for Parle-G biscuits at ₹5”, paste several SKU rows to import, “link MAGGI-12 to Sharma
+            Wholesale”, or “undo” — or attach a product photo.
+          </p>
         ) : (
           turns.map((turn) => (
             <article key={turn.id} className={`od-assistant-bubble ${turn.role}`}>
