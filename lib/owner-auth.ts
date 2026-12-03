@@ -97,7 +97,8 @@ export function pathRequiresOwnerAuth(pathname: string, searchParams: URLSearchP
     pathname === "/api/activity" ||
     pathname === "/api/analytics" ||
     pathname === "/api/autonomy" ||
-    pathname === "/api/orders"
+    pathname === "/api/orders" ||
+    pathname === "/api/customers"
   ) {
     return true;
   }

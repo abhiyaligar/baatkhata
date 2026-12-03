@@ -35,6 +35,7 @@ type Customer = {
   shop_id: string;
   email: string;
   name: string;
+  phone: string | null;
 };
 
 type ChatTab = {
@@ -188,7 +189,8 @@ function mapCustomer(raw: unknown): Customer | null {
   const email = stringField(record, "email");
   const name = stringField(record, "name");
   if (!id || !shopId || !email || !name) return null;
-  return { id, shop_id: shopId, email, name };
+  const phone = stringField(record, "phone");
+  return { id, shop_id: shopId, email, name, phone };
 }
 
 function mapChat(raw: Record<string, unknown>): ChatTab | null {
@@ -262,24 +264,25 @@ function AuthPanel({
 }: {
   mode: "login" | "signup";
   onMode: (mode: "login" | "signup") => void;
-  onSubmit: (fields: { email: string; password: string; name: string }) => Promise<void>;
+  onSubmit: (fields: { email: string; password: string; name: string; phone: string }) => Promise<void>;
   busy: boolean;
   error: string | null;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    await onSubmit({ email, password, name });
+    await onSubmit({ email, password, name, phone });
   }
 
   return (
     <form className="bk-card bk-auth" onSubmit={(event) => void handleSubmit(event)}>
       <h2>{mode === "signup" ? "Create account" : "Welcome back"}</h2>
       <p className="hint">
-        Email and password only. Each customer sees only their own private chat tabs.
+        Name and contact go on your account so the counter can skip asking every time.
       </p>
       <div className="bk-mode" role="tablist" aria-label="Account">
         <button type="button" role="tab" aria-selected={mode === "login"} disabled={busy} onClick={() => onMode("login")}>
@@ -290,17 +293,34 @@ function AuthPanel({
         </button>
       </div>
       {mode === "signup" ? (
-        <label>
-          Name (optional)
-          <input
-            type="text"
-            name="name"
-            autoComplete="name"
-            value={name}
-            disabled={busy}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
+        <>
+          <label>
+            Name
+            <input
+              type="text"
+              name="name"
+              autoComplete="name"
+              required
+              value={name}
+              disabled={busy}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <label>
+            Contact number
+            <input
+              type="tel"
+              name="phone"
+              autoComplete="tel"
+              inputMode="tel"
+              required
+              value={phone}
+              disabled={busy}
+              onChange={(event) => setPhone(event.target.value)}
+              placeholder="10-digit mobile"
+            />
+          </label>
+        </>
       ) : null}
       <label>
         Email
@@ -478,7 +498,7 @@ export default function CounterPage() {
     return () => controller.abort();
   }, [shopId, activeChatId, customer, refreshThread]);
 
-  async function submitAuth(fields: { email: string; password: string; name: string }) {
+  async function submitAuth(fields: { email: string; password: string; name: string; phone: string }) {
     setAuthBusy(true);
     setError(null);
     try {
@@ -490,7 +510,9 @@ export default function CounterPage() {
         body: JSON.stringify({
           email: fields.email,
           password: fields.password,
-          ...(authMode === "signup" && fields.name.trim() ? { name: fields.name.trim() } : {}),
+          ...(authMode === "signup"
+            ? { name: fields.name.trim(), phone: fields.phone.trim() }
+            : {}),
         }),
       });
       const body = await readBody(res);

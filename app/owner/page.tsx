@@ -8,6 +8,7 @@ import {
   AnalyticsPanel,
   AutonomyPanel,
   ChannelsPanel,
+  CustomersPanel,
   MessagesPanel,
   ShelfPanel,
   StockPanel,
@@ -15,6 +16,7 @@ import {
   type ActivityRow,
   type AnalyticsView,
   type ChannelView,
+  type CustomerRow,
   type DraftView,
   type LedgerRow,
   type StockAlertView,
@@ -228,6 +230,16 @@ function mapActivity(raw: Record<string, unknown>): ActivityRow {
   };
 }
 
+function mapCustomer(raw: Record<string, unknown>): CustomerRow {
+  return {
+    id: typeof raw.id === "string" ? raw.id : "",
+    name: typeof raw.name === "string" ? raw.name : "",
+    phone: typeof raw.phone === "string" ? raw.phone : null,
+    email: typeof raw.email === "string" ? raw.email : null,
+    createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
+  };
+}
+
 function mapChannel(body: unknown): ChannelView | null {
   const raw = asRecord(body);
   if (!raw) return null;
@@ -380,6 +392,7 @@ export default function OwnerPage() {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [messages, setMessages] = useState<OwnerMessage[]>([]);
   const [orders, setOrders] = useState<DeskOrder[]>([]);
+  const [customers, setCustomers] = useState<CustomerRow[]>([]);
   const [vendors, setVendors] = useState<VendorView[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
   const [activity, setActivity] = useState<ActivityRow[]>([]);
@@ -430,20 +443,23 @@ export default function OwnerPage() {
 
     const reorderParams = new URLSearchParams({ shop_id: id });
     const messageParams = new URLSearchParams({ shop_id: id, audience: "owner" });
-    const [reorderRes, messageRes, orderRes, vendorRes, ledgerRes, activityRes, autonomyRes, channelRes, analyticsRes] = await Promise.all([
-      fetch(`/api/reorders?${reorderParams.toString()}`, { cache: "no-store", signal }),
-      fetch(`/api/messages?${messageParams.toString()}`, { cache: "no-store", signal }),
-      fetch(`/api/orders?${reorderParams.toString()}`, { cache: "no-store", signal }),
-      fetch(`/api/suppliers?${reorderParams.toString()}`, { cache: "no-store", signal }),
-      fetch(`/api/ledger?${reorderParams.toString()}`, { cache: "no-store", signal }),
-      fetch(`/api/activity?${reorderParams.toString()}`, { cache: "no-store", signal }),
-      fetch(`/api/autonomy?${reorderParams.toString()}`, { cache: "no-store", signal }),
-      fetch(`/api/channels?${reorderParams.toString()}`, { cache: "no-store", signal }),
-      fetch(`/api/analytics?${reorderParams.toString()}`, { cache: "no-store", signal }),
-    ]);
+    const [reorderRes, messageRes, orderRes, customerRes, vendorRes, ledgerRes, activityRes, autonomyRes, channelRes, analyticsRes] =
+      await Promise.all([
+        fetch(`/api/reorders?${reorderParams.toString()}`, { cache: "no-store", signal }),
+        fetch(`/api/messages?${messageParams.toString()}`, { cache: "no-store", signal }),
+        fetch(`/api/orders?${reorderParams.toString()}`, { cache: "no-store", signal }),
+        fetch(`/api/customers?${reorderParams.toString()}`, { cache: "no-store", signal }),
+        fetch(`/api/suppliers?${reorderParams.toString()}`, { cache: "no-store", signal }),
+        fetch(`/api/ledger?${reorderParams.toString()}`, { cache: "no-store", signal }),
+        fetch(`/api/activity?${reorderParams.toString()}`, { cache: "no-store", signal }),
+        fetch(`/api/autonomy?${reorderParams.toString()}`, { cache: "no-store", signal }),
+        fetch(`/api/channels?${reorderParams.toString()}`, { cache: "no-store", signal }),
+        fetch(`/api/analytics?${reorderParams.toString()}`, { cache: "no-store", signal }),
+      ]);
     const reorderBody = await readBody(reorderRes);
     const messageBody = await readBody(messageRes);
     const orderBody = await readBody(orderRes);
+    const customerBody = await readBody(customerRes);
     const vendorBody = await readBody(vendorRes);
     const ledgerBody = await readBody(ledgerRes);
     const activityBody = await readBody(activityRes);
@@ -453,6 +469,7 @@ export default function OwnerPage() {
     if (!reorderRes.ok) throw new Error(errorFrom(reorderBody, reorderRes.status));
     if (!messageRes.ok) throw new Error(errorFrom(messageBody, messageRes.status));
     if (!orderRes.ok) throw new Error(errorFrom(orderBody, orderRes.status));
+    if (!customerRes.ok) throw new Error(errorFrom(customerBody, customerRes.status));
     if (!vendorRes.ok) throw new Error(errorFrom(vendorBody, vendorRes.status));
     if (!ledgerRes.ok) throw new Error(errorFrom(ledgerBody, ledgerRes.status));
     if (!activityRes.ok) throw new Error(errorFrom(activityBody, activityRes.status));
@@ -468,6 +485,7 @@ export default function OwnerPage() {
     setDrafts(listFrom(reorderBody, ["drafts", "reorders"]).map(mapDraft));
     setMessages(listFrom(messageBody, ["messages"]).map(mapMessage));
     setOrders(listFrom(orderBody, ["orders"]).map(mapOrder));
+    setCustomers(listFrom(customerBody, ["customers"]).map(mapCustomer).filter((row) => row.id));
     setVendors(listFrom(vendorBody, ["vendors"]).map(mapVendor));
     setLedger(listFrom(ledgerBody, ["ledger"]).map(mapLedger));
     setActivity(listFrom(activityBody, ["activity"]).map(mapActivity));
@@ -892,6 +910,7 @@ export default function OwnerPage() {
   const tabTitle: Record<string, string> = {
     overview: "Overview",
     orders: "Orders",
+    customers: "Customers",
     stock: "Stock",
     analytics: "Analytics",
     shelf: "Shelf",
@@ -975,6 +994,7 @@ export default function OwnerPage() {
               <TabsList>
                 <TabsTrigger value="overview">Home</TabsTrigger>
                 <TabsTrigger value="orders">Orders</TabsTrigger>
+                <TabsTrigger value="customers">Customers</TabsTrigger>
                 <TabsTrigger value="stock">Stock</TabsTrigger>
                 <TabsTrigger value="analytics">Analytics</TabsTrigger>
                 <TabsTrigger value="shelf">Shelf</TabsTrigger>
@@ -1001,6 +1021,9 @@ export default function OwnerPage() {
               </TabsContent>
               <TabsContent value="orders">
                 <OrdersDesk orders={orders.filter((order) => order.id)} />
+              </TabsContent>
+              <TabsContent value="customers">
+                <CustomersPanel customers={customers} />
               </TabsContent>
               <TabsContent value="stock">
                 <StockPanel products={products} ledger={ledger.filter((row) => row.id)} alerts={alerts} />
