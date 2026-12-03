@@ -30,7 +30,7 @@ Same cookie as signup. Email + password only (no OTP, no magic link).
 { "email": "ada@shop.example", "phone": "9876543210", "password": "at-least-8" }
 ```
 
-Proves the account by matching signup email + contact number (last-10-digit tolerant), then replaces `password_hash`. Sets the same `bk_customer` cookie. Wrong pair → 401 with a generic message. No email/SMS OTP.
+Proves the account by matching signup email + contact number (last-10-digit tolerant), then replaces `password_hash`. Sets the same `bk_customer` cookie. Wrong pair → 401 with a generic message. No SMS OTP. After a successful change, a confirmation email is attempted (soft-fail); response includes `reset_email` like payment’s `receipt_email`. See [email-trust.md](email-trust.md).
 
 ## POST /api/auth/logout
 
@@ -90,7 +90,7 @@ Requires the customer session that owns the order. Bot peers still pay through T
 
 `method` is `counter` or `upi`.
 
-Response: the order, the confirmation message, and any new reorder drafts.
+Response: the order, the confirmation message, any new reorder drafts, and `receipt_email` (`{ "sent": true, "provider": "resend" }` or `{ "sent": false, "reason": "not_configured" | "no_recipient" | "provider_error" }`). Receipt email soft-fails — payment always completes. See [email-trust.md](email-trust.md).
 
 ## GET /api/orders/:id
 
@@ -295,9 +295,11 @@ Owner catalogue writes (`POST /api/products`, `PATCH /api/products/:sku`, Catalo
 
 `GET /api/activity` returns these with other agent/owner rows. Owner desk still unlocks with `OWNER_PIN` only.
 
+Email trust rows (same feed): `receipt_email_sent` / `receipt_email_skipped` / `receipt_email_failed`, `password_reset_email_sent` / `password_reset_email_skipped` / `password_reset_email_failed`.
+
 ## GET /api/activity?shop_id=
 
-Latest `action_log` rows.
+Latest `action_log` rows (up to 60).
 
 ## GET /api/channels?shop_id=
 

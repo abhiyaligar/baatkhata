@@ -22,6 +22,8 @@ One Next.js App Router process. Route handlers are the API. There is no second s
 | `lib/channels.ts` | Channel names and which bot secrets are present. Tokens are not returned. |
 | `lib/customer-auth.ts` | Email/password helpers and `bk_customer` session tokens. |
 | `lib/customer-session.ts` | Signup, login, password reset (email + phone proof), session cookie helpers. |
+| `lib/mail.ts` | Optional Resend/SendGrid send; soft-fail when unset. |
+| `lib/trust-email.ts` | Order receipt + password-reset notice builders and `action_log` trust rows. |
 | `lib/products.ts` | Owner catalogue create/update with ledger + `action_log` (`sku_*`, `stock_adjusted`). |
 | `lib/chats.ts` | Private `chat_threads` list/create and bot peer resolution. |
 | `lib/bot-inbound.ts` | Maps Telegram/WhatsApp peer messages into `handleInbound` / `payOrder` and replies on the same chat. |

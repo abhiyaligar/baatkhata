@@ -16,6 +16,7 @@ import { phonesMatch, validatePhone } from "./customer-contact";
 import { createChatThread, ensureDefaultChat } from "./chats";
 import { HttpError } from "./http-error";
 import { getShop } from "./orders";
+import { sendPasswordResetNoticeEmail } from "./trust-email";
 
 export type PublicCustomer = {
   id: string;
@@ -144,13 +145,14 @@ export async function loginCustomer(input: {
 
 /**
  * Reset a web account password by proving email + the contact number from signup.
- * No email/SMS OTP in this demo — the phone already on the account is the second factor.
+ * No SMS OTP — the phone already on the account is the second factor.
+ * After a successful change, a confirmation email is attempted (soft-fail if mail unset).
  */
 export async function resetCustomerPassword(input: {
   email: unknown;
   phone: unknown;
   password: unknown;
-}): Promise<{ customer: PublicCustomer; token: string }> {
+}): Promise<{ customer: PublicCustomer; token: string; reset_email: Record<string, unknown> }> {
   if (!customerAuthConfigured()) {
     throw new HttpError(503, "SESSION_SECRET is not configured on the server");
   }
@@ -187,15 +189,34 @@ export async function resetCustomerPassword(input: {
   const token = createCustomerSessionToken({ id: customerId, shopId, email });
   if (!token) throw new HttpError(503, "SESSION_SECRET is not configured on the server");
 
+  const customerName = String(row.name ?? displayNameFromEmail(email));
+  let reset_email: Record<string, unknown> = { sent: false, reason: "skipped" };
+  try {
+    const mailResult = await sendPasswordResetNoticeEmail({
+      shopId,
+      shopName: String(shop.name ?? "BaatKhata"),
+      customerId,
+      customerEmail: email,
+      customerName,
+    });
+    reset_email = mailResult.ok
+      ? { sent: true, provider: mailResult.provider }
+      : { sent: false, reason: mailResult.reason };
+  } catch (err) {
+    console.error("password reset email failed", err instanceof Error ? err.message : err);
+    reset_email = { sent: false, reason: "provider_error" };
+  }
+
   return {
     customer: {
       id: customerId,
       shop_id: shopId,
       email,
-      name: String(row.name ?? displayNameFromEmail(email)),
+      name: customerName,
       phone: row.phone ? String(row.phone) : phone,
     },
     token,
+    reset_email,
   };
 }
 

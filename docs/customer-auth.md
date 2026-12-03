@@ -1,7 +1,8 @@
 # Customer auth (email + password)
 
-BaatKhata’s `/` counter requires a customer account. There is no OTP and no magic link.
+BaatKhata’s `/` counter requires a customer account. There is no SMS OTP and no magic link.
 Password reset proves the signup email **and** contact number, then sets a new password.
+When mail secrets are set, a confirmation email is sent to that address (soft-fail if unset). See [email-trust.md](email-trust.md).
 
 ## Local
 

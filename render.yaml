@@ -59,6 +59,13 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
+      # Optional email trust (receipts + password-reset notice). Soft-fail when unset.
+      - key: MAIL_FROM
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: SENDGRID_API_KEY
+        sync: false
 
 databases:
   - name: baatkhata

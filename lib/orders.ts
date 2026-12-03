@@ -26,6 +26,7 @@ import { resolveOrderCustomerName } from "./customer-contact";
 import { loadCustomerProfile } from "./customers";
 import { HttpError } from "./http-error";
 import { isReopenCartText, paymentMethodFromText } from "./payment-choice";
+import { loadCustomerEmailForOrder, sendOrderReceiptEmail } from "./trust-email";
 import { AsyncLocalStorage } from "async_hooks";
 
 export { paymentMethodFromText, isReopenCartText } from "./payment-choice";
@@ -1018,7 +1019,36 @@ async function payOrderScoped(
     console.error("reorder after payment failed", err instanceof Error ? err.message : err);
   }
   const order = await getOrder(orderId);
-  return { order, message: reply.sent.body, blocked: false, reorders };
+  const customerId = existing.customer_id ? String(existing.customer_id) : null;
+  let receipt_email: Record<string, unknown> = { sent: false, reason: "skipped" };
+  try {
+    const profile = await loadCustomerEmailForOrder(customerId);
+    const mailResult = await sendOrderReceiptEmail({
+      shopId: shop.id,
+      shopName: shop.name,
+      orderId,
+      customerId,
+      customerName: profile.name,
+      customerEmail: profile.email,
+      payMethod: method,
+      totalPaise: totals.total,
+      upiLink: link,
+      lines: drafts
+        .filter((line) => line.fulfilledQty > 0)
+        .map((line) => ({
+          name: line.productName || line.rawPhrase || "Item",
+          qty: line.fulfilledQty,
+          lineTotalPaise: line.lineTotalPaise,
+        })),
+    });
+    receipt_email = mailResult.ok
+      ? { sent: true, provider: mailResult.provider }
+      : { sent: false, reason: mailResult.reason };
+  } catch (err) {
+    console.error("receipt email after payment failed", err instanceof Error ? err.message : err);
+    receipt_email = { sent: false, reason: "provider_error" };
+  }
+  return { order, message: reply.sent.body, blocked: false, reorders, receipt_email };
 }
 
 export function buildUpiLink(vpa: string, totalPaise: number, orderId: string): string {
