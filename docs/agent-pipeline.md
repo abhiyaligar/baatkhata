@@ -28,11 +28,11 @@ flowchart TD
 
 | Input | Model id | Endpoint | Notes |
 | --- | --- | --- | --- |
-| Voice | `openai/whisper-large-v3` | `POST /v1/extract/{model}` | Multilingual (Kannada / Kanglish lists). Do not use Parakeet or turbo. |
-| Photo | `zai-org/GLM-OCR` | `POST /v1/extract/{model}` | Store the OCR text on the order. |
+| Voice | `openai/whisper-large-v3`, fallback `openai/whisper-large-v3-turbo` | `POST /v1/extract/{model}` | Multilingual (Kannada / Tamil / Kanglish / Tanglish lists). Prefer full large-v3 when SIE serves it; Serverless currently falls back to turbo. Pass a kirana prior-context `instruction` (Whisper prompt_ids), never a command. Do not use Parakeet. |
+| Photo | `zai-org/GLM-OCR` | `POST /v1/extract/{model}` | Clean OCR markdown into a comma list, then store that text on the order for extract. |
 | Text | none | | The raw text is the transcript. |
 
-If a handwritten Devanagari chit comes back empty, swap only the photo step to `Qwen/Qwen3.5-4B` image input. Leave the rest of the pipeline.
+If a handwritten Kannada / Tamil / Devanagari / Latin-mix chit comes back empty, swap only the photo step to `Qwen/Qwen3.5-4B` image input. Leave the rest of the pipeline.
 
 ## 2. Structured lines
 
