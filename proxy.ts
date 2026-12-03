@@ -50,6 +50,7 @@ export const config = {
     "/api/channels/:path*",
     "/api/orders",
     "/api/orders/:path*",
+    "/api/customers",
     "/api/messages",
   ],
 };
