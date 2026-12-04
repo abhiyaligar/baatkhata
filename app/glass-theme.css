@@ -649,6 +649,10 @@
 }
 
 /* —— Command palette (Ctrl/Cmd+K) —— */
+.bk-app .bk-cmdk[hidden] {
+  display: none !important;
+}
+
 .bk-app .bk-cmdk {
   position: fixed;
   inset: 0;
