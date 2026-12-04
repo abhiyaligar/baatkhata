@@ -198,6 +198,8 @@ Owner session required. JSON or `multipart/form-data`.
 
 Runs Qwen chat with tool calling (`list_skus`, `get_sku`, `create_sku`, `update_sku`, `list_vendors`, `bulk_import_skus`, `bulk_retire_skus`, `bulk_update_aliases`, `bulk_set_substitute_groups`, `link_vendor_sku`, `undo_last_change`). Response: `{ "message": string, "tool_trace": [ { "name", "ok", "summary" } ] }`.
 
+- Pack photos are pre-read into a draft SKU (`name`, `pack`, `mrp_rupees`, `barcode`) via `lib/owner-vision-sku.ts`. The assistant asks only for fields still missing, then maps barcode→sku (or a name slug), pack→name/unit, MRP→`price_rupees`, and calls `create_sku`.
+- Replies follow Counter language detection for Hinglish / Hindi / Kannada / Kanglish (`lib/owner-assistant-language.ts`).
 - `bulk_import_skus` creates many SKUs in one call (max 40). Incomplete rows are reported; successful creates are one undoable `sku_bulk_import` action.
 - `bulk_retire_skus` hides QA junk (`active=false`); `bulk_update_aliases` refreshes staple brand nicknames in one turn.
 - `bulk_set_substitute_groups` assigns staple families so Counter can suggest in-stock brand alternatives on OOS holds.

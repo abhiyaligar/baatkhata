@@ -1,9 +1,29 @@
 /**
  * Owner desk AI assistant for SKU create/update via SIE tool calling.
+ * Vision draft SKU + multilingual replies live in additive modules so ops-tool
+ * PRs can extend tools here without rewriting pack-photo / language paths.
  */
 import { models } from "./config/models";
 import { HttpError } from "./http-error";
+import {
+  askMissingDraftFields,
+  honestNoWriteMessage,
+  ownerLanguageSystemAddon,
+  parseDraftMarker,
+  photoPromptFallback,
+  replyLimitMessage,
+  resolveOwnerReplyLanguage,
+  type OwnerReplyLanguage,
+} from "./owner-assistant-language";
 import { assignSku, listVendors } from "./owner-ops";
+import {
+  draftToProductInput,
+  extractDraftSkuFromImage,
+  formatDraftSummary,
+  mergeDraftFromOwnerText,
+  missingDraftFields,
+  type DraftSku,
+} from "./owner-vision-sku";
 import {
   bulkCreateProducts,
   bulkSetSubstituteGroups,
@@ -262,8 +282,8 @@ const SYSTEM_PROMPT = `You are BaatKhata's owner desk assistant for the kirana c
 You help the owner add or update SKUs, bulk-import lists, link SKUs to vendors, clean up QA junk, refresh staple brand aliases, set substitute groups for OOS alternatives, and undo the last catalogue change.
 Prefer calling tools instead of inventing catalogue rows.
 When details are missing (especially sku, name, or price), ask one clear question. Do not invent prices.
-If the owner sends a product photo, read the pack label and propose sku/name/aliases/unit/substitute_group; still ask for price and stock if missing.
-When the owner sends a photo together with sku, price, and stock, call create_sku (or update_sku) in that same turn.
+Pack photos are pre-read into a draft SKU (name, pack, MRP, barcode). Ask only for fields still missing from that draft. Map barcode→sku (or a short slug from name), pack into name/unit, MRP→price_rupees, then call create_sku.
+When the owner sends a photo together with the missing fields, call create_sku (or update_sku) in that same turn.
 For many SKUs at once, call bulk_import_skus once with every complete row.
 To move a SKU to a vendor, call list_vendors if needed, then link_vendor_sku.
 For catalogue cleanup, prefer bulk_retire_skus for QA/duplicate junk and bulk_update_aliases for staple nicknames (milk, atta, rice, oil, biscuits, soap, Maggi, sugar, tea) including Hinglish/Kannada speech and real brand names customers say.
@@ -284,9 +304,6 @@ const WRITE_TOOLS = new Set([
   "undo_last_change",
 ]);
 
-const HONEST_NO_WRITE =
-  "I have not saved that SKU yet. Confirm the sku code, name, and price (and on hand if you want stock), and I will call the catalogue tools.";
-
 const TOOL_NUDGE =
   "Stop. You did not call a catalogue write tool. Call create_sku, update_sku, bulk_import_skus, bulk_retire_skus, bulk_update_aliases, bulk_set_substitute_groups, link_vendor_sku, or undo_last_change now with the fields I already gave you. Do not claim success until the tool returns.";
 
@@ -294,6 +311,16 @@ export type OwnerChatTurn = {
   role: "user" | "assistant";
   content: string;
 };
+
+function recoverDraftFromHistory(history: OwnerChatTurn[]): DraftSku | null {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const turn = history[i]!;
+    if (turn.role !== "assistant") continue;
+    const parsed = parseDraftMarker(turn.content);
+    if (parsed) return parsed;
+  }
+  return null;
+}
 
 export type OwnerAssistantResult = {
   message: string;
@@ -677,16 +704,24 @@ async function runTool(
 
 function userContent(
   text: string,
-  imageDataUrl?: string | null,
+  imageDataUrl: string | null | undefined,
+  language: OwnerReplyLanguage,
+  draft: DraftSku | null,
 ): ChatMessage["content"] {
   const trimmed = text.trim();
-  if (!imageDataUrl) return trimmed || "Please help with the catalogue.";
+  const draftLine = draft
+    ? `Vision draft SKU: ${formatDraftSummary(draft)}. Mapped create fields: ${JSON.stringify(draftToProductInput(draft))}. Ask only for still-missing draft fields; then call create_sku.`
+    : null;
+  if (!imageDataUrl) {
+    if (draftLine && trimmed) return `${trimmed}\n\n${draftLine}`;
+    if (draftLine) return draftLine;
+    return trimmed || "Please help with the catalogue.";
+  }
   const parts: Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }> = [];
+  const base = trimmed || photoPromptFallback(language);
   parts.push({
     type: "text",
-    text:
-      trimmed ||
-      "Here is a product photo. Read the pack if you can, then ask for any missing SKU fields before creating it.",
+    text: draftLine ? `${base}\n\n${draftLine}` : base,
   });
   parts.push({ type: "image_url", image_url: { url: imageDataUrl } });
   return parts;
@@ -698,13 +733,35 @@ export async function runOwnerAssistant(
   userText: string,
   imageDataUrl?: string | null,
 ): Promise<OwnerAssistantResult> {
+  const language = resolveOwnerReplyLanguage(userText, history);
+  let draft: DraftSku | null = null;
+
+  if (imageDataUrl) {
+    draft = mergeDraftFromOwnerText(await extractDraftSkuFromImage(imageDataUrl), userText);
+  } else {
+    const prior = recoverDraftFromHistory(history);
+    if (prior) {
+      draft = mergeDraftFromOwnerText(prior, userText);
+    }
+  }
+
+  if (draft && missingDraftFields(draft).length > 0) {
+    return {
+      message: askMissingDraftFields(missingDraftFields(draft), language, draft),
+      tool_trace: [],
+    };
+  }
+
   const messages: ChatMessage[] = [
-    { role: "system", content: SYSTEM_PROMPT },
+    {
+      role: "system",
+      content: `${SYSTEM_PROMPT}\n${ownerLanguageSystemAddon(language)}`,
+    },
     ...history
       .filter((turn) => turn.content.trim())
       .slice(-12)
       .map((turn) => ({ role: turn.role, content: turn.content.trim() })),
-    { role: "user", content: userContent(userText, imageDataUrl) },
+    { role: "user", content: userContent(userText, imageDataUrl, language, draft) },
   ];
 
   const toolTrace: OwnerAssistantResult["tool_trace"] = [];
@@ -735,10 +792,10 @@ export async function runOwnerAssistant(
           messages.push({ role: "user", content: TOOL_NUDGE });
           continue;
         }
-        body = HONEST_NO_WRITE;
+        body = honestNoWriteMessage(language);
       }
       return {
-        message: body || "Tell me the SKU details, or send a product photo.",
+        message: body || photoPromptFallback(language),
         tool_trace: toolTrace,
       };
     }
@@ -757,9 +814,7 @@ export async function runOwnerAssistant(
   }
 
   return {
-    message: hasSuccessfulWrite(toolTrace)
-      ? "Saved with catalogue tools, but I hit the reply limit. Refresh Stock to confirm the row."
-      : "I hit the tool-call limit before finishing. Please confirm the missing SKU fields and try again.",
+    message: replyLimitMessage(language, hasSuccessfulWrite(toolTrace)),
     tool_trace: toolTrace,
   };
 }

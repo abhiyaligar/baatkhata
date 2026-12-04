@@ -1,0 +1,246 @@
+/**
+ * Owner Catalogue AI reply language helpers.
+ * Reuses Counter detectLanguage / LanguageId paths; keeps Hinglish + Kannada
+ * (and Kanglish) copy for ask/confirm/fallback without changing Counter reply.ts.
+ */
+import {
+  detectLanguage,
+  nativeTag,
+  type LanguageId,
+} from "./languages";
+import type { DraftSku, DraftSkuField } from "./owner-vision-sku";
+
+export type OwnerReplyLanguage = "hi" | "hinglish" | "kn" | "kanglish";
+
+const OWNER_REPLY_IDS = new Set<OwnerReplyLanguage>(["hi", "hinglish", "kn", "kanglish"]);
+
+/** Map any detected LanguageId onto the Owner assistant reply set. */
+export function toOwnerReplyLanguage(language: LanguageId | "unknown"): OwnerReplyLanguage {
+  if (language === "hi") return "hi";
+  if (language === "kn") return "kn";
+  if (language === "kanglish") return "kanglish";
+  if (language === "hinglish") return "hinglish";
+  // Other Indic scripts → Hindi; Latin mixes → Hinglish (Counter-like default).
+  if (language === "unknown") return "hinglish";
+  if (
+    language === "mr" ||
+    language === "ne" ||
+    language === "mai" ||
+    language === "doi" ||
+    language === "brx" ||
+    language === "sa" ||
+    language === "kok"
+  ) {
+    return "hi";
+  }
+  return "hinglish";
+}
+
+export function detectOwnerReplyLanguage(text: string): OwnerReplyLanguage {
+  return toOwnerReplyLanguage(detectLanguage(text));
+}
+
+/** Prefer the latest user turn; fall back across history. */
+export function resolveOwnerReplyLanguage(
+  userText: string,
+  history: Array<{ role: string; content: string }> = [],
+): OwnerReplyLanguage {
+  const fromUser = detectLanguage(userText);
+  if (fromUser !== "unknown" && OWNER_REPLY_IDS.has(toOwnerReplyLanguage(fromUser))) {
+    return toOwnerReplyLanguage(fromUser);
+  }
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const turn = history[i]!;
+    if (turn.role !== "user" || !turn.content.trim()) continue;
+    const detected = detectLanguage(turn.content);
+    if (detected !== "unknown") return toOwnerReplyLanguage(detected);
+  }
+  return "hinglish";
+}
+
+export function ownerLanguageSystemAddon(language: OwnerReplyLanguage): string {
+  switch (language) {
+    case "hi":
+      return "Reply to the owner in Hindi (Devanagari). Keep SKU codes, prices, and tool field names in Latin/digits.";
+    case "kn":
+      return "Reply to the owner in Kannada (Kannada script). Keep SKU codes, prices, and tool field names in Latin/digits.";
+    case "kanglish":
+      return "Reply to the owner in Kanglish (Kannada mixed with English, Latin script). Keep SKU codes and prices as-is.";
+    default:
+      return "Reply to the owner in Hinglish (Latin script). Keep SKU codes and prices as-is.";
+  }
+}
+
+const FIELD_LABEL: Record<OwnerReplyLanguage, Record<DraftSkuField, string>> = {
+  hinglish: { name: "name", pack: "pack size", mrp: "MRP", barcode: "barcode" },
+  hi: { name: "नाम", pack: "पैक साइज़", mrp: "MRP", barcode: "बारकोड" },
+  kn: { name: "ಹೆಸರು", pack: "ಪ್ಯಾಕ್ ಗಾತ್ರ", mrp: "MRP", barcode: "ಬಾರ್‌ಕೋಡ್" },
+  kanglish: { name: "name", pack: "pack size", mrp: "MRP", barcode: "barcode" },
+};
+
+export function askMissingDraftFields(
+  missing: DraftSkuField[],
+  language: OwnerReplyLanguage,
+  draft?: DraftSku,
+): string {
+  if (missing.length === 0) {
+    return confirmDraftReady(draft ?? null, language);
+  }
+  const labels = missing.map((field) => FIELD_LABEL[language][field]);
+  const andWord =
+    language === "hi" ? "और" : language === "kn" ? "ಮತ್ತು" : "aur";
+  const joined =
+    labels.length === 1
+      ? labels[0]!
+      : `${labels.slice(0, -1).join(", ")} ${andWord} ${labels[labels.length - 1]}`;
+
+  const known = draft ? shortKnown(draft, language) : "";
+
+  const marker = draft ? ` ${encodeDraftMarker(draft)}` : "";
+  switch (language) {
+    case "hi":
+      return `${known}पैक से ${joined} साफ़ नहीं दिखा। सिर्फ़ यही भेज दीजिए — बाकी से SKU बनाऊँगा.${marker}`;
+    case "kn":
+      return `${known}ಪ್ಯಾಕ್‌ನಲ್ಲಿ ${joined} ಸ್ಪಷ್ಟವಿಲ್ಲ. ಅದನ್ನಷ್ಟೇ ಕಳಿಸಿ — ಉಳಿದಿದ್ದರಿಂದ SKU ಮಾಡುತ್ತೇನೆ.${marker}`;
+    case "kanglish":
+      return `${known}Pack nalli ${joined} clear agilla. Adanna maatra heli — rest inda SKU create madtini.${marker}`;
+    default:
+      return `${known}Pack se ${joined} clear nahi dikha. Bas yeh bhej do — baaki se SKU banaunga.${marker}`;
+  }
+}
+
+/** Compact machine-readable draft for history round-trips. */
+export function encodeDraftMarker(draft: DraftSku): string {
+  const parts = [
+    draft.name ? `name=${JSON.stringify(draft.name)}` : null,
+    draft.pack ? `pack=${JSON.stringify(draft.pack)}` : null,
+    draft.mrp_rupees != null ? `mrp=${draft.mrp_rupees}` : null,
+    draft.barcode ? `barcode=${JSON.stringify(draft.barcode)}` : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? `[draft ${parts.join("; ")}]` : "[draft]";
+}
+
+export function parseDraftMarker(text: string): DraftSku | null {
+  const match = text.match(/\[draft\s*([^\]]*)\]/i);
+  if (!match) return null;
+  const body = match[1] ?? "";
+  const name = body.match(/name=("(?:\\.|[^"])*"|[^\s;]+)/i)?.[1];
+  const pack = body.match(/pack=("(?:\\.|[^"])*"|[^\s;]+)/i)?.[1];
+  const mrp = body.match(/mrp=([0-9]+(?:\.[0-9]+)?)/i)?.[1];
+  const barcode = body.match(/barcode=("(?:\\.|[^"])*"|[^\s;]+)/i)?.[1];
+  const unquote = (value: string | undefined): string | null => {
+    if (!value) return null;
+    if (value.startsWith('"')) {
+      try {
+        return JSON.parse(value) as string;
+      } catch {
+        return value.replace(/^"|"$/g, "");
+      }
+    }
+    return value;
+  };
+  return {
+    name: unquote(name),
+    pack: unquote(pack),
+    mrp_rupees: mrp != null ? Number(mrp) : null,
+    barcode: unquote(barcode),
+    aliases: [],
+  };
+}
+
+function shortKnown(draft: DraftSku, language: OwnerReplyLanguage): string {
+  const bits: string[] = [];
+  if (draft.name) bits.push(draft.name);
+  if (draft.pack) bits.push(draft.pack);
+  if (draft.mrp_rupees != null) bits.push(`₹${draft.mrp_rupees}`);
+  if (draft.barcode) bits.push(draft.barcode);
+  if (bits.length === 0) return "";
+  switch (language) {
+    case "hi":
+      return `पढ़ा: ${bits.join(" · ")}. `;
+    case "kn":
+      return `ಓದಿದ್ದು: ${bits.join(" · ")}. `;
+    case "kanglish":
+      return `Odiddu: ${bits.join(" · ")}. `;
+    default:
+      return `Padha: ${bits.join(" · ")}. `;
+  }
+}
+
+export function confirmDraftReady(draft: DraftSku | null, language: OwnerReplyLanguage): string {
+  const summary = draft ? shortKnown(draft, language).trim() : "";
+  switch (language) {
+    case "hi":
+      return summary
+        ? `${summary} सब मिल गया — create करूँ?`
+        : "फ़ील्ड मिल गईं — create करूँ?";
+    case "kn":
+      return summary
+        ? `${summary} ಎಲ್ಲಾ ಸಿಕ್ಕಿದೆ — create ಮಾಡೋಣವೇ?`
+        : "ಫೀಲ್ಡ್‌ಗಳು ಸಿಕ್ಕಿವೆ — create ಮಾಡೋಣವೇ?";
+    case "kanglish":
+      return summary
+        ? `${summary} Ella sikkide — create madona?`
+        : "Fields ready — create madona?";
+    default:
+      return summary
+        ? `${summary} Sab mil gaya — create karun?`
+        : "Fields ready — create karun?";
+  }
+}
+
+export function honestNoWriteMessage(language: OwnerReplyLanguage): string {
+  switch (language) {
+    case "hi":
+      return "अभी SKU सेव नहीं हुआ। sku कोड, नाम और दाम (और स्टॉक चाहें तो on hand) कन्फ़र्म कीजिए — फिर कैटलॉग टूल चलाऊँगा।";
+    case "kn":
+      return "ಇನ್ನೂ SKU save ಆಗಿಲ್ಲ. sku ಕೋಡ್, ಹೆಸರು ಮತ್ತು ಬೆಲೆ (stock ಬೇಕಾದರೆ on hand) confirm ಮಾಡಿ — ನಂತರ catalogue tool ಕರೆಯುತ್ತೇನೆ.";
+    case "kanglish":
+      return "Innu SKU save agilla. sku code, name mattu price (stock bekidre on hand) confirm madi — nantara catalogue tool call madtini.";
+    default:
+      return "Abhi SKU save nahi hua. sku code, name aur price (aur on hand chahiye to woh) confirm karo — phir catalogue tools chalunga.";
+  }
+}
+
+export function photoPromptFallback(language: OwnerReplyLanguage): string {
+  switch (language) {
+    case "hi":
+      return "यह प्रोडक्ट फोटो है। पैक पढ़कर नाम, पैक, MRP, बारकोड निकालो; जो गायब हो सिर्फ़ वही पूछो, फिर create_sku चलाओ।";
+    case "kn":
+      return "ಇದು ಪ್ರಾಡಕ್ಟ್ ಫೋಟೋ. ಪ್ಯಾಕ್ ಓದಿ name, pack, MRP, barcode ತೆಗೆಯಿರಿ; ಕಾಣದಿದ್ದನ್ನು ಮಾತ್ರ ಕೇಳಿ, ನಂತರ create_sku ಕರೆಯಿರಿ.";
+    case "kanglish":
+      return "Idhu product photo. Pack odi name, pack, MRP, barcode tegi; illaddu maatra keli, nantara create_sku call madi.";
+    default:
+      return "Yeh product photo hai. Pack padh ke name, pack, MRP, barcode nikaalo; jo missing ho sirf woh poochho, phir create_sku chalao.";
+  }
+}
+
+export function replyLimitMessage(language: OwnerReplyLanguage, wrote: boolean): string {
+  if (wrote) {
+    switch (language) {
+      case "hi":
+        return "कैटलॉग टूल से सेव हो गया, लेकिन जवाब लिमिट आ गई। Stock टैब रिफ़्रेश करके कन्फ़र्म करें।";
+      case "kn":
+        return "Catalogue tool ನಿಂದ save ಆಯ್ತು, ಆದರೆ reply limit ಮುಟ್ಟಿತು. Stock tab refresh ಮಾಡಿ confirm ಮಾಡಿ.";
+      case "kanglish":
+        return "Catalogue tool inda save aytu, but reply limit hit aytu. Stock tab refresh madi confirm madi.";
+      default:
+        return "Catalogue tools se save ho gaya, lekin reply limit aa gayi. Stock tab refresh karke confirm karo.";
+    }
+  }
+  switch (language) {
+    case "hi":
+      return "टूल लिमिट से पहले पूरा नहीं हुआ। गायब SKU फ़ील्ड कन्फ़र्म करके फिर कोशिश कीजिए।";
+    case "kn":
+      return "Tool limit ಮುನ್ನ ಮುಗಿಯಲಿಲ್ಲ. ಕಾಣದ SKU fields confirm ಮಾಡಿ ಮತ್ತೆ try ಮಾಡಿ.";
+    case "kanglish":
+      return "Tool limit mundhe mugiyilla. Missing SKU fields confirm madi again try madi.";
+    default:
+      return "Tool-call limit se pehle finish nahi hua. Missing SKU fields confirm karke phir try karo.";
+  }
+}
+
+/** Optional native payment-style tag unused for Owner; kept for Counter parity hooks. */
+export function ownerNativeHint(language: LanguageId): string {
+  return nativeTag(language);
+}
