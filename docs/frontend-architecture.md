@@ -6,13 +6,16 @@ Next.js App Router. The UI is a demo of the agent, not a storefront. Every impor
 
 | Route | Who | Purpose |
 | --- | --- | --- |
-| `/` | Customer | Signup/login, private chat tabs, thread, and the current order. |
+| `/` | Public | Brutalist Infer-a-Thon landing (CTAs to Counter / Owner). |
+| `/counter` | Customer | Signup/login, private chat tabs, thread, and the current order. |
 | `/owner` | Owner | Stock, reorder cards, autonomy switch. Locked by a PIN. |
+| `/settings` | Either | Log out, theme, font scale, and other client prefs. |
 | `/orders/[id]` | Judge | One order: transcript, lines, message, and the JSON payload. |
+| `/landing` | Public | Redirects to `/`. |
 
-There are no staff accounts. Customers sign up with email + password (`SESSION_SECRET`, cookie `bk_customer`), and can reset with email + contact number. The seeded `shop_id` is a public config value, `NEXT_PUBLIC_SHOP_ID`. `/owner` and the owner APIs need `OWNER_PIN` and an httpOnly session cookie (`bk_owner`). Log out clears the matching cookie.
+There are no staff accounts. Customers sign up with email + password (`SESSION_SECRET`, cookie `bk_customer`), and can reset with email + contact number. The seeded `shop_id` is a public config value, `NEXT_PUBLIC_SHOP_ID`. `/owner` and the owner APIs need `OWNER_PIN` and an httpOnly session cookie (`bk_owner`). Log out lives on `/settings` (clears the matching cookie).
 
-## Counter page `/`
+## Counter page `/counter`
 
 - Mandatory signup or login before the thread. No OTP or magic link.
 - Chat tabs: each customer can open **New chat**; history is per tab (`chat_threads`). Switching tabs loads only that thread.
@@ -26,7 +29,7 @@ There are no staff accounts. Customers sign up with email + password (`SESSION_S
 
 ## Owner page `/owner`
 
-Shared soft-glass theme (Plus Jakarta Sans, smooth near-rect curves via `--bk-radius*`, light/dark mode) across Counter login and Owner. Elevation shadows stay on chat surfaces only. No floating rounded navbar — flat masthead with text links. Owner Home overview shows funnel KPIs, shelf pulse, system status, and quick jumps. A charcoal left rail (soft `--bk-radius` active pills, dim section caps, top search + collapse) groups focused areas (**Stock**, **Orders**, **Customers**, **Channels**) plus Overview — desktop collapse, mobile icon-only rail with optional label drawer; Owner-only Ctrl+K from the rail search icon. Sticky filters, denser tables, inline row actions, empty/loading next-step copy, and shortcuts (`/` search, `n` new SKU, `Esc` close / Ctrl+K). Restock/vendor/adjust dialogs use a mobile bottom sheet. The client does not recompute prices, confidence, or stock.
+Shared Clean Desk theme (Instrument Sans / Wix Madefor, light/dark via `bk-theme`, client font scale via `bk-font-scale`) across Counter and Owner. No top mast on Counter/Owner — prefs and log out live on `/settings`. Owner Home overview shows funnel KPIs, shelf pulse, system status, and quick jumps. A thin left Desk rail groups focused areas (**Stock**, **Orders**, **Customers**, **Channels**) plus Overview — expanded rail or completely hidden (no icon strip); Catalogue AI / Owner chat is whole-screen. Owner-only ⌘K opens a Gemini-like search overlay from the Search control. Sticky filters, denser tables, inline row actions, empty/loading next-step copy, and shortcuts (`/` search, `n` new SKU, `Esc` close / Ctrl+K). Restock/vendor/adjust dialogs use a mobile bottom sheet. The client does not recompute prices, confidence, or stock.
 
 - **Orders (area).** Incoming orders with sticky search/status filters; Messages; Activity. Empty copy nudges “No sales today” when the list is clear. Each order row opens `/orders/[id]`.
 - **Home.** Daily sales snapshot (shop-today Asia/Kolkata units from `sales_daily` written at payment + held/UPI value) plus 7d KPIs and stock-alert shortcuts.
@@ -68,14 +71,16 @@ The agent reply is in the customer's language. The chrome (buttons, headings) ca
 
 ## Layout
 
-One column on a narrow screen, thread above the order card. On a wide screen, thread and order card side by side. The owner page uses a grouped left side nav (icon rail on narrow screens; label drawer via menu). No marketing homepage.
+One column on a narrow screen, thread above the order card. On a wide screen, thread and order card side by side. The owner page uses a closable left Desk rail (fully hidden when collapsed; mobile opens as a drawer). Marketing landing is `/`.
 
 ## Files
 
 | Path | Role |
 | --- | --- |
-| `app/page.tsx` | Counter. |
+| `app/page.tsx` | Landing. |
+| `app/counter/page.tsx` | Counter. |
 | `app/owner/page.tsx` | Owner. |
+| `app/settings/page.tsx` | Settings (logout + client prefs). |
 | `app/orders/[id]/page.tsx` | Judge view. |
 | `app/components/` | The components above. |
 | `app/globals.css` | Plain, readable styles. No component library is required. |

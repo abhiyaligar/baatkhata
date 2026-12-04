@@ -31,7 +31,8 @@ import {
 } from "./panels";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CommandPalette, type CommandItem } from "../components/CommandPalette";
-import { resolveInitialDark, writeBkTheme } from "../../lib/theme";
+import { applyBkFontScale, readBkFontScale } from "../../lib/font-scale";
+import { resolveInitialDark } from "../../lib/theme";
 import "../glass-theme.css";
 import "./owner.css";
 
@@ -342,96 +343,6 @@ function whatsAppHref(phone: string, body: string): string | null {
   return `https://wa.me/${digits}?text=${encodeURIComponent(body)}`;
 }
 
-function Header({
-  shopName,
-  unlocked,
-  dark,
-  alertCount,
-  menuOpen,
-  onToggleMenu,
-  onToggleDark,
-  onOpenCommand,
-  onAlerts,
-  onLogout,
-  loggingOut,
-}: {
-  shopName: string | null;
-  unlocked: boolean;
-  dark: boolean;
-  alertCount: number;
-  menuOpen?: boolean;
-  onToggleMenu?: () => void;
-  onToggleDark: () => void;
-  onOpenCommand?: () => void;
-  onAlerts?: () => void;
-  onLogout?: () => void;
-  loggingOut?: boolean;
-}) {
-  return (
-    <header className="bk-mast">
-      <div className="bk-brand-block">
-        <p className="bk-brand">
-          <span className="bk-brand-mark" aria-hidden="true" />
-          BaatKhata
-          {shopName ? <span className="muted"> · {shopName}</span> : null}
-        </p>
-        <nav className="bk-mode-nav od-mode-switch" aria-label="Workspace mode">
-          <a href="/">Counter</a>
-          <a href="/owner" aria-current="page">
-            Owner
-          </a>
-          {unlocked && onLogout ? (
-            <button type="button" className="linkish" onClick={onLogout} disabled={loggingOut}>
-              {loggingOut ? "Signing out…" : "Log out"}
-            </button>
-          ) : null}
-        </nav>
-      </div>
-      <div className="bk-tools">
-        {unlocked && onOpenCommand ? (
-          <button type="button" className="bk-cmdk-trigger" onClick={onOpenCommand} aria-label="Open command palette">
-            Search
-            <kbd className="bk-cmdk-kbd">⌘K</kbd>
-          </button>
-        ) : null}
-        {unlocked && onToggleMenu ? (
-          <button
-            type="button"
-            className="bk-icon-btn od-menu-btn"
-            aria-label={menuOpen ? "Close desk menu" : "Open desk menu"}
-            aria-expanded={menuOpen}
-            aria-controls="owner-desk-nav"
-            onClick={onToggleMenu}
-          >
-            <span aria-hidden="true">{menuOpen ? "✕" : "☰"}</span>
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="bk-icon-btn"
-          aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-          aria-pressed={dark}
-          title={dark ? "Light mode" : "Dark mode"}
-          onClick={onToggleDark}
-        >
-          <span aria-hidden="true">{dark ? "☀" : "☾"}</span>
-        </button>
-        <button
-          type="button"
-          className="bk-icon-btn bk-alert-btn"
-          aria-label={`${alertCount} stock alerts`}
-          title={alertCount > 0 ? `${alertCount} stock alerts` : "No stock alerts"}
-          onClick={onAlerts}
-          disabled={!onAlerts}
-        >
-          <span aria-hidden="true">Alerts</span>
-          {alertCount > 0 ? <span className="bk-alert-count">{alertCount > 99 ? "99+" : alertCount}</span> : null}
-        </button>
-      </div>
-    </header>
-  );
-}
-
 type AuthState = "checking" | "locked" | "open" | "missing_pin";
 
 export default function OwnerPage() {
@@ -474,6 +385,7 @@ export default function OwnerPage() {
     try {
       // Shared bk-theme (Clean Desk light-first when unset).
       setDark(resolveInitialDark());
+      applyBkFontScale(readBkFontScale());
       if (window.localStorage.getItem("baatkhata-owner-nav") === "collapsed") setNavCollapsed(true);
     } catch {
       /* ignore */
@@ -530,14 +442,6 @@ export default function OwnerPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [auth, loading, shopId, tab]);
 
-  function toggleDark() {
-    setDark((prev) => {
-      const next = !prev;
-      writeBkTheme(next ? "dark" : "light");
-      return next;
-    });
-  }
-
   function toggleNavCollapsed() {
     setNavCollapsed((prev) => {
       const next = !prev;
@@ -553,6 +457,15 @@ export default function OwnerPage() {
   function jumpTab(next: string) {
     setTab(next);
     setNavMobileOpen(false);
+    // Catalogue / Owner chat is whole-screen — hide the desk rail until Desk is tapped.
+    if (next === "catalogue") {
+      setNavCollapsed(true);
+      try {
+        window.localStorage.setItem("baatkhata-owner-nav", "collapsed");
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -694,28 +607,6 @@ export default function OwnerPage() {
       await unlockDesk();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not unlock the owner desk.");
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
-  }
-
-  async function logout() {
-    if (lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await fetch("/api/owner/logout", { method: "POST" });
-      const data = await readBody(res);
-      if (!res.ok) throw new Error(errorFrom(data, res.status));
-      setShopId(null);
-      setShopName(null);
-      setAuth("locked");
-      autonomyReady.current = false;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not log out.");
     } finally {
       lock.current = false;
       setBusy(false);
@@ -1449,27 +1340,15 @@ export default function OwnerPage() {
 
   return (
     <div className={`bk-app owner-desk${dark ? " dark" : ""}`}>
-      <div className="bk-shell od-shell">
-        <Header
-          shopName={shopName}
-          unlocked={deskReady}
-          dark={dark}
-          alertCount={alerts.length}
-          menuOpen={navMobileOpen}
-          onToggleMenu={deskReady ? () => setNavMobileOpen((open) => !open) : undefined}
-          onToggleDark={toggleDark}
-          onOpenCommand={deskReady ? () => setCommandOpen(true) : undefined}
-          onAlerts={deskReady ? () => jumpTab("stock") : undefined}
-          onLogout={() => void logout()}
-          loggingOut={false}
-        />
+      <div className={`bk-shell od-shell${deskReady ? "" : " od-shell-gated"}`}>
         <CommandPalette
           open={commandOpen}
           onOpenChange={setCommandOpen}
           items={commandItems}
           enabled={deskReady}
-          placeholder="Search tabs, SKUs, restock…"
-          title="Owner command"
+          placeholder="Search desk, SKUs, restock…"
+          title="Search"
+          variant="overlay"
         />
         {error ? (
           <p className="error" role="alert">
@@ -1501,6 +1380,17 @@ export default function OwnerPage() {
         ) : null}
         {auth === "locked" ? (
           <main className="stack">
+            <header className="bk-counter-auth-bar">
+              <a className="bk-counter-auth-brand" href="/">
+                <span className="bk-brand-mark" aria-hidden="true" />
+                BaatKhata
+              </a>
+              <nav className="bk-counter-auth-links" aria-label="Owner links">
+                <a href="/">Home</a>
+                <a href="/counter">Counter</a>
+                <a href="/settings">Settings</a>
+              </nav>
+            </header>
             <div className="bk-hero od-hero od-lock-hero">
               <div>
                 <h1>Owner desk</h1>
@@ -1534,7 +1424,7 @@ export default function OwnerPage() {
         ) : null}
         {deskReady ? (
           <Tabs
-            className={`od-tabs od-desk-layout${navCollapsed || tab === "catalogue" ? " od-nav-collapsed" : ""}${navMobileOpen ? " od-nav-open" : ""}${tab === "catalogue" ? " od-catalogue-focus" : ""}`}
+            className={`od-tabs od-desk-layout${navCollapsed ? " od-nav-hidden" : ""}${navMobileOpen ? " od-nav-open" : ""}${tab === "catalogue" ? " od-catalogue-focus" : ""}`}
             orientation="vertical"
             value={tab}
             onValueChange={jumpTab}
@@ -1552,7 +1442,8 @@ export default function OwnerPage() {
             <aside
               id="owner-desk-nav"
               className="od-sidenav"
-              data-collapsed={navCollapsed || tab === "catalogue" ? "true" : "false"}
+              data-collapsed="false"
+              data-hidden={navCollapsed ? "true" : "false"}
               data-open={navMobileOpen ? "true" : "false"}
               data-catalogue-focus={tab === "catalogue" ? "true" : "false"}
               aria-label="Owner desk areas"
@@ -1565,21 +1456,9 @@ export default function OwnerPage() {
                 <div className="od-sidenav-controls">
                   <button
                     type="button"
-                    className="od-nav-search"
-                    aria-label="Search desk (Ctrl+K)"
-                    title="Search · Ctrl+K"
-                    onClick={() => setCommandOpen(true)}
-                  >
-                    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
-                      <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                      <path d="M10.2 10.2 13.5 13.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
                     className="od-nav-collapse"
-                    aria-label={navCollapsed ? "Expand side nav" : "Collapse side nav"}
-                    title={navCollapsed ? "Expand" : "Collapse"}
+                    aria-label="Hide side nav"
+                    title="Hide desk"
                     onClick={toggleNavCollapsed}
                   >
                     <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
@@ -1597,6 +1476,15 @@ export default function OwnerPage() {
                   </button>
                 </div>
               </div>
+              <button
+                type="button"
+                className="od-nav-search-tab"
+                aria-label="Search desk"
+                onClick={() => setCommandOpen(true)}
+              >
+                <span className="od-nav-search-label">Search</span>
+                <kbd className="bk-cmdk-kbd">⌘K</kbd>
+              </button>
               <TabsList className="od-sidenav-list" variant="line">
                 {OWNER_AREAS.map((area) => (
                   <div key={area.id} className="od-nav-area" data-area={area.id} data-active={activeArea === area.id ? "true" : "false"}>
@@ -1616,11 +1504,69 @@ export default function OwnerPage() {
                   </div>
                 ))}
               </TabsList>
-              <p className="od-nav-hint od-nav-label" aria-hidden={navCollapsed}>
-                <kbd>/</kbd> search · <kbd>n</kbd> new SKU · <kbd>Esc</kbd> close
-              </p>
+              <div className="od-sidenav-foot">
+                <a href="/settings" className="od-nav-settings od-nav-settings-rail" aria-label="Settings" title="Settings">
+                  <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
+                    <path
+                      d="M6.4 1.6h3.2l.3 1.2a4.8 4.8 0 0 1 1.1.6l1.2-.4 1.6 1.6-.4 1.2c.2.3.4.7.6 1.1l1.2.3v3.2l-1.2.3a4.8 4.8 0 0 1-.6 1.1l.4 1.2-1.6 1.6-1.2-.4a4.8 4.8 0 0 1-1.1.6l-.3 1.2H6.4l-.3-1.2a4.8 4.8 0 0 1-1.1-.6l-1.2.4L2.2 11l.4-1.2a4.8 4.8 0 0 1-.6-1.1L.8 8.4V5.2l1.2-.3c.2-.4.4-.8.6-1.1L2.2 2.6 3.8 1l1.2.4c.3-.2.7-.4 1.1-.6l.3-1.2Z"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                      strokeLinejoin="round"
+                    />
+                    <circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" strokeWidth="1.2" />
+                  </svg>
+                  <span className="od-nav-label">Settings</span>
+                </a>
+                <p className="od-nav-hint od-nav-label">
+                  <kbd>/</kbd> search · <kbd>n</kbd> new SKU · <kbd>Esc</kbd> close
+                </p>
+              </div>
             </aside>
             <main className="od-main stack">
+              <div className="od-nav-reopen-row" data-nav-collapsed={navCollapsed ? "true" : "false"}>
+                <button
+                  type="button"
+                  className="od-nav-reopen"
+                  aria-label="Show desk menu"
+                  onClick={() => {
+                    const mobile = window.matchMedia("(max-width: 900px)").matches;
+                    if (mobile) {
+                      setNavMobileOpen(true);
+                      return;
+                    }
+                    setNavCollapsed(false);
+                    try {
+                      window.localStorage.setItem("baatkhata-owner-nav", "expanded");
+                    } catch {
+                      /* ignore */
+                    }
+                  }}
+                >
+                  Desk
+                </button>
+                <button
+                  type="button"
+                  className="od-nav-search-tab od-nav-search-inline"
+                  aria-label="Search desk"
+                  onClick={() => setCommandOpen(true)}
+                >
+                  <span className="od-nav-search-label">Search</span>
+                  <kbd className="bk-cmdk-kbd">⌘K</kbd>
+                </button>
+                <a href="/settings" className="od-nav-settings" aria-label="Settings" title="Settings">
+                  <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
+                    <path
+                      d="M6.4 1.6h3.2l.3 1.2a4.8 4.8 0 0 1 1.1.6l1.2-.4 1.6 1.6-.4 1.2c.2.3.4.7.6 1.1l1.2.3v3.2l-1.2.3a4.8 4.8 0 0 1-.6 1.1l.4 1.2-1.6 1.6-1.2-.4a4.8 4.8 0 0 1-1.1.6l-.3 1.2H6.4l-.3-1.2a4.8 4.8 0 0 1-1.1-.6l-1.2.4L2.2 11l.4-1.2a4.8 4.8 0 0 1-.6-1.1L.8 8.4V5.2l1.2-.3c.2-.4.4-.8.6-1.1L2.2 2.6 3.8 1l1.2.4c.3-.2.7-.4 1.1-.6l.3-1.2Z"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                      strokeLinejoin="round"
+                    />
+                    <circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" strokeWidth="1.2" />
+                  </svg>
+                </a>
+              </div>
               {tab !== "catalogue" ? (
                 <div className="bk-hero od-hero">
                   <div>

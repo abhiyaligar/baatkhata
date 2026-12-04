@@ -1208,3 +1208,140 @@
     animation: none !important;
   }
 }
+
+
+/* Gemini-like Owner search overlay */
+.bk-app .bk-cmdk.is-overlay {
+  align-items: flex-start;
+  justify-content: center;
+  padding: min(12vh, 5.5rem) 1rem 2rem;
+}
+
+.bk-app .bk-cmdk.is-overlay .bk-cmdk-scrim {
+  background: color-mix(in oklab, var(--bk-ink) 28%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.bk-app.dark .bk-cmdk.is-overlay .bk-cmdk-scrim {
+  background: rgba(0, 0, 0, 0.58);
+}
+
+.bk-app .bk-cmdk.is-overlay .bk-cmdk-panel {
+  width: min(44rem, calc(100vw - 1.5rem));
+  max-height: min(72dvh, 40rem);
+  border-radius: calc(var(--bk-radius-lg) + 4px);
+  padding-top: 0.85rem;
+  box-shadow: 0 18px 48px color-mix(in oklab, var(--bk-ink) 18%, transparent);
+}
+
+.bk-app .bk-cmdk-overlay-title {
+  margin: 0 1rem 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bk-quiet);
+}
+
+.bk-app .bk-cmdk.is-overlay .bk-cmdk-input {
+  font-size: 1.15rem;
+  font-weight: 550;
+  min-height: 2.6rem;
+}
+
+.bk-app .bk-cmdk.is-overlay .bk-cmdk-input-row {
+  padding: 0.35rem 0.85rem 0.75rem;
+  border-bottom: 1px solid var(--bk-line);
+}
+
+/* Settings page */
+.bk-app .bk-settings-shell {
+  max-width: 40rem;
+}
+
+.bk-app .bk-settings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.bk-app .bk-settings-kicker {
+  margin: 0 0 0.2rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bk-quiet);
+}
+
+.bk-app .bk-settings-head h1 {
+  margin: 0;
+  font-family: var(--bk-font-display);
+  font-size: 1.65rem;
+  letter-spacing: -0.03em;
+}
+
+.bk-app .bk-settings-nav {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 0.85rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.bk-app .bk-settings-card {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  padding: 1.15rem 1.2rem;
+}
+
+.bk-app .bk-settings-card h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.bk-app .bk-settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.bk-app .bk-settings-label {
+  margin: 0 0 0.15rem;
+  font-weight: 650;
+}
+
+/* Counter / Owner signed-out chrome (no mast) */
+.bk-app .bk-counter-auth-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.bk-app .bk-counter-auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--bk-ink);
+  text-decoration: none;
+  font-family: var(--bk-font-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.bk-app .bk-counter-auth-links {
+  display: inline-flex;
+  gap: 0.75rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}

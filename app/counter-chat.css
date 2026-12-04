@@ -1761,3 +1761,29 @@
   font-weight: 750;
   letter-spacing: 0.01em;
 }
+
+
+.bk-app .bk-chat-nav-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+.bk-app .bk-chat-nav-settings {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-sm);
+  background: color-mix(in oklab, var(--bk-surface-solid) 88%, transparent);
+  color: var(--bk-quiet);
+  text-decoration: none;
+}
+
+.bk-app .bk-chat-nav-settings:hover {
+  color: var(--bk-ink);
+  background: color-mix(in oklab, var(--bk-ink) 5%, var(--bk-surface-solid));
+}

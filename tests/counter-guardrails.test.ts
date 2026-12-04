@@ -51,7 +51,7 @@ describe("Counter owner-tool guardrails", () => {
   });
 
   it("Counter page does not mount CommandPalette / Cmd+K", () => {
-    const page = readFileSync(join(root, "app/page.tsx"), "utf8");
+    const page = readFileSync(join(root, "app/counter/page.tsx"), "utf8");
     expect(page).not.toMatch(/CommandPalette/);
     expect(page).not.toMatch(/bk-cmdk/);
     expect(page).not.toMatch(/metaKey/);

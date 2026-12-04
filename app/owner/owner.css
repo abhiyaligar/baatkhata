@@ -19,7 +19,7 @@
   color: var(--od-primary);
 }
 
-/* Full-bleed Clean Desk shell: top bar + 240px rail + work surface */
+/* Full-bleed Clean Desk shell: thin rail + work surface (no top mast) */
 .owner-desk .od-shell {
   max-width: none;
   margin: 0;
@@ -211,33 +211,32 @@
   transition: grid-template-columns var(--od-dur-enter) var(--od-ease);
 }
 
-.owner-desk .od-desk-layout.od-nav-collapsed {
-  --od-nav-width: 4.35rem;
+/* Collapsed / catalogue chat: rail completely gone (no icon strip). */
+.owner-desk .od-desk-layout.od-nav-hidden {
+  grid-template-columns: minmax(0, 1fr);
+  --od-nav-width: 0px;
 }
 
-/* Catalogue AI open: collapse rail chrome and quiet non-chat nav. */
-.owner-desk .od-desk-layout.od-catalogue-focus {
-  --od-nav-width: 4.35rem;
-}
-
-.owner-desk .od-desk-layout.od-catalogue-focus .od-sidenav {
-  opacity: 0.92;
-}
-
-.owner-desk .od-sidenav[data-catalogue-focus="true"] .od-nav-area:not([data-area="stock"]) {
-  opacity: 0.38;
-}
-
-.owner-desk .od-sidenav[data-catalogue-focus="true"] .od-nav-area[data-area="stock"] [data-slot="tabs-trigger"]:not([data-active]) {
-  opacity: 0.45;
-}
-
-.owner-desk .od-sidenav[data-catalogue-focus="true"] .od-nav-hint {
+.owner-desk .od-desk-layout.od-nav-hidden > .od-sidenav {
   display: none;
 }
 
-.owner-desk .od-sidenav[data-catalogue-focus="true"] .od-nav-area-label {
-  opacity: 0.35;
+.owner-desk .od-desk-layout.od-nav-hidden.od-nav-open > .od-sidenav,
+.owner-desk .od-desk-layout.od-nav-hidden > .od-sidenav[data-open="true"] {
+  display: flex;
+}
+
+.owner-desk .od-desk-layout.od-catalogue-focus .od-main {
+  max-width: none;
+  padding: 0.75rem clamp(0.75rem, 2vw, 1.5rem) 1.25rem;
+}
+
+.owner-desk .od-desk-layout.od-catalogue-focus .od-assistant {
+  min-height: calc(100dvh - 3.5rem);
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  box-shadow: none;
 }
 
 .owner-desk .od-sidenav {
@@ -250,14 +249,14 @@
   --od-rail-line: var(--od-line);
   --od-rail-mark: color-mix(in srgb, var(--od-primary) 12%, transparent);
   position: sticky;
-  top: 56px;
+  top: 0;
   z-index: 20;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  min-height: calc(100dvh - 56px);
-  max-height: calc(100dvh - 56px);
-  padding: 16px;
+  gap: 12px;
+  min-height: 100dvh;
+  max-height: 100dvh;
+  padding: 12px 10px;
   border: 0;
   border-right: 1px solid var(--od-line);
   border-radius: 0;
@@ -287,9 +286,9 @@
 }
 
 .owner-desk .od-sidenav-mark {
-  width: 1.35rem;
-  height: 1.35rem;
-  min-width: 1.35rem;
+  width: 1.05rem;
+  height: 1.05rem;
+  min-width: 1.05rem;
   border-radius: var(--od-radius);
   background: var(--od-primary);
   border: 0;
@@ -298,12 +297,12 @@
 
 .owner-desk .od-sidenav-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 11px;
   font-weight: 600;
-  line-height: 20px;
-  letter-spacing: 0;
+  line-height: 14px;
+  letter-spacing: 0.02em;
   text-transform: none;
-  color: var(--od-rail-ink);
+  color: var(--od-rail-muted);
   white-space: nowrap;
   overflow: hidden;
 }
@@ -3355,4 +3354,139 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
     animation: none !important;
     transition: none !important;
   }
+}
+
+
+/* —— Shell nav redesign: search tab, reopen, settings —— */
+.owner-desk .od-nav-search-tab {
+  appearance: none;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--od-rail-line);
+  border-radius: var(--od-radius);
+  background: var(--od-surface-solid);
+  color: var(--od-rail-muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--od-dur) var(--od-ease-state), color var(--od-dur) var(--od-ease-state);
+}
+
+.owner-desk .od-nav-search-tab:hover {
+  color: var(--od-rail-ink);
+  background: var(--od-rail-hover);
+}
+
+.owner-desk .od-nav-search-tab .bk-cmdk-kbd {
+  margin-left: auto;
+}
+
+.owner-desk .od-nav-search-inline {
+  width: auto;
+  min-width: 9.5rem;
+}
+
+.owner-desk .od-nav-reopen-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.55rem;
+  margin-bottom: 0.15rem;
+}
+
+.owner-desk .od-nav-reopen,
+.owner-desk .od-nav-settings,
+.owner-desk .od-assistant-settings {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.25rem;
+  height: 2.25rem;
+  padding: 0 0.65rem;
+  border: 1px solid var(--od-line);
+  border-radius: var(--od-radius);
+  background: var(--od-surface-solid);
+  color: var(--od-quiet);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.owner-desk .od-nav-reopen:hover,
+.owner-desk .od-nav-settings:hover,
+.owner-desk .od-assistant-settings:hover {
+  color: var(--od-ink);
+  background: var(--od-surface-container);
+}
+
+.owner-desk .od-assistant-context {
+  justify-content: flex-end;
+}
+
+.owner-desk .od-assistant-settings {
+  width: 2.25rem;
+  padding: 0;
+  color: var(--od-quiet);
+}
+
+@media (max-width: 900px) {
+  /* No persistent icon strip — rail is a drawer only. */
+  .owner-desk .od-desk-layout,
+  .owner-desk .od-desk-layout.od-nav-collapsed,
+  .owner-desk .od-desk-layout.od-nav-hidden {
+    grid-template-columns: minmax(0, 1fr);
+    --od-nav-width: 0px;
+  }
+
+  .owner-desk .od-desk-layout > .od-sidenav {
+    display: none;
+  }
+
+  .owner-desk .od-desk-layout.od-nav-open > .od-sidenav,
+  .owner-desk .od-sidenav[data-open="true"] {
+    display: flex;
+  }
+
+  .owner-desk .od-menu-btn {
+    display: none;
+  }
+}
+
+.owner-desk .od-nav-reopen-row[data-nav-collapsed="false"] {
+  display: none;
+}
+
+.owner-desk .od-sidenav-foot {
+  margin-top: auto;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.owner-desk .od-nav-settings-rail {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.55rem;
+  min-height: 2.25rem;
+  text-decoration: none;
+}
+
+@media (max-width: 900px) {
+  .owner-desk .od-nav-reopen-row[data-nav-collapsed="false"] {
+    display: flex;
+  }
+}
+
+.owner-desk .od-shell-gated {
+  padding: var(--od-page-margin, 24px);
+  box-sizing: border-box;
 }

@@ -19,14 +19,17 @@ describe("bk-font-scale (client-only)", () => {
     expect(clampBkFontScale(1.07)).toBe(1.05);
   });
 
-  it("Counter wires A− / A+ to localStorage helper with no server font API", () => {
-    const page = readFileSync(join(root, "app/page.tsx"), "utf8");
+  it("Settings wires A− / A+ to localStorage helper with no server font API", () => {
+    const settings = readFileSync(join(root, "app/settings/page.tsx"), "utf8");
+    const counter = readFileSync(join(root, "app/counter/page.tsx"), "utf8");
     const scale = readFileSync(join(root, "lib/font-scale.ts"), "utf8");
-    expect(page).toMatch(/A−/);
-    expect(page).toMatch(/A\+/);
-    expect(page).toMatch(/bk-font-scale/);
-    expect(page).toMatch(/bumpBkFontScale/);
-    expect(page).toMatch(/applyBkFontScale/);
+    expect(settings).toMatch(/A−/);
+    expect(settings).toMatch(/A\+/);
+    expect(settings).toMatch(/bk-font-scale/);
+    expect(settings).toMatch(/bumpBkFontScale/);
+    expect(settings).toMatch(/applyBkFontScale/);
+    expect(counter).toMatch(/applyBkFontScale/);
+    expect(counter).toMatch(/href="\/settings"/);
     expect(scale).toContain(`BK_FONT_SCALE_KEY = "${BK_FONT_SCALE_KEY}"`);
     expect(scale).toMatch(/localStorage/);
     expect(scale).not.toMatch(/fetch\(/);
@@ -35,7 +38,7 @@ describe("bk-font-scale (client-only)", () => {
   });
 
   it("Counter three-column empty order pane exposes Hold bill / Pay UPI", () => {
-    const page = readFileSync(join(root, "app/page.tsx"), "utf8");
+    const page = readFileSync(join(root, "app/counter/page.tsx"), "utf8");
     expect(page).toMatch(/bk-chat-nav-email/);
     expect(page).toMatch(/Quick staples/);
     expect(page).toMatch(/No items added yet/);
