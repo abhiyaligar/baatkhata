@@ -364,30 +364,23 @@
 .bk-app .bk-auth .bk-mode {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0;
-  margin: 1rem 0 0.15rem;
-  border: 1px solid var(--bk-line);
-  border-radius: var(--bk-radius);
-  overflow: hidden;
-  background: color-mix(in oklab, var(--bk-surface-solid) 70%, transparent);
+  gap: 0.85rem;
+  margin: 1.15rem 0 0.85rem;
+  border: 0;
+  background: transparent;
 }
 
 .bk-app .bk-auth .bk-mode button {
-  border: 0;
-  border-right: 1px solid var(--bk-line);
-  border-radius: 0;
-  background: transparent;
+  border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius);
+  background: color-mix(in oklab, var(--bk-surface-solid) 70%, transparent);
   color: var(--bk-quiet);
   padding: 0.62rem 0.55rem;
   font: inherit;
   font-weight: 650;
   font-size: 0.86rem;
   cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease;
-}
-
-.bk-app .bk-auth .bk-mode button:last-child {
-  border-right: 0;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
 }
 
 .bk-app .bk-auth .bk-mode button:hover:not(:disabled):not([aria-selected="true"]) {
@@ -397,19 +390,20 @@
 
 .bk-app .bk-auth .bk-mode button:focus-visible {
   outline: 2px solid var(--bk-blue);
-  outline-offset: -2px;
+  outline-offset: 2px;
   z-index: 1;
 }
 
 .bk-app .bk-auth .bk-mode button[aria-selected="true"] {
   background: var(--bk-solid);
   color: var(--bk-solid-text);
+  border-color: var(--bk-solid);
 }
 
 .bk-app .bk-auth .bk-fields {
   display: grid;
   gap: 0.15rem;
-  margin-top: 0.35rem;
+  margin-top: 0.15rem;
 }
 
 .bk-app .bk-auth label,
