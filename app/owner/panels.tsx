@@ -1683,6 +1683,7 @@ export function CatalogueAssistantPanel({
   onConfirm,
   onCancelPending,
   onRetryRecovery,
+  onNewChat,
 }: {
   busy: boolean;
   turns: AssistantTurn[];
@@ -1693,6 +1694,7 @@ export function CatalogueAssistantPanel({
   onConfirm?: () => Promise<void>;
   onCancelPending?: () => Promise<void>;
   onRetryRecovery?: () => Promise<void>;
+  onNewChat?: () => void;
 }) {
   const [text, setText] = useState("");
   const [image, setImage] = useState<File | null>(null);
@@ -1791,7 +1793,11 @@ export function CatalogueAssistantPanel({
           data-owner-search
           value={text}
           disabled={busy || Boolean(audio)}
-          placeholder="Ask about stock, sales, or catalogue… (press / to focus)"
+          placeholder={
+            empty
+              ? "Ask about stock, sales, or catalogue… (press / to focus)"
+              : "Reply to Owner AI… (press / to focus)"
+          }
           onChange={(event) => setText(event.target.value)}
         />
         <div className="od-assistant-actions">
@@ -1852,11 +1858,35 @@ export function CatalogueAssistantPanel({
     </form>
   );
 
-  const suggestionChips = (
-    <div className="od-assistant-favorites" aria-label="Pinned Owner AI prompts">
+  const followUpHint =
+    "Short follow-ups like “make it 50” apply to the last SKU. Tap any chip to start" +
+    (pinnedFavorites.length > 0 ? ` · pinned: ${pinnedFavorites.map((fav) => fav.label).join(", ")}` : "") +
+    ".";
+
+  const suggestionChips = (mode: "hero" | "thread") => (
+    <div
+      className={`od-assistant-favorites${mode === "thread" ? " is-thread" : ""}`}
+      aria-label={mode === "thread" ? "Suggested follow-ups" : "Pinned Owner AI prompts"}
+    >
       <div className="od-assistant-favorite-row">
         {OWNER_AI_DEFAULT_FAVORITES.map((fav) => {
           const pinned = pinnedIds.includes(fav.id);
+          if (mode === "thread") {
+            return (
+              <button
+                key={fav.id}
+                type="button"
+                className="od-assistant-suggest od-assistant-suggest-chip"
+                disabled={busy}
+                onClick={() => void runFavorite(fav)}
+              >
+                <span className="od-favorite-star" aria-hidden="true">
+                  ★
+                </span>
+                {fav.label}
+              </button>
+            );
+          }
           return (
             <div key={fav.id} className={`od-assistant-favorite${pinned ? " is-pinned" : ""}`}>
               <button
@@ -1884,30 +1914,42 @@ export function CatalogueAssistantPanel({
         })}
         <button
           type="button"
-          className="od-assistant-suggest"
+          className="od-assistant-suggest od-assistant-suggest-chip"
           disabled={busy}
           onClick={() => void onSend("compare today and yesterday", null)}
         >
+          <span className="od-suggest-icon" aria-hidden="true">
+            ↗
+          </span>
           Compare today & yesterday
         </button>
-        <button
-          type="button"
-          className="od-assistant-suggest"
-          disabled={busy}
-          onClick={() => void onSend("restock all low Maggi and draft vendor email", null)}
-        >
-          Restock low Maggi & email vendor
-        </button>
+        {mode === "hero" ? (
+          <button
+            type="button"
+            className="od-assistant-suggest"
+            disabled={busy}
+            onClick={() => void onSend("restock all low Maggi and draft vendor email", null)}
+          >
+            Restock low Maggi & email vendor
+          </button>
+        ) : null}
       </div>
-      <p className="hint od-assistant-chip-hint">
-        Short follow-ups like “make it 50” apply to the last SKU. Tap any chip to start
-        {pinnedFavorites.length > 0 ? ` · pinned: ${pinnedFavorites.map((fav) => fav.label).join(", ")}` : ""}.
-      </p>
+      {mode === "hero" ? <p className="hint od-assistant-chip-hint">{followUpHint}</p> : null}
     </div>
   );
 
+  const lastAssistantIndex = (() => {
+    for (let i = turns.length - 1; i >= 0; i -= 1) {
+      if (turns[i]?.role === "assistant") return i;
+    }
+    return -1;
+  })();
+
   return (
-    <section className="panel od-assistant" aria-labelledby="catalogue-ai-heading">
+    <section
+      className={`panel od-assistant${empty ? " is-empty" : " is-active"}`}
+      aria-labelledby="catalogue-ai-heading"
+    >
       <div className="od-assistant-context">
         <div className="od-assistant-context-pill">
           <span className="od-assistant-context-icon" aria-hidden="true">
@@ -1918,10 +1960,20 @@ export function CatalogueAssistantPanel({
           </span>
           <span className="od-assistant-context-meta">· Hinglish / Kannada + Photo</span>
         </div>
+        {onNewChat ? (
+          <button
+            type="button"
+            className="od-assistant-new-chat"
+            disabled={busy || empty}
+            onClick={() => onNewChat()}
+          >
+            <span aria-hidden="true">+</span> New chat
+          </button>
+        ) : null}
       </div>
       {sessionHint ? <p className="hint od-assistant-session">{sessionHint}</p> : null}
 
-      <div className={`od-assistant-stage${empty ? " is-empty" : ""}`}>
+      <div className={`od-assistant-stage${empty ? " is-empty" : " is-active"}`}>
         {empty ? (
           <div className="od-assistant-canvas">
             <div className="od-assistant-home">
@@ -1934,27 +1986,51 @@ export function CatalogueAssistantPanel({
               </p>
             </div>
             {composer}
-            {suggestionChips}
+            {suggestionChips("hero")}
           </div>
         ) : (
-          <>
+          <div className="od-assistant-column">
             <div className="od-assistant-thread" role="log" aria-live="polite">
-              {turns.map((turn) => (
-                <article key={turn.id} className={`od-assistant-bubble ${turn.role}`}>
-                  <header>{turn.role === "user" ? "You" : "Assistant"}</header>
-                  <p>{turn.content}</p>
-                  {turn.activity && turn.activity.length > 0 ? (
-                    <ul className="od-assistant-activity">
-                      {turn.activity.map((line) => (
-                        <li key={`${turn.id}-${line}`}>{line}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {turn.tools && turn.tools.length > 0 ? (
-                    <p className="hint od-assistant-tools">{turn.tools.join(" · ")}</p>
-                  ) : null}
-                </article>
-              ))}
+              {turns.map((turn, index) => {
+                const bubble = (
+                  <article className={`od-assistant-bubble ${turn.role}`}>
+                    <header className="od-assistant-bubble-head">
+                      {turn.role === "user" ? "You" : "Assistant"}
+                    </header>
+                    <p>{turn.content}</p>
+                    {turn.activity && turn.activity.length > 0 ? (
+                      <ul className="od-assistant-activity">
+                        {turn.activity.map((line) => (
+                          <li key={`${turn.id}-${line}`}>{line}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {turn.tools && turn.tools.length > 0 ? (
+                      <p className="hint od-assistant-tools">{turn.tools.join(" · ")}</p>
+                    ) : null}
+                  </article>
+                );
+                if (turn.role === "user") {
+                  return (
+                    <div key={turn.id} className="od-assistant-user-row">
+                      {bubble}
+                    </div>
+                  );
+                }
+                return (
+                  <div key={turn.id} className="od-assistant-reply-row">
+                    <div className="od-assistant-avatar" aria-hidden="true">
+                      ✦
+                    </div>
+                    <div className="od-assistant-reply-stack">
+                      {bubble}
+                      {index === lastAssistantIndex && !pendingAction && !recovery && !busy
+                        ? suggestionChips("thread")
+                        : null}
+                    </div>
+                  </div>
+                );
+              })}
               {pendingAction && !recovery ? (
                 <div className="od-assistant-confirm" role="group" aria-label="Confirm pending plan">
                   <p>{pendingAction.summary}</p>
@@ -2023,12 +2099,15 @@ export function CatalogueAssistantPanel({
                   {copyNotice ? <p className="hint">{copyNotice}</p> : null}
                 </div>
               ) : null}
-              {busy ? <p className="hint">Working with Owner AI tools…</p> : null}
+              {busy ? <p className="hint od-assistant-busy">Working with Owner AI tools…</p> : null}
+              {lastAssistantIndex < 0 && !busy ? suggestionChips("thread") : null}
               <div ref={bottomRef} />
             </div>
-            {suggestionChips}
-            {composer}
-          </>
+            <div className="od-assistant-composer-dock">
+              {composer}
+              <p className="hint od-assistant-follow-hint">{followUpHint}</p>
+            </div>
+          </div>
         )}
       </div>
     </section>

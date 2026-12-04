@@ -615,10 +615,11 @@
   background: var(--od-surface-solid);
   box-shadow: var(--od-shadow-chat);
   padding: var(--od-page-margin, 24px);
+  min-height: min(62dvh, 40rem);
 }
 
 .owner-desk .od-assistant > .hint {
-  font-size: 0.84rem;
+  font-size: var(--bk-chat-hint, 0.84rem);
   max-width: 42rem;
 }
 
@@ -626,6 +627,9 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.85rem;
+  flex-shrink: 0;
 }
 
 .owner-desk .od-assistant-context-pill {
@@ -645,20 +649,45 @@
 }
 
 .owner-desk .od-assistant-context-label {
-  font-size: 0.8rem;
+  font-size: var(--bk-chat-label, 0.8rem);
   font-weight: 650;
   color: var(--od-ink);
 }
 
 .owner-desk .od-assistant-context-meta {
-  font-size: 0.78rem;
+  font-size: var(--bk-chat-meta, 0.78rem);
   color: var(--od-quiet);
+}
+
+.owner-desk .od-assistant-new-chat {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 0;
+  background: transparent;
+  color: var(--od-quiet);
+  font: inherit;
+  font-size: var(--bk-chat-label, 0.8rem);
+  font-weight: 650;
+  cursor: pointer;
+  padding: 0.25rem 0.35rem;
+}
+
+.owner-desk .od-assistant-new-chat:hover:not(:disabled) {
+  color: var(--od-ink);
+}
+
+.owner-desk .od-assistant-new-chat:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .owner-desk .od-assistant-stage {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  flex: 1 1 auto;
   min-height: min(52dvh, 32rem);
   width: 100%;
   box-sizing: border-box;
@@ -669,14 +698,30 @@
   align-items: center;
 }
 
+.owner-desk .od-assistant-stage.is-active {
+  min-height: 0;
+  gap: 0;
+}
+
 .owner-desk .od-assistant-canvas {
-  width: min(100%, 47.5rem);
+  width: min(100%, var(--bk-chat-column, 47.5rem));
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 1rem;
   margin: 0 auto;
   padding: 0;
+  box-sizing: border-box;
+}
+
+.owner-desk .od-assistant-column {
+  width: min(100%, var(--bk-chat-column, 47.5rem));
+  margin: 0 auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
   box-sizing: border-box;
 }
 
@@ -708,7 +753,7 @@
 .owner-desk .od-assistant-home-title {
   margin: 0;
   font-family: var(--bk-font-display, inherit);
-  font-size: clamp(1.45rem, 2.6vw, 2rem);
+  font-size: var(--bk-chat-title, clamp(1.25rem, 1.05rem + 0.9vw, 2rem));
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.2;
@@ -719,26 +764,66 @@
 .owner-desk .od-assistant-home-hint {
   margin: 0;
   max-width: 34rem;
-  font-size: 0.95rem;
+  font-size: var(--bk-chat-body, 0.95rem);
   line-height: 1.45;
   text-wrap: pretty;
 }
 
 .owner-desk .od-assistant-thread {
-  display: grid;
-  gap: 0.7rem;
-  max-height: min(48dvh, 30rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
   overflow: auto;
-  padding: 0.95rem 1rem;
-  border: 1px solid var(--od-line);
-  border-radius: var(--od-radius);
-  background: var(--od-surface-low);
+  overscroll-behavior: contain;
+  padding: 0.35rem 0.15rem 0.5rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   margin-bottom: 0;
   width: 100%;
 }
 
+.owner-desk .od-assistant-user-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.owner-desk .od-assistant-reply-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  max-width: 100%;
+}
+
+.owner-desk .od-assistant-avatar {
+  flex: 0 0 auto;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-top: 0.2rem;
+  border-radius: 9999px;
+  background: var(--od-primary);
+  color: var(--od-on-primary);
+  display: grid;
+  place-items: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  box-shadow: var(--od-shadow-chat);
+}
+
+.owner-desk .od-assistant-reply-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .owner-desk .od-assistant-bubble {
-  max-width: min(36rem, 95%);
+  max-width: min(36rem, 100%);
   padding: 0.75rem 0.9rem;
   border: 1px solid var(--od-line);
   border-radius: var(--od-radius);
@@ -747,19 +832,49 @@
 }
 
 .owner-desk .od-assistant-bubble.user {
-  justify-self: end;
   background: var(--od-primary-container);
   color: var(--od-on-primary-container);
   border-color: color-mix(in oklab, var(--od-primary) 18%, var(--od-line));
 }
 
-.owner-desk .od-assistant-bubble header {
-  font-size: 0.72rem;
+.owner-desk .od-assistant-bubble header,
+.owner-desk .od-assistant-bubble-head {
+  font-size: var(--bk-chat-label, 0.72rem);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   opacity: 0.62;
   margin-bottom: 0.28rem;
+}
+
+.owner-desk .od-assistant-bubble.assistant .od-assistant-bubble-head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.owner-desk .od-assistant-bubble.assistant {
+  position: relative;
+}
+
+.owner-desk .od-assistant-composer-dock {
+  flex-shrink: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.owner-desk .od-assistant-follow-hint {
+  margin: 0;
+  text-align: center;
+  font-size: var(--bk-chat-hint, 0.8rem);
+}
+
+.owner-desk .od-assistant-busy {
+  font-size: var(--bk-chat-hint, 0.84rem);
 }
 
 .owner-desk .od-assistant-tools {
@@ -831,11 +946,21 @@
   justify-items: center;
 }
 
+.owner-desk .od-assistant-favorites.is-thread {
+  justify-items: start;
+  width: auto;
+  max-width: 100%;
+}
+
 .owner-desk .od-assistant-favorite-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
   justify-content: center;
+}
+
+.owner-desk .od-assistant-favorites.is-thread .od-assistant-favorite-row {
+  justify-content: flex-start;
 }
 
 .owner-desk .od-assistant-favorite {
@@ -862,7 +987,7 @@
   font: inherit;
   cursor: pointer;
   padding: 0.42rem 0.75rem;
-  font-size: 0.86rem;
+  font-size: var(--bk-chat-chip, 0.86rem);
   font-weight: 650;
 }
 
@@ -884,6 +1009,19 @@
   background: var(--od-surface-solid);
   color: var(--od-quiet);
   box-shadow: var(--od-shadow-chat);
+}
+
+.owner-desk .od-assistant-suggest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--od-ink);
+}
+
+.owner-desk .od-suggest-icon {
+  color: var(--od-primary);
+  font-size: 0.95rem;
+  line-height: 1;
 }
 
 .owner-desk .od-assistant-suggest:hover:not(:disabled) {
@@ -908,7 +1046,7 @@
 .owner-desk .od-assistant-chip-hint {
   margin: 0;
   text-align: center;
-  font-size: 0.8rem;
+  font-size: var(--bk-chat-hint, 0.8rem);
 }
 
 .owner-desk .od-assistant-recovery {
@@ -941,6 +1079,7 @@
   margin: 0;
   white-space: pre-wrap;
   line-height: 1.5;
+  font-size: var(--bk-chat-body, 0.95rem);
 }
 
 .owner-desk .od-assistant-form {
@@ -973,7 +1112,7 @@
   max-height: 12rem;
   resize: vertical;
   font: inherit;
-  font-size: 0.98rem;
+  font-size: var(--bk-chat-composer, 0.98rem);
   line-height: 1.5;
   padding: 0.35rem 0.25rem;
   border: 0;
@@ -1010,7 +1149,7 @@
   color: var(--od-ink);
   padding: 0.42rem 0.75rem;
   font: inherit;
-  font-size: 0.86rem;
+  font-size: var(--bk-chat-chip, 0.86rem);
   font-weight: 650;
   cursor: pointer;
 }
@@ -1729,7 +1868,7 @@
 }
 
 /* Only bare action buttons — never Cmd+K, KPI tiles, nav chrome, or filters */
-.owner-desk button:not([data-slot]):not(.od-pill):not(.od-icon-btn):not(.od-nav-btn):not(.linkish):not(.od-kpi-button):not(.bk-cmdk-scrim):not(.bk-cmdk-item):not(.bk-btn):not(.bk-icon-btn):not(.bk-cmdk-trigger):not(.bk-alert-btn):not(.od-nav-search):not(.od-nav-collapse):not(.od-nav-close):not(.od-nav-backdrop):not(.od-row-btn):not(.od-undo-btn):not(.od-assistant-favorite-run):not(.od-assistant-favorite-pin):not(.od-assistant-suggest):not(.od-composer-tool) {
+.owner-desk button:not([data-slot]):not(.od-pill):not(.od-icon-btn):not(.od-nav-btn):not(.linkish):not(.od-kpi-button):not(.bk-cmdk-scrim):not(.bk-cmdk-item):not(.bk-btn):not(.bk-icon-btn):not(.bk-cmdk-trigger):not(.bk-alert-btn):not(.od-nav-search):not(.od-nav-collapse):not(.od-nav-close):not(.od-nav-backdrop):not(.od-row-btn):not(.od-undo-btn):not(.od-assistant-favorite-run):not(.od-assistant-favorite-pin):not(.od-assistant-suggest):not(.od-assistant-new-chat):not(.od-composer-tool) {
   background: var(--od-pill);
   color: var(--od-pill-text);
   border: 1px solid transparent;

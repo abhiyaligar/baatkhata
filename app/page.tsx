@@ -934,7 +934,10 @@ export default function CounterPage() {
                 </div>
                 {activeChatId ? (
                   <div className="bk-chat-layout">
-                    <section className="bk-chat-main" aria-label="Chat">
+                    <section
+                      className={`bk-chat-main${messages.length > 0 || sending ? " is-active" : " is-empty"}`}
+                      aria-label="Chat"
+                    >
                       <div className="bk-chat-context">
                         <div className="bk-chat-context-pill">
                           <span className="bk-chat-context-icon" aria-hidden="true">
@@ -943,6 +946,14 @@ export default function CounterPage() {
                           <span className="bk-chat-context-label">Counter</span>
                           <span className="bk-chat-context-meta">· Text, voice, or photo list</span>
                         </div>
+                        <button
+                          type="button"
+                          className="bk-chat-new-chat"
+                          disabled={sending || paying || creatingChat}
+                          onClick={() => void createChat()}
+                        >
+                          <span aria-hidden="true">+</span> New chat
+                        </button>
                       </div>
                       <div
                         className={`bk-chat-scroll${messages.length === 0 && !sending ? " is-catalogue-empty" : ""}`}
@@ -950,7 +961,9 @@ export default function CounterPage() {
                       >
                         <div
                           className={
-                            messages.length === 0 && !sending ? "bk-catalogue-canvas" : "bk-catalogue-thread"
+                            messages.length === 0 && !sending
+                              ? "bk-catalogue-canvas"
+                              : "bk-catalogue-column"
                           }
                         >
                           <Thread
@@ -978,6 +991,7 @@ export default function CounterPage() {
                             <>
                               <Composer
                                 floating
+                                hideHint
                                 disabled={sending || paying || !shopId || !activeChatId}
                                 onSend={send}
                                 draftText={draft?.text}
@@ -1004,14 +1018,17 @@ export default function CounterPage() {
                         </div>
                       </div>
                       {messages.length > 0 || sending ? (
-                        <Composer
-                          floating
-                          disabled={sending || paying || !shopId || !activeChatId}
-                          onSend={send}
-                          draftText={draft?.text}
-                          draftKey={draft?.key}
-                          placeholder="Add more items, or send a voice note / photo…"
-                        />
+                        <div className="bk-composer-dock">
+                          <Composer
+                            floating
+                            disabled={sending || paying || !shopId || !activeChatId}
+                            onSend={send}
+                            draftText={draft?.text}
+                            draftKey={draft?.key}
+                            placeholder="Reply… (press / to focus)"
+                            hint="Short follow-ups like “make it 50” apply to the last SKU."
+                          />
+                        </div>
                       ) : null}
                     </section>
                     <aside className="bk-chat-side" aria-label="Order">
