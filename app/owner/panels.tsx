@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ReorderCard } from "../components/ReorderCard";
 import { formatRupees, showValue } from "../components/OrderCard";
 import { htmlLang } from "../../lib/languages";
@@ -23,6 +23,15 @@ import {
 } from "../../lib/activity-format";
 
 export { formatActivityAction, formatActivityDetail };
+
+function EmptyNext({ title, next }: { title: string; next: string }) {
+  return (
+    <div className="empty od-next-step" role="status">
+      <p className="od-empty-title">{title}</p>
+      <p className="od-empty-next">{next}</p>
+    </div>
+  );
+}
 
 export type DraftView = {
   key: string;
@@ -131,7 +140,7 @@ export type AnalyticsView = {
 };
 
 const FORM_DIALOG_CLASS =
-  "max-h-[min(90dvh,44rem)] w-full overflow-y-auto sm:max-w-md";
+  "od-sheet max-h-[min(90dvh,44rem)] w-full overflow-y-auto rounded-none sm:max-w-md";
 
 function emptyVendorFields(): VendorFields {
   return {
@@ -232,24 +241,37 @@ export function StockPanel({
   alerts,
   vendors,
   busy,
+  openSkuSignal = 0,
   onCreateSku,
   onRestock,
   onAdjustStock,
+  onJump,
 }: {
   products: Record<string, unknown>[];
   ledger: LedgerRow[];
   alerts: StockAlertView[];
   vendors: VendorView[];
   busy: boolean;
+  openSkuSignal?: number;
   onCreateSku: (fields: SkuFormFields) => Promise<void>;
   onRestock: (sku: string) => Promise<void>;
   onAdjustStock: (sku: string, onHand: number) => Promise<void>;
+  onJump?: (tab: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [fields, setFields] = useState<SkuFormFields>(emptySkuFields());
   const [adjustSku, setAdjustSku] = useState<string | null>(null);
   const [adjustQty, setAdjustQty] = useState("");
-  const [restockSku, setRestockSku] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [alertFilter, setAlertFilter] = useState<"all" | "out_of_stock" | "low_cover">("all");
+  const lastSkuSignal = useRef(0);
+
+  useEffect(() => {
+    if (!openSkuSignal || openSkuSignal === lastSkuSignal.current) return;
+    lastSkuSignal.current = openSkuSignal;
+    setFields(emptySkuFields());
+    setOpen(true);
+  }, [openSkuSignal]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -258,23 +280,85 @@ export function StockPanel({
     setOpen(false);
   }
 
-  const adjusting = alerts.find((alert) => alert.sku === adjustSku) ?? null;
-  const restocking = alerts.find((alert) => alert.sku === restockSku) ?? null;
+  const adjustingProduct =
+    products.find((row) => String(row.sku ?? "") === adjustSku) ??
+    alerts.find((alert) => alert.sku === adjustSku) ??
+    null;
+
+  const filteredAlerts = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return alerts.filter((alert) => {
+      if (alertFilter !== "all" && alert.reason !== alertFilter) return false;
+      if (!needle) return true;
+      return `${alert.sku} ${alert.name}`.toLowerCase().includes(needle);
+    });
+  }, [alerts, alertFilter, query]);
+
+  const filteredProducts = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return products;
+    return products.filter((product) => {
+      const hay = `${showValue(product.name)} ${showValue(product.sku)} ${showValue(product.supplier_name)}`.toLowerCase();
+      return hay.includes(needle);
+    });
+  }, [products, query]);
+
+  function openAdjust(sku: string, onHand: number) {
+    setAdjustSku(sku);
+    setAdjustQty(String(onHand));
+  }
 
   return (
     <div className="grid gap-4">
+      <div className="od-sticky-filters" role="search">
+        <label className="od-filter-field">
+          <span>Catalogue search</span>
+          <input
+            type="search"
+            data-owner-search
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="SKU, name, or vendor — press /"
+            aria-label="Search catalogue and alerts"
+          />
+        </label>
+        <label className="od-filter-field od-filter-compact">
+          <span>Alerts</span>
+          <select
+            value={alertFilter}
+            onChange={(event) => setAlertFilter(event.target.value as typeof alertFilter)}
+            aria-label="Filter alerts"
+          >
+            <option value="all">All alerts</option>
+            <option value="out_of_stock">Out of stock</option>
+            <option value="low_cover">Low cover</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          className="bk-btn bk-btn-primary od-pill od-pill-primary"
+          disabled={busy}
+          onClick={() => {
+            setFields(emptySkuFields());
+            setOpen(true);
+          }}
+        >
+          Add SKU
+        </button>
+      </div>
+
       <section className="panel od-stock-alerts" aria-labelledby="stock-alerts-heading">
         <div className="od-section-head">
           <div>
             <h2 id="stock-alerts-heading">Stock alerts</h2>
             <p className="hint">
-              Out of stock first, then SKUs whose days of cover sit below lead time plus safety. Restock confirms a
-              vendor draft (Telegram/email soft-fail if secrets are unset). Adjust sets on-hand without a PO.
+              Restock runs inline (no modal). Adjust opens a sheet and offers Undo in the notice. Vendor Telegram/email
+              soft-fail when secrets are unset.
             </p>
           </div>
         </div>
         {alerts.length === 0 ? (
-          <p className="empty od-alert-clear">No stock alerts.</p>
+          <EmptyNext title="No stock alerts" next="Shelf is clear — Check shelf after sales, or Add first SKU above." />
         ) : (
           <div className="grid gap-3 sm:grid-cols-3">
             <Card size="sm" className="od-alert-kpi">
@@ -297,8 +381,11 @@ export function StockPanel({
             </Card>
           </div>
         )}
-        {alerts.length > 0 ? (
-          <div className="table-wrap" style={{ marginTop: "1rem" }}>
+        {alerts.length > 0 && filteredAlerts.length === 0 ? (
+          <EmptyNext title="No alerts match" next="Clear search or switch the Alerts filter." />
+        ) : null}
+        {filteredAlerts.length > 0 ? (
+          <div className="table-wrap od-dense-table" style={{ marginTop: "0.75rem" }}>
             <table>
               <thead>
                 <tr>
@@ -306,7 +393,7 @@ export function StockPanel({
                   <th scope="col">Name</th>
                   <th scope="col">On hand</th>
                   <th scope="col">Suggest</th>
-                  <th scope="col">Days of cover</th>
+                  <th scope="col">Cover</th>
                   <th scope="col">Need by</th>
                   <th scope="col">Gap</th>
                   <th scope="col">Reason</th>
@@ -314,7 +401,7 @@ export function StockPanel({
                 </tr>
               </thead>
               <tbody>
-                {alerts.map((alert) => {
+                {filteredAlerts.map((alert) => {
                   const coverNum = Number(alert.daysCoverDisplay);
                   const gap =
                     alert.reason === "out_of_stock"
@@ -332,7 +419,7 @@ export function StockPanel({
                       <td>{alert.onHand}</td>
                       <td>{alert.suggestedQty > 0 ? alert.suggestedQty : "—"}</td>
                       <td>{alert.daysCoverDisplay}</td>
-                      <td>{alert.horizonDays} days</td>
+                      <td>{alert.horizonDays}d</td>
                       <td>{gap}</td>
                       <td>
                         <Badge variant={alert.reason === "out_of_stock" ? "destructive" : "secondary"}>
@@ -340,25 +427,39 @@ export function StockPanel({
                         </Badge>
                       </td>
                       <td>
-                        <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                        <div className="od-row-actions">
                           <button
                             type="button"
-                            className="bk-btn bk-btn-primary od-pill od-pill-primary"
+                            className="od-row-btn od-row-btn-primary"
                             disabled={busy}
-                            onClick={() => setRestockSku(alert.sku)}
+                            title="Restock now (inline)"
+                            onClick={() => void onRestock(alert.sku)}
                           >
                             Restock
                           </button>
                           <button
                             type="button"
-                            className="bk-btn od-pill"
+                            className="od-row-btn"
                             disabled={busy}
-                            onClick={() => {
-                              setAdjustSku(alert.sku);
-                              setAdjustQty(String(alert.onHand));
-                            }}
+                            onClick={() => openAdjust(alert.sku, alert.onHand)}
                           >
                             Adjust
+                          </button>
+                          <button
+                            type="button"
+                            className="od-row-btn"
+                            disabled={!onJump}
+                            onClick={() => onJump?.("activity")}
+                          >
+                            Activity
+                          </button>
+                          <button
+                            type="button"
+                            className="od-row-btn"
+                            disabled={!onJump}
+                            onClick={() => onJump?.("vendors")}
+                          >
+                            Vendor
                           </button>
                         </div>
                       </td>
@@ -369,46 +470,28 @@ export function StockPanel({
             </table>
           </div>
         ) : null}
-        <ConfirmActionDialog
-          open={Boolean(restocking)}
-          title={restocking ? `Restock ${restocking.sku}?` : "Restock"}
-          description={
-            restocking
-              ? `Creates or confirms a purchase draft${restocking.suggestedQty > 0 ? ` for about ${restocking.suggestedQty} units` : ""}. Vendor Telegram/email sends soft-fail when secrets are unset.`
-              : ""
-          }
-          confirmLabel="Restock now"
-          busy={busy}
-          onOpenChange={(next) => {
-            if (!next && !busy) setRestockSku(null);
-          }}
-          onConfirm={async () => {
-            if (!restocking) return;
-            await onRestock(restocking.sku);
-            setRestockSku(null);
-          }}
-        />
         <Dialog
-          open={Boolean(adjusting)}
+          open={Boolean(adjustSku)}
           onOpenChange={(next) => {
             if (!next && !busy) setAdjustSku(null);
           }}
         >
           <DialogContent className={FORM_DIALOG_CLASS} showCloseButton={!busy}>
             <DialogHeader>
-              <DialogTitle>{adjusting ? `Adjust ${adjusting.sku}` : "Adjust stock"}</DialogTitle>
+              <DialogTitle>{adjustSku ? `Adjust ${adjustSku}` : "Adjust stock"}</DialogTitle>
               <DialogDescription>
-                Sets on-hand and writes an owner_adjust ledger row. Use this for a count correction, not a vendor PO.
+                Sets on-hand and writes an owner_adjust ledger row. After save, use Undo adjust in the notice if you
+                misfired.
               </DialogDescription>
             </DialogHeader>
             <form
               className="grid gap-3"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (!adjusting) return;
+                if (!adjustSku) return;
                 const next = Number(adjustQty);
                 if (!Number.isFinite(next) || next < 0) return;
-                void onAdjustStock(adjusting.sku, next)
+                void onAdjustStock(adjustSku, next)
                   .then(() => setAdjustSku(null))
                   .catch(() => undefined);
               }}
@@ -425,6 +508,14 @@ export function StockPanel({
                   onChange={(event) => setAdjustQty(event.target.value)}
                 />
               </label>
+              <p className="hint">
+                Current:{" "}
+                {adjustingProduct && "onHand" in adjustingProduct
+                  ? String(adjustingProduct.onHand)
+                  : adjustingProduct
+                    ? String(showValue((adjustingProduct as Record<string, unknown>).on_hand))
+                    : "—"}
+              </p>
               <DialogFooter>
                 <button type="button" className="secondary" disabled={busy} onClick={() => setAdjustSku(null)}>
                   Cancel
@@ -440,17 +531,16 @@ export function StockPanel({
       <section className="panel" aria-labelledby="stock-heading">
         <div className="od-section-head">
           <div>
-            <h2 id="stock-heading">Stock</h2>
-            <p className="hint">Add a SKU by form, or use the Catalogue AI tab with a product photo.</p>
+            <h2 id="stock-heading">Catalogue</h2>
+            <p className="hint">Press <kbd>n</kbd> for Add SKU, or open Catalogue AI for photos and bulk import.</p>
           </div>
-          <button type="button" className="bk-btn bk-btn-primary od-pill od-pill-primary" disabled={busy} onClick={() => setOpen(true)}>
-            Add SKU
-          </button>
         </div>
         {products.length === 0 ? (
-          <p className="empty">No products.</p>
+          <EmptyNext title="No products yet" next="Add first SKU — or jump to Catalogue AI with a pack photo." />
+        ) : filteredProducts.length === 0 ? (
+          <EmptyNext title="No SKUs match" next="Clear the catalogue search above." />
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap od-dense-table">
             <table>
               <thead>
                 <tr>
@@ -459,20 +549,52 @@ export function StockPanel({
                   <th scope="col">Vendor</th>
                   <th scope="col">On hand</th>
                   <th scope="col">Price</th>
-                  <th scope="col">Safety days</th>
+                  <th scope="col">Safety</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {products.map((product, index) => (
-                  <tr key={`${String(product.sku ?? "sku")}-${index}`}>
-                    <td>{showValue(product.name)}</td>
-                    <td>{showValue(product.sku)}</td>
-                    <td>{showValue(product.supplier_name)}</td>
-                    <td>{showValue(product.on_hand)}</td>
-                    <td>{formatRupees(product.price_paise)}</td>
-                    <td>{showValue(product.safety_days)}</td>
-                  </tr>
-                ))}
+                {filteredProducts.map((product, index) => {
+                  const sku = String(product.sku ?? "");
+                  return (
+                    <tr key={`${sku || "sku"}-${index}`}>
+                      <td>{showValue(product.name)}</td>
+                      <td>{showValue(product.sku)}</td>
+                      <td>{showValue(product.supplier_name)}</td>
+                      <td>{showValue(product.on_hand)}</td>
+                      <td>{formatRupees(product.price_paise)}</td>
+                      <td>{showValue(product.safety_days)}</td>
+                      <td>
+                        <div className="od-row-actions">
+                          <button
+                            type="button"
+                            className="od-row-btn"
+                            disabled={busy || !sku}
+                            onClick={() => openAdjust(sku, Number(product.on_hand ?? 0))}
+                          >
+                            Adjust
+                          </button>
+                          <button
+                            type="button"
+                            className="od-row-btn"
+                            disabled={!onJump}
+                            onClick={() => onJump?.("vendors")}
+                          >
+                            Vendor
+                          </button>
+                          <button
+                            type="button"
+                            className="od-row-btn"
+                            disabled={!onJump}
+                            onClick={() => onJump?.("activity")}
+                          >
+                            Activity
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -587,9 +709,9 @@ export function StockPanel({
         <h2 id="ledger-heading">Stock ledger</h2>
         <p className="hint">Append-only. A hold is negative. A delivery is positive. On hand is the sum of these rows.</p>
         {ledger.length === 0 ? (
-          <p className="empty">No ledger rows.</p>
+          <EmptyNext title="No ledger rows" next="Sales holds and deliveries appear here after Counter activity." />
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap od-dense-table">
             <table>
               <thead>
                 <tr>
@@ -671,10 +793,11 @@ export function ShelfPanel({
         </button>
       </div>
       <p className="hint">
-        Confirm or reject pending drafts in a dialog. Send to vendor retries the PO message. Mark delivered records stock.
+        Confirm or reject pending drafts (confirm dialog for destructive No). Send to vendor retries the PO. Mark
+        delivered records stock.
       </p>
       {drafts.length === 0 ? (
-        <p className="empty">No reorder drafts.</p>
+        <EmptyNext title="No reorder drafts" next="Run Check shelf after low-cover sales, or Restock from Alerts & SKUs." />
       ) : (
         <div className="reorder-list">
           {drafts.map((draft, index) => (
@@ -844,7 +967,9 @@ export function VendorsPanel({
           </CardAction>
         </CardHeader>
         <CardContent className="grid gap-3">
-          {vendors.length === 0 ? <p className="empty">No vendors.</p> : null}
+          {vendors.length === 0 ? (
+            <EmptyNext title="No vendors" next="Add a vendor so Restock can draft Telegram/email POs." />
+          ) : null}
           {vendors.map((vendor) => (
             <article key={vendor.id} className="reorder-card">
               <header className="section-head">
@@ -1084,7 +1209,7 @@ export function MessagesPanel({
     <section className="panel" aria-labelledby="messages-heading">
       <h2 id="messages-heading">Owner messages</h2>
       {messages.length === 0 ? (
-        <p className="empty">No owner messages.</p>
+        <EmptyNext title="No owner messages" next="Notes appear when the messaging loop writes to the owner thread." />
       ) : (
         <ul className="owner-messages">
           {messages.map((message, index) => {
@@ -1116,7 +1241,7 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
     return (
       <section className="panel" aria-labelledby="analytics-heading">
         <h2 id="analytics-heading">Analytics</h2>
-        <p className="empty">No analytics yet.</p>
+        <EmptyNext title="No analytics yet" next="Complete a held or UPI sale today — then refresh for the daily snapshot." />
       </section>
     );
   }
@@ -1188,7 +1313,7 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
       <section className="panel" aria-labelledby="top-skus-heading">
         <h2 id="top-skus-heading">Top SKUs</h2>
         {topSkus.length === 0 ? (
-          <p className="empty">No sales.</p>
+          <EmptyNext title="No sales today" next="Held/UPI payments write the daily snapshot used here." />
         ) : (
           <div className="table-wrap">
             <table>
@@ -1223,7 +1348,7 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
         <h2 id="cover-heading">Days of cover</h2>
         <p className="hint">On hand ÷ average daily sales over the same seven-day window the shelf check uses.</p>
         {cover.length === 0 ? (
-          <p className="empty">No products.</p>
+          <EmptyNext title="No cover rows" next="Add first SKU in Stock, then Check shelf after a few sales days." />
         ) : (
           <div className="table-wrap">
             <table>
@@ -1371,7 +1496,7 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
         {auditCount > 0 ? ` · ${auditCount} highlighted` : ""}.
       </p>
       {rows.length === 0 ? (
-        <p className="empty">No activity yet.</p>
+        <EmptyNext title="No activity yet" next="Catalogue writes, stock adjusts, and mail soft-fails land here." />
       ) : (
         <div className="table-wrap">
           <table>
@@ -1420,15 +1545,50 @@ export type CustomerRow = {
   createdAt: string;
 };
 
-export function CustomersPanel({ customers }: { customers: CustomerRow[] }) {
+export function CustomersPanel({
+  customers,
+  onJump,
+}: {
+  customers: CustomerRow[];
+  onJump?: (tab: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return customers;
+    return customers.filter((customer) =>
+      `${customer.name} ${customer.phone ?? ""} ${customer.email ?? ""}`.toLowerCase().includes(needle),
+    );
+  }, [customers, query]);
+
   return (
     <section className="panel" aria-labelledby="customers-heading">
       <h2 id="customers-heading">Customers</h2>
       <p className="hint">Name, contact number, and email from Counter sign-up and chat peers.</p>
+      <div className="od-sticky-filters" role="search">
+        <label className="od-filter-field">
+          <span>Search</span>
+          <input
+            type="search"
+            data-owner-search
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Name, phone, or email"
+            aria-label="Search customers"
+          />
+        </label>
+        {onJump ? (
+          <button type="button" className="bk-btn od-pill" onClick={() => onJump("orders")}>
+            Open Orders
+          </button>
+        ) : null}
+      </div>
       {customers.length === 0 ? (
-        <p className="empty">No customers yet.</p>
+        <EmptyNext title="No customers yet" next="They appear after Counter sign-up or a chat peer places a list." />
+      ) : filtered.length === 0 ? (
+        <EmptyNext title="No customers match" next="Clear search to see the full directory." />
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap od-dense-table">
           <table>
             <thead>
               <tr>
@@ -1438,7 +1598,7 @@ export function CustomersPanel({ customers }: { customers: CustomerRow[] }) {
               </tr>
             </thead>
             <tbody>
-              {customers.map((customer) => (
+              {filtered.map((customer) => (
                 <tr key={customer.id}>
                   <td>{customer.name || "—"}</td>
                   <td>{customer.phone || "—"}</td>
@@ -1498,10 +1658,10 @@ export function CatalogueAssistantPanel({
       </p>
       <div className="od-assistant-thread" role="log" aria-live="polite">
         {turns.length === 0 ? (
-          <p className="empty">
-            Try “Add Fortune atta as ATTA-FORTUNE at ₹240, group atta”, paste several brand SKUs, “set substitute
-            groups for rice brands”, link a vendor, or “undo” — or attach a product photo.
-          </p>
+          <EmptyNext
+            title="Catalogue AI is ready"
+            next='Try “Add first SKU…” or paste brand rows. Say “undo” after a write, or attach a pack photo.'
+          />
         ) : (
           turns.map((turn) => (
             <article key={turn.id} className={`od-assistant-bubble ${turn.role}`}>
@@ -1535,9 +1695,10 @@ export function CatalogueAssistantPanel({
         ) : null}
         <textarea
           rows={2}
+          data-owner-search
           value={text}
           disabled={busy}
-          placeholder="Describe the SKU, or ask to update one…"
+          placeholder="Describe the SKU, or ask to update one… (/ focuses here)"
           onChange={(event) => setText(event.target.value)}
         />
         <div className="od-assistant-actions">
@@ -1566,6 +1727,12 @@ function channelLabel(value: string | null | undefined): string {
   if (value === "whatsapp") return "WhatsApp";
   if (value === "telegram") return "Telegram";
   return "In the app only";
+}
+
+function healthTone(ok: boolean, warn = false): "ok" | "warn" | "off" {
+  if (ok && !warn) return "ok";
+  if (warn) return "warn";
+  return "off";
 }
 
 export function ChannelsPanel({
@@ -1600,49 +1767,91 @@ export function ChannelsPanel({
   }
 
   const shownChoice = choice || "none";
+  const emailReady = channel?.emailConfigured === true;
+  const emailWarn = Boolean(channel?.emailOnboardingFrom || channel?.emailGap);
+  const emailBadge = !emailReady
+    ? "not set"
+    : channel?.emailOnboardingFrom
+      ? "limited (Resend onboarding From)"
+      : channel?.emailGap
+        ? "gap"
+        : "ready";
+
+  const rows: Array<{ label: string; value: string; tone: "ok" | "warn" | "off"; detail?: string | null }> = [
+    {
+      label: "Owner notes",
+      value: channelLabel(channel?.channel),
+      tone: channel?.channel && channel.channel !== "none" ? "ok" : "off",
+    },
+    {
+      label: "WhatsApp outbound",
+      value: channel?.whatsappConfigured ? "ready" : "optional",
+      tone: healthTone(Boolean(channel?.whatsappConfigured)),
+    },
+    {
+      label: "WhatsApp inbound",
+      value: channel?.whatsappInboundReady ? "ready" : "not ready",
+      tone: healthTone(Boolean(channel?.whatsappInboundReady)),
+      detail: channel?.whatsappInboundGap,
+    },
+    {
+      label: "Telegram",
+      value: channel?.telegramConfigured
+        ? channel.telegramInboundReady
+          ? "ready"
+          : "token set"
+        : "not set",
+      tone: healthTone(Boolean(channel?.telegramConfigured), Boolean(channel?.telegramConfigured && !channel.telegramInboundReady)),
+      detail: channel?.telegramInboundGap,
+    },
+    {
+      label: "Telegram chat",
+      value: channel?.telegramChatId || "—",
+      tone: channel?.telegramChatId ? "ok" : "off",
+    },
+    {
+      label: "Telegram webhook",
+      value: channel?.telegramWebhookUrl || "/api/webhooks/telegram",
+      tone: "ok",
+    },
+    {
+      label: "Email (receipts / vendor PO)",
+      value: emailBadge,
+      tone: healthTone(emailReady, emailWarn),
+      detail: channel?.emailGap ?? null,
+    },
+  ];
 
   return (
-    <section className="panel" aria-labelledby="channels-heading">
-      <div className="section-head">
-        <h2 id="channels-heading">WhatsApp or Telegram</h2>
-        <button type="button" disabled={busy} onClick={openEditor}>
+    <section className="panel od-channel-health" aria-labelledby="channels-heading">
+      <div className="section-head od-section-head">
+        <div>
+          <h2 id="channels-heading">Channel health</h2>
+          <p className="hint">
+            Customer lists hit Counter plus live Telegram/WhatsApp webhooks. Owner notes use the route below. Receipts and
+            vendor PO drafts use email (not SMS) and soft-fail when unset
+            {channel?.emailOnboardingFrom ? " or still on Resend’s onboarding From" : ""}. Tokens stay in server env —
+            never in the shop.
+          </p>
+        </div>
+        <button type="button" className="bk-btn od-pill" disabled={busy} onClick={openEditor}>
           Edit channel
         </button>
       </div>
-      <p className="hint">
-        Customer lists arrive on the counter and via live Telegram/WhatsApp webhooks into the same extract/match/pay
-        agent. Owner notes use the channel below. Tokens stay in the server environment
-        (`TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`) and are never saved in
-        the shop. Telegram soft-fails when its token is missing; WhatsApp Cloud stays optional until Meta secrets are set.
-        Receipts and vendor PO drafts use email (not SMS) via `MAIL_FROM` + Resend/SendGrid — also soft-fail when unset or
-        domain-limited.
-      </p>
-      <dl className="facts">
-        <dt>Channel</dt>
-        <dd>{channelLabel(channel?.channel)}</dd>
-        <dt>Telegram chat</dt>
-        <dd>{channel?.telegramChatId || "—"}</dd>
-        <dt>Telegram webhook</dt>
-        <dd>{channel?.telegramWebhookUrl || "/api/webhooks/telegram"}</dd>
-        <dt>WhatsApp outbound</dt>
-        <dd>{channel?.whatsappConfigured ? "ready" : "not set"}</dd>
-        <dt>WhatsApp inbound</dt>
-        <dd>{channel?.whatsappInboundReady ? "ready" : "not ready"}</dd>
-        <dt>Telegram</dt>
-        <dd>{channel?.telegramConfigured ? (channel.telegramInboundReady ? "ready" : "token set") : "not set"}</dd>
-        <dt>Email (receipts / vendor PO)</dt>
-        <dd>
-          {!channel?.emailConfigured
-            ? "not set"
-            : channel.emailOnboardingFrom
-              ? "limited (Resend onboarding From)"
-              : "ready"}
-        </dd>
-      </dl>
-      {channel?.emailGap ? <p className="hint">{channel.emailGap}</p> : null}
-      {channel?.telegramInboundGap ? <p className="hint">{channel.telegramInboundGap}</p> : null}
-      {channel?.whatsappInboundGap ? <p className="hint">{channel.whatsappInboundGap}</p> : null}
+      <ul className="od-health-board">
+        {rows.map((row) => (
+          <li key={row.label} className={`od-health-row tone-${row.tone}`}>
+            <div className="od-health-main">
+              <span className="od-health-label">{row.label}</span>
+              <span className={`od-badge ${row.tone}`}>{row.value}</span>
+            </div>
+            {row.detail ? <p className="hint od-health-detail">{row.detail}</p> : null}
+          </li>
+        ))}
+      </ul>
+
       {channel?.gap ? <p className="hint">{channel.gap}</p> : null}
+
       <div className="row-actions">
         <button type="button" className="secondary" disabled={busy} onClick={() => void onProbe()}>
           Check connection
@@ -1682,13 +1891,7 @@ export function ChannelsPanel({
             <p className="hint">
               WhatsApp outbound: {channel?.whatsappConfigured ? "ready" : "not set"}. WhatsApp inbound:{" "}
               {channel?.whatsappInboundReady ? "ready" : "not ready"}. Telegram:{" "}
-              {channel?.telegramConfigured ? "ready" : "not set"}. Email:{" "}
-              {!channel?.emailConfigured
-                ? "not set"
-                : channel.emailOnboardingFrom
-                  ? "limited (verify domain, then set MAIL_FROM)"
-                  : "ready"}
-              .
+              {channel?.telegramConfigured ? "ready" : "not set"}. Email: {emailBadge}.
               {channel?.emailGap ? ` ${channel.emailGap}` : ""}
               {channel?.whatsappInboundGap ? ` ${channel.whatsappInboundGap}` : ""}
               {channel?.gap ? ` ${channel.gap}` : ""}
