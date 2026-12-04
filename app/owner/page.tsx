@@ -1320,16 +1320,18 @@ export default function OwnerPage() {
 
   const commandItems: CommandItem[] = [];
   if (deskReady) {
-    for (const item of OWNER_TABS) {
-      commandItems.push({
-        id: `tab-${item.value}`,
-        label: item.value === "catalogue" ? "Catalogue AI" : item.label,
-        hint: item.value === tab ? "Current" : "Jump",
-        group: "Desk",
-        keywords: [item.value, item.mark, "tab", "section"],
-        disabled: item.value === tab,
-        action: () => jumpTab(item.value),
-      });
+    for (const area of OWNER_AREAS) {
+      for (const item of area.tabs) {
+        commandItems.push({
+          id: `tab-${item.value}`,
+          label: item.value === "catalogue" ? "Catalogue AI" : item.label,
+          hint: item.value === tab ? "Current" : area.label,
+          group: "Desk",
+          keywords: [item.value, item.mark, area.id, area.label, "tab", "section"],
+          disabled: item.value === tab,
+          action: () => jumpTab(item.value),
+        });
+      }
     }
 
     commandItems.push(
