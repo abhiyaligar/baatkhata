@@ -39,18 +39,23 @@ const html = `<!doctype html>
 </head>
 <body class="bk-app owner-desk">
   <div class="fixture-grid">
-    <section class="fixture-card" id="owner-collapsed">
-      <h2>Owner collapsed chrome — >> only</h2>
-      <div class="od-nav-reopen-row" data-nav-collapsed="true">
-        <button type="button" class="od-nav-reopen" aria-label="Show desk menu" title="Show desk">
-          <span aria-hidden="true">&gt;&gt;</span>
-        </button>
-      </div>
-      <div class="mock-chat od-assistant">
-        <div class="od-assistant-context">
-          <button type="button" class="od-assistant-new-chat"><span aria-hidden="true">+</span> New chat</button>
-        </div>
-        <p style="margin:0.5rem 0 0;color:#5a6a7a;font-size:0.8rem">Chat controls stay inside the chat container.</p>
+    <section class="fixture-card" id="owner-collapsed" style="padding:0;overflow:hidden">
+      <h2 style="padding:1rem 1rem 0.5rem">Owner collapsed — >> only, main 100% width</h2>
+      <div class="od-tabs od-desk-layout od-nav-hidden" style="height:220px;background:#0f1419">
+        <aside class="od-sidenav" data-hidden="true" aria-hidden="true">rail</aside>
+        <main class="od-main" style="background:#1a222c;color:#d7dee7">
+          <div class="od-nav-reopen-row" data-nav-collapsed="true">
+            <button type="button" class="od-nav-reopen" aria-label="Show desk menu" title="Show desk">
+              <span aria-hidden="true">&gt;&gt;</span>
+            </button>
+          </div>
+          <div class="mock-chat od-assistant" style="border-color:#2a3440">
+            <div class="od-assistant-context">
+              <button type="button" class="od-assistant-new-chat"><span aria-hidden="true">+</span> New chat</button>
+            </div>
+            <p style="margin:0.5rem 0 0;color:#8a96a3;font-size:0.8rem">Main fills 100% — no leftover rail strip/gap.</p>
+          </div>
+        </main>
       </div>
     </section>
 

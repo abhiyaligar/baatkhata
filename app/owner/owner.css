@@ -219,7 +219,7 @@
   transition: grid-template-columns var(--od-dur-enter) var(--od-ease);
 }
 
-/* Collapsed / catalogue chat: rail completely gone (no icon strip). */
+/* Collapsed / catalogue chat: rail completely gone (no icon strip / gap). */
 .owner-desk .od-desk-layout.od-nav-hidden {
   grid-template-columns: minmax(0, 1fr);
   --od-nav-width: 0px;
@@ -227,11 +227,34 @@
 
 .owner-desk .od-desk-layout.od-nav-hidden > .od-sidenav {
   display: none;
+  width: 0;
+  min-width: 0;
+  max-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .owner-desk .od-desk-layout.od-nav-hidden.od-nav-open > .od-sidenav,
 .owner-desk .od-desk-layout.od-nav-hidden > .od-sidenav[data-open="true"] {
   display: flex;
+  width: min(18rem, 86vw);
+  min-width: 0;
+  max-width: none;
+  padding: 12px 10px;
+  margin: 0;
+  border-right: 1px solid var(--od-line);
+  overflow: auto;
+  pointer-events: auto;
+}
+
+/* Closed rail: main pages fill the shell (no 1280px leftover strip). */
+.owner-desk .od-desk-layout.od-nav-hidden > .od-main {
+  max-width: none;
+  width: 100%;
+  justify-self: stretch;
 }
 
 .owner-desk .od-desk-layout.od-catalogue-focus .od-main {
@@ -2867,74 +2890,42 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 }
 
 @media (max-width: 900px) {
-  /* Persistent icons-only rail; menu expands labels in a drawer */
+  /* Drawer only — no persistent icon strip when the rail is closed. */
   .owner-desk .od-desk-layout,
-  .owner-desk .od-desk-layout.od-nav-collapsed {
-    grid-template-columns: 3.55rem minmax(0, 1fr);
-    --od-nav-width: 3.55rem;
+  .owner-desk .od-desk-layout.od-nav-collapsed,
+  .owner-desk .od-desk-layout.od-nav-hidden {
+    grid-template-columns: minmax(0, 1fr);
+    --od-nav-width: 0px;
   }
 
-  .owner-desk .od-sidenav {
-    position: relative;
-    top: auto;
-    left: auto;
-    bottom: auto;
-    z-index: 20;
-    width: 3.55rem;
-    height: 100%;
-    min-height: 0;
-    max-height: none;
-    transform: none;
-    border-right: 1px solid var(--od-line);
-    box-shadow: none;
-  }
-
-  .owner-desk .od-sidenav-title,
-  .owner-desk .od-nav-label,
-  .owner-desk .od-nav-area-label .od-nav-label,
-  .owner-desk .od-nav-hint {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-  }
-
-  .owner-desk .od-nav-area-label {
-    justify-content: center;
-    padding-inline: 0.2rem;
-  }
-
-  .owner-desk .od-sidenav-list [data-slot="tabs-trigger"] {
-    justify-content: center;
-    padding-inline: 0.28rem;
-    gap: 0;
-  }
-
-  .owner-desk .od-nav-close {
+  .owner-desk .od-desk-layout > .od-sidenav {
     display: none;
   }
 
   .owner-desk .od-desk-layout.od-nav-open {
-    --od-nav-width: 16.5rem;
+    --od-nav-width: 0px;
   }
 
   .owner-desk .od-desk-layout.od-nav-open .od-sidenav,
   .owner-desk .od-sidenav[data-open="true"] {
+    display: flex;
     position: fixed;
     top: 0;
     left: 0;
     bottom: 0;
     z-index: 40;
     width: min(18rem, 86vw);
+    min-width: 0;
+    max-width: none;
+    height: auto;
     min-height: 100dvh;
     max-height: none;
+    padding: 12px 10px;
     transform: translateX(0);
+    border-right: 1px solid var(--od-line);
     box-shadow: none;
+    overflow: auto;
+    pointer-events: auto;
   }
 
   .owner-desk .od-desk-layout.od-nav-open .od-sidenav-title,
@@ -2987,6 +2978,12 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   .owner-desk .grid {
     min-width: 0;
     max-width: 100%;
+  }
+
+  .owner-desk .od-desk-layout.od-nav-hidden > .od-main,
+  .owner-desk .od-desk-layout.od-nav-collapsed > .od-main {
+    max-width: none;
+    width: 100%;
   }
 
   .owner-desk .od-main {
@@ -3355,74 +3352,37 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 }
 
 @media (max-width: 900px) {
-  /* Persistent icons-only rail; menu expands labels in a drawer */
+  /* Closed rail = full-width main (no 3.55rem icon strip leftover). */
   .owner-desk .od-desk-layout,
-  .owner-desk .od-desk-layout.od-nav-collapsed {
-    grid-template-columns: 3.55rem minmax(0, 1fr);
-    --od-nav-width: 3.55rem;
+  .owner-desk .od-desk-layout.od-nav-collapsed,
+  .owner-desk .od-desk-layout.od-nav-hidden {
+    grid-template-columns: minmax(0, 1fr);
+    --od-nav-width: 0px;
   }
 
-  .owner-desk .od-sidenav {
-    position: relative;
-    top: auto;
-    left: auto;
-    bottom: auto;
-    z-index: 20;
-    width: 3.55rem;
-    height: 100%;
-    min-height: 0;
-    max-height: none;
-    transform: none;
-    border-right: 1px solid var(--od-line);
-    box-shadow: none;
-  }
-
-  .owner-desk .od-sidenav-title,
-  .owner-desk .od-nav-label,
-  .owner-desk .od-nav-area-label .od-nav-label,
-  .owner-desk .od-nav-hint {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-  }
-
-  .owner-desk .od-nav-area-label {
-    justify-content: center;
-    padding-inline: 0.2rem;
-  }
-
-  .owner-desk .od-sidenav-list [data-slot="tabs-trigger"] {
-    justify-content: center;
-    padding-inline: 0.28rem;
-    gap: 0;
-  }
-
-  .owner-desk .od-nav-close {
+  .owner-desk .od-desk-layout > .od-sidenav {
     display: none;
-  }
-
-  .owner-desk .od-desk-layout.od-nav-open {
-    --od-nav-width: 16.5rem;
   }
 
   .owner-desk .od-desk-layout.od-nav-open .od-sidenav,
   .owner-desk .od-sidenav[data-open="true"] {
+    display: flex;
     position: fixed;
     top: 0;
     left: 0;
     bottom: 0;
     z-index: 40;
     width: min(18rem, 86vw);
+    min-width: 0;
+    max-width: none;
     min-height: 100dvh;
     max-height: none;
+    padding: 12px 10px;
     transform: translateX(0);
+    border-right: 1px solid var(--od-line);
     box-shadow: var(--od-shadow);
+    overflow: auto;
+    pointer-events: auto;
   }
 
   .owner-desk .od-desk-layout.od-nav-open .od-sidenav-title,
@@ -3475,6 +3435,12 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   .owner-desk .grid {
     min-width: 0;
     max-width: 100%;
+  }
+
+  .owner-desk .od-desk-layout.od-nav-hidden > .od-main,
+  .owner-desk .od-desk-layout.od-nav-collapsed > .od-main {
+    max-width: none;
+    width: 100%;
   }
 
   .owner-desk .od-main {
@@ -3743,9 +3709,14 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   }
 }
 
-/* Ultra-wide: keep main work surface readable without stretching forever */
+/* Ultra-wide: readable width when the rail is open; full bleed when closed. */
 @media (min-width: 1920px) {
-  .owner-desk .od-main {
+  .owner-desk .od-desk-layout:not(.od-nav-hidden) > .od-main {
     max-width: min(1280px, 100%);
+  }
+
+  .owner-desk .od-desk-layout.od-nav-hidden > .od-main {
+    max-width: none;
+    width: 100%;
   }
 }

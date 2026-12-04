@@ -32,6 +32,7 @@
 
 .bk-app .bk-counter-workspace.is-nav-closed {
   grid-template-columns: minmax(0, 1fr);
+  --bk-chat-nav-width: 0px;
 }
 
 .bk-app .bk-chat-nav-scrim {
@@ -53,6 +54,21 @@
 
 .bk-app .bk-counter-workspace.is-nav-closed .bk-chat-nav {
   display: none;
+  width: 0;
+  min-width: 0;
+  max-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.bk-app .bk-counter-workspace.is-nav-closed .bk-chat-stage {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  justify-self: stretch;
 }
 
 .bk-app .bk-chat-nav-head {

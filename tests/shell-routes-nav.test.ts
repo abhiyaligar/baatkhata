@@ -48,6 +48,24 @@ describe("Shell routes + settings nav", () => {
     expect(counter).not.toMatch(/CommandPalette/);
   });
 
+  it("Closed sidebar gives main content full width with no leftover rail", () => {
+    const ownerCss = readFileSync(join(root, "app/owner/owner.css"), "utf8");
+    const counterCss = readFileSync(join(root, "app/counter-chat.css"), "utf8");
+    expect(ownerCss).toMatch(
+      /\.od-desk-layout\.od-nav-hidden\s*>\s*\.od-main\s*\{[\s\S]*?max-width:\s*none/,
+    );
+    expect(ownerCss).toMatch(
+      /\.od-desk-layout\.od-nav-hidden\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)/,
+    );
+    expect(ownerCss).not.toMatch(/grid-template-columns:\s*3\.55rem/);
+    expect(counterCss).toMatch(
+      /\.bk-counter-workspace\.is-nav-closed\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)/,
+    );
+    expect(counterCss).toMatch(
+      /\.is-nav-closed\s*\.bk-chat-stage\s*\{[\s\S]*?width:\s*100%/,
+    );
+  });
+
   it("Settings holds logout + theme + font prefs", () => {
     const settings = readFileSync(join(root, "app/settings/page.tsx"), "utf8");
     expect(settings).toMatch(/\/api\/auth\/logout/);
