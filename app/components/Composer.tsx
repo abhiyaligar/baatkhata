@@ -32,9 +32,11 @@ export function Composer({
   const [image, setImage] = useState<File | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [inFlight, setInFlight] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const lock = useRef(false);
   const audioRef = useRef<HTMLInputElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
+  const toolsRef = useRef<HTMLDivElement>(null);
   const locked = disabled || inFlight;
 
   useEffect(() => {
@@ -46,6 +48,24 @@ export function Composer({
     if (audioRef.current) audioRef.current.value = "";
     if (imageRef.current) imageRef.current.value = "";
   }, [draftText, draftKey]);
+
+  useEffect(() => {
+    if (!toolsOpen) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!toolsRef.current?.contains(event.target as Node)) {
+        setToolsOpen(false);
+      }
+    }
+    function onKey(event: globalThis.KeyboardEvent) {
+      if (event.key === "Escape") setToolsOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [toolsOpen]);
 
   async function sendPart(part: ComposerPart) {
     if (lock.current || disabled) return;
@@ -132,7 +152,7 @@ export function Composer({
         <textarea
           name="text"
           lang="hi"
-          rows={floating ? 3 : 1}
+          rows={1}
           value={text}
           disabled={locked || Boolean(audio || image)}
           spellCheck={false}
@@ -159,21 +179,9 @@ export function Composer({
               setImage(null);
               setText("");
               setLocalError(null);
+              setToolsOpen(false);
             }}
           />
-          <button
-            type="button"
-            className="bk-composer-tool"
-            disabled={locked || Boolean(text.trim() || image)}
-            aria-label="Attach voice note"
-            title="Voice"
-            onClick={() => audioRef.current?.click()}
-          >
-            <span className="bk-composer-tool-icon" aria-hidden="true">
-              ◈
-            </span>
-            <span className="bk-composer-tool-label">Voice</span>
-          </button>
           <input
             ref={imageRef}
             name="image"
@@ -187,28 +195,74 @@ export function Composer({
               setAudio(null);
               setText("");
               setLocalError(null);
+              setToolsOpen(false);
             }}
           />
-          <button
-            type="button"
-            className="bk-composer-tool"
-            disabled={locked || Boolean(text.trim() || audio)}
-            aria-label="Attach list photo"
-            title="Photo"
-            onClick={() => imageRef.current?.click()}
+          <div
+            ref={toolsRef}
+            className={`bk-composer-more${toolsOpen ? " is-open" : ""}`}
+            onMouseEnter={() => setToolsOpen(true)}
+            onMouseLeave={() => setToolsOpen(false)}
           >
-            <span className="bk-composer-tool-icon" aria-hidden="true">
-              ▤
+            <button
+              type="button"
+              className="bk-composer-more-trigger"
+              disabled={locked}
+              aria-label="More composer tools"
+              aria-expanded={toolsOpen}
+              aria-haspopup="menu"
+              title="More"
+              onClick={() => setToolsOpen((open) => !open)}
+            >
+              <span aria-hidden="true">+</span>
+            </button>
+            <div className="bk-composer-more-menu" role="menu" aria-label="Composer tools">
+              <button
+                type="button"
+                className="bk-composer-tool"
+                role="menuitem"
+                disabled={locked || Boolean(text.trim() || image)}
+                aria-label="Attach voice note"
+                title="Voice"
+                onClick={() => {
+                  audioRef.current?.click();
+                  setToolsOpen(false);
+                }}
+              >
+                <span className="bk-composer-tool-icon" aria-hidden="true">
+                  ◈
+                </span>
+                <span className="bk-composer-tool-label">Voice</span>
+              </button>
+              <button
+                type="button"
+                className="bk-composer-tool"
+                role="menuitem"
+                disabled={locked || Boolean(text.trim() || audio)}
+                aria-label="Attach list photo"
+                title="Photo"
+                onClick={() => {
+                  imageRef.current?.click();
+                  setToolsOpen(false);
+                }}
+              >
+                <span className="bk-composer-tool-icon" aria-hidden="true">
+                  ▤
+                </span>
+                <span className="bk-composer-tool-label">Photo</span>
+              </button>
+            </div>
+          </div>
+          <button
+            type="submit"
+            className="bk-btn bk-btn-primary bk-send"
+            disabled={locked}
+            aria-label={inFlight ? "Sending" : "Send"}
+            title={inFlight ? "Sending…" : "Send"}
+          >
+            <span className="bk-send-arrow" aria-hidden="true">
+              {inFlight ? "…" : "↑"}
             </span>
-            <span className="bk-composer-tool-label">Photo</span>
-          </button>
-          <button type="submit" className="bk-btn bk-btn-primary bk-send" disabled={locked}>
-            {inFlight ? "Sending…" : "Send"}
-            {!inFlight ? (
-              <span className="bk-send-arrow" aria-hidden="true">
-                ↑
-              </span>
-            ) : null}
           </button>
         </div>
       </div>

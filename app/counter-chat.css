@@ -13,9 +13,10 @@
   min-height: 22rem;
   overflow: hidden;
   border: 1px solid var(--bk-line);
-  border-radius: var(--bk-radius-lg);
+  /* Chat workspace is edge-flush / square — no rounded card frame. */
+  border-radius: 0;
   background: var(--bk-surface-solid);
-  box-shadow: var(--bk-shadow);
+  box-shadow: none;
   animation: bk-rise 0.5s var(--bk-ease) both;
 }
 
@@ -35,7 +36,7 @@
   min-height: 0;
   overflow: hidden;
   border-right: 1px solid var(--bk-line);
-  border-radius: var(--bk-radius-lg) 0 0 var(--bk-radius-lg);
+  border-radius: 0;
   background: var(--bk-surface-low);
   padding: 0.75rem 0.7rem 0.85rem;
 }
@@ -472,8 +473,8 @@
   background: var(--bk-surface-solid);
   display: flex;
   justify-content: center;
-  /* Stable dock for empty → active — same slot either way. */
-  min-height: 5.75rem;
+  /* Compact dock — shorter input + collapsed tools. */
+  min-height: 4.25rem;
 }
 
 .bk-app .bk-composer-dock.is-empty-dock {
@@ -800,12 +801,12 @@
 .bk-app .bk-composer-bar {
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.4rem;
   border-radius: var(--bk-radius-xl);
   border: 1px solid var(--bk-line);
   background: var(--bk-surface-solid);
   box-shadow: var(--bk-shadow);
-  padding: 0.7rem 0.75rem;
+  padding: 0.45rem 0.65rem 0.5rem;
   transition: border-color var(--bk-motion-fast) ease-out, box-shadow var(--bk-motion-fast) ease-out;
 }
 
@@ -823,10 +824,10 @@
   box-shadow: none !important;
   background: transparent;
   resize: none;
-  min-height: 3.6rem;
-  max-height: 9.5rem;
-  padding: 0.35rem 0.25rem;
-  line-height: 1.5;
+  min-height: 2.1rem;
+  max-height: 7.5rem;
+  padding: 0.2rem 0.2rem;
+  line-height: 1.4;
   font-size: var(--bk-chat-composer, 0.9rem);
   color: var(--bk-ink);
 }
@@ -843,12 +844,67 @@
 
 .bk-app .bk-composer-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
   align-items: center;
   justify-content: space-between;
-  padding-top: 0.55rem;
+  padding-top: 0.4rem;
   border-top: 1px solid var(--bk-line);
+}
+
+.bk-app .bk-composer-more {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2.15rem;
+}
+
+.bk-app .bk-composer-more-trigger {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  width: 2.15rem;
+  height: 2.15rem;
+  border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-lg) !important;
+  background: var(--bk-surface-low);
+  color: var(--bk-ink);
+  font: inherit;
+  font-size: 1.25rem;
+  font-weight: 650;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform var(--bk-motion-fast) var(--bk-ease), background var(--bk-motion-fast) ease-out,
+    border-color var(--bk-motion-fast) ease-out;
+}
+
+.bk-app .bk-composer-more:hover .bk-composer-more-trigger,
+.bk-app .bk-composer-more:focus-within .bk-composer-more-trigger,
+.bk-app .bk-composer-more.is-open .bk-composer-more-trigger {
+  transform: scale(1.14);
+  background: var(--bk-surface-container, var(--cd-surface-container));
+  border-color: color-mix(in oklab, var(--cd-primary) 35%, var(--bk-line));
+  color: var(--cd-primary);
+}
+
+.bk-app .bk-composer-more-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+.bk-app .bk-composer-more-menu {
+  display: none;
+  align-items: center;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+}
+
+.bk-app .bk-composer-more:hover .bk-composer-more-menu,
+.bk-app .bk-composer-more:focus-within .bk-composer-more-menu,
+.bk-app .bk-composer-more.is-open .bk-composer-more-menu {
+  display: inline-flex;
 }
 
 .bk-app .bk-composer-tool {
@@ -860,7 +916,7 @@
   border-radius: var(--bk-radius-lg) !important;
   background: var(--bk-surface-low);
   color: var(--bk-ink);
-  padding: 0.42rem 0.75rem;
+  padding: 0.35rem 0.65rem;
   font: inherit;
   font-size: var(--bk-chat-chip, 0.8rem);
   font-weight: 650;
@@ -889,18 +945,19 @@
 
 .bk-app .bk-composer .bk-send {
   margin-left: auto;
-  min-width: 4.6rem;
+  width: 2.15rem;
+  min-width: 2.15rem;
+  height: 2.15rem;
+  padding: 0 !important;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.3rem;
-  padding-inline: 0.95rem;
   border-radius: var(--bk-radius-lg) !important;
   font-weight: 700;
 }
 
 .bk-app .bk-send-arrow {
-  font-size: 0.95rem;
+  font-size: 1rem;
   line-height: 1;
 }
 
@@ -1240,8 +1297,8 @@
   }
 
   .bk-app .bk-composer .bk-send {
-    margin-left: 0;
-    flex: 1 1 auto;
+    margin-left: auto;
+    flex: 0 0 auto;
   }
 
   .bk-app .bk-chat-main {
@@ -1254,13 +1311,13 @@
   }
 }
 
-/* Smooth curves across Counter chat chrome (override legacy globals). */
+/* Outer chat workspace stays square; Soft Clean Desk radii remain on bubbles/composer. */
 .bk-app .bk-counter-workspace {
-  border-radius: var(--bk-radius-lg) !important;
+  border-radius: 0 !important;
 }
 
 .bk-app .bk-chat-side {
-  border-radius: 0 var(--bk-radius-lg) var(--bk-radius-lg) 0;
+  border-radius: 0;
 }
 
 .bk-app .bk-bubble,
