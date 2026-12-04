@@ -1,4 +1,4 @@
-/* Counter chat — chat-first layout with subtle shared --bk-radius* curves.
+/* Counter chat — soft chat-centric chrome + subtle shared --bk-radius* curves.
    Closable left chat nav; chat thread + bill/order scroll independently. */
 
 .bk-app .bk-counter-workspace {
@@ -267,7 +267,7 @@
     z-index: 30;
     width: min(18.5rem, 88vw);
     border-right: 1px solid var(--bk-line);
-    box-shadow: none;
+    box-shadow: var(--bk-shadow);
     transform: translateX(0);
     transition: transform 0.22s var(--bk-ease);
   }
@@ -413,7 +413,7 @@
   height: 2.75rem;
   border-radius: var(--bk-radius);
   background: linear-gradient(145deg, #ff8a3d, #ff5a1f 55%, #3b6eff);
-  box-shadow: none;
+  box-shadow: 0 10px 24px rgba(255, 90, 31, 0.28);
   position: relative;
 }
 
@@ -723,7 +723,7 @@
   }
 }
 
-/* Chat-first curves — use shared radius tokens (not pills, not sharp 0). */
+/* Soft curves — shared radius tokens (not pills, not sharp 0). */
 .bk-app .bk-counter-workspace {
   border-radius: var(--bk-radius-lg);
 }
