@@ -6,6 +6,7 @@ import { OrderCard } from "./components/OrderCard";
 import { PayChoice } from "./components/PayChoice";
 import { ChatThinking } from "./components/ChatThinking";
 import { Thread, type ThreadMessage } from "./components/Thread";
+import { CommandPalette, type CommandItem } from "./components/CommandPalette";
 import { READING_STATUS, readInboundStream } from "../lib/inbound-stream";
 import "./glass-theme.css";
 import "./counter-chat.css";
@@ -253,6 +254,7 @@ function Header({
   customer,
   dark,
   onToggleDark,
+  onOpenCommand,
   onLogout,
   loggingOut,
 }: {
@@ -260,6 +262,7 @@ function Header({
   customer: Customer | null;
   dark: boolean;
   onToggleDark: () => void;
+  onOpenCommand?: () => void;
   onLogout?: () => void;
   loggingOut?: boolean;
 }) {
@@ -290,6 +293,12 @@ function Header({
         </div>
       </div>
       <div className="bk-tools">
+        {customer && onOpenCommand ? (
+          <button type="button" className="bk-cmdk-trigger" onClick={onOpenCommand} aria-label="Open command palette">
+            Search
+            <kbd className="bk-cmdk-kbd">⌘K</kbd>
+          </button>
+        ) : null}
         <button
           type="button"
           className="bk-icon-btn"
@@ -449,8 +458,13 @@ export default function CounterPage() {
   const [chatNavOpen, setChatNavOpen] = useState(false);
   const [skuOptions, setSkuOptions] = useState<SkuOption[]>([]);
   const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
   const busy = useRef(false);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+
+  function pushDraft(text: string) {
+    setDraft((prev) => ({ text, key: (prev?.key ?? 0) + 1 }));
+  }
 
   useEffect(() => {
     try {
@@ -801,6 +815,107 @@ export default function CounterPage() {
 
   const current = orderFields(order);
 
+  const commandItems: CommandItem[] = [];
+  if (customer) {
+    commandItems.push(
+      {
+        id: "action-new-chat",
+        label: "New chat",
+        hint: "Start fresh",
+        group: "Actions",
+        keywords: ["create", "open", "thread"],
+        disabled: sending || paying || creatingChat,
+        action: () => void createChat(),
+      },
+      {
+        id: "action-chats-nav",
+        label: "Open chats menu",
+        hint: "Side list",
+        group: "Actions",
+        keywords: ["nav", "sidebar", "threads"],
+        action: () => toggleChatNav(true),
+      },
+      {
+        id: "intent-order-status",
+        label: "Ask about my order",
+        hint: "Draft",
+        group: "Orders",
+        keywords: ["status", "bill", "payment", "track"],
+        disabled: !activeChatId || sending || paying,
+        action: () => pushDraft("What's the status of my order?"),
+      },
+      {
+        id: "intent-order-list",
+        label: "Show my bill",
+        hint: "Draft",
+        group: "Orders",
+        keywords: ["order", "total", "lines"],
+        disabled: !activeChatId || sending || paying,
+        action: () => pushDraft("Show my current bill"),
+      },
+      {
+        id: "intent-catalogue",
+        label: "Browse catalogue",
+        hint: "Draft",
+        group: "Catalogue",
+        keywords: ["sku", "products", "stock", "search"],
+        disabled: !activeChatId || sending || paying,
+        action: () => pushDraft("What do you have in stock?"),
+      },
+    );
+
+    if (current?.status === "awaiting_payment_choice") {
+      commandItems.push(
+        {
+          id: "intent-pay-counter",
+          label: "Pay at counter",
+          hint: "Draft",
+          group: "Orders",
+          keywords: ["payment", "cash"],
+          disabled: sending || paying,
+          action: () => pushDraft("I'll pay at the counter"),
+        },
+        {
+          id: "intent-pay-upi",
+          label: "Pay with UPI",
+          hint: "Draft",
+          group: "Orders",
+          keywords: ["payment", "upi"],
+          disabled: sending || paying,
+          action: () => pushDraft("I'll pay with UPI"),
+        },
+      );
+    }
+
+    for (const chat of chats) {
+      commandItems.push({
+        id: `chat-${chat.id}`,
+        label: chat.title,
+        hint: chat.id === activeChatId ? "Current" : "Jump",
+        group: "Chats",
+        keywords: ["thread", "conversation"],
+        disabled: sending || paying || chat.id === activeChatId,
+        action: () => {
+          setActiveChatId(chat.id);
+          setProgressLines([]);
+          if (isChatNavMobileViewport()) toggleChatNav(false);
+        },
+      });
+    }
+
+    for (const option of skuOptions) {
+      commandItems.push({
+        id: `sku-${option.sku}`,
+        label: option.name,
+        hint: option.priceDisplay ?? option.sku,
+        group: "Catalogue",
+        keywords: [option.sku, "add", "order"],
+        disabled: !activeChatId || sending || paying,
+        action: () => pushDraft(`1 ${option.name}`),
+      });
+    }
+  }
+
   return (
     <div className={`bk-app${dark ? " dark" : ""}`}>
       <div className="bk-shell">
@@ -809,8 +924,17 @@ export default function CounterPage() {
           customer={customer}
           dark={dark}
           onToggleDark={toggleDark}
+          onOpenCommand={customer ? () => setCommandOpen(true) : undefined}
           onLogout={() => void logout()}
           loggingOut={loggingOut}
+        />
+        <CommandPalette
+          open={commandOpen}
+          onOpenChange={setCommandOpen}
+          items={commandItems}
+          enabled={Boolean(customer)}
+          placeholder="Search chats, catalogue, orders…"
+          title="Counter command"
         />
         <main className="stack">
           <div className="bk-hero">
