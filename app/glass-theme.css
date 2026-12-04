@@ -1,4 +1,4 @@
-/* Shared soft-glass theme. Subtle curves — small radius, not pills, not zero. */
+/* Shared soft-glass theme. Smooth near-rect curves (--bk-radius*). Shadows chat-only. */
 
 .bk-app {
   --bk-bg: #eef0f6;
@@ -18,9 +18,8 @@
   --bk-amber: #f59e0b;
   --bk-amber-soft: rgba(245, 158, 11, 0.16);
   --bk-danger: #dc2626;
-  --bk-shadow: 0 16px 36px rgba(24, 32, 64, 0.08), 0 1px 0 rgba(255, 255, 255, 0.55) inset;
-  --bk-shadow-sm: 0 8px 18px rgba(24, 32, 64, 0.06);
-  --bk-radius: 8px;
+  --bk-shadow: 0 10px 24px rgba(24, 32, 64, 0.06), 0 1px 0 rgba(255, 255, 255, 0.55) inset;
+  --bk-shadow-sm: 0 4px 12px rgba(24, 32, 64, 0.05);
   --bk-glass: rgba(255, 255, 255, 0.55);
   --bk-solid: #12141c;
   --bk-solid-text: #ffffff;
@@ -96,7 +95,6 @@
   height: 1.35rem;
   border-radius: var(--bk-radius);
   background: linear-gradient(135deg, #3b6eff, #7aa0ff 45%, #ff8a65);
-  box-shadow: 0 6px 14px rgba(59, 110, 255, 0.28);
 }
 
 .bk-app .bk-meta {
@@ -193,7 +191,7 @@
 
 .bk-app .bk-icon-btn:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: var(--bk-shadow-sm);
+  background: color-mix(in oklab, var(--bk-surface-solid) 88%, var(--bk-blue) 12%);
 }
 
 .bk-app .bk-icon-btn:focus-visible {
@@ -214,7 +212,7 @@
   right: 0.3rem;
   width: 0.42rem;
   height: 0.42rem;
-  border-radius: 2px;
+  border-radius: var(--bk-radius-xs);
   background: var(--bk-danger);
   animation: bk-pulse 1.6s ease-in-out infinite;
 }
@@ -289,9 +287,9 @@
   font-size: 0.9rem;
   line-height: 1.2;
   cursor: pointer;
-  box-shadow: var(--bk-shadow-sm);
+  box-shadow: none;
   transition: transform 0.2s var(--bk-ease), background 0.2s ease, color 0.2s ease,
-    border-color 0.2s ease, box-shadow 0.2s ease;
+    border-color 0.2s ease;
 }
 
 .bk-app .bk-btn:hover:not(:disabled),
@@ -335,11 +333,10 @@
   background: var(--bk-surface);
   border: 1px solid var(--bk-line);
   border-radius: var(--bk-radius);
-  box-shadow: var(--bk-shadow);
+  box-shadow: none;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   padding: 1.15rem 1.2rem 1.25rem;
-  transition: box-shadow 0.25s ease;
   animation: bk-rise 0.55s var(--bk-ease) both;
 }
 
@@ -637,6 +634,13 @@
   50% {
     opacity: 0.55;
   }
+}
+
+/* Modals / dialogs: smooth curves, no elevation shadow */
+.bk-app [data-slot="dialog-content"],
+.bk-app [data-slot="card"] {
+  border-radius: var(--bk-radius-lg) !important;
+  box-shadow: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

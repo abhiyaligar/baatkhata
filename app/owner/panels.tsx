@@ -1741,30 +1741,32 @@ export function CatalogueAssistantPanel({
             </button>
           </div>
         ) : null}
-        <textarea
-          rows={2}
-          data-owner-search
-          value={text}
-          disabled={busy}
-          placeholder="Ask about stock, sales, or catalogue… (/ focuses here)"
-          onChange={(event) => setText(event.target.value)}
-        />
-        <div className="od-assistant-actions">
-          <input
-            ref={imageRef}
-            type="file"
-            accept="image/*,.jpg,.jpeg,.png,.webp,.heic"
+        <div className="od-assistant-composer">
+          <textarea
+            rows={2}
+            data-owner-search
+            value={text}
             disabled={busy}
-            className="bk-file-hidden"
-            aria-label="Attach SKU photo"
-            onChange={(event) => setImage(event.target.files?.[0] ?? null)}
+            placeholder="Ask about stock, sales, or catalogue… (/ focuses here)"
+            onChange={(event) => setText(event.target.value)}
           />
-          <button type="button" className="bk-btn" disabled={busy} onClick={() => imageRef.current?.click()}>
-            Photo
-          </button>
-          <button type="submit" className="bk-btn bk-btn-primary" disabled={busy || (!text.trim() && !image)}>
-            {busy ? "Sending…" : "Send"}
-          </button>
+          <div className="od-assistant-actions">
+            <input
+              ref={imageRef}
+              type="file"
+              accept="image/*,.jpg,.jpeg,.png,.webp,.heic"
+              disabled={busy}
+              className="bk-file-hidden"
+              aria-label="Attach SKU photo"
+              onChange={(event) => setImage(event.target.files?.[0] ?? null)}
+            />
+            <button type="button" className="bk-btn" disabled={busy} onClick={() => imageRef.current?.click()}>
+              Photo
+            </button>
+            <button type="submit" className="bk-btn bk-btn-primary" disabled={busy || (!text.trim() && !image)}>
+              {busy ? "Sending…" : "Send"}
+            </button>
+          </div>
         </div>
       </form>
     </section>
