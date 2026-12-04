@@ -1,7 +1,13 @@
 "use client";
 
 import { formatRupees } from "./OrderCard";
+import type { PayMethod } from "../../lib/payment-choice";
 
+/**
+ * Structured payment chooser — source of truth for Counter pay-step.
+ * Buttons post { method } to /api/orders/:id/payment; chat text is only a backup
+ * (edits / remove / OOS / reopen win over stray pay keywords).
+ */
 export function PayChoice({
   status,
   disabled,
@@ -11,7 +17,7 @@ export function PayChoice({
   status: string;
   disabled: boolean;
   totalPaise?: unknown;
-  onChoose: (method: "counter" | "upi") => void;
+  onChoose: (method: PayMethod) => void;
 }) {
   if (status !== "awaiting_payment_choice") return null;
   const total = formatRupees(totalPaise);
@@ -24,10 +30,10 @@ export function PayChoice({
         <p className="bk-pay-prompt">
           {showTotal ? (
             <>
-              Total <strong>{total}</strong>. Counter holds the bag; UPI opens a draft link — not a charged payment.
+              Total <strong>{total}</strong>. Use a button below — Counter holds the bag; UPI opens a draft link (not charged). Chat can still edit the bill.
             </>
           ) : (
-            <>Counter holds the bag; UPI opens a draft link — not a charged payment.</>
+            <>Use a button below — Counter holds the bag; UPI opens a draft link (not charged). Chat can still edit the bill.</>
           )}
         </p>
       </div>
@@ -36,11 +42,18 @@ export function PayChoice({
           type="button"
           className="bk-btn bk-btn-primary"
           disabled={disabled}
+          data-pay-method="counter"
           onClick={() => onChoose("counter")}
         >
           {disabled ? "Saving…" : "Pay at counter"}
         </button>
-        <button type="button" className="bk-btn" disabled={disabled} onClick={() => onChoose("upi")}>
+        <button
+          type="button"
+          className="bk-btn"
+          disabled={disabled}
+          data-pay-method="upi"
+          onClick={() => onChoose("upi")}
+        >
           {disabled ? "Saving…" : "Pay contactless (UPI)"}
         </button>
       </div>

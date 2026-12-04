@@ -7,8 +7,22 @@ import {
   isRemoveLineText,
   isReopenCartText,
   isSubstituteText,
+  looksLikeCartAddText,
+  payMethodFromChoice,
   paymentMethodFromText,
+  resolvePayStepTextIntent,
 } from "../lib/payment-choice";
+
+describe("payMethodFromChoice", () => {
+  it("accepts only structured counter|upi from PayChoice buttons", () => {
+    expect(payMethodFromChoice("counter")).toBe("counter");
+    expect(payMethodFromChoice("upi")).toBe("upi");
+    expect(payMethodFromChoice("UPI")).toBeNull();
+    expect(payMethodFromChoice("cash")).toBeNull();
+    expect(payMethodFromChoice("pay at counter")).toBeNull();
+    expect(payMethodFromChoice(null)).toBeNull();
+  });
+});
 
 describe("paymentMethodFromText", () => {
   it("maps counter and upi answers", () => {
@@ -17,6 +31,24 @@ describe("paymentMethodFromText", () => {
     expect(paymentMethodFromText("gpay please")).toBe("upi");
     expect(paymentMethodFromText("Maggi 2")).toBeNull();
     expect(paymentMethodFromText("also 1 lux soap")).toBeNull();
+  });
+
+  it("accepts framed contactless / google pay backup text", () => {
+    expect(paymentMethodFromText("pay contactless")).toBe("upi");
+    expect(paymentMethodFromText("contactless please")).toBe("upi");
+    expect(paymentMethodFromText("google pay please")).toBe("upi");
+    expect(paymentMethodFromText("pay at counter")).toBe("counter");
+    expect(paymentMethodFromText("I will pay cash")).toBe("counter");
+    expect(paymentMethodFromText("change to cash")).toBe("counter");
+    expect(paymentMethodFromText("change to upi")).toBe("upi");
+    expect(paymentMethodFromText("switch to gpay")).toBe("upi");
+  });
+
+  it("does not treat order-shaped brand phrases as payment", () => {
+    expect(paymentMethodFromText("also 1 phonepe")).toBeNull();
+    expect(paymentMethodFromText("add phonepe recharge")).toBeNull();
+    expect(looksLikeCartAddText("also 1 phonepe")).toBe(true);
+    expect(looksLikeCartAddText("2 milk")).toBe(true);
   });
 });
 
@@ -35,6 +67,12 @@ describe("isReopenCartText", () => {
     expect(isReopenCartText("actually wait")).toBe(true);
     expect(isReopenCartText("ruko")).toBe(true);
   });
+
+  it("does not reopen on change-to payment switches", () => {
+    expect(isReopenCartText("change to cash")).toBe(false);
+    expect(isReopenCartText("change to upi")).toBe(false);
+    expect(isReopenCartText("switch to counter")).toBe(false);
+  });
 });
 
 describe("mid-order cart edit intents", () => {
@@ -49,6 +87,42 @@ describe("mid-order cart edit intents", () => {
     expect(hasCartEditIntent("wait I will pay counter later")).toBe(true);
     expect(hasCartEditIntent("remove soap then counter")).toBe(true);
     expect(hasCartEditIntent("counter")).toBe(false);
+  });
+});
+
+describe("resolvePayStepTextIntent precedence", () => {
+  it("pays on clear method answers and switch phrasing", () => {
+    expect(resolvePayStepTextIntent("counter")).toEqual({ kind: "pay", method: "counter" });
+    expect(resolvePayStepTextIntent("upi")).toEqual({ kind: "pay", method: "upi" });
+    expect(resolvePayStepTextIntent("pay contactless")).toEqual({ kind: "pay", method: "upi" });
+    expect(resolvePayStepTextIntent("change to cash")).toEqual({ kind: "pay", method: "counter" });
+    expect(resolvePayStepTextIntent("gpay please")).toEqual({ kind: "pay", method: "upi" });
+  });
+
+  it("prefers remove / OOS / substitute over payment keywords", () => {
+    expect(resolvePayStepTextIntent("remove soap then counter")).toEqual({ kind: "cart_edit" });
+    expect(resolvePayStepTextIntent("dont want soap pay counter")).toEqual({ kind: "cart_edit" });
+    expect(resolvePayStepTextIntent("hatao milk counter")).toEqual({ kind: "cart_edit" });
+    expect(resolvePayStepTextIntent("skip oos then upi")).toEqual({ kind: "cart_edit" });
+    expect(resolvePayStepTextIntent("clear oos and pay upi")).toEqual({ kind: "cart_edit" });
+    expect(resolvePayStepTextIntent("uske jagah atta")).toEqual({ kind: "cart_edit" });
+    expect(resolvePayStepTextIntent("upi after remove milk")).toEqual({ kind: "cart_edit" });
+  });
+
+  it("prefers reopen / mind-change over payment keywords", () => {
+    expect(resolvePayStepTextIntent("actually wait")).toEqual({ kind: "reopen" });
+    expect(resolvePayStepTextIntent("wait I will pay counter later")).toEqual({ kind: "reopen" });
+    expect(resolvePayStepTextIntent("cancel upi")).toEqual({ kind: "reopen" });
+    expect(resolvePayStepTextIntent("pay later")).toEqual({ kind: "reopen" });
+    expect(resolvePayStepTextIntent("not paying yet")).toEqual({ kind: "reopen" });
+    expect(resolvePayStepTextIntent("cancel payment")).toEqual({ kind: "reopen" });
+  });
+
+  it("leaves order-shaped and unknown phrases unclear (not pay)", () => {
+    expect(resolvePayStepTextIntent("also 1 phonepe")).toEqual({ kind: "unclear" });
+    expect(resolvePayStepTextIntent("add phonepe recharge")).toEqual({ kind: "unclear" });
+    expect(resolvePayStepTextIntent("also 1 lux soap")).toEqual({ kind: "unclear" });
+    expect(resolvePayStepTextIntent("Maggi 2")).toEqual({ kind: "unclear" });
   });
 });
 

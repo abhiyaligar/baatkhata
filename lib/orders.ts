@@ -35,12 +35,11 @@ import { resolveOrderCustomerName } from "./customer-contact";
 import { loadCustomerProfile } from "./customers";
 import { HttpError } from "./http-error";
 import {
-  hasCartEditIntent,
   isClearOosText,
   isRemoveLineText,
-  isReopenCartText,
   isSubstituteText,
-  paymentMethodFromText,
+  payMethodFromChoice,
+  resolvePayStepTextIntent,
 } from "./payment-choice";
 import { loadCustomerEmailForOrder, sendOrderReceiptEmail } from "./trust-email";
 import { sqlShopToday } from "./shop-time";
@@ -48,6 +47,8 @@ import { AsyncLocalStorage } from "async_hooks";
 
 export {
   paymentMethodFromText,
+  payMethodFromChoice,
+  resolvePayStepTextIntent,
   isReopenCartText,
   hasCartEditIntent,
   isClearOosText,
@@ -500,6 +501,8 @@ async function continueClarification(
 
 /**
  * Bill is ready but unpaid: pay, mind-change/reopen, or mid-cart add/remove/qty/OOS edits.
+ * Counter PayChoice buttons call payOrder via /payment (payMethodFromChoice) — structured.
+ * Free text uses resolvePayStepTextIntent: cart edit / reopen beat payment keywords.
  */
 async function continuePaymentChoice(
   shop: ShopRow,
@@ -507,10 +510,8 @@ async function continuePaymentChoice(
   text: string,
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
-  const editing = hasCartEditIntent(text);
-  const method = paymentMethodFromText(text);
-  // Graceful mind-change: cart-edit words win over a stray Counter/UPI token.
-  if (method && !editing) return payOrder(String(order.id), method);
+  const intent = resolvePayStepTextIntent(text);
+  if (intent.kind === "pay") return payOrder(String(order.id), intent.method);
 
   const language = languageOf(order);
   const drafts = await loadDrafts(String(order.id));
@@ -518,7 +519,7 @@ async function continuePaymentChoice(
   const structuralEdit =
     isClearOosText(text) || isRemoveLineText(text) || isSubstituteText(text);
 
-  if (isReopenCartText(text) && !structuralEdit) {
+  if (intent.kind === "reopen" && !structuralEdit) {
     const facts = baseFacts(
       language,
       "payment_choice",
@@ -1053,7 +1054,9 @@ async function saveUnreadable(
 
 export async function payOrder(orderId: string, method: "counter" | "upi"): Promise<Record<string, unknown>> {
   assertUuid(orderId, "order id");
-  if (method !== "counter" && method !== "upi") throw new HttpError(400, "method must be counter or upi");
+  const chosen = payMethodFromChoice(method);
+  if (!chosen) throw new HttpError(400, "method must be counter or upi");
+  method = chosen;
   const existing = await loadOrderRow(orderId);
   if (!existing) throw new HttpError(404, "Order not found");
   if (String(existing.status) !== "awaiting_payment_choice") {

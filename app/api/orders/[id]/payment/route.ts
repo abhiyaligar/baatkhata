@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPool } from "../../../../../lib/db";
 import { httpFailure, payOrder } from "../../../../../lib/orders";
+import { payMethodFromChoice } from "../../../../../lib/payment-choice";
 import { requireCustomerSession } from "../../../../../lib/customer-session";
 
 export const dynamic = "force-dynamic";
@@ -21,8 +22,10 @@ export async function POST(request: Request, context: Context) {
     }
 
     const body = await request.json().catch(() => null);
-    const method = body && typeof body === "object" ? (body as { method?: unknown }).method : undefined;
-    if (method !== "counter" && method !== "upi") {
+    const raw = body && typeof body === "object" ? (body as { method?: unknown }).method : undefined;
+    // Structured PayChoice button selection — not free-text parsing.
+    const method = payMethodFromChoice(raw);
+    if (!method) {
       return NextResponse.json({ error: "method must be counter or upi" }, { status: 400 });
     }
     const result = await payOrder(id, method);
