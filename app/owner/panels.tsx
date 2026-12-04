@@ -1627,22 +1627,30 @@ function loadPinnedFavoriteIds(): string[] {
 
 export function CatalogueAssistantPanel({
   busy,
+  deskLoading = false,
+  canCheckShelf = true,
   turns,
   pendingAction,
   recovery,
   sessionHint,
   onSend,
+  onRefresh,
+  onCheckShelf,
   onConfirm,
   onCancelPending,
   onRetryRecovery,
   onNewChat,
 }: {
   busy: boolean;
+  deskLoading?: boolean;
+  canCheckShelf?: boolean;
   turns: AssistantTurn[];
   pendingAction?: AssistantPendingAction | null;
   recovery?: AssistantRecovery | null;
   sessionHint?: string | null;
   onSend: (text: string, image: File | null, audio?: File | null) => Promise<void>;
+  onRefresh?: () => void;
+  onCheckShelf?: () => void;
   onConfirm?: () => Promise<void>;
   onCancelPending?: () => Promise<void>;
   onRetryRecovery?: () => Promise<void>;
@@ -1781,22 +1789,47 @@ export function CatalogueAssistantPanel({
           />
           <button
             type="button"
-            className="od-composer-tool"
+            className="od-composer-tool od-composer-icon"
             disabled={busy || Boolean(text.trim() || image)}
+            aria-label="Voice note"
+            title="Voice note"
             onClick={() => audioRef.current?.click()}
           >
             <span aria-hidden="true">◈</span>
-            Voice
           </button>
           <button
             type="button"
-            className="od-composer-tool"
+            className="od-composer-tool od-composer-icon"
             disabled={busy || Boolean(audio)}
+            aria-label="Photo"
+            title="Photo"
             onClick={() => imageRef.current?.click()}
           >
             <span aria-hidden="true">▤</span>
-            Photo
           </button>
+          {onRefresh ? (
+            <button
+              type="button"
+              className="od-composer-tool od-composer-icon"
+              disabled={busy || deskLoading}
+              aria-label="Refresh"
+              title="Refresh"
+              onClick={() => onRefresh()}
+            >
+              <span aria-hidden="true">↻</span>
+            </button>
+          ) : null}
+          {onCheckShelf ? (
+            <button
+              type="button"
+              className="bk-btn bk-btn-primary od-composer-shelf"
+              disabled={busy || !canCheckShelf}
+              title="Check shelf"
+              onClick={() => onCheckShelf()}
+            >
+              {busy ? "…" : "Shelf"}
+            </button>
+          ) : null}
           <button
             type="submit"
             className="bk-btn bk-btn-primary od-composer-send"
@@ -1900,19 +1933,10 @@ export function CatalogueAssistantPanel({
   return (
     <section
       className={`panel od-assistant${empty ? " is-empty" : " is-active"}`}
-      aria-labelledby="catalogue-ai-heading"
+      aria-label="Catalogue AI"
     >
-      <div className="od-assistant-context">
-        <div className="od-assistant-context-pill">
-          <span className="od-assistant-context-icon" aria-hidden="true">
-            ✦
-          </span>
-          <span id="catalogue-ai-heading" className="od-assistant-context-label">
-            Owner AI
-          </span>
-          <span className="od-assistant-context-meta">· Hinglish / Kannada + Photo</span>
-        </div>
-        {onNewChat ? (
+      {onNewChat ? (
+        <div className="od-assistant-context">
           <button
             type="button"
             className="od-assistant-new-chat"
@@ -1921,8 +1945,8 @@ export function CatalogueAssistantPanel({
           >
             <span aria-hidden="true">+</span> New chat
           </button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       {sessionHint ? <p className="hint od-assistant-session">{sessionHint}</p> : null}
 
       <div className={`od-assistant-stage${empty ? " is-empty" : " is-active"}`}>

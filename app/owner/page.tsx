@@ -1619,26 +1619,28 @@ export default function OwnerPage() {
               </p>
             </aside>
             <main className="od-main stack">
-              <div className="bk-hero od-hero">
-                <div>
-                  <p className="od-area-eyebrow">{OWNER_AREAS.find((area) => area.id === activeArea)?.label ?? "Desk"}</p>
-                  <h1>{tabTitle(tab)}</h1>
-                  <p>{tabBlurb(tab)}</p>
+              {tab !== "catalogue" ? (
+                <div className="bk-hero od-hero">
+                  <div>
+                    <p className="od-area-eyebrow">{OWNER_AREAS.find((area) => area.id === activeArea)?.label ?? "Desk"}</p>
+                    <h1>{tabTitle(tab)}</h1>
+                    <p>{tabBlurb(tab)}</p>
+                  </div>
+                  <div className="bk-hero-actions od-hero-actions">
+                    <button type="button" className="bk-btn od-pill" disabled={busy || loading} onClick={() => void load()}>
+                      Refresh
+                    </button>
+                    <button
+                      type="button"
+                      className="bk-btn bk-btn-primary od-pill od-pill-primary"
+                      disabled={busy || !shopId}
+                      onClick={() => void checkShelf()}
+                    >
+                      {busy ? "Working…" : "Check shelf"}
+                    </button>
+                  </div>
                 </div>
-                <div className="bk-hero-actions od-hero-actions">
-                  <button type="button" className="bk-btn od-pill" disabled={busy || loading} onClick={() => void load()}>
-                    Refresh
-                  </button>
-                  <button
-                    type="button"
-                    className="bk-btn bk-btn-primary od-pill od-pill-primary"
-                    disabled={busy || !shopId}
-                    onClick={() => void checkShelf()}
-                  >
-                    {busy ? "Working…" : "Check shelf"}
-                  </button>
-                </div>
-              </div>
+              ) : null}
               <TabsContent value="overview" data-owner-panel="overview">
                 <Overview
                   shopName={shopName}
@@ -1677,11 +1679,15 @@ export default function OwnerPage() {
               <TabsContent value="catalogue" data-owner-panel="catalogue">
                 <CatalogueAssistantPanel
                   busy={busy}
+                  deskLoading={loading}
+                  canCheckShelf={Boolean(shopId)}
                   turns={assistantTurns}
                   pendingAction={assistantPending}
                   recovery={assistantRecovery}
                   sessionHint={assistantSessionHint || null}
                   onSend={sendAssistant}
+                  onRefresh={() => void load()}
+                  onCheckShelf={() => void checkShelf()}
                   onConfirm={confirmAssistantPending}
                   onCancelPending={cancelAssistantPending}
                   onRetryRecovery={retryAssistantRecovery}
