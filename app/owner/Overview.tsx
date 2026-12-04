@@ -274,14 +274,16 @@ export function Overview({
               <span>Email (receipts / PO)</span>
               <span
                 className={`od-badge ${
-                  !channel?.emailConfigured ? "off" : channel.emailGap ? "warn" : "ok"
+                  !channel?.emailConfigured ? "off" : channel.emailOnboardingFrom || channel.emailGap ? "warn" : "ok"
                 }`}
               >
                 {!channel?.emailConfigured
                   ? "optional"
                   : channel.emailOnboardingFrom
                     ? "domain gap"
-                    : "ready"}
+                    : channel.emailGap
+                      ? "gap"
+                      : "ready"}
               </span>
             </li>
             <li>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { OrdersDesk, type DeskOrder } from "./OrdersDesk";
 import { Overview } from "./Overview";
+import { OWNER_AREAS, areaIdForTab, tabBlurb, tabTitle } from "./desk-areas";
 import {
   ActivityPanel,
   AnalyticsPanel,
@@ -336,21 +337,6 @@ function whatsAppHref(phone: string, body: string): string | null {
   return `https://wa.me/${digits}?text=${encodeURIComponent(body)}`;
 }
 
-const OWNER_TABS = [
-  { value: "overview", label: "Overview", mark: "Ov" },
-  { value: "orders", label: "Orders", mark: "Or" },
-  { value: "customers", label: "Customers", mark: "Cu" },
-  { value: "stock", label: "Stock", mark: "St" },
-  { value: "catalogue", label: "Catalogue", mark: "Ca" },
-  { value: "analytics", label: "Analytics", mark: "An" },
-  { value: "shelf", label: "Shelf", mark: "Sh" },
-  { value: "vendors", label: "Vendors", mark: "Ve" },
-  { value: "messages", label: "Messages", mark: "Me" },
-  { value: "autonomy", label: "Autonomy", mark: "Au" },
-  { value: "activity", label: "Activity", mark: "Ac" },
-  { value: "channels", label: "Channels", mark: "Ch" },
-] as const;
-
 function Header({
   shopName,
   unlocked,
@@ -467,6 +453,8 @@ export default function OwnerPage() {
   const [dark, setDark] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [navMobileOpen, setNavMobileOpen] = useState(false);
+  const [skuFormSignal, setSkuFormSignal] = useState(0);
+  const [undoAdjust, setUndoAdjust] = useState<{ sku: string; previous: number } | null>(null);
   const lock = useRef(false);
   const autonomyReady = useRef(false);
 
@@ -481,13 +469,54 @@ export default function OwnerPage() {
   }, []);
 
   useEffect(() => {
-    if (!navMobileOpen) return;
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setNavMobileOpen(false);
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if (event.key === "Escape") {
+        setNavMobileOpen(false);
+        return;
+      }
+
+      if (auth !== "open" || loading || !shopId || typing || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+
+      if (event.key === "/") {
+        event.preventDefault();
+        const preferred = tab === "catalogue" ? "catalogue" : tab === "orders" ? "orders" : "stock";
+        if (tab !== preferred) {
+          setTab(preferred);
+          setNavMobileOpen(false);
+        }
+        window.requestAnimationFrame(() => {
+          const nodes = document.querySelectorAll<HTMLElement>(
+            `[data-owner-panel="${preferred}"] [data-owner-search]`,
+          );
+          const visible = Array.from(nodes).find((node) => {
+            const panel = node.closest("[data-owner-panel]");
+            return panel instanceof HTMLElement && panel.getAttribute("hidden") == null;
+          });
+          (visible ?? nodes[0])?.focus();
+        });
+        return;
+      }
+
+      if (event.key === "n" || event.key === "N") {
+        event.preventDefault();
+        setTab("stock");
+        setNavMobileOpen(false);
+        setSkuFormSignal((n) => n + 1);
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [navMobileOpen]);
+  }, [auth, loading, shopId, tab]);
 
   function toggleDark() {
     setDark((prev) => {
@@ -935,12 +964,13 @@ export default function OwnerPage() {
       const root = asRecord(data);
       const vendorNotify = root ? asRecord(root.vendor_notify) : null;
       if (vendorNotify?.sent === true) {
-        setNotice(`Restocked ${sku}. PO drafted on ${String(vendorNotify.channel ?? "channel")}.`);
+        setNotice(`Restocked ${sku}. PO drafted on ${String(vendorNotify.channel ?? "channel")}. Open Shelf or Activity for the trail.`);
       } else if (typeof vendorNotify?.error === "string" && vendorNotify.error) {
         setNotice(`Restocked ${sku}. Vendor message skipped: ${vendorNotify.error}`);
       } else {
-        setNotice(`Restocked ${sku}. Set vendor Telegram or email to draft the PO.`);
+        setNotice(`Restocked ${sku}. Open Shelf for the draft, or set vendor Telegram/email to send the PO.`);
       }
+      setUndoAdjust(null);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not restock.");
@@ -951,12 +981,14 @@ export default function OwnerPage() {
     }
   }
 
-  async function adjustStock(sku: string, onHand: number) {
+  async function adjustStock(sku: string, onHand: number, opts?: { silentUndo?: boolean }) {
     if (lock.current || !shopId) throw new Error("Owner desk is busy.");
     if (!Number.isFinite(onHand) || onHand < 0) {
       setError("On hand must be zero or more.");
       throw new Error("On hand must be zero or more.");
     }
+    const previousProduct = products.find((row) => String(row.sku ?? "") === sku);
+    const previous = Number(previousProduct?.on_hand ?? 0);
     lock.current = true;
     setBusy(true);
     setError(null);
@@ -969,7 +1001,13 @@ export default function OwnerPage() {
       });
       const data = await readBody(res);
       if (!res.ok) throw new Error(errorFrom(data, res.status));
-      setNotice(`Adjusted ${sku} to ${onHand} on hand.`);
+      if (opts?.silentUndo) {
+        setUndoAdjust(null);
+        setNotice(`Undid adjust — ${sku} back to ${onHand} on hand.`);
+      } else {
+        setUndoAdjust({ sku, previous });
+        setNotice(`Adjusted ${sku} to ${onHand} on hand.`);
+      }
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not adjust stock.");
@@ -1161,11 +1199,8 @@ export default function OwnerPage() {
 
   const unlocked = auth === "open";
   const [assistantTurns, setAssistantTurns] = useState<AssistantTurn[]>([]);
-
-  const tabTitle: Record<string, string> = Object.fromEntries(
-    OWNER_TABS.map((item) => [item.value, item.value === "catalogue" ? "Catalogue AI" : item.label]),
-  );
   const deskReady = auth === "open" && !loading && Boolean(shopId);
+  const activeArea = areaIdForTab(tab);
 
   return (
     <div className={`bk-app owner-desk${dark ? " dark" : ""}`}>
@@ -1187,10 +1222,28 @@ export default function OwnerPage() {
             {error}
           </p>
         ) : null}
-        {notice ? <p className="notice">{notice}</p> : null}
-        {auth === "checking" ? <p className="empty">Checking access…</p> : null}
+        {notice ? (
+          <p className="notice od-notice-row" role="status">
+            <span>{notice}</span>
+            {undoAdjust ? (
+              <button
+                type="button"
+                className="od-undo-btn"
+                disabled={busy}
+                onClick={() => void adjustStock(undoAdjust.sku, undoAdjust.previous, { silentUndo: true })}
+              >
+                Undo adjust
+              </button>
+            ) : null}
+          </p>
+        ) : null}
+        {auth === "checking" ? (
+          <p className="empty od-next-step">Checking access… Unlock with your Owner PIN next.</p>
+        ) : null}
         {auth === "missing_pin" ? (
-          <p className="empty">Set OWNER_PIN on the server, then refresh to unlock this desk.</p>
+          <p className="empty od-next-step">
+            Set OWNER_PIN on the server, then refresh to unlock this desk.
+          </p>
         ) : null}
         {auth === "locked" ? (
           <main className="stack">
@@ -1222,13 +1275,16 @@ export default function OwnerPage() {
             </form>
           </main>
         ) : null}
-        {auth === "open" && loading ? <p className="empty">Loading…</p> : null}
+        {auth === "open" && loading ? (
+          <p className="empty od-next-step">Loading the desk… Stock, orders, and channels appear next.</p>
+        ) : null}
         {deskReady ? (
           <Tabs
             className={`od-tabs od-desk-layout${navCollapsed ? " od-nav-collapsed" : ""}${navMobileOpen ? " od-nav-open" : ""}`}
             orientation="vertical"
             value={tab}
             onValueChange={jumpTab}
+            data-area={activeArea}
           >
             {navMobileOpen ? (
               <button
@@ -1243,7 +1299,7 @@ export default function OwnerPage() {
               className="od-sidenav"
               data-collapsed={navCollapsed ? "true" : "false"}
               data-open={navMobileOpen ? "true" : "false"}
-              aria-label="Owner desk"
+              aria-label="Owner desk areas"
             >
               <div className="od-sidenav-head">
                 <p className="od-sidenav-title">Desk</p>
@@ -1268,21 +1324,34 @@ export default function OwnerPage() {
                 </div>
               </div>
               <TabsList className="od-sidenav-list" variant="line">
-                {OWNER_TABS.map((item) => (
-                  <TabsTrigger key={item.value} value={item.value} title={item.label}>
-                    <span className="od-nav-mark" aria-hidden="true">
-                      {item.mark}
-                    </span>
-                    <span className="od-nav-label">{item.label}</span>
-                  </TabsTrigger>
+                {OWNER_AREAS.map((area) => (
+                  <div key={area.id} className="od-nav-area" data-area={area.id} data-active={activeArea === area.id ? "true" : "false"}>
+                    {area.tabs.length > 1 ? (
+                      <p className="od-nav-area-label" title={area.label}>
+                        <span className="od-nav-label">{area.label}</span>
+                      </p>
+                    ) : null}
+                    {area.tabs.map((item) => (
+                      <TabsTrigger key={item.value} value={item.value} title={`${area.label}: ${item.label}`}>
+                        <span className="od-nav-mark" aria-hidden="true">
+                          {item.mark}
+                        </span>
+                        <span className="od-nav-label">{item.label}</span>
+                      </TabsTrigger>
+                    ))}
+                  </div>
                 ))}
               </TabsList>
+              <p className="od-nav-hint od-nav-label" aria-hidden={navCollapsed}>
+                <kbd>/</kbd> search · <kbd>n</kbd> new SKU · <kbd>Esc</kbd> close
+              </p>
             </aside>
             <main className="od-main stack">
               <div className="bk-hero od-hero">
                 <div>
-                  <h1>{tabTitle[tab] ?? "Overview"}</h1>
-                  <p>Stock, shelf drafts, vendors, and live counter orders — same glass theme, pointed edges, dark mode.</p>
+                  <p className="od-area-eyebrow">{OWNER_AREAS.find((area) => area.id === activeArea)?.label ?? "Desk"}</p>
+                  <h1>{tabTitle(tab)}</h1>
+                  <p>{tabBlurb(tab)}</p>
                 </div>
                 <div className="bk-hero-actions od-hero-actions">
                   <button type="button" className="bk-btn od-pill" disabled={busy || loading} onClick={() => void load()}>
@@ -1298,7 +1367,7 @@ export default function OwnerPage() {
                   </button>
                 </div>
               </div>
-              <TabsContent value="overview">
+              <TabsContent value="overview" data-owner-panel="overview">
                 <Overview
                   shopName={shopName}
                   orders={orders.filter((order) => order.id)}
@@ -1313,31 +1382,33 @@ export default function OwnerPage() {
                   onJump={jumpTab}
                 />
               </TabsContent>
-              <TabsContent value="orders">
-                <OrdersDesk orders={orders.filter((order) => order.id)} />
+              <TabsContent value="orders" data-owner-panel="orders">
+                <OrdersDesk orders={orders.filter((order) => order.id)} loading={loading} />
               </TabsContent>
-              <TabsContent value="customers">
-                <CustomersPanel customers={customers} />
+              <TabsContent value="customers" data-owner-panel="customers">
+                <CustomersPanel customers={customers} onJump={jumpTab} />
               </TabsContent>
-              <TabsContent value="stock">
+              <TabsContent value="stock" data-owner-panel="stock">
                 <StockPanel
                   products={products}
                   ledger={ledger.filter((row) => row.id)}
                   alerts={alerts}
                   vendors={vendors.filter((vendor) => vendor.id)}
                   busy={busy}
+                  openSkuSignal={skuFormSignal}
                   onCreateSku={createSku}
                   onRestock={restockAlert}
                   onAdjustStock={adjustStock}
+                  onJump={jumpTab}
                 />
               </TabsContent>
-              <TabsContent value="catalogue">
+              <TabsContent value="catalogue" data-owner-panel="catalogue">
                 <CatalogueAssistantPanel busy={busy} turns={assistantTurns} onSend={sendAssistant} />
               </TabsContent>
-              <TabsContent value="analytics">
+              <TabsContent value="analytics" data-owner-panel="analytics">
                 <AnalyticsPanel analytics={analytics} />
               </TabsContent>
-              <TabsContent value="shelf">
+              <TabsContent value="shelf" data-owner-panel="shelf">
                 <ShelfPanel
                   drafts={drafts}
                   busy={busy}
@@ -1348,7 +1419,7 @@ export default function OwnerPage() {
                   onSendVendor={(id) => sendVendor(id)}
                 />
               </TabsContent>
-              <TabsContent value="vendors">
+              <TabsContent value="vendors" data-owner-panel="vendors">
                 <VendorsPanel
                   vendors={vendors.filter((vendor) => vendor.id)}
                   products={products}
@@ -1358,10 +1429,10 @@ export default function OwnerPage() {
                   onAssign={assignSku}
                 />
               </TabsContent>
-              <TabsContent value="messages">
+              <TabsContent value="messages" data-owner-panel="messages">
                 <MessagesPanel messages={messages} ownerPhone={ownerPhone} hrefFor={whatsAppHref} />
               </TabsContent>
-              <TabsContent value="autonomy">
+              <TabsContent value="autonomy" data-owner-panel="autonomy">
                 <AutonomyPanel
                   vendors={vendors}
                   enabled={enabled}
@@ -1376,10 +1447,10 @@ export default function OwnerPage() {
                   onSubmit={(event) => saveAutonomy(event)}
                 />
               </TabsContent>
-              <TabsContent value="activity">
+              <TabsContent value="activity" data-owner-panel="activity">
                 <ActivityPanel rows={activity.filter((row) => row.id)} />
               </TabsContent>
-              <TabsContent value="channels">
+              <TabsContent value="channels" data-owner-panel="channels">
                 <ChannelsPanel channel={channel} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />
               </TabsContent>
             </main>
