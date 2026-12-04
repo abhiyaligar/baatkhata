@@ -73,6 +73,7 @@
   font-size: 13px;
 }
 
+.owner-desk .bk-mode-nav.od-mode-switch,
 .owner-desk .bk-meta.od-mode-switch {
   display: inline-flex;
   align-items: center;
@@ -83,6 +84,8 @@
   background: var(--od-surface-low);
 }
 
+.owner-desk .bk-mode-nav.od-mode-switch a,
+.owner-desk .bk-mode-nav.od-mode-switch button.linkish,
 .owner-desk .bk-meta.od-mode-switch a,
 .owner-desk .bk-meta.od-mode-switch button.linkish {
   appearance: none;
@@ -99,11 +102,14 @@
   box-shadow: none !important;
 }
 
+.owner-desk .bk-mode-nav.od-mode-switch a:hover,
+.owner-desk .bk-mode-nav.od-mode-switch button.linkish:hover,
 .owner-desk .bk-meta.od-mode-switch a:hover,
 .owner-desk .bk-meta.od-mode-switch button.linkish:hover {
   color: var(--od-ink) !important;
 }
 
+.owner-desk .bk-mode-nav.od-mode-switch a[aria-current="page"],
 .owner-desk .bk-meta.od-mode-switch a[aria-current="page"] {
   background: var(--od-surface-solid) !important;
   color: var(--od-primary) !important;
@@ -112,6 +118,7 @@
   text-decoration: none !important;
 }
 
+.owner-desk .bk-mode-nav.od-mode-switch > span[aria-hidden="true"],
 .owner-desk .bk-meta.od-mode-switch > span[aria-hidden="true"] {
   display: none;
 }
