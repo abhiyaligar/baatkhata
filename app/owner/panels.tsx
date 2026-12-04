@@ -1641,44 +1641,53 @@ export function CatalogueAssistantPanel({
   turns: AssistantTurn[];
   pendingAction?: AssistantPendingAction | null;
   sessionHint?: string | null;
-  onSend: (text: string, image: File | null) => Promise<void>;
+  onSend: (text: string, image: File | null, audio?: File | null) => Promise<void>;
   onConfirm?: () => Promise<void>;
   onCancelPending?: () => Promise<void>;
 }) {
   const [text, setText] = useState("");
   const [image, setImage] = useState<File | null>(null);
+  const [audio, setAudio] = useState<File | null>(null);
   const imageRef = useRef<HTMLInputElement>(null);
+  const audioRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [turns, busy, pendingAction]);
 
+  function clearAttachments() {
+    setImage(null);
+    setAudio(null);
+    if (imageRef.current) imageRef.current.value = "";
+    if (audioRef.current) audioRef.current.value = "";
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const next = text.trim();
-    if (!next && !image) return;
-    await onSend(next, image);
+    if (!next && !image && !audio) return;
+    await onSend(next, image, audio);
     setText("");
-    setImage(null);
-    if (imageRef.current) imageRef.current.value = "";
+    clearAttachments();
   }
+
+  const attachment = audio?.name ?? image?.name ?? null;
 
   return (
     <section className="panel od-assistant" aria-labelledby="catalogue-ai-heading">
       <h2 id="catalogue-ai-heading">Owner AI</h2>
       <p className="hint">
-        Catalogue edits, stock alerts, daily sales, restock/adjust (confirm before write), recent orders, and vendor
-        email drafts. Short follow-ups like “make it 50” use the last SKU in this chat. Send a pack photo to draft
-        name, pack, MRP, and barcode (Hinglish / Kannada OK), then create via catalogue tools — or say “undo” after a
-        write.
+        Catalogue edits, stock alerts, daily sales, restock/adjust (confirm before write), recent orders, vendor email
+        drafts, and sales day/SKU Q&A. Short follow-ups like “make it 50” use the last SKU in this chat. Voice notes use
+        the same Whisper path as Counter talk. Pack photos draft name, pack, MRP, and barcode (Hinglish / Kannada OK).
       </p>
       {sessionHint ? <p className="hint od-assistant-session">{sessionHint}</p> : null}
       <div className="od-assistant-thread" role="log" aria-live="polite">
         {turns.length === 0 ? (
           <EmptyNext
             title="Owner AI is ready"
-            next='Try “what’s low?”, “today’s sales”, “restock MILK-1L”, “make it 50”, paste brand rows, or attach a pack photo.'
+            next='Try “compare today and yesterday”, “what’s low?”, “make it 50”, a voice note, or a pack photo.'
           />
         ) : (
           turns.map((turn) => (
@@ -1721,22 +1730,16 @@ export function CatalogueAssistantPanel({
             </div>
           </div>
         ) : null}
-        {busy ? <p className="hint">Working with owner tools…</p> : null}
+        {busy ? <p className="hint">Working with Owner AI tools…</p> : null}
         <div ref={bottomRef} />
       </div>
       <form className="od-assistant-form" onSubmit={(event) => void submit(event)}>
-        {image ? (
+        {attachment ? (
           <div className="bk-composer-attach">
-            <span className="bk-chip">Image · {image.name}</span>
-            <button
-              type="button"
-              className="bk-btn"
-              disabled={busy}
-              onClick={() => {
-                setImage(null);
-                if (imageRef.current) imageRef.current.value = "";
-              }}
-            >
+            <span className="bk-chip">
+              {audio ? "Voice" : "Image"} · {attachment}
+            </span>
+            <button type="button" className="bk-btn" disabled={busy} onClick={() => clearAttachments()}>
               Clear
             </button>
           </div>
@@ -1746,24 +1749,58 @@ export function CatalogueAssistantPanel({
             rows={2}
             data-owner-search
             value={text}
-            disabled={busy}
+            disabled={busy || Boolean(audio)}
             placeholder="Ask about stock, sales, or catalogue… (/ focuses here)"
             onChange={(event) => setText(event.target.value)}
           />
           <div className="od-assistant-actions">
             <input
+              ref={audioRef}
+              type="file"
+              accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm"
+              disabled={busy || Boolean(text.trim() || image)}
+              className="bk-file-hidden"
+              aria-label="Attach voice note"
+              onChange={(event) => {
+                setAudio(event.target.files?.[0] ?? null);
+                setImage(null);
+                if (imageRef.current) imageRef.current.value = "";
+              }}
+            />
+            <input
               ref={imageRef}
               type="file"
               accept="image/*,.jpg,.jpeg,.png,.webp,.heic"
-              disabled={busy}
+              disabled={busy || Boolean(audio)}
               className="bk-file-hidden"
               aria-label="Attach SKU photo"
-              onChange={(event) => setImage(event.target.files?.[0] ?? null)}
+              onChange={(event) => {
+                setImage(event.target.files?.[0] ?? null);
+                setAudio(null);
+                if (audioRef.current) audioRef.current.value = "";
+              }}
             />
-            <button type="button" className="bk-btn" disabled={busy} onClick={() => imageRef.current?.click()}>
+            <button
+              type="button"
+              className="bk-btn"
+              disabled={busy || Boolean(text.trim() || image)}
+              onClick={() => audioRef.current?.click()}
+            >
+              Voice
+            </button>
+            <button
+              type="button"
+              className="bk-btn"
+              disabled={busy || Boolean(audio)}
+              onClick={() => imageRef.current?.click()}
+            >
               Photo
             </button>
-            <button type="submit" className="bk-btn bk-btn-primary" disabled={busy || (!text.trim() && !image)}>
+            <button
+              type="submit"
+              className="bk-btn bk-btn-primary"
+              disabled={busy || (!text.trim() && !image && !audio)}
+            >
               {busy ? "Sending…" : "Send"}
             </button>
           </div>

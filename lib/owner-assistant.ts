@@ -1,7 +1,7 @@
 /**
  * Owner desk AI assistant for catalogue + ops via SIE tool calling.
- * Vision draft SKU + multilingual replies live in additive modules so ops-tool
- * paths extend tools here without rewriting pack-photo / language paths.
+ * Vision, sales Q&A, and multilingual replies live in additive modules so
+ * parallel PRs can extend tools without rewriting those paths.
  */
 import { models } from "./config/models";
 import { HttpError } from "./http-error";
@@ -37,6 +37,11 @@ import {
   type OwnerSessionMemory,
   type PendingOwnerAction,
 } from "./owner-assistant-ops";
+import {
+  OWNER_SALES_TOOLS,
+  SALES_SYSTEM_ADDON,
+  tryRunSalesTool,
+} from "./owner-assistant-sales";
 import { assignSku, listVendors } from "./owner-ops";
 import {
   draftToProductInput,
@@ -413,7 +418,8 @@ When a tool returns needs_confirmation, explain the plan in one short sentence a
 Use session memory for short follow-ups like "make it 50" (last SKU) without re-asking.
 Keep replies short and practical. Plain text only — no markdown.
 Confirm create/update/import/link/retire/alias/substitute/undo only after a successful matching tool result in this turn.
-Never claim a SKU was created, updated, imported, linked, retired, or undone from earlier chat history alone.`;
+Never claim a SKU was created, updated, imported, linked, retired, or undone from earlier chat history alone.
+${SALES_SYSTEM_ADDON}`;
 
 /** Tools that actually mutate after a successful (non-pending) result. */
 const WRITE_TOOLS = new Set([
@@ -914,12 +920,15 @@ async function runTool(
         return listRecentOrdersTool(shopId);
       case "draft_vendor_email":
         return draftVendorEmailTool(shopId, args, session);
-      default:
+      default: {
+        const sales = await tryRunSalesTool(shopId, call);
+        if (sales) return sales;
         return {
           ok: false,
           content: JSON.stringify({ error: `Unknown tool ${call.function.name}` }),
           summary: `Unknown tool ${call.function.name}`,
         };
+      }
     }
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
@@ -1111,7 +1120,7 @@ export async function runOwnerAssistant(
         temperature: 0.2,
         max_tokens: 700,
         messages,
-        tools: OWNER_SKU_TOOLS,
+        tools: [...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS],
         tool_choice: "auto",
       },
       { timeoutMs: 90_000, retry: true },
@@ -1142,7 +1151,9 @@ export async function runOwnerAssistant(
           ? `${body}\n${activityLines.join("\n")}`
           : body || activityLines.join("\n") || photoPromptFallback(language);
       return {
-        message: withActivity,
+        message:
+          withActivity ||
+          "Tell me the SKU details, ask a sales question, send a voice note, or a product photo.",
         tool_trace: toolTrace,
         pending_action: pendingAction,
         activity_lines: activityLines,

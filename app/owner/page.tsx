@@ -1062,6 +1062,7 @@ export default function OwnerPage() {
   async function postAssistant(opts: {
     text?: string;
     image?: File | null;
+    audio?: File | null;
     confirmAction?: AssistantPendingAction | null;
     cancelPending?: boolean;
     historyText?: string;
@@ -1069,19 +1070,20 @@ export default function OwnerPage() {
     if (lock.current || !shopId) throw new Error("Owner desk is busy.");
     const text = opts.text ?? "";
     const image = opts.image ?? null;
+    const audio = opts.audio ?? null;
     const history = assistantTurns.map((turn) => ({ role: turn.role, content: turn.content }));
+    const userId = `u-${Date.now()}`;
     const userBubble =
       opts.historyText ??
       (opts.cancelPending
         ? "Cancel"
         : opts.confirmAction
           ? "Confirm"
-          : text || (image ? `(sent photo: ${image.name})` : ""));
+          : text ||
+            (audio ? `(voice note: ${audio.name})` : "") ||
+            (image ? `(sent photo: ${image.name})` : ""));
     if (userBubble) {
-      setAssistantTurns((prev) => [
-        ...prev,
-        { id: `u-${Date.now()}`, role: "user", content: userBubble },
-      ]);
+      setAssistantTurns((prev) => [...prev, { id: userId, role: "user", content: userBubble }]);
     }
     lock.current = true;
     setBusy(true);
@@ -1095,10 +1097,18 @@ export default function OwnerPage() {
       if (opts.confirmAction) body.set("confirm_action", JSON.stringify(opts.confirmAction));
       if (opts.cancelPending) body.set("cancel_pending", "true");
       if (image) body.set("image", image);
+      if (audio) body.set("audio", audio);
       const res = await fetch("/api/owner/assistant", { method: "POST", body, cache: "no-store" });
       const data = await readBody(res);
       if (!res.ok) throw new Error(errorFrom(data, res.status));
       const root = asRecord(data);
+      const transcript =
+        typeof root?.transcript === "string" && root.transcript.trim() ? root.transcript.trim() : null;
+      if (transcript) {
+        setAssistantTurns((prev) =>
+          prev.map((turn) => (turn.id === userId ? { ...turn, content: transcript } : turn)),
+        );
+      }
       const message = typeof root?.message === "string" ? String(root.message) : "Done.";
       const trace = root?.tool_trace;
       const toolHints = Array.isArray(trace)
@@ -1156,9 +1166,9 @@ export default function OwnerPage() {
     }
   }
 
-  async function sendAssistant(text: string, image: File | null) {
+  async function sendAssistant(text: string, image: File | null, audio: File | null = null) {
     const confirmWords = /^(yes|y|ok|okay|confirm|confirmed|do it|go ahead|send it|haan|ha|han|हाँ|हां|ठीक|sahi)$/i;
-    if (assistantPending && confirmWords.test(text.trim()) && !image) {
+    if (assistantPending && confirmWords.test(text.trim()) && !image && !audio) {
       await postAssistant({
         text,
         confirmAction: assistantPending,
@@ -1166,11 +1176,11 @@ export default function OwnerPage() {
       });
       return;
     }
-    if (assistantPending && /^(no|n|cancel|stop|nah|mat|नहीं)$/i.test(text.trim()) && !image) {
+    if (assistantPending && /^(no|n|cancel|stop|nah|mat|नहीं)$/i.test(text.trim()) && !image && !audio) {
       await postAssistant({ text, cancelPending: true, historyText: text.trim() || "Cancel" });
       return;
     }
-    await postAssistant({ text, image });
+    await postAssistant({ text, image, audio });
   }
 
   async function confirmAssistantPending() {
