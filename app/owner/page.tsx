@@ -29,6 +29,7 @@ import {
   type VendorView,
 } from "./panels";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CommandPalette, type CommandItem } from "../components/CommandPalette";
 import "../glass-theme.css";
 import "./owner.css";
 
@@ -346,6 +347,7 @@ function Header({
   menuOpen,
   onToggleMenu,
   onToggleDark,
+  onOpenCommand,
   onAlerts,
   onLogout,
   loggingOut,
@@ -357,6 +359,7 @@ function Header({
   menuOpen?: boolean;
   onToggleMenu?: () => void;
   onToggleDark: () => void;
+  onOpenCommand?: () => void;
   onAlerts?: () => void;
   onLogout?: () => void;
   loggingOut?: boolean;
@@ -386,6 +389,12 @@ function Header({
         </div>
       </div>
       <div className="bk-tools">
+        {unlocked && onOpenCommand ? (
+          <button type="button" className="bk-cmdk-trigger" onClick={onOpenCommand} aria-label="Open command palette">
+            Search
+            <kbd className="bk-cmdk-kbd">⌘K</kbd>
+          </button>
+        ) : null}
         {unlocked && onToggleMenu ? (
           <button
             type="button"
@@ -456,6 +465,7 @@ export default function OwnerPage() {
   const [navMobileOpen, setNavMobileOpen] = useState(false);
   const [skuFormSignal, setSkuFormSignal] = useState(0);
   const [undoAdjust, setUndoAdjust] = useState<{ sku: string; previous: number } | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
   const lock = useRef(false);
   const autonomyReady = useRef(false);
 
@@ -1308,6 +1318,81 @@ export default function OwnerPage() {
   const deskReady = auth === "open" && !loading && Boolean(shopId);
   const activeArea = areaIdForTab(tab);
 
+  const commandItems: CommandItem[] = [];
+  if (deskReady) {
+    for (const area of OWNER_AREAS) {
+      for (const item of area.tabs) {
+        commandItems.push({
+          id: `tab-${item.value}`,
+          label: item.value === "catalogue" ? "Catalogue AI" : item.label,
+          hint: item.value === tab ? "Current" : area.label,
+          group: "Desk",
+          keywords: [item.value, item.mark, area.id, area.label, "tab", "section"],
+          disabled: item.value === tab,
+          action: () => jumpTab(item.value),
+        });
+      }
+    }
+
+    commandItems.push(
+      {
+        id: "action-check-shelf",
+        label: "Check shelf",
+        hint: "Run alerts",
+        group: "Actions",
+        keywords: ["restock", "reorder", "scan"],
+        disabled: busy,
+        action: () => void checkShelf(),
+      },
+      {
+        id: "action-open-ai",
+        label: "Open Catalogue AI",
+        hint: "Assistant",
+        group: "Actions",
+        keywords: ["ai", "vision", "catalogue", "assistant"],
+        action: () => jumpTab("catalogue"),
+      },
+      {
+        id: "action-refresh",
+        label: "Refresh desk",
+        hint: "Reload",
+        group: "Actions",
+        keywords: ["reload", "sync"],
+        disabled: busy || loading,
+        action: () => void load(),
+      },
+    );
+
+    for (const alert of alerts) {
+      commandItems.push({
+        id: `restock-${alert.sku}`,
+        label: `Restock ${alert.name}`,
+        hint: alert.sku,
+        group: "Restock",
+        keywords: [alert.sku, alert.reason, "stock", "alert", "low"],
+        disabled: busy,
+        action: () => {
+          jumpTab("stock");
+          void restockAlert(alert.sku);
+        },
+      });
+    }
+
+    for (const product of products) {
+      const sku = typeof product.sku === "string" ? product.sku : "";
+      const name = typeof product.name === "string" ? product.name : sku;
+      if (!sku) continue;
+      commandItems.push({
+        id: `sku-${sku}`,
+        label: name,
+        hint: sku,
+        group: "SKUs",
+        keywords: [sku, "product", "stock", "catalogue"],
+        action: () => jumpTab("stock"),
+      });
+    }
+  }
+
   return (
     <div className={`bk-app owner-desk${dark ? " dark" : ""}`}>
       <div className="bk-shell od-shell">
@@ -1319,9 +1404,18 @@ export default function OwnerPage() {
           menuOpen={navMobileOpen}
           onToggleMenu={deskReady ? () => setNavMobileOpen((open) => !open) : undefined}
           onToggleDark={toggleDark}
+          onOpenCommand={deskReady ? () => setCommandOpen(true) : undefined}
           onAlerts={deskReady ? () => jumpTab("stock") : undefined}
           onLogout={() => void logout()}
           loggingOut={false}
+        />
+        <CommandPalette
+          open={commandOpen}
+          onOpenChange={setCommandOpen}
+          items={commandItems}
+          enabled={deskReady}
+          placeholder="Search tabs, SKUs, restock…"
+          title="Owner command"
         />
         {error ? (
           <p className="error" role="alert">
@@ -1356,7 +1450,7 @@ export default function OwnerPage() {
             <div className="bk-hero od-hero">
               <div>
                 <h1>Overview</h1>
-                <p>Stock, shelf drafts, vendors, and live counter orders — same glass theme, pointed edges, dark mode.</p>
+                <p>Stock, shelf drafts, vendors, and live counter orders — same glass theme, smooth curves, dark mode.</p>
               </div>
             </div>
             <form className="bk-card bk-auth od-card od-lock" onSubmit={(event) => void submitPin(event)}>

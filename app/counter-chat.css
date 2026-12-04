@@ -1,4 +1,4 @@
-/* Counter chat — pointed edges only.
+/* Counter chat — smooth near-rect curves; shadows on chat bubbles/composer only.
    Closable left chat nav; chat thread + bill/order scroll independently. */
 
 .bk-app .bk-counter-workspace {
@@ -13,8 +13,9 @@
   min-height: 22rem;
   overflow: hidden;
   border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-lg);
   background: var(--bk-surface);
-  box-shadow: var(--bk-shadow);
+  box-shadow: none;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   animation: bk-rise 0.5s var(--bk-ease) both;
@@ -36,6 +37,7 @@
   min-height: 0;
   overflow: hidden;
   border-right: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-lg) 0 0 var(--bk-radius-lg);
   background: color-mix(in oklab, var(--bk-surface-solid) 92%, transparent);
   padding: 0.75rem 0.7rem 0.85rem;
 }
@@ -74,7 +76,7 @@
 .bk-app .bk-chat-nav-toggle {
   appearance: none;
   border: 1px solid var(--bk-line);
-  border-radius: 0;
+  border-radius: var(--bk-radius-sm);
   background: color-mix(in oklab, var(--bk-surface-solid) 88%, transparent);
   color: var(--bk-ink);
   padding: 0.38rem 0.55rem;
@@ -113,7 +115,7 @@
 .bk-app .bk-chat-nav-list button {
   appearance: none;
   border: 1px solid transparent;
-  border-radius: 0;
+  border-radius: var(--bk-radius-sm);
   background: transparent;
   color: var(--bk-quiet);
   text-align: left;
@@ -247,7 +249,7 @@
     inset: 0;
     z-index: 28;
     border: 0;
-    border-radius: 0;
+    border-radius: var(--bk-radius-sm);
     background: rgba(10, 12, 18, 0.46);
     backdrop-filter: blur(2px);
     -webkit-backdrop-filter: blur(2px);
@@ -266,7 +268,7 @@
     z-index: 30;
     width: min(18.5rem, 88vw);
     border-right: 1px solid var(--bk-line);
-    box-shadow: var(--bk-shadow);
+    box-shadow: none;
     transform: translateX(0);
     transition: transform 0.22s var(--bk-ease);
   }
@@ -409,9 +411,9 @@
 .bk-app .bk-orb {
   width: 2.75rem;
   height: 2.75rem;
-  border-radius: 0;
+  border-radius: var(--bk-radius);
   background: linear-gradient(145deg, #ff8a3d, #ff5a1f 55%, #3b6eff);
-  box-shadow: 0 10px 24px rgba(255, 90, 31, 0.28);
+  box-shadow: none;
   position: relative;
 }
 
@@ -436,7 +438,7 @@
   max-width: min(36rem, 94%);
   padding: 0.78rem 0.9rem;
   border: 1px solid var(--bk-line);
-  border-radius: 0;
+  border-radius: var(--bk-radius);
   background: var(--bk-surface-solid);
   box-shadow: var(--bk-shadow-sm);
   animation: bk-rise 0.35s var(--bk-ease) both;
@@ -496,10 +498,12 @@
   grid-template-columns: 1fr auto;
   gap: 0.5rem;
   align-items: end;
+  border-radius: var(--bk-radius-composer);
   border: 1px solid var(--bk-line);
   background: var(--bk-glass);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--bk-shadow-sm);
   padding: 0.42rem;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
@@ -714,29 +718,40 @@
   }
 }
 
-/* Kill legacy rounded globals inside the Counter chat shell. */
-.bk-app .bubble,
+/* Smooth curves across Counter chat chrome (override legacy globals). */
+.bk-app .bk-counter-workspace {
+  border-radius: var(--bk-radius-lg) !important;
+}
+
+.bk-app .bk-chat-side {
+  border-radius: 0 var(--bk-radius-lg) var(--bk-radius-lg) 0;
+}
+
 .bk-app .bk-bubble,
-.bk-app .bk-composer-bar,
+.bk-app .bubble,
 .bk-app .bk-orb,
+.bk-app .order-card,
+.bk-app .reorder-card,
+.bk-app .bk-icon-btn,
+.bk-app .bk-btn,
+.bk-app input,
+.bk-app textarea,
+.bk-app select {
+  border-radius: var(--bk-radius) !important;
+}
+
+.bk-app .bk-composer-bar {
+  border-radius: var(--bk-radius-composer) !important;
+}
+
 .bk-app .blocked-label,
-.bk-app .bk-chat-layout,
-.bk-app .bk-counter-workspace,
-.bk-app .bk-chat-nav,
 .bk-app .bk-chat-nav-list button,
 .bk-app .bk-chat-nav-toggle,
 .bk-app .bk-composer-bar textarea,
-.bk-app .bk-icon-btn,
-.bk-app .bk-btn,
-.bk-app .order-card,
-.bk-app .reorder-card,
 .bk-app .line,
 .bk-app .status,
-.bk-app input,
-.bk-app textarea,
-.bk-app select,
 .bk-app button {
-  border-radius: 0 !important;
+  border-radius: var(--bk-radius-sm) !important;
 }
 
 .bk-app .blocked-label {
