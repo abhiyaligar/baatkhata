@@ -13,12 +13,15 @@ export function Composer({
   draftText,
   draftKey,
   placeholder = "What would you like to order today?",
+  floating = false,
 }: {
   disabled: boolean;
   onSend: (part: ComposerPart) => Promise<void>;
   draftText?: string;
   draftKey?: number;
   placeholder?: string;
+  /** Catalogue-style floating card (bordered shell with toolbar). */
+  floating?: boolean;
 }) {
   const [text, setText] = useState("");
   const [audio, setAudio] = useState<File | null>(null);
@@ -97,7 +100,7 @@ export function Composer({
 
   return (
     <form
-      className="bk-composer"
+      className={`bk-composer${floating ? " bk-composer-floating" : ""}`}
       aria-label="Chat composer"
       onSubmit={(event) => {
         void submit(event);
@@ -125,7 +128,7 @@ export function Composer({
         <textarea
           name="text"
           lang="hi"
-          rows={1}
+          rows={floating ? 3 : 1}
           value={text}
           disabled={locked || Boolean(audio || image)}
           spellCheck={false}
@@ -156,13 +159,16 @@ export function Composer({
           />
           <button
             type="button"
-            className="bk-icon-btn"
+            className="bk-composer-tool"
             disabled={locked || Boolean(text.trim() || image)}
             aria-label="Attach voice note"
             title="Voice"
             onClick={() => audioRef.current?.click()}
           >
-            ◈
+            <span className="bk-composer-tool-icon" aria-hidden="true">
+              ◈
+            </span>
+            <span className="bk-composer-tool-label">Voice</span>
           </button>
           <input
             ref={imageRef}
@@ -181,16 +187,24 @@ export function Composer({
           />
           <button
             type="button"
-            className="bk-icon-btn"
+            className="bk-composer-tool"
             disabled={locked || Boolean(text.trim() || audio)}
             aria-label="Attach list photo"
             title="Photo"
             onClick={() => imageRef.current?.click()}
           >
-            ▤
+            <span className="bk-composer-tool-icon" aria-hidden="true">
+              ▤
+            </span>
+            <span className="bk-composer-tool-label">Photo</span>
           </button>
           <button type="submit" className="bk-btn bk-btn-primary bk-send" disabled={locked}>
             {inFlight ? "Sending…" : "Send"}
+            {!inFlight ? (
+              <span className="bk-send-arrow" aria-hidden="true">
+                ↑
+              </span>
+            ) : null}
           </button>
         </div>
       </div>

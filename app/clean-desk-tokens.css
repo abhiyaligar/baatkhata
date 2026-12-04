@@ -89,6 +89,12 @@
   --bk-radius-composer: 12px;
   --bk-radius-xl: 16px;
 
+  /* Catalogue chat page gutters (match design page-margin / side gutters) */
+  --bk-page-margin: 24px;
+  --bk-page-margin-lg: 32px;
+  --od-page-margin: var(--bk-page-margin);
+  --od-page-margin-lg: var(--bk-page-margin-lg);
+
   /* Bridge legacy globals used by OrderCard / Thread / PayChoice markup */
   --ink: var(--bk-ink);
   --quiet: var(--bk-quiet);

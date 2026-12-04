@@ -1771,224 +1771,266 @@ export function CatalogueAssistantPanel({
         ? [{ tool: pendingAction.tool, summary: pendingAction.summary, args: pendingAction.args }]
         : [];
 
+  const empty = turns.length === 0 && !busy && !pendingAction && !recovery;
+
+  const composer = (
+    <form className="od-assistant-form" onSubmit={(event) => void submit(event)}>
+      {attachment ? (
+        <div className="bk-composer-attach">
+          <span className="bk-chip">
+            {audio ? "Voice" : "Image"} · {attachment}
+          </span>
+          <button type="button" className="bk-btn" disabled={busy} onClick={() => clearAttachments()}>
+            Clear
+          </button>
+        </div>
+      ) : null}
+      <div className="od-assistant-composer">
+        <textarea
+          rows={3}
+          data-owner-search
+          value={text}
+          disabled={busy || Boolean(audio)}
+          placeholder="Ask about stock, sales, or catalogue… (press / to focus)"
+          onChange={(event) => setText(event.target.value)}
+        />
+        <div className="od-assistant-actions">
+          <input
+            ref={audioRef}
+            type="file"
+            accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm"
+            disabled={busy || Boolean(text.trim() || image)}
+            className="bk-file-hidden"
+            aria-label="Attach voice note"
+            onChange={(event) => {
+              setAudio(event.target.files?.[0] ?? null);
+              setImage(null);
+              if (imageRef.current) imageRef.current.value = "";
+            }}
+          />
+          <input
+            ref={imageRef}
+            type="file"
+            accept="image/*,.jpg,.jpeg,.png,.webp,.heic"
+            disabled={busy || Boolean(audio)}
+            className="bk-file-hidden"
+            aria-label="Attach SKU photo"
+            onChange={(event) => {
+              setImage(event.target.files?.[0] ?? null);
+              setAudio(null);
+              if (audioRef.current) audioRef.current.value = "";
+            }}
+          />
+          <button
+            type="button"
+            className="od-composer-tool"
+            disabled={busy || Boolean(text.trim() || image)}
+            onClick={() => audioRef.current?.click()}
+          >
+            <span aria-hidden="true">◈</span>
+            Voice
+          </button>
+          <button
+            type="button"
+            className="od-composer-tool"
+            disabled={busy || Boolean(audio)}
+            onClick={() => imageRef.current?.click()}
+          >
+            <span aria-hidden="true">▤</span>
+            Photo
+          </button>
+          <button
+            type="submit"
+            className="bk-btn bk-btn-primary od-composer-send"
+            disabled={busy || (!text.trim() && !image && !audio)}
+          >
+            {busy ? "Sending…" : "Send"}
+            {!busy ? <span aria-hidden="true">↑</span> : null}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+
+  const suggestionChips = (
+    <div className="od-assistant-favorites" aria-label="Pinned Owner AI prompts">
+      <div className="od-assistant-favorite-row">
+        {OWNER_AI_DEFAULT_FAVORITES.map((fav) => {
+          const pinned = pinnedIds.includes(fav.id);
+          return (
+            <div key={fav.id} className={`od-assistant-favorite${pinned ? " is-pinned" : ""}`}>
+              <button
+                type="button"
+                className="od-assistant-favorite-run"
+                disabled={busy}
+                onClick={() => void runFavorite(fav)}
+              >
+                <span className="od-favorite-star" aria-hidden="true">
+                  {pinned ? "★" : "☆"}
+                </span>
+                {fav.label}
+              </button>
+              <button
+                type="button"
+                className="od-assistant-favorite-pin"
+                aria-pressed={pinned}
+                aria-label={pinned ? `Unpin ${fav.label}` : `Pin ${fav.label}`}
+                onClick={() => togglePin(fav.id)}
+              >
+                {pinned ? "★" : "☆"}
+              </button>
+            </div>
+          );
+        })}
+        <button
+          type="button"
+          className="od-assistant-suggest"
+          disabled={busy}
+          onClick={() => void onSend("compare today and yesterday", null)}
+        >
+          Compare today & yesterday
+        </button>
+        <button
+          type="button"
+          className="od-assistant-suggest"
+          disabled={busy}
+          onClick={() => void onSend("restock all low Maggi and draft vendor email", null)}
+        >
+          Restock low Maggi & email vendor
+        </button>
+      </div>
+      <p className="hint od-assistant-chip-hint">
+        Short follow-ups like “make it 50” apply to the last SKU. Tap any chip to start
+        {pinnedFavorites.length > 0 ? ` · pinned: ${pinnedFavorites.map((fav) => fav.label).join(", ")}` : ""}.
+      </p>
+    </div>
+  );
+
   return (
     <section className="panel od-assistant" aria-labelledby="catalogue-ai-heading">
-      <h2 id="catalogue-ai-heading">Owner AI</h2>
-      <p className="hint">
-        Catalogue edits, stock alerts, multi-step restock + vendor email (one Confirm), bulk price changes, sales
-        day/SKU Q&A, and recovery when a send fails. Pin favorite prompts below. Short follow-ups like “make it 50”
-        use the last SKU. Voice notes use Counter Whisper; pack photos draft name/pack/MRP/barcode (Hinglish / Kannada
-        OK).
-      </p>
+      <div className="od-assistant-context">
+        <div className="od-assistant-context-pill">
+          <span className="od-assistant-context-icon" aria-hidden="true">
+            ✦
+          </span>
+          <span id="catalogue-ai-heading" className="od-assistant-context-label">
+            Owner AI
+          </span>
+          <span className="od-assistant-context-meta">· Hinglish / Kannada + Photo</span>
+        </div>
+      </div>
       {sessionHint ? <p className="hint od-assistant-session">{sessionHint}</p> : null}
 
-      <div className="od-assistant-favorites" aria-label="Pinned Owner AI prompts">
-        <div className="od-assistant-favorites-head">
-          <span>Pinned</span>
-          <span className="hint">Tap star to pin / unpin</span>
-        </div>
-        <div className="od-assistant-favorite-row">
-          {OWNER_AI_DEFAULT_FAVORITES.map((fav) => {
-            const pinned = pinnedIds.includes(fav.id);
-            return (
-              <div key={fav.id} className={`od-assistant-favorite${pinned ? " is-pinned" : ""}`}>
-                <button
-                  type="button"
-                  className="od-assistant-favorite-run"
-                  disabled={busy}
-                  onClick={() => void runFavorite(fav)}
-                >
-                  {fav.label}
-                </button>
-                <button
-                  type="button"
-                  className="od-assistant-favorite-pin"
-                  aria-pressed={pinned}
-                  aria-label={pinned ? `Unpin ${fav.label}` : `Pin ${fav.label}`}
-                  onClick={() => togglePin(fav.id)}
-                >
-                  {pinned ? "★" : "☆"}
-                </button>
+      <div className={`od-assistant-stage${empty ? " is-empty" : ""}`}>
+        {empty ? (
+          <div className="od-assistant-canvas">
+            <div className="od-assistant-home">
+              <div className="od-assistant-home-orb" aria-hidden="true">
+                ✦
               </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="od-assistant-thread" role="log" aria-live="polite">
-        {turns.length === 0 ? (
-          <div className="od-assistant-home">
-            <p className="empty">
-              Start from a pin
-              {pinnedFavorites.length > 0
-                ? ` (${pinnedFavorites.map((fav) => fav.label).join(", ")})`
-                : ""}
-              , or try “compare today and yesterday”, “restock all low Maggi and draft vendor email”, a voice note, or a
-              pack photo.
-            </p>
+              <h2 className="od-assistant-home-title">What can I help with on the shelf?</h2>
+              <p className="hint od-assistant-home-hint">
+                Update SKUs, draft vendor POs, compare daily sales, or add items from a pack photo.
+              </p>
+            </div>
+            {composer}
+            {suggestionChips}
           </div>
         ) : (
-          turns.map((turn) => (
-            <article key={turn.id} className={`od-assistant-bubble ${turn.role}`}>
-              <header>{turn.role === "user" ? "You" : "Assistant"}</header>
-              <p>{turn.content}</p>
-              {turn.activity && turn.activity.length > 0 ? (
-                <ul className="od-assistant-activity">
-                  {turn.activity.map((line) => (
-                    <li key={`${turn.id}-${line}`}>{line}</li>
-                  ))}
-                </ul>
+          <>
+            <div className="od-assistant-thread" role="log" aria-live="polite">
+              {turns.map((turn) => (
+                <article key={turn.id} className={`od-assistant-bubble ${turn.role}`}>
+                  <header>{turn.role === "user" ? "You" : "Assistant"}</header>
+                  <p>{turn.content}</p>
+                  {turn.activity && turn.activity.length > 0 ? (
+                    <ul className="od-assistant-activity">
+                      {turn.activity.map((line) => (
+                        <li key={`${turn.id}-${line}`}>{line}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {turn.tools && turn.tools.length > 0 ? (
+                    <p className="hint od-assistant-tools">{turn.tools.join(" · ")}</p>
+                  ) : null}
+                </article>
+              ))}
+              {pendingAction && !recovery ? (
+                <div className="od-assistant-confirm" role="group" aria-label="Confirm pending plan">
+                  <p>{pendingAction.summary}</p>
+                  {planSteps.length > 1 ? (
+                    <ol className="od-assistant-plan-steps">
+                      {planSteps.map((step, index) => (
+                        <li key={`${pendingAction.id}-${index}`}>{step.summary}</li>
+                      ))}
+                    </ol>
+                  ) : null}
+                  <div className="od-assistant-actions">
+                    <button
+                      type="button"
+                      className="bk-btn bk-btn-primary"
+                      disabled={busy || !onConfirm}
+                      onClick={() => void onConfirm?.()}
+                    >
+                      Confirm
+                    </button>
+                    <button
+                      type="button"
+                      className="bk-btn"
+                      disabled={busy || !onCancelPending}
+                      onClick={() => void onCancelPending?.()}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
               ) : null}
-              {turn.tools && turn.tools.length > 0 ? (
-                <p className="hint od-assistant-tools">{turn.tools.join(" · ")}</p>
+              {recovery ? (
+                <div className="od-assistant-recovery" role="group" aria-label="Tool failure recovery">
+                  <p>
+                    {recovery.tool === "send_vendor_email" ? "Email failed" : "Step failed"} — {recovery.message}
+                  </p>
+                  {recovery.draft ? (
+                    <pre className="od-assistant-draft">
+                      {`To: ${recovery.draft.to || "(no email)"}\nSubject: ${recovery.draft.subject}\n\n${recovery.draft.body}`}
+                    </pre>
+                  ) : null}
+                  <div className="od-assistant-actions">
+                    {recovery.can_retry ? (
+                      <button
+                        type="button"
+                        className="bk-btn bk-btn-primary"
+                        disabled={busy || !onRetryRecovery}
+                        onClick={() => void onRetryRecovery?.()}
+                      >
+                        Retry
+                      </button>
+                    ) : null}
+                    {recovery.draft ? (
+                      <button type="button" className="bk-btn" disabled={busy} onClick={() => void copyDraft()}>
+                        Copy draft
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="bk-btn"
+                      disabled={busy || !onCancelPending}
+                      onClick={() => void onCancelPending?.()}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                  {copyNotice ? <p className="hint">{copyNotice}</p> : null}
+                </div>
               ) : null}
-            </article>
-          ))
+              {busy ? <p className="hint">Working with Owner AI tools…</p> : null}
+              <div ref={bottomRef} />
+            </div>
+            {suggestionChips}
+            {composer}
+          </>
         )}
-        {pendingAction && !recovery ? (
-          <div className="od-assistant-confirm" role="group" aria-label="Confirm pending plan">
-            <p>{pendingAction.summary}</p>
-            {planSteps.length > 1 ? (
-              <ol className="od-assistant-plan-steps">
-                {planSteps.map((step, index) => (
-                  <li key={`${pendingAction.id}-${index}`}>{step.summary}</li>
-                ))}
-              </ol>
-            ) : null}
-            <div className="od-assistant-actions">
-              <button
-                type="button"
-                className="bk-btn bk-btn-primary"
-                disabled={busy || !onConfirm}
-                onClick={() => void onConfirm?.()}
-              >
-                Confirm
-              </button>
-              <button
-                type="button"
-                className="bk-btn"
-                disabled={busy || !onCancelPending}
-                onClick={() => void onCancelPending?.()}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : null}
-        {recovery ? (
-          <div className="od-assistant-recovery" role="group" aria-label="Tool failure recovery">
-            <p>
-              {recovery.tool === "send_vendor_email" ? "Email failed" : "Step failed"} — {recovery.message}
-            </p>
-            {recovery.draft ? (
-              <pre className="od-assistant-draft">
-                {`To: ${recovery.draft.to || "(no email)"}\nSubject: ${recovery.draft.subject}\n\n${recovery.draft.body}`}
-              </pre>
-            ) : null}
-            <div className="od-assistant-actions">
-              {recovery.can_retry ? (
-                <button
-                  type="button"
-                  className="bk-btn bk-btn-primary"
-                  disabled={busy || !onRetryRecovery}
-                  onClick={() => void onRetryRecovery?.()}
-                >
-                  Retry
-                </button>
-              ) : null}
-              {recovery.draft ? (
-                <button type="button" className="bk-btn" disabled={busy} onClick={() => void copyDraft()}>
-                  Copy draft
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="bk-btn"
-                disabled={busy || !onCancelPending}
-                onClick={() => void onCancelPending?.()}
-              >
-                Dismiss
-              </button>
-            </div>
-            {copyNotice ? <p className="hint">{copyNotice}</p> : null}
-          </div>
-        ) : null}
-        {busy ? <p className="hint">Working with Owner AI tools…</p> : null}
-        <div ref={bottomRef} />
       </div>
-      <form className="od-assistant-form" onSubmit={(event) => void submit(event)}>
-        {attachment ? (
-          <div className="bk-composer-attach">
-            <span className="bk-chip">
-              {audio ? "Voice" : "Image"} · {attachment}
-            </span>
-            <button type="button" className="bk-btn" disabled={busy} onClick={() => clearAttachments()}>
-              Clear
-            </button>
-          </div>
-        ) : null}
-        <div className="od-assistant-composer">
-          <textarea
-            rows={2}
-            data-owner-search
-            value={text}
-            disabled={busy || Boolean(audio)}
-            placeholder="Ask about stock, sales, or catalogue… (/ focuses here)"
-            onChange={(event) => setText(event.target.value)}
-          />
-          <div className="od-assistant-actions">
-            <input
-              ref={audioRef}
-              type="file"
-              accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm"
-              disabled={busy || Boolean(text.trim() || image)}
-              className="bk-file-hidden"
-              aria-label="Attach voice note"
-              onChange={(event) => {
-                setAudio(event.target.files?.[0] ?? null);
-                setImage(null);
-                if (imageRef.current) imageRef.current.value = "";
-              }}
-            />
-            <input
-              ref={imageRef}
-              type="file"
-              accept="image/*,.jpg,.jpeg,.png,.webp,.heic"
-              disabled={busy || Boolean(audio)}
-              className="bk-file-hidden"
-              aria-label="Attach SKU photo"
-              onChange={(event) => {
-                setImage(event.target.files?.[0] ?? null);
-                setAudio(null);
-                if (audioRef.current) audioRef.current.value = "";
-              }}
-            />
-            <button
-              type="button"
-              className="bk-btn"
-              disabled={busy || Boolean(text.trim() || image)}
-              onClick={() => audioRef.current?.click()}
-            >
-              Voice
-            </button>
-            <button
-              type="button"
-              className="bk-btn"
-              disabled={busy || Boolean(audio)}
-              onClick={() => imageRef.current?.click()}
-            >
-              Photo
-            </button>
-            <button
-              type="submit"
-              className="bk-btn bk-btn-primary"
-              disabled={busy || (!text.trim() && !image && !audio)}
-            >
-              {busy ? "Sending…" : "Send"}
-            </button>
-          </div>
-        </div>
-      </form>
     </section>
   );
 }

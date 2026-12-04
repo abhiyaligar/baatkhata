@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { getChatThreadForCustomer } from "../../../lib/chats";
+import {
+  counterOwnerToolRefusalMessage,
+  findOwnerScopedCounterFields,
+} from "../../../lib/counter-guardrails";
 import { openInboundStream } from "../../../lib/inbound-stream";
 import { handleInbound, httpFailure, type MediaFile } from "../../../lib/orders";
 import { requireCustomerSession } from "../../../lib/customer-session";
@@ -11,6 +15,13 @@ export async function POST(request: Request) {
   try {
     const session = await requireCustomerSession();
     const form = await request.formData();
+    const smuggled = findOwnerScopedCounterFields(form);
+    if (smuggled.length > 0) {
+      return NextResponse.json(
+        { error: counterOwnerToolRefusalMessage(smuggled) },
+        { status: 403 },
+      );
+    }
     const shopId = stringField(form.get("shop_id"));
     if (!shopId) return NextResponse.json({ error: "shop_id is required" }, { status: 400 });
     if (shopId !== session.shopId) {

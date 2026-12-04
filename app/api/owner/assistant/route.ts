@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { ReadInputError, MediaReadError, type MediaFile } from "../../../../lib/agent/read";
 import {
   runOwnerAssistant,
@@ -12,10 +13,20 @@ import {
 } from "../../../../lib/owner-assistant-ops";
 import { transcribeOwnerVoiceNote } from "../../../../lib/owner-assistant-voice";
 import { httpFailure } from "../../../../lib/orders";
+import { hasValidOwnerSession } from "../../../../lib/owner-auth";
 import { SieAuthError, SieConfigError } from "../../../../lib/sie";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+/** In-route Owner gate — do not rely on proxy alone. */
+async function requireOwnerAssistantSession() {
+  const jar = await cookies();
+  if (!hasValidOwnerSession(jar)) {
+    return NextResponse.json({ error: "Owner PIN required" }, { status: 401 });
+  }
+  return null;
+}
 
 function asHistory(value: unknown): OwnerChatTurn[] {
   if (!Array.isArray(value)) return [];
@@ -60,6 +71,9 @@ async function audioField(value: FormDataEntryValue | null): Promise<MediaFile |
 
 export async function POST(request: Request) {
   try {
+    const denied = await requireOwnerAssistantSession();
+    if (denied) return denied;
+
     const contentType = request.headers.get("content-type") ?? "";
     let shopId = "";
     let text = "";
