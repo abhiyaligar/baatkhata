@@ -19,8 +19,13 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(panels).toMatch(/aria-label="Voice note"/);
     expect(panels).toMatch(/aria-label="Photo"/);
     expect(panels).toMatch(/aria-label="Refresh"/);
+    expect(panels).toMatch(/od-composer-more/);
+    expect(panels).toMatch(/od-composer-more-trigger/);
     expect(panels).toMatch(/od-composer-icon/);
     expect(panels).toMatch(/od-composer-shelf/);
+    expect(panels).toMatch(/aria-label=\{busy \? "Sending" : "Send"\}/);
+    expect(panels).toMatch(/onKeyDown=\{onComposerKeyDown\}/);
+    expect(panels).toMatch(/Enter.*!event\.shiftKey/);
     expect(panels).toMatch(/onRefresh/);
     expect(panels).toMatch(/onCheckShelf/);
   });
@@ -97,5 +102,59 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(thread).toMatch(/bk-assistant-row/);
     expect(thread).toMatch(/bk-assistant-avatar/);
     expect(thread).toMatch(/bk-sku-picks-inline/);
+  });
+
+  it("Owner/Counter chat outer workspace is square (no rounded card frame)", () => {
+    const counterCss = readFileSync(join(root, "app/counter-chat.css"), "utf8");
+    const ownerCss = readFileSync(join(root, "app/owner/owner.css"), "utf8");
+    const workspaceBlock = counterCss.slice(
+      counterCss.indexOf(".bk-app .bk-counter-workspace {"),
+      counterCss.indexOf(".bk-app .bk-counter-workspace.is-nav-closed"),
+    );
+    expect(workspaceBlock).toMatch(/border-radius:\s*0/);
+    expect(workspaceBlock).not.toMatch(/border-radius:\s*var\(--bk-radius-lg\)/);
+    expect(counterCss).toMatch(
+      /\.bk-app \.bk-counter-workspace \{[\s\S]*?border-radius:\s*0\s*!important/,
+    );
+    expect(ownerCss).toMatch(/\.panel\.od-assistant[\s\S]*?border-radius:\s*0\s*!important/);
+    expect(ownerCss).toMatch(
+      /\.od-desk-layout\.od-catalogue-focus \.od-assistant \{[\s\S]*?border-radius:\s*0\s*!important/,
+    );
+  });
+
+  it("Owner/Counter composers: compact input, Enter send, icon Send, + tools menu", () => {
+    const composer = readFileSync(join(root, "app/components/Composer.tsx"), "utf8");
+    const panels = readFileSync(join(root, "app/owner/panels.tsx"), "utf8");
+    const counterCss = readFileSync(join(root, "app/counter-chat.css"), "utf8");
+    const ownerCss = readFileSync(join(root, "app/owner/owner.css"), "utf8");
+
+    expect(composer).toMatch(/rows=\{1\}/);
+    expect(composer).toMatch(/Enter.*!event\.shiftKey/);
+    expect(composer).toMatch(/bk-composer-more/);
+    expect(composer).toMatch(/bk-composer-more-trigger/);
+    expect(composer).toMatch(/aria-label=\{inFlight \? "Sending" : "Send"\}/);
+    expect(composer).not.toMatch(/>\s*\{inFlight \? "Sending…" : "Send"\}/);
+
+    expect(panels).toMatch(/rows=\{1\}/);
+    expect(panels).toMatch(/od-composer-more-menu/);
+    expect(panels).toMatch(/\{busy \? "…" : "↑"\}/);
+    expect(panels).not.toMatch(/>\s*\{busy \? "Sending…" : "Send"\}/);
+
+    expect(counterCss).toMatch(/\.bk-app \.bk-composer-bar textarea[\s\S]*?min-height:\s*2\.1rem/);
+    expect(counterCss).toMatch(/\.bk-app \.bk-composer-more-menu/);
+    expect(ownerCss).toMatch(/\.owner-desk \.od-assistant-composer textarea[\s\S]*?min-height:\s*2\.1rem/);
+    expect(ownerCss).toMatch(/\.owner-desk \.od-composer-more-menu/);
+  });
+
+  it("Counter/Owner chat desks fill the viewport without nested page scroll", () => {
+    const glass = readFileSync(join(root, "app/glass-theme.css"), "utf8");
+    const counterCss = readFileSync(join(root, "app/counter-chat.css"), "utf8");
+    const ownerCss = readFileSync(join(root, "app/owner/owner.css"), "utf8");
+    expect(glass).toMatch(/\.bk-app\.is-counter-desk \{[\s\S]*?height:\s*100dvh/);
+    expect(glass).toMatch(/\.bk-app\.is-counter-desk \.bk-shell \{[\s\S]*?padding:\s*0/);
+    expect(counterCss).toMatch(/\.bk-app \.bk-counter-workspace \{[\s\S]*?flex:\s*1 1 auto/);
+    expect(counterCss).not.toMatch(/height:\s*min\(78dvh/);
+    expect(ownerCss).toMatch(/\.owner-desk \{[\s\S]*?height:\s*100dvh/);
+    expect(ownerCss).toMatch(/\.od-desk-layout\.od-catalogue-focus \.od-main \{[\s\S]*?padding:\s*0/);
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ReorderCard } from "../components/ReorderCard";
 import { formatRupees, showValue } from "../components/OrderCard";
 import { htmlLang } from "../../lib/languages";
@@ -1659,10 +1659,12 @@ export function CatalogueAssistantPanel({
   const [text, setText] = useState("");
   const [image, setImage] = useState<File | null>(null);
   const [audio, setAudio] = useState<File | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => OWNER_AI_DEFAULT_FAVORITES.map((row) => row.id));
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLInputElement>(null);
+  const toolsRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1672,6 +1674,24 @@ export function CatalogueAssistantPanel({
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [turns, busy, pendingAction, recovery]);
+
+  useEffect(() => {
+    if (!toolsOpen) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!toolsRef.current?.contains(event.target as Node)) {
+        setToolsOpen(false);
+      }
+    }
+    function onKey(event: globalThis.KeyboardEvent) {
+      if (event.key === "Escape") setToolsOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [toolsOpen]);
 
   function persistPins(next: string[]) {
     setPinnedIds(next);
@@ -1714,14 +1734,22 @@ export function CatalogueAssistantPanel({
     if (audioRef.current) audioRef.current.value = "";
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function submit(event?: FormEvent) {
+    event?.preventDefault();
     const next = text.trim();
     if (!next && !image && !audio) return;
     await onSend(next, image, audio);
     setText("");
     clearAttachments();
     setCopyNotice(null);
+    setToolsOpen(false);
+  }
+
+  function onComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void submit();
+    }
   }
 
   const attachment = audio?.name ?? image?.name ?? null;
@@ -1749,7 +1777,7 @@ export function CatalogueAssistantPanel({
       ) : null}
       <div className="od-assistant-composer">
         <textarea
-          rows={3}
+          rows={1}
           data-owner-search
           value={text}
           disabled={busy || Boolean(audio)}
@@ -1759,6 +1787,7 @@ export function CatalogueAssistantPanel({
               : "Reply to Owner AI… (press / to focus)"
           }
           onChange={(event) => setText(event.target.value)}
+          onKeyDown={onComposerKeyDown}
         />
         <div className="od-assistant-actions">
           <input
@@ -1772,6 +1801,7 @@ export function CatalogueAssistantPanel({
               setAudio(event.target.files?.[0] ?? null);
               setImage(null);
               if (imageRef.current) imageRef.current.value = "";
+              setToolsOpen(false);
             }}
           />
           <input
@@ -1785,58 +1815,97 @@ export function CatalogueAssistantPanel({
               setImage(event.target.files?.[0] ?? null);
               setAudio(null);
               if (audioRef.current) audioRef.current.value = "";
+              setToolsOpen(false);
             }}
           />
-          <button
-            type="button"
-            className="od-composer-tool od-composer-icon"
-            disabled={busy || Boolean(text.trim() || image)}
-            aria-label="Voice note"
-            title="Voice note"
-            onClick={() => audioRef.current?.click()}
+          <div
+            ref={toolsRef}
+            className={`od-composer-more${toolsOpen ? " is-open" : ""}`}
+            onMouseEnter={() => setToolsOpen(true)}
+            onMouseLeave={() => setToolsOpen(false)}
           >
-            <span aria-hidden="true">◈</span>
-          </button>
-          <button
-            type="button"
-            className="od-composer-tool od-composer-icon"
-            disabled={busy || Boolean(audio)}
-            aria-label="Photo"
-            title="Photo"
-            onClick={() => imageRef.current?.click()}
-          >
-            <span aria-hidden="true">▤</span>
-          </button>
-          {onRefresh ? (
             <button
               type="button"
-              className="od-composer-tool od-composer-icon"
-              disabled={busy || deskLoading}
-              aria-label="Refresh"
-              title="Refresh"
-              onClick={() => onRefresh()}
+              className="od-composer-more-trigger"
+              disabled={busy}
+              aria-label="More composer tools"
+              aria-expanded={toolsOpen}
+              aria-haspopup="menu"
+              title="More"
+              onClick={() => setToolsOpen((open) => !open)}
             >
-              <span aria-hidden="true">↻</span>
+              <span aria-hidden="true">+</span>
             </button>
-          ) : null}
-          {onCheckShelf ? (
-            <button
-              type="button"
-              className="bk-btn bk-btn-primary od-composer-shelf"
-              disabled={busy || !canCheckShelf}
-              title="Check shelf"
-              onClick={() => onCheckShelf()}
-            >
-              {busy ? "…" : "Shelf"}
-            </button>
-          ) : null}
+            <div className="od-composer-more-menu" role="menu" aria-label="Composer tools">
+              <button
+                type="button"
+                className="od-composer-tool od-composer-icon"
+                role="menuitem"
+                disabled={busy || Boolean(text.trim() || image)}
+                aria-label="Voice note"
+                title="Voice note"
+                onClick={() => {
+                  audioRef.current?.click();
+                  setToolsOpen(false);
+                }}
+              >
+                <span aria-hidden="true">◈</span>
+              </button>
+              <button
+                type="button"
+                className="od-composer-tool od-composer-icon"
+                role="menuitem"
+                disabled={busy || Boolean(audio)}
+                aria-label="Photo"
+                title="Photo"
+                onClick={() => {
+                  imageRef.current?.click();
+                  setToolsOpen(false);
+                }}
+              >
+                <span aria-hidden="true">▤</span>
+              </button>
+              {onRefresh ? (
+                <button
+                  type="button"
+                  className="od-composer-tool od-composer-icon"
+                  role="menuitem"
+                  disabled={busy || deskLoading}
+                  aria-label="Refresh"
+                  title="Refresh"
+                  onClick={() => {
+                    onRefresh();
+                    setToolsOpen(false);
+                  }}
+                >
+                  <span aria-hidden="true">↻</span>
+                </button>
+              ) : null}
+              {onCheckShelf ? (
+                <button
+                  type="button"
+                  className="bk-btn bk-btn-primary od-composer-shelf"
+                  role="menuitem"
+                  disabled={busy || !canCheckShelf}
+                  title="Check shelf"
+                  onClick={() => {
+                    onCheckShelf();
+                    setToolsOpen(false);
+                  }}
+                >
+                  {busy ? "…" : "Shelf"}
+                </button>
+              ) : null}
+            </div>
+          </div>
           <button
             type="submit"
             className="bk-btn bk-btn-primary od-composer-send"
             disabled={busy || (!text.trim() && !image && !audio)}
+            aria-label={busy ? "Sending" : "Send"}
+            title={busy ? "Sending…" : "Send"}
           >
-            {busy ? "Sending…" : "Send"}
-            {!busy ? <span aria-hidden="true">↑</span> : null}
+            <span aria-hidden="true">{busy ? "…" : "↑"}</span>
           </button>
         </div>
       </div>
