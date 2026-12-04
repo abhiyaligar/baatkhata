@@ -17,6 +17,7 @@ import {
   VendorsPanel,
   type ActivityRow,
   type AnalyticsView,
+  type AssistantPendingAction,
   type AssistantTurn,
   type ChannelView,
   type CustomerRow,
@@ -1018,14 +1019,60 @@ export default function OwnerPage() {
     }
   }
 
-  async function sendAssistant(text: string, image: File | null) {
+  function mapPendingAction(raw: unknown): AssistantPendingAction | null {
+    const item = asRecord(raw);
+    if (!item) return null;
+    const tool = typeof item.tool === "string" ? item.tool : "";
+    const id = typeof item.id === "string" ? item.id : "";
+    const summary = typeof item.summary === "string" ? item.summary : "";
+    if (!tool || !id || !summary) return null;
+    const args =
+      item.args && typeof item.args === "object" && !Array.isArray(item.args)
+        ? (item.args as Record<string, unknown>)
+        : {};
+    return { id, tool, summary, args };
+  }
+
+  function applyAssistantSession(raw: unknown) {
+    const item = asRecord(raw);
+    if (!item) return;
+    setAssistantSession({
+      last_sku: typeof item.last_sku === "string" && item.last_sku.trim() ? item.last_sku.trim() : null,
+      last_vendor_id:
+        typeof item.last_vendor_id === "string" && item.last_vendor_id.trim()
+          ? item.last_vendor_id.trim()
+          : null,
+      last_vendor_name:
+        typeof item.last_vendor_name === "string" && item.last_vendor_name.trim()
+          ? item.last_vendor_name.trim()
+          : null,
+    });
+  }
+
+  async function postAssistant(opts: {
+    text?: string;
+    image?: File | null;
+    confirmAction?: AssistantPendingAction | null;
+    cancelPending?: boolean;
+    historyText?: string;
+  }) {
     if (lock.current || !shopId) throw new Error("Owner desk is busy.");
-    const userId = `u-${Date.now()}`;
+    const text = opts.text ?? "";
+    const image = opts.image ?? null;
     const history = assistantTurns.map((turn) => ({ role: turn.role, content: turn.content }));
-    setAssistantTurns((prev) => [
-      ...prev,
-      { id: userId, role: "user", content: text || (image ? `(sent photo: ${image.name})` : "") },
-    ]);
+    const userBubble =
+      opts.historyText ??
+      (opts.cancelPending
+        ? "Cancel"
+        : opts.confirmAction
+          ? "Confirm"
+          : text || (image ? `(sent photo: ${image.name})` : ""));
+    if (userBubble) {
+      setAssistantTurns((prev) => [
+        ...prev,
+        { id: `u-${Date.now()}`, role: "user", content: userBubble },
+      ]);
+    }
     lock.current = true;
     setBusy(true);
     setError(null);
@@ -1034,13 +1081,16 @@ export default function OwnerPage() {
       body.set("shop_id", shopId);
       body.set("text", text);
       body.set("history", JSON.stringify(history));
+      body.set("session", JSON.stringify(assistantSession));
+      if (opts.confirmAction) body.set("confirm_action", JSON.stringify(opts.confirmAction));
+      if (opts.cancelPending) body.set("cancel_pending", "true");
       if (image) body.set("image", image);
       const res = await fetch("/api/owner/assistant", { method: "POST", body, cache: "no-store" });
       const data = await readBody(res);
       if (!res.ok) throw new Error(errorFrom(data, res.status));
-      const message =
-        typeof asRecord(data)?.message === "string" ? String(asRecord(data)?.message) : "Done.";
-      const trace = asRecord(data)?.tool_trace;
+      const root = asRecord(data);
+      const message = typeof root?.message === "string" ? String(root.message) : "Done.";
+      const trace = root?.tool_trace;
       const toolHints = Array.isArray(trace)
         ? trace.flatMap((row) => {
             const item = asRecord(row);
@@ -1050,28 +1100,41 @@ export default function OwnerPage() {
             return [`${name} ${mark}: ${item.summary.trim()}`];
           })
         : [];
+      const activity = Array.isArray(root?.activity_lines)
+        ? root.activity_lines.map((line) => String(line)).filter((line) => line.trim())
+        : [];
       setAssistantTurns((prev) => [
         ...prev,
-        { id: `a-${Date.now()}`, role: "assistant", content: message, tools: toolHints },
+        {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          content: message,
+          tools: toolHints,
+          activity: activity.length > 0 ? activity : undefined,
+        },
       ]);
+      setAssistantPending(mapPendingAction(root?.pending_action));
+      applyAssistantSession(root?.session);
       const touched =
         Array.isArray(trace) &&
         trace.some((row) => {
           const item = asRecord(row);
+          if (item?.ok !== true) return false;
           return (
-            item?.ok === true &&
-            (item.name === "create_sku" ||
-              item.name === "update_sku" ||
-              item.name === "bulk_import_skus" ||
-              item.name === "bulk_retire_skus" ||
-              item.name === "bulk_update_aliases" ||
-              item.name === "bulk_set_substitute_groups" ||
-              item.name === "link_vendor_sku" ||
-              item.name === "undo_last_change")
+            item.name === "create_sku" ||
+            item.name === "update_sku" ||
+            item.name === "bulk_import_skus" ||
+            item.name === "bulk_retire_skus" ||
+            item.name === "bulk_update_aliases" ||
+            item.name === "bulk_set_substitute_groups" ||
+            item.name === "link_vendor_sku" ||
+            item.name === "undo_last_change" ||
+            item.name === "confirm_pending_action"
           );
         });
-      if (touched) {
-        setNotice("Catalogue updated.");
+      if (touched || activity.length > 0) {
+        if (activity[0]) setNotice(activity[0]);
+        else setNotice("Owner desk updated.");
         await load();
       }
     } catch (err) {
@@ -1081,6 +1144,36 @@ export default function OwnerPage() {
       lock.current = false;
       setBusy(false);
     }
+  }
+
+  async function sendAssistant(text: string, image: File | null) {
+    const confirmWords = /^(yes|y|ok|okay|confirm|confirmed|do it|go ahead|send it|haan|ha|han|हाँ|हां|ठीक|sahi)$/i;
+    if (assistantPending && confirmWords.test(text.trim()) && !image) {
+      await postAssistant({
+        text,
+        confirmAction: assistantPending,
+        historyText: text.trim() || "Confirm",
+      });
+      return;
+    }
+    if (assistantPending && /^(no|n|cancel|stop|nah|mat|नहीं)$/i.test(text.trim()) && !image) {
+      await postAssistant({ text, cancelPending: true, historyText: text.trim() || "Cancel" });
+      return;
+    }
+    await postAssistant({ text, image });
+  }
+
+  async function confirmAssistantPending() {
+    if (!assistantPending) return;
+    await postAssistant({
+      text: "yes",
+      confirmAction: assistantPending,
+      historyText: "Confirm",
+    });
+  }
+
+  async function cancelAssistantPending() {
+    await postAssistant({ text: "cancel", cancelPending: true, historyText: "Cancel" });
   }
 
   async function receive(id: string) {
@@ -1199,6 +1292,19 @@ export default function OwnerPage() {
 
   const unlocked = auth === "open";
   const [assistantTurns, setAssistantTurns] = useState<AssistantTurn[]>([]);
+  const [assistantPending, setAssistantPending] = useState<AssistantPendingAction | null>(null);
+  const [assistantSession, setAssistantSession] = useState<{
+    last_sku: string | null;
+    last_vendor_id: string | null;
+    last_vendor_name: string | null;
+  }>({ last_sku: null, last_vendor_id: null, last_vendor_name: null });
+
+  const assistantSessionHint = [
+    assistantSession.last_sku ? `Last SKU ${assistantSession.last_sku}` : null,
+    assistantSession.last_vendor_name ? `Last vendor ${assistantSession.last_vendor_name}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const deskReady = auth === "open" && !loading && Boolean(shopId);
   const activeArea = areaIdForTab(tab);
 
@@ -1215,7 +1321,7 @@ export default function OwnerPage() {
           onToggleDark={toggleDark}
           onAlerts={deskReady ? () => jumpTab("stock") : undefined}
           onLogout={() => void logout()}
-          loggingOut={busy && unlocked}
+          loggingOut={false}
         />
         {error ? (
           <p className="error" role="alert">
@@ -1403,7 +1509,15 @@ export default function OwnerPage() {
                 />
               </TabsContent>
               <TabsContent value="catalogue" data-owner-panel="catalogue">
-                <CatalogueAssistantPanel busy={busy} turns={assistantTurns} onSend={sendAssistant} />
+                <CatalogueAssistantPanel
+                  busy={busy}
+                  turns={assistantTurns}
+                  pendingAction={assistantPending}
+                  sessionHint={assistantSessionHint || null}
+                  onSend={sendAssistant}
+                  onConfirm={confirmAssistantPending}
+                  onCancelPending={cancelAssistantPending}
+                />
               </TabsContent>
               <TabsContent value="analytics" data-owner-panel="analytics">
                 <AnalyticsPanel analytics={analytics} />

@@ -1618,16 +1618,32 @@ export type AssistantTurn = {
   role: "user" | "assistant";
   content: string;
   tools?: string[];
+  activity?: string[];
+};
+
+export type AssistantPendingAction = {
+  id: string;
+  tool: string;
+  summary: string;
+  args: Record<string, unknown>;
 };
 
 export function CatalogueAssistantPanel({
   busy,
   turns,
+  pendingAction,
+  sessionHint,
   onSend,
+  onConfirm,
+  onCancelPending,
 }: {
   busy: boolean;
   turns: AssistantTurn[];
+  pendingAction?: AssistantPendingAction | null;
+  sessionHint?: string | null;
   onSend: (text: string, image: File | null) => Promise<void>;
+  onConfirm?: () => Promise<void>;
+  onCancelPending?: () => Promise<void>;
 }) {
   const [text, setText] = useState("");
   const [image, setImage] = useState<File | null>(null);
@@ -1636,7 +1652,7 @@ export function CatalogueAssistantPanel({
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [turns, busy]);
+  }, [turns, busy, pendingAction]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -1650,30 +1666,62 @@ export function CatalogueAssistantPanel({
 
   return (
     <section className="panel od-assistant" aria-labelledby="catalogue-ai-heading">
-      <h2 id="catalogue-ai-heading">Catalogue AI</h2>
+      <h2 id="catalogue-ai-heading">Owner AI</h2>
       <p className="hint">
-        Chat to create or update SKUs, bulk-import brand lists, link vendors, retire QA junk, refresh staple brand
-        aliases, set substitute groups for OOS alternatives, or say “undo” for the last change. Send a pack photo —
-        it drafts name, pack, MRP, and barcode, asks only for gaps, then creates via catalogue tools (Hinglish / Kannada OK).
+        Catalogue edits, stock alerts, daily sales, restock/adjust (confirm before write), recent orders, and vendor
+        email drafts. Short follow-ups like “make it 50” use the last SKU in this chat. Send a pack photo to draft
+        name, pack, MRP, and barcode (Hinglish / Kannada OK), then create via catalogue tools — or say “undo” after a
+        write.
       </p>
+      {sessionHint ? <p className="hint od-assistant-session">{sessionHint}</p> : null}
       <div className="od-assistant-thread" role="log" aria-live="polite">
         {turns.length === 0 ? (
           <EmptyNext
-            title="Catalogue AI is ready"
-            next='Try “Add first SKU…” or paste brand rows. Say “undo” after a write, or attach a pack photo.'
+            title="Owner AI is ready"
+            next='Try “what’s low?”, “today’s sales”, “restock MILK-1L”, “make it 50”, paste brand rows, or attach a pack photo.'
           />
         ) : (
           turns.map((turn) => (
             <article key={turn.id} className={`od-assistant-bubble ${turn.role}`}>
               <header>{turn.role === "user" ? "You" : "Assistant"}</header>
               <p>{turn.content}</p>
+              {turn.activity && turn.activity.length > 0 ? (
+                <ul className="od-assistant-activity">
+                  {turn.activity.map((line) => (
+                    <li key={`${turn.id}-${line}`}>{line}</li>
+                  ))}
+                </ul>
+              ) : null}
               {turn.tools && turn.tools.length > 0 ? (
                 <p className="hint od-assistant-tools">{turn.tools.join(" · ")}</p>
               ) : null}
             </article>
           ))
         )}
-        {busy ? <p className="hint">Working with catalogue tools…</p> : null}
+        {pendingAction ? (
+          <div className="od-assistant-confirm" role="group" aria-label="Confirm pending change">
+            <p>{pendingAction.summary}</p>
+            <div className="od-assistant-actions">
+              <button
+                type="button"
+                className="bk-btn bk-btn-primary"
+                disabled={busy || !onConfirm}
+                onClick={() => void onConfirm?.()}
+              >
+                Confirm
+              </button>
+              <button
+                type="button"
+                className="bk-btn"
+                disabled={busy || !onCancelPending}
+                onClick={() => void onCancelPending?.()}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {busy ? <p className="hint">Working with owner tools…</p> : null}
         <div ref={bottomRef} />
       </div>
       <form className="od-assistant-form" onSubmit={(event) => void submit(event)}>
@@ -1698,7 +1746,7 @@ export function CatalogueAssistantPanel({
           data-owner-search
           value={text}
           disabled={busy}
-          placeholder="Describe the SKU, or ask to update one… (/ focuses here)"
+          placeholder="Ask about stock, sales, or catalogue… (/ focuses here)"
           onChange={(event) => setText(event.target.value)}
         />
         <div className="od-assistant-actions">

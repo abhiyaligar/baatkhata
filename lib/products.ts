@@ -26,7 +26,7 @@ export type ProductInput = {
 };
 
 /** Where a catalogue/stock write came from — recorded on action_log. */
-export type CatalogueWriteSource = "manual" | "catalogue_ai";
+export type CatalogueWriteSource = "manual" | "catalogue_ai" | "owner_ai_ops";
 
 export type CatalogueWriteOptions = {
   source?: CatalogueWriteSource;
@@ -220,7 +220,10 @@ export async function createProduct(
   if (missing.length > 0) {
     throw new HttpError(400, `Missing required fields: ${missing.join(", ")}`);
   }
-  const source: CatalogueWriteSource = options.source === "catalogue_ai" ? "catalogue_ai" : "manual";
+  const source: CatalogueWriteSource =
+    options.source === "catalogue_ai" || options.source === "owner_ai_ops"
+      ? options.source
+      : "manual";
   const sku = input.sku!.trim().toUpperCase();
   const name = input.name!.trim();
   const aliases = parseAliases(input, name);
@@ -354,7 +357,10 @@ export async function updateProduct(
   assertUuid(shopId, "shop_id");
   const existing = await getProductBySku(shopId, sku);
   const productId = String(existing.id);
-  const source: CatalogueWriteSource = options.source === "catalogue_ai" ? "catalogue_ai" : "manual";
+  const source: CatalogueWriteSource =
+    options.source === "catalogue_ai" || options.source === "owner_ai_ops"
+      ? options.source
+      : "manual";
   const before = undoSnapshot(existing);
 
   let nextName = String(existing.name);
