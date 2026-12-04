@@ -4,12 +4,12 @@
 .bk-app .bk-counter-workspace {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(12.5rem, 15rem) minmax(0, 1fr);
+  grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
   gap: 0;
   min-height: 0;
   /* Cap height so panes scroll instead of growing the page. */
-  height: min(74dvh, 46rem);
-  max-height: calc(100dvh - 10.75rem);
+  height: min(78dvh, 52rem);
+  max-height: calc(100dvh - 6.5rem);
   min-height: 22rem;
   overflow: hidden;
   border: 1px solid var(--bk-line);
@@ -112,15 +112,19 @@
 
 .bk-app .bk-chat-nav-list button {
   appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
   border: 1px solid transparent;
   border-radius: var(--bk-radius-sm);
   background: transparent;
   color: var(--bk-quiet);
   text-align: left;
-  padding: 0.55rem 0.6rem;
+  padding: 0.5rem 0.55rem;
   font: inherit;
   font-weight: 650;
-  font-size: 0.88rem;
+  font-size: 0.82rem;
   cursor: pointer;
   transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
 }
@@ -149,16 +153,40 @@
 
 .bk-app .bk-chat-nav-item-title {
   display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.bk-app .bk-chat-nav-item-time {
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  font-weight: 550;
+  color: var(--bk-quiet);
+}
+
+.bk-app .bk-chat-nav-list button[aria-selected="true"] .bk-chat-nav-item-time {
+  color: color-mix(in oklab, var(--bk-on-primary-container) 78%, transparent);
+}
+
 .bk-app .bk-chat-nav-empty {
   margin: 0.35rem 0.15rem;
   color: var(--bk-quiet);
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   line-height: 1.4;
+}
+
+.bk-app .bk-chat-nav-email {
+  margin: auto 0 0;
+  padding: 0.55rem 0.15rem 0.1rem;
+  border-top: 1px solid var(--bk-line);
+  color: var(--bk-quiet);
+  font-size: 0.7rem;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bk-app .bk-chat-stage {
@@ -186,6 +214,13 @@
   display: none;
 }
 
+/* Desktop open rail: no stage bar — chat title lives in the context strip. */
+@media (min-width: 721px) {
+  .bk-app .bk-counter-workspace.is-nav-open .bk-chat-stage-bar {
+    display: none;
+  }
+}
+
 .bk-app .bk-chat-stage-label {
   margin: 0;
   min-width: 0;
@@ -200,7 +235,7 @@
 
 .bk-app .bk-chat-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(15.5rem, 0.8fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(16rem, 0.85fr);
   gap: 0;
   flex: 1 1 auto;
   min-height: 0;
@@ -320,7 +355,7 @@
 .bk-app .bk-chat-context {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.55rem 0.85rem;
   flex-shrink: 0;
@@ -356,7 +391,15 @@
   color: var(--bk-quiet);
 }
 
-.bk-app .bk-chat-new-chat {
+.bk-app .bk-chat-context-thread {
+  margin: 0;
+  color: var(--bk-quiet);
+  font-size: var(--bk-chat-label, 0.68rem);
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.bk-app button.bk-chat-new-chat:not(.bk-btn) {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -365,17 +408,17 @@
   background: transparent;
   color: var(--bk-quiet);
   font: inherit;
-  font-size: var(--bk-chat-label, 0.72rem);
+  font-size: var(--bk-chat-label, 0.68rem);
   font-weight: 650;
   cursor: pointer;
   padding: 0.25rem 0.35rem;
 }
 
-.bk-app .bk-chat-new-chat:hover:not(:disabled) {
+.bk-app button.bk-chat-new-chat:not(.bk-btn):hover:not(:disabled) {
   color: var(--bk-ink);
 }
 
-.bk-app .bk-chat-new-chat:disabled {
+.bk-app button.bk-chat-new-chat:not(.bk-btn):disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -455,14 +498,18 @@
 .bk-app .bk-empty-orb {
   width: 3rem;
   height: 3rem;
-  border-radius: var(--bk-radius-xl);
+  border-radius: 9999px;
   background: var(--bk-primary-container);
-  color: var(--bk-on-primary-container);
+  color: var(--cd-primary);
   display: grid;
   place-items: center;
-  font-size: 1.25rem;
+  font-size: 1.1rem;
   font-weight: 700;
   box-shadow: none;
+}
+
+.bk-app .bk-empty-orb-icon {
+  display: block;
 }
 
 .bk-app .bk-chat-empty-shell {
@@ -505,9 +552,24 @@
 }
 
 .bk-app .bk-sku-picks {
-  width: min(100%, 28rem);
+  width: min(100%, 32rem);
   display: grid;
-  gap: 0.55rem;
+  gap: 0.45rem;
+  justify-items: center;
+}
+
+.bk-app .bk-sku-picks-kicker {
+  margin: 0;
+  font-size: var(--bk-chat-label, 0.68rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bk-quiet);
+}
+
+.bk-app .bk-sku-chip-price {
+  color: var(--cd-primary);
+  font-weight: 700;
 }
 
 .bk-app .bk-sku-picks-inline {
@@ -851,7 +913,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--bk-surface-low);
+  background: var(--bk-surface-solid);
   border-left: 1px solid var(--bk-line);
 }
 
@@ -896,37 +958,139 @@
 }
 
 .bk-app .bk-plan-order {
-  padding: 0.95rem 1rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
 }
 
 .bk-app .bk-side-head {
-  margin: 0 0 0.85rem;
-  padding-bottom: 0.65rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.85rem 0.95rem 0.7rem;
   border-bottom: 1px solid var(--bk-line);
+  flex-shrink: 0;
 }
 
 .bk-app .bk-side-head h2 {
   margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   letter-spacing: -0.03em;
-  font-size: 1.05rem;
+  font-size: 0.95rem;
   font-weight: 750;
 }
 
-.bk-app .bk-side-head .hint {
-  margin: 0.25rem 0 0;
-  font-size: 0.8rem;
+.bk-app .bk-side-head-icon {
+  color: var(--cd-primary);
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.bk-app .bk-side-chat-badge {
+  font-size: 0.68rem;
+  font-weight: 650;
+  color: var(--bk-quiet);
+  padding: 0.2rem 0.45rem;
+  border-radius: var(--bk-radius-sm);
+  background: var(--bk-surface-low);
+  border: 1px solid var(--bk-line);
+}
+
+.bk-app .bk-order-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.85rem 0.95rem;
 }
 
 .bk-app .bk-order-empty {
-  padding: 0.35rem 0 0.15rem;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.4rem;
+  min-height: 12rem;
+  text-align: center;
+  padding: 1rem 0.35rem;
 }
 
-/* Avoid duplicate Order heading from OrderCard inside the side pane. */
-.bk-app .bk-plan-order .order-card > h2 {
+.bk-app .bk-order-empty-icon {
+  color: var(--bk-quiet);
+  opacity: 0.72;
+  margin-bottom: 0.15rem;
+}
+
+.bk-app .bk-order-empty-title {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--bk-ink);
+}
+
+.bk-app .bk-order-empty-hint {
+  margin: 0;
+  max-width: 14.5rem;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--bk-quiet);
+}
+
+.bk-app .bk-order-footer {
+  flex-shrink: 0;
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.75rem 0.95rem 0.9rem;
+  border-top: 1px solid var(--bk-line);
+  background: var(--bk-surface-solid);
+}
+
+.bk-app .bk-order-subtotal {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.8rem;
+  color: var(--bk-quiet);
+}
+
+.bk-app .bk-order-subtotal strong {
+  font-size: 1.05rem;
+  font-weight: 750;
+  color: var(--bk-ink);
+  letter-spacing: -0.02em;
+}
+
+.bk-app .bk-order-pay-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+}
+
+.bk-app .bk-order-pay-btn {
+  width: 100%;
+  justify-content: center;
+  background: var(--bk-surface-low) !important;
+  color: var(--bk-ink) !important;
+  border-color: var(--bk-line) !important;
+  font-size: 0.78rem !important;
+  font-weight: 650 !important;
+}
+
+.bk-app .bk-order-pay-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Avoid duplicate Order heading / total from OrderCard inside the side pane. */
+.bk-app .bk-plan-order .order-card > h2,
+.bk-app .bk-plan-order .order-card > .total {
   display: none;
 }
 

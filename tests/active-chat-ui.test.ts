@@ -39,6 +39,10 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(page).toMatch(/bk-chat-new-chat/);
     expect(page).toMatch(/bk-catalogue-column/);
     expect(page).toMatch(/bk-composer-dock/);
+    expect(page).toMatch(/Quick staples/);
+    expect(page).toMatch(/Hold bill/);
+    expect(page).toMatch(/Pay \/ UPI/);
+    expect(page).toMatch(/bk-font-scale/);
     expect(page).not.toMatch(/CommandPalette/);
   });
 
@@ -47,8 +51,9 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(tokens).toMatch(/--bk-chat-body:\s*clamp\(/);
     expect(tokens).toMatch(/--bk-chat-composer:\s*clamp\(/);
     expect(tokens).toMatch(/--bk-chat-chip:\s*clamp\(/);
-    expect(tokens).toMatch(/--bk-chat-title:\s*clamp\(1\.1rem/);
+    expect(tokens).toMatch(/--bk-chat-title:\s*clamp\(0\.98rem/);
     expect(tokens).toMatch(/--bk-chat-column/);
+    expect(tokens).toMatch(/--bk-font-scale/);
   });
 
   it("Counter Thread places suggestion chips under assistant replies", () => {
