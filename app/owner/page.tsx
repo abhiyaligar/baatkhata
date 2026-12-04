@@ -1512,8 +1512,23 @@ export default function OwnerPage() {
               aria-label="Owner desk areas"
             >
               <div className="od-sidenav-head">
-                <p className="od-sidenav-title">Desk</p>
+                <div className="od-sidenav-brand">
+                  <span className="od-sidenav-mark" aria-hidden="true" />
+                  <p className="od-sidenav-title">Desk</p>
+                </div>
                 <div className="od-sidenav-controls">
+                  <button
+                    type="button"
+                    className="od-nav-search"
+                    aria-label="Search desk (Ctrl+K)"
+                    title="Search · Ctrl+K"
+                    onClick={() => setCommandOpen(true)}
+                  >
+                    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
+                      <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                      <path d="M10.2 10.2 13.5 13.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                    </svg>
+                  </button>
                   <button
                     type="button"
                     className="od-nav-collapse"
@@ -1521,7 +1536,10 @@ export default function OwnerPage() {
                     title={navCollapsed ? "Expand" : "Collapse"}
                     onClick={toggleNavCollapsed}
                   >
-                    <span aria-hidden="true">{navCollapsed ? "»" : "«"}</span>
+                    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
+                      <rect x="2.25" y="3" width="11.5" height="10" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.35" />
+                      <path d="M10.25 3v10" fill="none" stroke="currentColor" strokeWidth="1.35" />
+                    </svg>
                   </button>
                   <button
                     type="button"
@@ -1536,7 +1554,7 @@ export default function OwnerPage() {
               <TabsList className="od-sidenav-list" variant="line">
                 {OWNER_AREAS.map((area) => (
                   <div key={area.id} className="od-nav-area" data-area={area.id} data-active={activeArea === area.id ? "true" : "false"}>
-                    {area.tabs.length > 1 ? (
+                    {area.id !== "overview" ? (
                       <p className="od-nav-area-label" title={area.label}>
                         <span className="od-nav-label">{area.label}</span>
                       </p>
