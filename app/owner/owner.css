@@ -1542,7 +1542,8 @@
   padding-bottom: 0.3rem;
 }
 
-.owner-desk button:not([data-slot]):not(.od-pill):not(.od-icon-btn):not(.od-nav-btn):not(.linkish) {
+/* Only bare action buttons — never Cmd+K, KPI tiles, nav chrome, or filters */
+.owner-desk button:not([data-slot]):not(.od-pill):not(.od-icon-btn):not(.od-nav-btn):not(.linkish):not(.od-kpi-button):not(.bk-cmdk-scrim):not(.bk-cmdk-item):not(.bk-btn):not(.bk-icon-btn):not(.bk-cmdk-trigger):not(.bk-alert-btn):not(.od-nav-search):not(.od-nav-collapse):not(.od-nav-close):not(.od-nav-backdrop):not(.od-row-btn):not(.od-undo-btn):not(.od-assistant-favorite-run):not(.od-assistant-favorite-pin) {
   background: var(--od-pill);
   color: var(--od-pill-text);
   border: 1px solid transparent;
@@ -1555,6 +1556,73 @@
   background: var(--od-surface-solid);
   color: var(--od-ink);
   border-color: var(--od-line);
+}
+
+.owner-desk .od-kpi-button {
+  background: var(--od-surface-solid) !important;
+  color: var(--od-ink) !important;
+  border: 1px solid var(--od-line) !important;
+  box-shadow: var(--od-shadow) !important;
+  text-align: left;
+}
+
+.owner-desk .od-kpi-button:hover {
+  background: var(--od-surface-low) !important;
+  border-color: color-mix(in srgb, var(--od-primary) 35%, var(--od-line)) !important;
+}
+
+.owner-desk .bk-cmdk-scrim {
+  background: color-mix(in srgb, #181c1c 32%, transparent) !important;
+  color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.owner-desk.dark .bk-cmdk-scrim {
+  background: color-mix(in srgb, #000 52%, transparent) !important;
+}
+
+.owner-desk .bk-cmdk-panel {
+  background: var(--od-surface-solid) !important;
+  border: 1px solid var(--od-line) !important;
+  border-radius: var(--od-radius-md) !important;
+  box-shadow: var(--od-shadow-chat) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.owner-desk .bk-cmdk-item {
+  background: transparent !important;
+  color: var(--od-ink) !important;
+  border: 0 !important;
+  border-radius: var(--od-radius) !important;
+  padding: 0.55rem 0.65rem !important;
+  font-weight: 500 !important;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+}
+
+.owner-desk .bk-cmdk-item:hover:not(:disabled),
+.owner-desk .bk-cmdk-item.is-active:not(:disabled) {
+  background: var(--od-primary-container) !important;
+  color: var(--od-on-primary-container) !important;
+}
+
+.owner-desk .bk-cmdk-item-hint {
+  color: var(--od-quiet) !important;
+  font-family: var(--od-font-mono);
+  font-size: 12px;
+}
+
+.owner-desk .bk-cmdk-item.is-active .bk-cmdk-item-hint,
+.owner-desk .bk-cmdk-item:hover .bk-cmdk-item-hint {
+  color: var(--od-on-primary-container) !important;
+  opacity: 0.75;
 }
 
 .owner-desk .reorder-card,
