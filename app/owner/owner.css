@@ -156,7 +156,8 @@
 .owner-desk .od-sidenav[data-collapsed="true"] .od-sidenav-head {
   flex-direction: column;
   align-items: center;
-  gap: 0.35rem;
+  justify-content: flex-start;
+  gap: 0.3rem;
   padding-inline: 0;
 }
 
@@ -166,6 +167,13 @@
 
 .owner-desk .od-sidenav[data-collapsed="true"] .od-sidenav-controls {
   margin-left: 0;
+  width: 100%;
+  justify-content: center;
+}
+
+.owner-desk .od-sidenav[data-collapsed="true"] .od-nav-collapse {
+  width: 1.7rem;
+  height: 1.7rem;
 }
 
 .owner-desk .od-sidenav-controls {
@@ -1016,6 +1024,14 @@
   color: var(--od-rail-ink);
   border-color: transparent;
   box-shadow: none;
+}
+
+/* Kill the vertical line-variant indicator — soft pill is the only active cue. */
+.owner-desk .od-sidenav-list [data-slot="tabs-trigger"]::after,
+.owner-desk .od-tabs .od-sidenav-list [data-slot="tabs-trigger"]::after {
+  display: none;
+  opacity: 0;
+  content: none;
 }
 
 .owner-desk .od-nav-mark {
