@@ -1529,6 +1529,7 @@ export default function OwnerPage() {
                   type="button"
                   className="od-nav-reopen"
                   aria-label="Show desk menu"
+                  title="Show desk"
                   onClick={() => {
                     const mobile = window.matchMedia("(max-width: 900px)").matches;
                     if (mobile) {
@@ -1543,29 +1544,8 @@ export default function OwnerPage() {
                     }
                   }}
                 >
-                  Desk
+                  <span aria-hidden="true">&gt;&gt;</span>
                 </button>
-                <button
-                  type="button"
-                  className="od-nav-search-tab od-nav-search-inline"
-                  aria-label="Search desk"
-                  onClick={() => setCommandOpen(true)}
-                >
-                  <span className="od-nav-search-label">Search</span>
-                  <kbd className="bk-cmdk-kbd">⌘K</kbd>
-                </button>
-                <a href="/settings" className="od-nav-settings" aria-label="Settings" title="Settings">
-                  <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
-                    <path
-                      d="M6.4 1.6h3.2l.3 1.2a4.8 4.8 0 0 1 1.1.6l1.2-.4 1.6 1.6-.4 1.2c.2.3.4.7.6 1.1l1.2.3v3.2l-1.2.3a4.8 4.8 0 0 1-.6 1.1l.4 1.2-1.6 1.6-1.2-.4a4.8 4.8 0 0 1-1.1.6l-.3 1.2H6.4l-.3-1.2a4.8 4.8 0 0 1-1.1-.6l-1.2.4L2.2 11l.4-1.2a4.8 4.8 0 0 1-.6-1.1L.8 8.4V5.2l1.2-.3c.2-.4.4-.8.6-1.1L2.2 2.6 3.8 1l1.2.4c.3-.2.7-.4 1.1-.6l.3-1.2Z"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.2"
-                      strokeLinejoin="round"
-                    />
-                    <circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" strokeWidth="1.2" />
-                  </svg>
-                </a>
               </div>
               {tab !== "catalogue" ? (
                 <div className="bk-hero od-hero">

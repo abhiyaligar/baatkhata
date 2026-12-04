@@ -17,8 +17,8 @@
   overflow: hidden;
   border: 0;
   border-top: 1px solid var(--bk-line);
-  /* Chat workspace is edge-flush / square — no rounded card frame. */
-  border-radius: 0;
+  /* Clean Desk near-rect frame (~8px), not a pill and not square. */
+  border-radius: var(--bk-radius);
   background: var(--bk-surface-solid);
   box-shadow: none;
   animation: bk-rise 0.5s var(--bk-ease) both;
@@ -32,6 +32,7 @@
 
 .bk-app .bk-counter-workspace.is-nav-closed {
   grid-template-columns: minmax(0, 1fr);
+  --bk-chat-nav-width: 0px;
 }
 
 .bk-app .bk-chat-nav-scrim {
@@ -46,13 +47,28 @@
   min-height: 0;
   overflow: hidden;
   border-right: 1px solid var(--bk-line);
-  border-radius: 0;
+  border-radius: var(--bk-radius) 0 0 var(--bk-radius);
   background: var(--bk-surface-low);
   padding: 0.75rem 0.7rem 0.85rem;
 }
 
 .bk-app .bk-counter-workspace.is-nav-closed .bk-chat-nav {
   display: none;
+  width: 0;
+  min-width: 0;
+  max-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.bk-app .bk-counter-workspace.is-nav-closed .bk-chat-stage {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  justify-self: stretch;
 }
 
 .bk-app .bk-chat-nav-head {
@@ -84,14 +100,21 @@
 
 .bk-app .bk-chat-nav-toggle {
   appearance: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
   border: 1px solid var(--bk-line);
   border-radius: var(--bk-radius-sm);
   background: color-mix(in oklab, var(--bk-surface-solid) 88%, transparent);
   color: var(--bk-ink);
-  padding: 0.38rem 0.55rem;
+  padding: 0;
   font: inherit;
-  font-size: 0.8rem;
-  font-weight: 650;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
@@ -1462,13 +1485,13 @@
   }
 }
 
-/* Outer chat workspace stays square; Soft Clean Desk radii remain on bubbles/composer. */
+/* Chat canvas frame: Clean Desk 8px near-rect. Bubbles/composer stay softer. */
 .bk-app .bk-counter-workspace {
-  border-radius: 0 !important;
+  border-radius: var(--bk-radius) !important;
 }
 
 .bk-app .bk-chat-side {
-  border-radius: 0;
+  border-radius: 0 var(--bk-radius) var(--bk-radius) 0;
 }
 
 .bk-app .bk-bubble,
