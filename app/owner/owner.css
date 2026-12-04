@@ -365,7 +365,8 @@
   min-width: 0;
   max-width: 1280px;
   width: 100%;
-  padding: 24px 32px 40px;
+  /* All-side Clean Desk page gutters (~24px inset from shell edges) */
+  padding: var(--od-page-margin, 24px);
   box-sizing: border-box;
 }
 
@@ -541,8 +542,8 @@
 .owner-desk .od-main .od-card {
   background: var(--od-surface-solid);
   border: 1px solid var(--od-line);
-  border-radius: var(--od-radius-md);
-  box-shadow: var(--od-shadow);
+  border-radius: var(--od-radius); /* 8px near-rect */
+  box-shadow: none; /* shadows only on chat */
   padding: 24px;
 }
 
@@ -575,10 +576,10 @@
 }
 
 .owner-desk .od-main th {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.2px;
-  text-transform: none;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
   color: var(--od-quiet);
   background: var(--od-surface-low);
 }
@@ -586,7 +587,7 @@
 .owner-desk .od-main .table-wrap,
 .owner-desk .od-main .od-dense-table {
   border: 1px solid var(--od-line);
-  border-radius: var(--od-radius-md);
+  border-radius: var(--od-radius);
   overflow: hidden;
   background: var(--od-surface-solid);
 }
@@ -1910,8 +1911,269 @@
   border-color: color-mix(in srgb, var(--od-danger) 35%, var(--od-line));
 }
 
+.owner-desk .od-alert-kpi-danger [data-slot="card-title"] {
+  color: var(--od-danger);
+}
+
 .owner-desk .od-alert-kpi-warn {
   border-color: color-mix(in srgb, var(--od-amber) 40%, var(--od-line));
+}
+
+.owner-desk .od-alert-kpi-warn [data-slot="card-title"] {
+  color: var(--od-amber);
+}
+
+.owner-desk .od-alert-kpi [data-slot="card-title"],
+.owner-desk .od-main [data-slot="card"][data-size="sm"] [data-slot="card-title"] {
+  font-family: var(--od-font-display);
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.owner-desk .od-kpi-value-danger {
+  color: var(--od-danger);
+}
+
+.owner-desk .od-kpi-value-warn {
+  color: var(--od-amber);
+}
+
+.owner-desk .od-kpi-value-brand {
+  color: var(--od-primary);
+}
+
+.owner-desk .od-cover-warn {
+  color: var(--od-amber);
+  font-weight: 650;
+}
+
+.owner-desk .od-cover-critical {
+  color: var(--od-danger);
+  font-weight: 700;
+}
+
+/* Shelf reorder draft cards — Clean Desk reference layout */
+.owner-desk .od-shelf-section {
+  display: grid;
+  gap: 1rem;
+}
+
+.owner-desk .od-shelf-section > .od-section-head h2 {
+  font-family: var(--od-font-display);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+  margin: 0;
+}
+
+.owner-desk .reorder-card {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1.1rem 1.15rem;
+}
+
+.owner-desk .reorder-card .od-draft-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.owner-desk .reorder-card .od-draft-sku {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.45px;
+  text-transform: uppercase;
+  color: var(--od-quiet);
+}
+
+.owner-desk .reorder-card .od-draft-name {
+  margin: 0.15rem 0 0;
+  font-family: var(--od-font-display);
+  font-size: 1.05rem;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--od-ink);
+}
+
+.owner-desk .reorder-card .od-draft-meta {
+  margin: 0.25rem 0 0;
+  color: var(--od-quiet);
+  font-size: 0.84rem;
+}
+
+.owner-desk .reorder-card .od-draft-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--od-radius-sm);
+  background: var(--od-green-soft);
+  color: var(--od-success-on);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.owner-desk .reorder-card .od-draft-status[data-tone="pending"] {
+  background: var(--od-amber-soft);
+  color: var(--od-warning-on);
+}
+
+.owner-desk .reorder-card .explanation {
+  margin: 0;
+  color: var(--od-quiet);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.owner-desk .reorder-card .od-draft-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--od-radius);
+  background: var(--od-surface-low);
+}
+
+.owner-desk .reorder-card .od-draft-metrics dt {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--od-quiet);
+}
+
+.owner-desk .reorder-card .od-draft-metrics dd {
+  margin: 0.2rem 0 0;
+  font-weight: 700;
+  color: var(--od-ink);
+  overflow-wrap: anywhere;
+}
+
+.owner-desk .reorder-card .row-actions {
+  margin-top: 0.15rem;
+}
+
+.owner-desk .reorder-card .row-actions .bk-btn-primary,
+.owner-desk .reorder-card .row-actions button:not(.secondary) {
+  background: var(--od-primary);
+  color: var(--od-on-primary);
+  border-color: transparent;
+}
+
+/* Owner messages — badge chips + WhatsApp link */
+.owner-desk .owner-messages {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.owner-desk .owner-message {
+  display: grid;
+  gap: 0.55rem;
+  padding: 1rem 1.1rem;
+  background: var(--od-surface-solid);
+  border: 1px solid var(--od-line);
+  border-radius: var(--od-radius);
+  box-shadow: none;
+}
+
+.owner-desk .owner-message.blocked {
+  border-color: color-mix(in srgb, var(--od-danger) 45%, var(--od-line));
+  background: color-mix(in srgb, var(--od-danger-soft) 55%, var(--od-surface-solid));
+}
+
+.owner-desk .owner-message .bubble-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.owner-desk .od-msg-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--od-radius-sm);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--od-surface-container);
+  color: var(--od-quiet);
+}
+
+.owner-desk .od-msg-badge[data-tone="blocked"] {
+  background: var(--od-danger-soft);
+  color: var(--od-danger);
+}
+
+.owner-desk .od-msg-badge[data-tone="ready"] {
+  margin-left: auto;
+  background: var(--od-green-soft);
+  color: var(--od-success-on);
+}
+
+.owner-desk .owner-message .body {
+  margin: 0;
+  color: var(--od-ink);
+  font-size: 0.92rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.owner-desk .owner-message .od-wa-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--od-primary);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.owner-desk .owner-message .od-wa-link:hover {
+  text-decoration: underline;
+}
+
+.owner-desk .od-wa-link svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+/* Activity audit log action pills */
+.owner-desk .od-action-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--od-radius-sm);
+  background: var(--od-surface-container);
+  color: var(--od-ink);
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.owner-desk .od-action-pill[data-tone="catalogue"] {
+  background: var(--od-primary-container);
+  color: var(--od-on-primary-container);
+}
+
+.owner-desk .od-action-pill[data-tone="trust"] {
+  background: var(--od-green-soft);
+  color: var(--od-success-on);
+}
+
+.owner-desk .od-main .od-audit-table td:last-child {
+  font-family: var(--od-font-mono);
+  font-size: 0.8rem;
 }
 
 .owner-desk .od-alert-row-critical td:first-child {
@@ -2020,10 +2282,10 @@
   padding: 16px;
   background: var(--od-surface-solid);
   border: 1px solid var(--od-line);
-  border-radius: var(--od-radius-md);
+  border-radius: var(--od-radius);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  box-shadow: var(--od-shadow);
+  box-shadow: none;
 }
 
 .owner-desk .od-filter-field {
@@ -2507,10 +2769,10 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   padding: 16px;
   background: var(--od-surface-solid);
   border: 1px solid var(--od-line);
-  border-radius: var(--od-radius-md);
+  border-radius: var(--od-radius);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  box-shadow: var(--od-shadow);
+  box-shadow: none;
 }
 
 .owner-desk .od-filter-field {

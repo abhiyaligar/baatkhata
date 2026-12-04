@@ -49,7 +49,7 @@ export function OrdersDesk({ orders, loading = false }: { orders: DeskOrder[]; l
       <div className="grid gap-3 sm:grid-cols-3">
         <Card size="sm">
           <CardHeader>
-            <CardDescription>Waiting on the customer</CardDescription>
+            <CardDescription>Waiting on customer</CardDescription>
             <CardTitle>{open.length}</CardTitle>
           </CardHeader>
         </Card>
@@ -62,7 +62,7 @@ export function OrdersDesk({ orders, loading = false }: { orders: DeskOrder[]; l
         <Card size="sm">
           <CardHeader>
             <CardDescription>Value of held orders</CardDescription>
-            <CardTitle>₹{rupees.toFixed(2)}</CardTitle>
+            <CardTitle className="od-kpi-value-brand">₹{rupees.toFixed(2)}</CardTitle>
           </CardHeader>
         </Card>
       </div>
@@ -70,7 +70,7 @@ export function OrdersDesk({ orders, loading = false }: { orders: DeskOrder[]; l
       <Card>
         <CardHeader>
           <CardTitle id="orders-heading">Incoming orders</CardTitle>
-          <CardDescription>Newest first. Sticky filters below; counts follow the filter.</CardDescription>
+          <CardDescription>Newest first. Counts above update to match your active filter.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="od-sticky-filters" role="search">
