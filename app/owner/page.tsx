@@ -173,6 +173,7 @@ function mapDraft(raw: Record<string, unknown>, index: number): Draft {
     key: id ?? `draft-${index}`,
     id,
     sku: typeof raw.sku === "string" ? raw.sku : "",
+    name: typeof raw.name === "string" ? raw.name : null,
     supplierName: typeof raw.supplier_name === "string" ? raw.supplier_name : null,
     explanation: typeof raw.explanation === "string" ? raw.explanation : "",
     confidence: raw.confidence,

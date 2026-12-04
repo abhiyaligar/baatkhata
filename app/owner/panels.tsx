@@ -37,6 +37,7 @@ export type DraftView = {
   key: string;
   id: string | null;
   sku: string;
+  name: string | null;
   supplierName: string | null;
   explanation: string;
   confidence: unknown;
@@ -237,9 +238,8 @@ function emptySkuFields(): SkuFormFields {
 
 export function StockPanel({
   products,
-  ledger,
   alerts,
-  vendors,
+  vendors = [],
   busy,
   openSkuSignal = 0,
   onCreateSku,
@@ -248,9 +248,10 @@ export function StockPanel({
   onJump,
 }: {
   products: Record<string, unknown>[];
-  ledger: LedgerRow[];
+  /** Kept for callers; ledger lives on Activity now. */
+  ledger?: LedgerRow[];
   alerts: StockAlertView[];
-  vendors: VendorView[];
+  vendors?: VendorView[];
   busy: boolean;
   openSkuSignal?: number;
   onCreateSku: (fields: SkuFormFields) => Promise<void>;
@@ -343,7 +344,7 @@ export function StockPanel({
             setOpen(true);
           }}
         >
-          Add SKU
+          + Add SKU
         </button>
       </div>
 
@@ -351,10 +352,7 @@ export function StockPanel({
         <div className="od-section-head">
           <div>
             <h2 id="stock-alerts-heading">Stock alerts</h2>
-            <p className="hint">
-              Restock runs inline (no modal). Adjust opens a sheet and offers Undo in the notice. Vendor Telegram/email
-              soft-fail when secrets are unset.
-            </p>
+            <p className="hint">Restock runs inline. Adjust opens a sheet — Undo appears in the notice after save.</p>
           </div>
         </div>
         {alerts.length === 0 ? (
@@ -394,7 +392,6 @@ export function StockPanel({
                   <th scope="col">On hand</th>
                   <th scope="col">Suggest</th>
                   <th scope="col">Cover</th>
-                  <th scope="col">Need by</th>
                   <th scope="col">Gap</th>
                   <th scope="col">Reason</th>
                   <th scope="col">Actions</th>
@@ -419,7 +416,6 @@ export function StockPanel({
                       <td>{alert.onHand}</td>
                       <td>{alert.suggestedQty > 0 ? alert.suggestedQty : "—"}</td>
                       <td>{alert.daysCoverDisplay}</td>
-                      <td>{alert.horizonDays}d</td>
                       <td>{gap}</td>
                       <td>
                         <Badge variant={alert.reason === "out_of_stock" ? "destructive" : "secondary"}>
@@ -444,22 +440,6 @@ export function StockPanel({
                             onClick={() => openAdjust(alert.sku, alert.onHand)}
                           >
                             Adjust
-                          </button>
-                          <button
-                            type="button"
-                            className="od-row-btn"
-                            disabled={!onJump}
-                            onClick={() => onJump?.("activity")}
-                          >
-                            Activity
-                          </button>
-                          <button
-                            type="button"
-                            className="od-row-btn"
-                            disabled={!onJump}
-                            onClick={() => onJump?.("vendors")}
-                          >
-                            Vendor
                           </button>
                         </div>
                       </td>
@@ -582,14 +562,6 @@ export function StockPanel({
                           >
                             Vendor
                           </button>
-                          <button
-                            type="button"
-                            className="od-row-btn"
-                            disabled={!onJump}
-                            onClick={() => onJump?.("activity")}
-                          >
-                            Activity
-                          </button>
                         </div>
                       </td>
                     </tr>
@@ -705,36 +677,6 @@ export function StockPanel({
           </DialogContent>
         </Dialog>
       </section>
-      <section className="panel" aria-labelledby="ledger-heading">
-        <h2 id="ledger-heading">Stock ledger</h2>
-        <p className="hint">Append-only. A hold is negative. A delivery is positive. On hand is the sum of these rows.</p>
-        {ledger.length === 0 ? (
-          <EmptyNext title="No ledger rows" next="Sales holds and deliveries appear here after Counter activity." />
-        ) : (
-          <div className="table-wrap od-dense-table">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">When</th>
-                  <th scope="col">SKU</th>
-                  <th scope="col">Delta</th>
-                  <th scope="col">Reason</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ledger.map((row) => (
-                  <tr key={row.id}>
-                    <td>{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
-                    <td>{row.sku}</td>
-                    <td>{row.delta}</td>
-                    <td>{row.reason}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
     </div>
   );
 }
@@ -785,19 +727,22 @@ export function ShelfPanel({
   };
 
   return (
-    <section className="panel" aria-labelledby="drafts-heading" aria-busy={busy}>
-      <div className="section-head">
-        <h2 id="drafts-heading">Reorder drafts</h2>
-        <button type="button" disabled={busy} onClick={onCheck}>
-          Check shelf
-        </button>
+    <section className="od-shelf-section" aria-labelledby="drafts-heading" aria-busy={busy}>
+      <div className="od-section-head">
+        <div>
+          <h2 id="drafts-heading">Reorder drafts ({drafts.length})</h2>
+          <p className="hint">Send confirmed drafts to your vendor or mark delivered to update stock on hand.</p>
+        </div>
       </div>
-      <p className="hint">
-        Confirm or reject pending drafts (confirm dialog for destructive No). Send to vendor retries the PO. Mark
-        delivered records stock.
-      </p>
       {drafts.length === 0 ? (
-        <EmptyNext title="No reorder drafts" next="Run Check shelf after low-cover sales, or Restock from Alerts & SKUs." />
+        <div className="panel">
+          <EmptyNext title="No reorder drafts" next="Run Check shelf after low-cover sales, or Restock from Alerts & SKUs." />
+          <div className="row-actions" style={{ marginTop: "0.75rem" }}>
+            <button type="button" className="bk-btn bk-btn-primary" disabled={busy} onClick={onCheck}>
+              Check shelf
+            </button>
+          </div>
+        </div>
       ) : (
         <div className="reorder-list">
           {drafts.map((draft, index) => (
@@ -805,6 +750,7 @@ export function ShelfPanel({
               key={`${draft.key}-${index}`}
               id={draft.id}
               sku={draft.sku}
+              name={draft.name}
               supplierName={draft.supplierName}
               explanation={draft.explanation}
               confidence={draft.confidence}
@@ -1215,17 +1161,36 @@ export function MessagesPanel({
           {messages.map((message, index) => {
             const outbound = message.direction === "out" || message.direction === "outbound";
             const href = ownerPhone && outbound && !message.blocked ? hrefFor(ownerPhone, message.body) : null;
-            const who = outbound ? "Out" : message.direction === "in" || message.direction === "inbound" ? "In" : message.direction || "Message";
+            const who = outbound ? "Out" : message.direction === "in" || message.direction === "inbound" ? "In" : message.direction || "Msg";
             const lang = htmlLang(message.language);
             return (
               <li key={`${message.id}-${index}`} className={message.blocked ? "owner-message blocked" : "owner-message"}>
                 <header className="bubble-head">
-                  <span className="who">{who}</span>
-                  {message.blocked ? <span className="blocked-label">Blocked</span> : null}
+                  <span className="od-msg-badge">{who}</span>
+                  {message.blocked ? (
+                    <span className="od-msg-badge" data-tone="blocked">
+                      Blocked
+                    </span>
+                  ) : null}
+                  {href ? (
+                    <span className="od-msg-badge" data-tone="ready">
+                      Ready
+                    </span>
+                  ) : null}
                 </header>
-                <p className="body" lang={lang ?? undefined}>{message.body}</p>
+                <p className="body" lang={lang ?? undefined}>
+                  {message.body}
+                </p>
                 {href ? (
-                  <a href={href} target="_blank" rel="noreferrer">Open in WhatsApp</a>
+                  <a className="od-wa-link" href={href} target="_blank" rel="noreferrer">
+                    Open in WhatsApp
+                    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                      <path
+                        fill="currentColor"
+                        d="M6.5 2.5a.75.75 0 0 1 .75-.75h6a.75.75 0 0 1 .75.75v6a.75.75 0 0 1-1.5 0V4.56L3.28 13.03a.75.75 0 1 1-1.06-1.06L11.44 3.5H7.25a.75.75 0 0 1-.75-.75Z"
+                      />
+                    </svg>
+                  </a>
                 ) : null}
               </li>
             );
@@ -1234,6 +1199,14 @@ export function MessagesPanel({
       )}
     </section>
   );
+}
+
+function coverTone(display: string): "critical" | "warn" | null {
+  const value = Number(display);
+  if (!Number.isFinite(value)) return null;
+  if (value <= 0) return "critical";
+  if (value < 5) return "warn";
+  return null;
 }
 
 export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null }) {
@@ -1245,15 +1218,14 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
       </section>
     );
   }
-  const { sales, daily, topSkus, cover, alertCount } = analytics;
+  const { sales, daily, topSkus, alertCount } = analytics;
   return (
     <div className="grid gap-4">
       {daily ? (
         <section className="panel" aria-labelledby="daily-sales-heading">
           <h2 id="daily-sales-heading">Daily sales snapshot</h2>
           <p className="hint">
-            Shop day {daily.day} (Asia/Kolkata). Units from sales_daily written at payment; order value is held and UPI
-            drafts that day.
+            Shop day {daily.day} (Asia/Kolkata). Paid units and held or UPI draft order value.
           </p>
           <div className="grid gap-3 sm:grid-cols-3">
             <Card size="sm">
@@ -1280,7 +1252,7 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
       <section className="panel" aria-labelledby="analytics-heading">
         <h2 id="analytics-heading">Sales (7d)</h2>
         <p className="hint">
-          Last {sales.windowDays} days ({sales.startDay} → {sales.endDay}). Units come from sales_daily. Order value is held and UPI drafts in that window.
+          Last {sales.windowDays} days ({sales.startDay} → {sales.endDay}). Summary across paid units and draft orders.
         </p>
         <div className="grid gap-3 sm:grid-cols-4">
           <Card size="sm">
@@ -1301,10 +1273,10 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
               <CardTitle>{sales.orderCount}</CardTitle>
             </CardHeader>
           </Card>
-          <Card size="sm">
+          <Card size="sm" className={alertCount > 0 ? "od-alert-kpi-danger" : undefined}>
             <CardHeader>
               <CardDescription>Stock alerts</CardDescription>
-              <CardTitle>{alertCount}</CardTitle>
+              <CardTitle className={alertCount > 0 ? "od-kpi-value-danger" : undefined}>{alertCount}</CardTitle>
             </CardHeader>
           </Card>
         </div>
@@ -1315,7 +1287,7 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
         {topSkus.length === 0 ? (
           <EmptyNext title="No sales today" next="Held/UPI payments write the daily snapshot used here." />
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap od-dense-table">
             <table>
               <thead>
                 <tr>
@@ -1328,51 +1300,31 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
                 </tr>
               </thead>
               <tbody>
-                {topSkus.map((row) => (
-                  <tr key={row.sku}>
-                    <td>{row.sku}</td>
-                    <td>{row.name}</td>
-                    <td>{row.weekQty}</td>
-                    <td>{Math.round(row.avgDaily * 100) / 100}</td>
-                    <td>{row.daysCoverDisplay}</td>
-                    <td>{row.shouldReorder ? <Badge variant="secondary">Reorder</Badge> : <Badge variant="outline">OK</Badge>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section className="panel" aria-labelledby="cover-heading">
-        <h2 id="cover-heading">Days of cover</h2>
-        <p className="hint">On hand ÷ average daily sales over the same seven-day window the shelf check uses.</p>
-        {cover.length === 0 ? (
-          <EmptyNext title="No cover rows" next="Add first SKU in Stock, then Check shelf after a few sales days." />
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">SKU</th>
-                  <th scope="col">On hand</th>
-                  <th scope="col">Avg daily</th>
-                  <th scope="col">Days of cover</th>
-                  <th scope="col">Need by</th>
-                  <th scope="col">Confidence</th>
-                </tr>
-              </thead>
-              <tbody>
-                {cover.map((row) => (
-                  <tr key={row.sku}>
-                    <td>{row.sku}</td>
-                    <td>{row.onHand}</td>
-                    <td>{Math.round(row.avgDaily * 100) / 100}</td>
-                    <td>{row.daysCoverDisplay}</td>
-                    <td>{row.horizonDays}</td>
-                    <td>{Math.round(row.confidence * 100) / 100}</td>
-                  </tr>
-                ))}
+                {topSkus.map((row) => {
+                  const tone = coverTone(row.daysCoverDisplay);
+                  return (
+                    <tr key={row.sku}>
+                      <td>{row.sku}</td>
+                      <td>{row.name}</td>
+                      <td>{row.weekQty}</td>
+                      <td>{Math.round(row.avgDaily * 100) / 100}</td>
+                      <td className={tone === "critical" ? "od-cover-critical" : tone === "warn" ? "od-cover-warn" : undefined}>
+                        {row.daysCoverDisplay}
+                      </td>
+                      <td>
+                        {row.shouldReorder ? (
+                          <button type="button" className="od-row-btn od-row-btn-primary" disabled>
+                            Reorder
+                          </button>
+                        ) : (
+                          <button type="button" className="od-row-btn" disabled>
+                            OK
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -1487,18 +1439,18 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
   const auditCount = rows.filter((row) => isOpsAuditActivity(row.action)).length;
   return (
     <section className="panel" aria-labelledby="activity-heading">
-      <h2 id="activity-heading">Activity</h2>
+      <h2 id="activity-heading">Audit log</h2>
       <p className="hint">
-        Ops audit for catalogue, stock, and mail (receipt / reset / vendor PO drafts). Soft-fail mail rows show as
-        skipped when secrets are unset. Latest {rows.length} rows
+        Latest {rows.length || 60} rows
         {catalogueCount > 0 ? ` · ${catalogueCount} catalogue/stock` : ""}
         {trustCount > 0 ? ` · ${trustCount} mail` : ""}
-        {auditCount > 0 ? ` · ${auditCount} highlighted` : ""}.
+        {auditCount > 0 ? ` · ${auditCount} highlighted` : ""}
+        .
       </p>
       {rows.length === 0 ? (
         <EmptyNext title="No activity yet" next="Catalogue writes, stock adjusts, and mail soft-fails land here." />
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap od-dense-table od-audit-table">
           <table>
             <thead>
               <tr>
@@ -1512,7 +1464,7 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
               {rows.map((row) => {
                 const isCatalogue = isCatalogueActivity(row.action);
                 const isTrust = isTrustEmailActivity(row.action);
-                const emphasized = isOpsAuditActivity(row.action);
+                const tone = isCatalogue ? "catalogue" : isTrust ? "trust" : undefined;
                 return (
                   <tr
                     key={row.id}
@@ -1521,7 +1473,7 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
                     <td>{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
                     <td>{row.actor}</td>
                     <td>
-                      <span className={emphasized ? "activity-action-emphasis" : undefined} title={row.action}>
+                      <span className="od-action-pill" data-tone={tone} title={row.action}>
                         {formatActivityAction(row.action)}
                       </span>
                     </td>
