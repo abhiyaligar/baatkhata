@@ -228,3 +228,46 @@ export function hasCartEditIntent(text: string): boolean {
 export function hasAdditiveCue(text: string): boolean {
   return /\b(also|aur|and|plus|saath|साथ|और)\b/i.test(text.trim());
 }
+
+/**
+ * Customer is finished adding items at the "Anything else?" prompt.
+ * Clear yes-to-bill / no-more answers — not payment method (those use paymentMethodFromText).
+ */
+export function isDoneOrderingText(text: string): boolean {
+  const normalized = text.trim().toLowerCase();
+  if (!normalized) return false;
+
+  // More items / edits win over a bare "no" buried in an add.
+  if (looksLikeCartAddText(normalized) || hasAdditiveCue(normalized)) return false;
+  if (
+    isRemoveLineText(normalized) ||
+    isClearOosText(normalized) ||
+    isSubstituteText(normalized) ||
+    hasCartEditIntent(normalized)
+  ) {
+    return false;
+  }
+
+  if (
+    /^(no|nope|nah|nahi|nahin|na|bas|done|finish(?:ed)?|enough|khatam|बस|नहीं|ना)(?:\s*[.!]*)?$/i.test(
+      normalized,
+    )
+  ) {
+    return true;
+  }
+
+  // Phrase-level done cues; avoid "no more milk" (item still named).
+  if (
+    /^(?:nothing\s+else|no\s+more|that'?s\s+all|thats\s+all|all\s+set|i'?m\s+done|im\s+done|no\s+thanks|itna\s+hi|sirf\s+itna|bas\s+itna|aur\s+kuch\s+nahi|kuch\s+nahi)(?:\s*[.!]*)?$/i.test(
+      normalized,
+    )
+  ) {
+    return true;
+  }
+
+  return (
+    /\b(?:bill\s+(?:banao|bana\s*do|please)|make\s+(?:the\s+)?bill|close\s+(?:the\s+)?bill|ready\s+to\s+pay)\b/i.test(
+      normalized,
+    ) || /और कुछ नहीं|बस इतना|बिल बनाओ|बिल बना दो/.test(text)
+  );
+}

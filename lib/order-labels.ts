@@ -3,6 +3,7 @@
 export const ORDER_STATUS_LABEL: Record<string, string> = {
   needs_name: "Needs name",
   needs_clarification: "Needs an answer",
+  confirming_done: "Anything else?",
   awaiting_payment_choice: "Choose payment",
   held_for_counter: "Held at counter",
   upi_draft: "UPI draft ready",

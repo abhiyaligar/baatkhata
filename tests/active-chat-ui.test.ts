@@ -157,4 +157,15 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(ownerCss).toMatch(/\.owner-desk \{[\s\S]*?height:\s*100dvh/);
     expect(ownerCss).toMatch(/\.od-desk-layout\.od-catalogue-focus \.od-main \{[\s\S]*?padding:\s*0/);
   });
+
+  it("Counter mobile minimizes Order rail so chat can fill the viewport", () => {
+    const page = readFileSync(join(root, "app/counter/page.tsx"), "utf8");
+    const css = readFileSync(join(root, "app/counter-chat.css"), "utf8");
+    expect(page).toMatch(/is-order-min/);
+    expect(page).toMatch(/bk-order-rail-toggle/);
+    expect(page).toMatch(/bk-order-rail-summary/);
+    expect(page).toMatch(/confirming_done/);
+    expect(css).toMatch(/\.bk-app \.bk-chat-layout\.is-order-min \.bk-order-panel/);
+    expect(css).toMatch(/\.bk-app \.bk-order-rail-summary/);
+  });
 });

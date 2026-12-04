@@ -284,6 +284,11 @@ async function ensureAwaitingPayment(
     order = await getOrder(String(continued.order_id));
   }
   if (!order) throw new Error("order missing after name");
+  if (String(order.status) === "confirming_done") {
+    const closed = await inboundText("no", orderId);
+    order = await getOrder(String(closed.order_id ?? orderId));
+  }
+  if (!order) throw new Error("order missing after close-bill");
   if (String(order.status) !== "awaiting_payment_choice") {
     throw new Error(
       `expected awaiting_payment_choice, got ${order.status}: ${String(inbound.message ?? "")}`,

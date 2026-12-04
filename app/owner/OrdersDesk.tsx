@@ -21,7 +21,7 @@ export type DeskOrder = {
 function statusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
   if (status === "rejected") return "destructive";
   if (status === "held_for_counter" || status === "upi_draft") return "secondary";
-  if (status === "awaiting_payment_choice") return "default";
+  if (status === "awaiting_payment_choice" || status === "confirming_done") return "default";
   return "outline";
 }
 
@@ -39,6 +39,7 @@ export function OrdersDesk({ orders, loading = false }: { orders: DeskOrder[]; l
     (order) =>
       order.status === "needs_name" ||
       order.status === "needs_clarification" ||
+      order.status === "confirming_done" ||
       order.status === "awaiting_payment_choice",
   );
   const held = filtered.filter((order) => order.status === "held_for_counter" || order.status === "upi_draft");

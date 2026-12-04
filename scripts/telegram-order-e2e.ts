@@ -113,9 +113,9 @@ async function main(): Promise<void> {
   const orderId = str(orderResult?.order_id) || str(asRecord(orderResult?.order)?.id);
   const orderStatus = str(orderResult?.status) || str(asRecord(orderResult?.order)?.status);
   push(`simulate_order: HTTP ${orderRes.status} status=${orderStatus || "?"} order=${orderId || "?"}`);
-  if (!orderRes.ok || orderStatus !== "awaiting_payment_choice" || !orderId) failed = true;
+  if (!orderRes.ok || orderStatus !== "confirming_done" || !orderId) failed = true;
 
-  // Pay at counter
+  // Pay at counter (closes bill from confirming_done, then holds)
   const payRes = await simulate(cookie, remoteId, "counter");
   const payResult = asRecord(asRecord(payRes.json)?.result);
   const payStatus = str(payResult?.status) || str(asRecord(payResult?.order)?.status);
@@ -133,7 +133,7 @@ async function main(): Promise<void> {
     push(
       `webhook_order: HTTP ${hookOrder.status} status=${hookOrderStatus || "?"} order=${hookOrderId || "?"} reply_error=${hookOrderResult?.reply_error ? "yes" : "no"}`,
     );
-    if (!hookOrder.ok || hookOrderStatus !== "awaiting_payment_choice") failed = true;
+    if (!hookOrder.ok || hookOrderStatus !== "confirming_done") failed = true;
 
     const hookPay = await signedWebhook(hookRemote, "counter");
     const hookPayResult = asRecord(asRecord(hookPay.json)?.result);

@@ -187,7 +187,9 @@ export function OrderCard({
   const settled = status === "held_for_counter" || status === "upi_draft";
   const held = status === "held_for_counter";
   const upiReady = status === "upi_draft";
-  const canEditCart = status === "awaiting_payment_choice" && typeof onCartAction === "function";
+  const canEditCart =
+    (status === "confirming_done" || status === "awaiting_payment_choice") &&
+    typeof onCartAction === "function";
   const holdLines = views.filter((line) => line.decision === "hold");
   const partLines = views.filter((line) => line.decision === "part_fill");
   const substituteChips = holdLines.flatMap((line) =>
@@ -205,11 +207,14 @@ export function OrderCard({
     >
       <h2>Order</h2>
       <div
-        className={`bk-order-status${held ? " is-held" : ""}${upiReady ? " is-upi" : ""}${status === "awaiting_payment_choice" ? " is-pay" : ""}`}
+        className={`bk-order-status${held ? " is-held" : ""}${upiReady ? " is-upi" : ""}${status === "awaiting_payment_choice" ? " is-pay" : ""}${status === "confirming_done" ? " is-confirm" : ""}`}
         role="status"
       >
         <strong>{statusLabel}</strong>
         {methodLabel ? <span className="bk-order-status-method">{methodLabel}</span> : null}
+        {status === "confirming_done" ? (
+          <span className="bk-order-status-hint">Say if you need anything else</span>
+        ) : null}
         {held ? <span className="bk-order-status-hint">Bag ready at the counter</span> : null}
         {upiReady ? <span className="bk-order-status-hint">Draft link only — not charged</span> : null}
       </div>

@@ -19,7 +19,12 @@ export type BotMessageInput = {
 
 export { paymentMethodFromText } from "./payment-choice";
 
-const OPEN_STATUSES = new Set(["needs_name", "needs_clarification", "awaiting_payment_choice"]);
+const OPEN_STATUSES = new Set([
+  "needs_name",
+  "needs_clarification",
+  "confirming_done",
+  "awaiting_payment_choice",
+]);
 
 const HELP_MESSAGE =
   "BaatKhata Counter ready hai. Shopping list bhejo — jaise Maggi 2 ya doodh 1L. Match ke baad Counter pe doge ya UPI choose karo. /help ya /cancel bhi chalega.";
@@ -61,7 +66,14 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
 
   let result: Record<string, unknown>;
   if (open && OPEN_STATUSES.has(open.status)) {
-    if (open.status === "awaiting_payment_choice" && !input.text && !input.audio && !input.image) {
+    if (open.status === "confirming_done" && !input.text && !input.audio && !input.image) {
+      result = {
+        order_id: open.id,
+        status: open.status,
+        message: "Aur kuch chahiye, ya bill banaun? Say no / done, or add more items.",
+        blocked: false,
+      };
+    } else if (open.status === "awaiting_payment_choice" && !input.text && !input.audio && !input.image) {
       result = {
         order_id: open.id,
         status: open.status,
