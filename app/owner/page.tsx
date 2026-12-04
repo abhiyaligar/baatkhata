@@ -374,7 +374,7 @@ function Header({
           BaatKhata
           {shopName ? <span className="muted"> · {shopName}</span> : null}
         </p>
-        <nav className="bk-mode-nav" aria-label="Workspace mode">
+        <nav className="bk-mode-nav od-mode-switch" aria-label="Workspace mode">
           <a href="/">Counter</a>
           <a href="/owner" aria-current="page">
             Owner
@@ -410,8 +410,8 @@ function Header({
           className="bk-icon-btn"
           aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
           aria-pressed={dark}
-          onClick={onToggleDark}
           title={dark ? "Light mode" : "Dark mode"}
+          onClick={onToggleDark}
         >
           <span aria-hidden="true">{dark ? "☀" : "☾"}</span>
         </button>
@@ -471,6 +471,7 @@ export default function OwnerPage() {
 
   useEffect(() => {
     try {
+      // Shared bk-theme (Clean Desk light-first when unset).
       setDark(resolveInitialDark());
       if (window.localStorage.getItem("baatkhata-owner-nav") === "collapsed") setNavCollapsed(true);
     } catch {
@@ -1499,10 +1500,10 @@ export default function OwnerPage() {
         ) : null}
         {auth === "locked" ? (
           <main className="stack">
-            <div className="bk-hero od-hero">
+            <div className="bk-hero od-hero od-lock-hero">
               <div>
-                <h1>Overview</h1>
-                <p>Stock, shelf drafts, vendors, and live counter orders — same glass theme, smooth curves, dark mode.</p>
+                <h1>Owner desk</h1>
+                <p>Calm daylight workspace for stockouts, shelf drafts, vendors, and live counter orders.</p>
               </div>
             </div>
             <form className="bk-card bk-auth od-card od-lock" onSubmit={(event) => void submitPin(event)}>
