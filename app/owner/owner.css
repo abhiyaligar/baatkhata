@@ -1,4 +1,4 @@
-/* Soft glass owner desk — smooth near-rect curves; shadows chat-only. */
+/* Soft glass owner desk — smooth near-rect curves; charcoal rail; shadows chat-only. */
 
 .owner-desk {
   --od-bg: #f3f4f8;
@@ -19,8 +19,8 @@
   --od-amber: #f59e0b;
   --od-amber-soft: rgba(245, 158, 11, 0.16);
   --od-danger: #dc2626;
-  --od-shadow: 0 10px 24px rgba(24, 32, 64, 0.06), 0 2px 8px rgba(24, 32, 64, 0.03);
-  --od-shadow-sm: 0 4px 12px rgba(24, 32, 64, 0.05);
+  --od-shadow: 0 14px 32px rgba(24, 32, 64, 0.06), 0 2px 8px rgba(24, 32, 64, 0.03);
+  --od-shadow-sm: 0 6px 14px rgba(24, 32, 64, 0.05);
   --od-radius-xs: var(--bk-radius-xs);
   --od-radius-sm: var(--bk-radius-sm);
   --od-radius: var(--bk-radius);
@@ -263,6 +263,7 @@
   height: 1.7rem;
   border-radius: var(--od-radius-sm);
   background: linear-gradient(135deg, #3b6eff, #7aa0ff 45%, #ff8a65);
+  box-shadow: none;
 }
 
 .owner-desk .od-nav-links {
@@ -323,7 +324,7 @@
 
 .owner-desk .od-icon-btn:hover {
   transform: translateY(-1px);
-  background: color-mix(in oklab, var(--od-surface-solid) 88%, var(--od-blue) 12%);
+  box-shadow: none;
 }
 
 .owner-desk .od-icon-btn .od-dot {
@@ -447,39 +448,6 @@
   opacity: 0.85;
 }
 
-.owner-desk .od-assistant-session {
-  margin: -0.25rem 0 0.75rem;
-}
-
-.owner-desk .od-assistant-activity {
-  list-style: none;
-  margin: 0.45rem 0 0;
-  padding: 0;
-  display: grid;
-  gap: 0.25rem;
-}
-
-.owner-desk .od-assistant-activity li {
-  font-size: 0.85rem;
-  font-weight: 600;
-  padding: 0.35rem 0.5rem;
-  border-left: 3px solid var(--od-pill);
-  background: color-mix(in srgb, var(--od-pill) 12%, var(--od-surface-solid));
-}
-
-.owner-desk .od-assistant-confirm {
-  padding: 0.75rem 0.85rem;
-  border: 1px solid var(--od-line);
-  background: color-mix(in srgb, var(--od-pill) 10%, var(--od-surface-solid));
-  display: grid;
-  gap: 0.55rem;
-}
-
-.owner-desk .od-assistant-confirm p {
-  margin: 0;
-  font-weight: 600;
-}
-
 .owner-desk .od-assistant-bubble p {
   margin: 0;
   white-space: pre-wrap;
@@ -509,6 +477,7 @@
   box-shadow: 0 0 0 3px var(--od-blue-soft);
 }
 
+.owner-desk .od-assistant-form textarea,
 .owner-desk .od-assistant-composer textarea {
   width: 100%;
   min-height: 4.25rem;
@@ -547,15 +516,6 @@
   .owner-desk .od-assistant-actions {
     justify-content: flex-end;
   }
-}
-
-/* Owner desk is outside .bk-app; keep native file inputs visually hidden like Counter. */
-.owner-desk .bk-file-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
 }
 
 .owner-desk .od-pill,
@@ -601,7 +561,7 @@
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   padding: 1rem 1.1rem;
-  transition: transform 0.25s var(--od-ease);
+  transition: transform 0.25s var(--od-ease), box-shadow 0.25s ease;
 }
 
 .owner-desk .od-card:hover {
@@ -742,7 +702,7 @@
   background: var(--od-glass);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  box-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 .owner-desk .od-glass-input input {
@@ -896,7 +856,7 @@
 .owner-desk .od-badge {
   display: inline-flex;
   align-items: center;
-  border-radius: var(--od-radius-xs);
+  border-radius: var(--od-radius-sm);
   padding: 0.2rem 0.55rem;
   font-size: 0.75rem;
   font-weight: 700;
@@ -1116,48 +1076,6 @@
     -webkit-backdrop-filter: blur(2px);
     animation: od-fade 0.22s ease both;
     cursor: pointer;
-  }
-
-  .owner-desk .od-sidenav {
-    position: fixed;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    z-index: 40;
-    width: min(18rem, 86vw);
-    max-height: none;
-    min-height: 100dvh;
-    border-left: 0;
-    border-top: 0;
-    border-bottom: 0;
-    transform: translateX(-104%);
-    transition: transform 0.28s var(--od-ease);
-    animation: none;
-    box-shadow: none;
-  }
-
-  .owner-desk .od-sidenav[data-open="true"],
-  .owner-desk .od-desk-layout.od-nav-open .od-sidenav {
-    transform: translateX(0);
-  }
-
-  .owner-desk .od-sidenav[data-collapsed="true"] .od-sidenav-title,
-  .owner-desk .od-sidenav[data-collapsed="true"] .od-nav-label {
-    position: static;
-    width: auto;
-    height: auto;
-    margin: 0;
-    padding: 0;
-    overflow: visible;
-    clip: auto;
-    white-space: nowrap;
-    opacity: 1;
-  }
-
-  .owner-desk .od-sidenav[data-collapsed="true"] .od-sidenav-list [data-slot="tabs-trigger"] {
-    justify-content: flex-start;
-    padding: 0.55rem 0.7rem;
-    gap: 0.65rem;
   }
 }
 
@@ -1385,6 +1303,488 @@
   padding-bottom: 0.55rem;
   margin-bottom: 0.2rem;
   border-bottom: 0;
+}
+
+.owner-desk .od-nav-area:last-of-type {
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.owner-desk .od-nav-area-label {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0.55rem 0 0.2rem;
+  padding: 0.15rem 0.65rem;
+  color: var(--od-rail-quiet);
+  font-size: 0.62rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.owner-desk .od-nav-area[data-area="overview"] .od-nav-area-label,
+.owner-desk .od-nav-area:first-child .od-nav-area-label {
+  margin-top: 0.15rem;
+}
+
+.owner-desk .od-nav-area[data-active="true"] .od-nav-area-label {
+  color: var(--od-rail-quiet);
+}
+
+.owner-desk .od-nav-hint {
+  margin: 0.45rem 0 0;
+  padding: 0.55rem 0.55rem 0.1rem;
+  border-top: 1px solid var(--od-rail-line);
+  color: var(--od-rail-quiet);
+  font-size: 0.66rem;
+  line-height: 1.45;
+}
+
+.owner-desk .od-nav-hint kbd,
+.owner-desk .od-sidenav kbd {
+  display: inline-block;
+  border: 1px solid var(--od-rail-line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--od-rail-muted);
+  border-radius: var(--od-radius-xs);
+  padding: 0.05rem 0.28rem;
+  font: inherit;
+  font-size: 0.72em;
+  font-weight: 650;
+}
+
+.owner-desk kbd {
+  display: inline-block;
+  border: 1px solid var(--od-line);
+  background: var(--od-surface-solid);
+  padding: 0.05rem 0.28rem;
+  font: inherit;
+  font-size: 0.72em;
+  font-weight: 700;
+}
+
+.owner-desk .od-area-eyebrow {
+  margin: 0 0 0.2rem;
+  color: var(--od-quiet);
+  font-size: 0.72rem;
+  font-weight: 720;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.owner-desk .od-sticky-filters {
+  position: sticky;
+  top: 0.35rem;
+  z-index: 12;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: end;
+  margin: 0 0 0.35rem;
+  padding: 0.55rem 0.65rem;
+  background: color-mix(in oklab, var(--od-surface-solid) 88%, transparent);
+  border: 1px solid var(--od-line);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.owner-desk .od-filter-field {
+  display: grid;
+  gap: 0.28rem;
+  flex: 1 1 12rem;
+  min-width: 0;
+  font-size: 0.78rem;
+  color: var(--od-quiet);
+}
+
+.owner-desk .od-filter-compact {
+  flex: 0 1 10rem;
+}
+
+.owner-desk .od-filter-field input,
+.owner-desk .od-filter-field select {
+  padding: 0.45rem 0.55rem;
+}
+
+.owner-desk .od-dense-table th,
+.owner-desk .od-dense-table td,
+.owner-desk .od-dense-table [data-slot="table-cell"],
+.owner-desk .od-dense-table [data-slot="table-head"] {
+  padding: 0.28rem 0.4rem;
+  font-size: 0.82rem;
+}
+
+.owner-desk .od-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.owner-desk .od-row-btn {
+  appearance: none;
+  border: 1px solid var(--od-line) !important;
+  background: var(--od-surface-solid) !important;
+  color: var(--od-ink) !important;
+  border-radius: 0 !important;
+  padding: 0.22rem 0.42rem !important;
+  font: inherit;
+  font-size: 0.72rem !important;
+  font-weight: 650 !important;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.owner-desk .od-row-btn:hover:not(:disabled) {
+  border-color: color-mix(in oklab, var(--od-blue) 45%, var(--od-line)) !important;
+  background: var(--od-blue-soft) !important;
+}
+
+.owner-desk .od-row-btn-primary {
+  background: var(--od-pill) !important;
+  color: var(--od-pill-text) !important;
+  border-color: transparent !important;
+}
+
+.owner-desk .od-row-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.owner-desk .od-next-step {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.55rem 0.15rem;
+}
+
+.owner-desk .od-empty-title {
+  margin: 0;
+  color: var(--od-ink);
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+
+.owner-desk .od-empty-next {
+  margin: 0;
+  color: var(--od-quiet);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.owner-desk .od-notice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.owner-desk .od-undo-btn {
+  appearance: none;
+  border: 1px solid color-mix(in oklab, var(--od-blue) 40%, var(--od-line));
+  background: transparent;
+  color: inherit;
+  border-radius: 0;
+  padding: 0.28rem 0.55rem;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.owner-desk .od-health-board {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.owner-desk .od-health-row {
+  border: 1px solid var(--od-line);
+  background: color-mix(in oklab, var(--od-surface-solid) 80%, transparent);
+  padding: 0.55rem 0.7rem;
+}
+
+.owner-desk .od-health-row.tone-ok {
+  box-shadow: inset 3px 0 0 var(--od-green);
+}
+
+.owner-desk .od-health-row.tone-warn {
+  box-shadow: inset 3px 0 0 var(--od-amber);
+}
+
+.owner-desk .od-health-row.tone-off {
+  box-shadow: inset 3px 0 0 color-mix(in oklab, var(--od-quiet) 55%, transparent);
+}
+
+.owner-desk .od-health-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.owner-desk .od-health-label {
+  font-weight: 620;
+  font-size: 0.88rem;
+}
+
+.owner-desk .od-health-detail {
+  margin: 0.35rem 0 0;
+}
+
+/*
+ * Dialogs portal to <body>, outside .owner-desk — style .od-sheet globally so
+ * mobile bottom sheets + sharp glass inputs still apply.
+ */
+[data-slot="dialog-content"].od-sheet {
+  border-radius: 0 !important;
+  background: #f7f8fc !important;
+  color: #12141a !important;
+  border: 1px solid rgba(18, 20, 26, 0.12) !important;
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+.owner-desk.dark ~ * [data-slot="dialog-content"].od-sheet,
+html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet {
+  background: #161922 !important;
+  color: #e8eaf2 !important;
+  border-color: rgba(232, 234, 242, 0.14) !important;
+}
+
+[data-slot="dialog-content"].od-sheet input,
+[data-slot="dialog-content"].od-sheet select,
+[data-slot="dialog-content"].od-sheet textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 0.28rem;
+  border: 1px solid rgba(18, 20, 26, 0.16);
+  border-radius: 0;
+  padding: 0.65rem 0.8rem;
+  background: #fff;
+  color: #12141a;
+  font: inherit;
+}
+
+html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet input,
+html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet select,
+html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
+  background: #0f1117;
+  color: #e8eaf2;
+  border-color: rgba(232, 234, 242, 0.18);
+}
+
+[data-slot="dialog-content"].od-sheet label {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+[data-slot="dialog-content"].od-sheet button {
+  border-radius: 0 !important;
+}
+
+/* Mobile bottom sheet for restock / vendor / adjust dialogs */
+@media (max-width: 640px) {
+  [data-slot="dialog-content"].od-sheet {
+    inset: auto 0 0 !important;
+    top: auto !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: min(88dvh, 40rem) !important;
+    /*
+     * DialogContent uses Tailwind -translate-x/y-1/2 (CSS `translate`).
+     * Do not also set `transform: none` here — Lightning CSS may drop `translate`
+     * when both appear in the same rule.
+     */
+    --tw-translate-x: 0px;
+    --tw-translate-y: 0px;
+    translate: 0 0 !important;
+    border-radius: 0 !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
+    border-bottom: 0 !important;
+    margin: 0 !important;
+    padding-bottom: calc(0.85rem + env(safe-area-inset-bottom, 0px));
+    animation: od-sheet-up 0.28s var(--od-ease) both;
+  }
+}
+
+@keyframes od-sheet-up {
+  from {
+    opacity: 0.4;
+    transform: translateY(18%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 900px) {
+  /* Persistent icons-only rail; menu expands labels in a drawer */
+  .owner-desk .od-desk-layout,
+  .owner-desk .od-desk-layout.od-nav-collapsed {
+    grid-template-columns: 3.55rem minmax(0, 1fr);
+    --od-nav-width: 3.55rem;
+  }
+
+  .owner-desk .od-sidenav {
+    position: sticky;
+    top: 0;
+    left: auto;
+    bottom: auto;
+    z-index: 20;
+    width: 3.55rem;
+    min-height: calc(100dvh - 4.5rem);
+    max-height: calc(100dvh - 3.5rem);
+    transform: none;
+    border-right: 1px solid var(--od-line);
+    box-shadow: none;
+  }
+
+  .owner-desk .od-sidenav-title,
+  .owner-desk .od-nav-label,
+  .owner-desk .od-nav-area-label .od-nav-label,
+  .owner-desk .od-nav-hint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .owner-desk .od-nav-area-label {
+    justify-content: center;
+    padding-inline: 0.2rem;
+  }
+
+  .owner-desk .od-sidenav-list [data-slot="tabs-trigger"] {
+    justify-content: center;
+    padding-inline: 0.28rem;
+    gap: 0;
+  }
+
+  .owner-desk .od-nav-close {
+    display: none;
+  }
+
+  .owner-desk .od-desk-layout.od-nav-open {
+    --od-nav-width: 16.5rem;
+  }
+
+  .owner-desk .od-desk-layout.od-nav-open .od-sidenav,
+  .owner-desk .od-sidenav[data-open="true"] {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 40;
+    width: min(18rem, 86vw);
+    min-height: 100dvh;
+    max-height: none;
+    transform: translateX(0);
+    box-shadow: none;
+  }
+
+  .owner-desk .od-desk-layout.od-nav-open .od-sidenav-title,
+  .owner-desk .od-desk-layout.od-nav-open .od-nav-label,
+  .owner-desk .od-desk-layout.od-nav-open .od-nav-area-label .od-nav-label,
+  .owner-desk .od-desk-layout.od-nav-open .od-nav-hint,
+  .owner-desk .od-sidenav[data-open="true"] .od-sidenav-title,
+  .owner-desk .od-sidenav[data-open="true"] .od-nav-label,
+  .owner-desk .od-sidenav[data-open="true"] .od-nav-area-label .od-nav-label,
+  .owner-desk .od-sidenav[data-open="true"] .od-nav-hint {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    clip: auto;
+    white-space: nowrap;
+    opacity: 1;
+  }
+
+  .owner-desk .od-desk-layout.od-nav-open .od-sidenav-list [data-slot="tabs-trigger"],
+  .owner-desk .od-sidenav[data-open="true"] .od-sidenav-list [data-slot="tabs-trigger"] {
+    justify-content: flex-start;
+    padding: 0.55rem 0.7rem;
+    gap: 0.65rem;
+  }
+
+  .owner-desk .od-desk-layout.od-nav-open .od-nav-close,
+  .owner-desk .od-sidenav[data-open="true"] .od-nav-close,
+  .owner-desk .od-desk-layout.od-nav-open .od-nav-search,
+  .owner-desk .od-sidenav[data-open="true"] .od-nav-search {
+    display: inline-grid;
+  }
+
+  .owner-desk .od-nav-backdrop {
+    display: none;
+  }
+
+  .owner-desk .od-desk-layout.od-nav-open .od-nav-backdrop {
+    display: block;
+  }
+
+  .owner-desk .od-desk-layout,
+  .owner-desk .od-main,
+  .owner-desk .od-main .stack,
+  .owner-desk .panel,
+  .owner-desk [data-slot="card"],
+  .owner-desk [data-slot="card-content"],
+  .owner-desk .grid {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .owner-desk .od-main {
+    overflow-x: clip;
+  }
+
+  .owner-desk .table-wrap {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .owner-desk .table-wrap > table,
+  .owner-desk .od-dense-table table {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .owner-desk .od-sticky-filters {
+    position: sticky;
+    top: 0.2rem;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .owner-desk .od-row-actions {
+    max-width: 10.5rem;
+  }
+}
+
+/* Soften shadcn pills inside Owner — near-rect, not rounded-full */
+.owner-desk [data-slot="badge"],
+.owner-desk .badge {
+  border-radius: var(--od-radius-sm) !important;
 }
 
 .owner-desk .od-nav-area:last-of-type {
