@@ -76,6 +76,9 @@ export type ChannelView = {
   telegramInboundReady: boolean;
   telegramInboundGap: string | null;
   telegramWebhookUrl: string | null;
+  emailConfigured: boolean;
+  emailOnboardingFrom: boolean;
+  emailGap: string | null;
   gap: string | null;
 };
 
@@ -1611,6 +1614,8 @@ export function ChannelsPanel({
         agent. Owner notes use the channel below. Tokens stay in the server environment
         (`TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`) and are never saved in
         the shop. Telegram soft-fails when its token is missing; WhatsApp Cloud stays optional until Meta secrets are set.
+        Receipts and vendor PO drafts use email (not SMS) via `MAIL_FROM` + Resend/SendGrid — also soft-fail when unset or
+        domain-limited.
       </p>
       <dl className="facts">
         <dt>Channel</dt>
@@ -1625,7 +1630,16 @@ export function ChannelsPanel({
         <dd>{channel?.whatsappInboundReady ? "ready" : "not ready"}</dd>
         <dt>Telegram</dt>
         <dd>{channel?.telegramConfigured ? (channel.telegramInboundReady ? "ready" : "token set") : "not set"}</dd>
+        <dt>Email (receipts / vendor PO)</dt>
+        <dd>
+          {!channel?.emailConfigured
+            ? "not set"
+            : channel.emailOnboardingFrom
+              ? "limited (Resend onboarding From)"
+              : "ready"}
+        </dd>
       </dl>
+      {channel?.emailGap ? <p className="hint">{channel.emailGap}</p> : null}
       {channel?.telegramInboundGap ? <p className="hint">{channel.telegramInboundGap}</p> : null}
       {channel?.whatsappInboundGap ? <p className="hint">{channel.whatsappInboundGap}</p> : null}
       {channel?.gap ? <p className="hint">{channel.gap}</p> : null}
@@ -1668,7 +1682,14 @@ export function ChannelsPanel({
             <p className="hint">
               WhatsApp outbound: {channel?.whatsappConfigured ? "ready" : "not set"}. WhatsApp inbound:{" "}
               {channel?.whatsappInboundReady ? "ready" : "not ready"}. Telegram:{" "}
-              {channel?.telegramConfigured ? "ready" : "not set"}.
+              {channel?.telegramConfigured ? "ready" : "not set"}. Email:{" "}
+              {!channel?.emailConfigured
+                ? "not set"
+                : channel.emailOnboardingFrom
+                  ? "limited (verify domain, then set MAIL_FROM)"
+                  : "ready"}
+              .
+              {channel?.emailGap ? ` ${channel.emailGap}` : ""}
               {channel?.whatsappInboundGap ? ` ${channel.whatsappInboundGap}` : ""}
               {channel?.gap ? ` ${channel.gap}` : ""}
             </p>

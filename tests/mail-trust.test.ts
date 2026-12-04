@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mailConfigured, mailStatus, sendMail } from "../lib/mail";
+import {
+  isResendOnboardingFrom,
+  mailConfigured,
+  mailEnv,
+  mailStatus,
+  RESEND_ONBOARDING_FROM_GAP,
+  sendMail,
+} from "../lib/mail";
 import { buildOrderReceiptMessage, buildPasswordResetNotice } from "../lib/trust-email";
 import { formatActivityDetail } from "../lib/activity-format";
 
@@ -27,6 +34,7 @@ describe("mail config", () => {
     clearMailEnv();
     expect(mailConfigured()).toBe(false);
     expect(mailStatus().gap).toMatch(/MAIL_FROM|RESEND|SENDGRID/);
+    expect(mailStatus().onboarding_from).toBe(false);
   });
 
   it("is configured with MAIL_FROM + RESEND_API_KEY", () => {
@@ -34,7 +42,33 @@ describe("mail config", () => {
     process.env.MAIL_FROM = "BaatKhata <orders@example.com>";
     process.env.RESEND_API_KEY = "re_test_key";
     expect(mailConfigured()).toBe(true);
-    expect(mailStatus()).toMatchObject({ configured: true, resend: true, gap: null });
+    expect(mailStatus()).toMatchObject({
+      configured: true,
+      resend: true,
+      onboarding_from: false,
+      gap: null,
+    });
+  });
+
+  it("detects Resend onboarding From and surfaces mail.gap without blocking config", () => {
+    clearMailEnv();
+    process.env.MAIL_FROM = "BaatKhata <onboarding@resend.dev>";
+    process.env.RESEND_API_KEY = "re_test_key";
+    expect(isResendOnboardingFrom(process.env.MAIL_FROM)).toBe(true);
+    expect(isResendOnboardingFrom("orders@shop.example")).toBe(false);
+    expect(mailConfigured()).toBe(true);
+    expect(mailStatus()).toMatchObject({
+      configured: true,
+      onboarding_from: true,
+      gap: RESEND_ONBOARDING_FROM_GAP,
+    });
+    expect(mailEnv()).toMatchObject({
+      outboundReady: true,
+      onboardingFrom: true,
+      gap: RESEND_ONBOARDING_FROM_GAP,
+    });
+    expect(RESEND_ONBOARDING_FROM_GAP).toMatch(/Verify a domain/i);
+    expect(RESEND_ONBOARDING_FROM_GAP).toMatch(/MAIL_FROM/);
   });
 
   it("soft-fails sendMail when unset", async () => {
@@ -45,6 +79,21 @@ describe("mail config", () => {
       text: "Hello",
     });
     expect(result).toEqual({ ok: false, reason: "not_configured" });
+  });
+
+  it("still attempts Resend send when From is onboarding (soft-fail at provider)", async () => {
+    clearMailEnv();
+    process.env.MAIL_FROM = "BaatKhata <onboarding@resend.dev>";
+    process.env.RESEND_API_KEY = "re_test_key";
+    const fetchMock = vi.fn(async () => Response.json({ id: "msg_onboard" }, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await sendMail({
+      to: "delivered@resend.dev",
+      subject: "Receipt",
+      text: "Thanks",
+    });
+    expect(result).toEqual({ ok: true, provider: "resend", id: "msg_onboard" });
+    expect(mailStatus().gap).toBe(RESEND_ONBOARDING_FROM_GAP);
   });
 
   it("posts to Resend when configured", async () => {

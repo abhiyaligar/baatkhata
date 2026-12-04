@@ -249,6 +249,7 @@ function mapChannel(body: unknown): ChannelView | null {
   if (!raw) return null;
   const whatsapp = asRecord(raw.whatsapp);
   const telegram = asRecord(raw.telegram);
+  const email = asRecord(raw.email);
   return {
     channel: typeof raw.channel === "string" ? raw.channel : "none",
     telegramChatId: typeof raw.telegram_chat_id === "string" ? raw.telegram_chat_id : null,
@@ -260,6 +261,9 @@ function mapChannel(body: unknown): ChannelView | null {
     telegramInboundReady: telegram?.inbound_ready === true,
     telegramInboundGap: typeof telegram?.inbound_gap === "string" ? telegram.inbound_gap : null,
     telegramWebhookUrl: typeof telegram?.webhook_url === "string" ? telegram.webhook_url : null,
+    emailConfigured: email?.outboundReady === true,
+    emailOnboardingFrom: email?.onboardingFrom === true,
+    emailGap: typeof email?.gap === "string" ? email.gap : null,
     gap: typeof raw.gap === "string" ? raw.gap : null,
   };
 }
