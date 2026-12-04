@@ -32,9 +32,10 @@ describe("Active Catalogue / Counter message interface", () => {
 
   it("shared chat type scale tokens exist for responsive typography", () => {
     const tokens = readFileSync(join(root, "app/clean-desk-tokens.css"), "utf8");
-    expect(tokens).toMatch(/--bk-chat-body/);
-    expect(tokens).toMatch(/--bk-chat-composer/);
-    expect(tokens).toMatch(/--bk-chat-chip/);
+    expect(tokens).toMatch(/--bk-chat-body:\s*clamp\(/);
+    expect(tokens).toMatch(/--bk-chat-composer:\s*clamp\(/);
+    expect(tokens).toMatch(/--bk-chat-chip:\s*clamp\(/);
+    expect(tokens).toMatch(/--bk-chat-title:\s*clamp\(1\.1rem/);
     expect(tokens).toMatch(/--bk-chat-column/);
   });
 

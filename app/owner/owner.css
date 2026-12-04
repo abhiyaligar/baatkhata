@@ -619,7 +619,7 @@
 }
 
 .owner-desk .od-assistant > .hint {
-  font-size: var(--bk-chat-hint, 0.84rem);
+  font-size: var(--bk-chat-hint, 0.74rem);
   max-width: 42rem;
 }
 
@@ -649,13 +649,13 @@
 }
 
 .owner-desk .od-assistant-context-label {
-  font-size: var(--bk-chat-label, 0.8rem);
+  font-size: var(--bk-chat-label, 0.72rem);
   font-weight: 650;
   color: var(--od-ink);
 }
 
 .owner-desk .od-assistant-context-meta {
-  font-size: var(--bk-chat-meta, 0.78rem);
+  font-size: var(--bk-chat-meta, 0.74rem);
   color: var(--od-quiet);
 }
 
@@ -668,7 +668,7 @@
   background: transparent;
   color: var(--od-quiet);
   font: inherit;
-  font-size: var(--bk-chat-label, 0.8rem);
+  font-size: var(--bk-chat-label, 0.72rem);
   font-weight: 650;
   cursor: pointer;
   padding: 0.25rem 0.35rem;
@@ -753,7 +753,7 @@
 .owner-desk .od-assistant-home-title {
   margin: 0;
   font-family: var(--bk-font-display, inherit);
-  font-size: var(--bk-chat-title, clamp(1.25rem, 1.05rem + 0.9vw, 2rem));
+  font-size: var(--bk-chat-title, clamp(1.1rem, 0.95rem + 0.7vw, 1.7rem));
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.2;
@@ -764,7 +764,7 @@
 .owner-desk .od-assistant-home-hint {
   margin: 0;
   max-width: 34rem;
-  font-size: var(--bk-chat-body, 0.95rem);
+  font-size: var(--bk-chat-body, 0.88rem);
   line-height: 1.45;
   text-wrap: pretty;
 }
@@ -839,7 +839,7 @@
 
 .owner-desk .od-assistant-bubble header,
 .owner-desk .od-assistant-bubble-head {
-  font-size: var(--bk-chat-label, 0.72rem);
+  font-size: var(--bk-chat-label, 0.68rem);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -870,11 +870,11 @@
 .owner-desk .od-assistant-follow-hint {
   margin: 0;
   text-align: center;
-  font-size: var(--bk-chat-hint, 0.8rem);
+  font-size: var(--bk-chat-hint, 0.74rem);
 }
 
 .owner-desk .od-assistant-busy {
-  font-size: var(--bk-chat-hint, 0.84rem);
+  font-size: var(--bk-chat-hint, 0.74rem);
 }
 
 .owner-desk .od-assistant-tools {
@@ -987,7 +987,7 @@
   font: inherit;
   cursor: pointer;
   padding: 0.42rem 0.75rem;
-  font-size: var(--bk-chat-chip, 0.86rem);
+  font-size: var(--bk-chat-chip, 0.8rem);
   font-weight: 650;
 }
 
@@ -1046,7 +1046,7 @@
 .owner-desk .od-assistant-chip-hint {
   margin: 0;
   text-align: center;
-  font-size: var(--bk-chat-hint, 0.8rem);
+  font-size: var(--bk-chat-hint, 0.74rem);
 }
 
 .owner-desk .od-assistant-recovery {
@@ -1079,7 +1079,7 @@
   margin: 0;
   white-space: pre-wrap;
   line-height: 1.5;
-  font-size: var(--bk-chat-body, 0.95rem);
+  font-size: var(--bk-chat-body, 0.88rem);
 }
 
 .owner-desk .od-assistant-form {
@@ -1112,7 +1112,7 @@
   max-height: 12rem;
   resize: vertical;
   font: inherit;
-  font-size: var(--bk-chat-composer, 0.98rem);
+  font-size: var(--bk-chat-composer, 0.9rem);
   line-height: 1.5;
   padding: 0.35rem 0.25rem;
   border: 0;
@@ -1149,7 +1149,7 @@
   color: var(--od-ink);
   padding: 0.42rem 0.75rem;
   font: inherit;
-  font-size: var(--bk-chat-chip, 0.86rem);
+  font-size: var(--bk-chat-chip, 0.8rem);
   font-weight: 650;
   cursor: pointer;
 }
