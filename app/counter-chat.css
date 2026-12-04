@@ -17,8 +17,8 @@
   overflow: hidden;
   border: 0;
   border-top: 1px solid var(--bk-line);
-  /* Chat workspace is edge-flush / square — no rounded card frame. */
-  border-radius: 0;
+  /* Clean Desk near-rect frame (~8px), not a pill and not square. */
+  border-radius: var(--bk-radius);
   background: var(--bk-surface-solid);
   box-shadow: none;
   animation: bk-rise 0.5s var(--bk-ease) both;
@@ -47,7 +47,7 @@
   min-height: 0;
   overflow: hidden;
   border-right: 1px solid var(--bk-line);
-  border-radius: 0;
+  border-radius: var(--bk-radius) 0 0 var(--bk-radius);
   background: var(--bk-surface-low);
   padding: 0.75rem 0.7rem 0.85rem;
 }
@@ -1485,13 +1485,13 @@
   }
 }
 
-/* Outer chat workspace stays square; Soft Clean Desk radii remain on bubbles/composer. */
+/* Chat canvas frame: Clean Desk 8px near-rect. Bubbles/composer stay softer. */
 .bk-app .bk-counter-workspace {
-  border-radius: 0 !important;
+  border-radius: var(--bk-radius) !important;
 }
 
 .bk-app .bk-chat-side {
-  border-radius: 0;
+  border-radius: 0 var(--bk-radius) var(--bk-radius) 0;
 }
 
 .bk-app .bk-bubble,

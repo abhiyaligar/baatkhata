@@ -104,21 +104,25 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(thread).toMatch(/bk-sku-picks-inline/);
   });
 
-  it("Owner/Counter chat outer workspace is square (no rounded card frame)", () => {
+  it("Owner/Counter chat canvas uses Clean Desk 8px near-rect radius", () => {
     const counterCss = readFileSync(join(root, "app/counter-chat.css"), "utf8");
     const ownerCss = readFileSync(join(root, "app/owner/owner.css"), "utf8");
+    const tokens = readFileSync(join(root, "app/clean-desk-tokens.css"), "utf8");
     const workspaceBlock = counterCss.slice(
       counterCss.indexOf(".bk-app .bk-counter-workspace {"),
       counterCss.indexOf(".bk-app .bk-counter-workspace.is-nav-closed"),
     );
-    expect(workspaceBlock).toMatch(/border-radius:\s*0/);
-    expect(workspaceBlock).not.toMatch(/border-radius:\s*var\(--bk-radius-lg\)/);
+    expect(tokens).toMatch(/--bk-radius:\s*8px/);
+    expect(tokens).toMatch(/--od-radius:\s*var\(--bk-radius\)/);
+    expect(workspaceBlock).toMatch(/border-radius:\s*var\(--bk-radius\)/);
+    expect(workspaceBlock).not.toMatch(/border-radius:\s*0/);
+    expect(workspaceBlock).not.toMatch(/border-radius:\s*9999px/);
     expect(counterCss).toMatch(
-      /\.bk-app \.bk-counter-workspace \{[\s\S]*?border-radius:\s*0\s*!important/,
+      /\.bk-app \.bk-counter-workspace \{[\s\S]*?border-radius:\s*var\(--bk-radius\)\s*!important/,
     );
-    expect(ownerCss).toMatch(/\.panel\.od-assistant[\s\S]*?border-radius:\s*0\s*!important/);
+    expect(ownerCss).toMatch(/\.panel\.od-assistant[\s\S]*?border-radius:\s*var\(--od-radius\)\s*!important/);
     expect(ownerCss).toMatch(
-      /\.od-desk-layout\.od-catalogue-focus \.od-assistant \{[\s\S]*?border-radius:\s*0\s*!important/,
+      /\.od-desk-layout\.od-catalogue-focus \.od-assistant \{[\s\S]*?border-radius:\s*var\(--od-radius\)\s*!important/,
     );
   });
 
@@ -155,7 +159,7 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(counterCss).toMatch(/\.bk-app \.bk-counter-workspace \{[\s\S]*?flex:\s*1 1 auto/);
     expect(counterCss).not.toMatch(/height:\s*min\(78dvh/);
     expect(ownerCss).toMatch(/\.owner-desk \{[\s\S]*?height:\s*100dvh/);
-    expect(ownerCss).toMatch(/\.od-desk-layout\.od-catalogue-focus \.od-main \{[\s\S]*?padding:\s*0/);
+    expect(ownerCss).toMatch(/\.od-desk-layout\.od-catalogue-focus \.od-main \{[\s\S]*?padding:\s*8px/);
   });
 
   it("Counter mobile minimizes Order rail so chat can fill the viewport", () => {

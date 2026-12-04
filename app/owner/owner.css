@@ -262,11 +262,13 @@
   width: 100%;
   height: 100%;
   min-height: 0;
-  padding: 0;
+  /* Inset so the 8px canvas curve is visible inside the full-bleed shell. */
+  padding: 8px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 0;
+  box-sizing: border-box;
 }
 
 .owner-desk .od-desk-layout.od-catalogue-focus .od-assistant {
@@ -274,8 +276,8 @@
   min-height: 0;
   height: 100%;
   max-height: none;
-  border-radius: 0 !important;
-  border: 0 !important;
+  border-radius: var(--od-radius) !important;
+  border: 1px solid var(--od-line) !important;
   box-shadow: none !important;
   overflow: hidden;
 }
@@ -694,8 +696,8 @@
   flex-direction: column;
   gap: 0.55rem;
   border: 1px solid var(--od-line) !important;
-  /* Beat later .panel !important chrome — chat workspace stays square. */
-  border-radius: 0 !important;
+  /* Clean Desk near-rect (~8px) — beats later .panel radius overrides. */
+  border-radius: var(--od-radius) !important;
   background: var(--od-surface-solid) !important;
   box-shadow: none !important;
   padding: var(--od-page-margin, 24px);
