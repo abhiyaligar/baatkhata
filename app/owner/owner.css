@@ -419,7 +419,8 @@
   max-width: 1280px;
   width: 100%;
   height: 100%;
-  overflow: auto;
+  overflow-x: clip;
+  overflow-y: auto;
   overscroll-behavior: contain;
   /* All-side Clean Desk page gutters (~24px inset from shell edges) */
   padding: var(--od-page-margin, 24px);
@@ -1381,7 +1382,29 @@
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   padding: 24px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   transition: border-color var(--od-dur) var(--od-ease-state);
+}
+
+.owner-desk .od-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.65rem 0.75rem;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.owner-desk .od-card-head-copy {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.owner-desk .od-card-head .od-pill,
+.owner-desk .od-card-head .bk-btn {
+  flex: 0 0 auto;
 }
 
 .owner-desk .od-card:hover {
@@ -1391,30 +1414,43 @@
 .owner-desk .od-grid {
   display: grid;
   gap: 1rem;
+  min-width: 0;
+  width: 100%;
+}
+
+.owner-desk .od-grid > *,
+.owner-desk .od-overview > *,
+.owner-desk .od-kpi-row > * {
+  min-width: 0;
 }
 
 .owner-desk .od-overview {
   display: grid;
   gap: 1rem;
-  grid-template-columns: 1.4fr 1fr;
+  min-width: 0;
+  width: 100%;
+  /* minmax(0, …) so nested funnel/KPI content can shrink instead of forcing page scroll */
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   animation: od-rise 0.65s var(--od-ease) 0.08s both;
 }
 
 @media (max-width: 960px) {
   .owner-desk .od-overview {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .owner-desk .od-kpi-row {
   display: grid;
   gap: 0.85rem;
+  min-width: 0;
+  width: 100%;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 @media (max-width: 720px) {
   .owner-desk .od-kpi-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1430,23 +1466,30 @@
 }
 
 .owner-desk .od-kpi .value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.45rem;
   margin: 0.35rem 0 0;
-  font-size: 1.7rem;
+  font-size: clamp(1.25rem, 4.2vw, 1.7rem);
   font-weight: 760;
   letter-spacing: -0.04em;
-  line-height: 1;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
 .owner-desk .od-trend {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  margin-left: 0.45rem;
+  margin-left: 0;
   padding: 0.15rem 0.45rem;
   border-radius: var(--od-radius-xs);
   font-size: 0.75rem;
   font-weight: 700;
   vertical-align: middle;
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 .owner-desk .od-trend.up {
@@ -1467,9 +1510,15 @@
 
 .owner-desk .od-funnel-row {
   display: grid;
-  grid-template-columns: 7.5rem 1fr auto;
+  grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr) auto;
   gap: 0.65rem;
   align-items: center;
+  min-width: 0;
+}
+
+.owner-desk .od-funnel-row > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .owner-desk .od-funnel-row span {
@@ -1668,13 +1717,20 @@
 
 .owner-desk .od-status-list li {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.45rem 0.75rem;
   align-items: center;
   padding: 0.55rem 0.65rem;
   border-radius: var(--od-radius-sm);
   background: color-mix(in oklab, var(--od-surface-solid) 70%, transparent);
   border: 1px solid var(--od-line);
+  min-width: 0;
+}
+
+.owner-desk .od-status-list li > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .owner-desk .od-badge {
@@ -3594,4 +3650,117 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 .owner-desk .od-shell-gated {
   padding: var(--od-page-margin, 24px);
   box-sizing: border-box;
+}
+
+/* —— Responsive overflow polish (320→2560) —— */
+.owner-desk,
+.owner-desk .od-shell,
+.owner-desk .od-desk-layout,
+.owner-desk .od-tabs.od-desk-layout {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.owner-desk .od-main .stack,
+.owner-desk .od-main [data-slot="tabs-content"],
+.owner-desk .od-main .panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.owner-desk .od-hero > div:first-child {
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+
+.owner-desk .od-hero-actions {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.owner-desk .od-glass-input {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.owner-desk .od-glass-input .od-chip {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 1100px) {
+  .owner-desk .od-kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .owner-desk .od-kpi-row > :last-child:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 720px) {
+  .owner-desk .od-kpi-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .owner-desk .od-kpi-row > :last-child:nth-child(3) {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .owner-desk .od-main {
+    padding: 16px;
+  }
+
+  .owner-desk .od-main .panel,
+  .owner-desk .od-main [data-slot="card"],
+  .owner-desk .od-main .od-card {
+    padding: 16px;
+  }
+
+  .owner-desk .od-main .od-card.od-kpi,
+  .owner-desk .od-main .od-kpi {
+    padding: 12px;
+  }
+
+  .owner-desk .od-nav-search-inline {
+    min-width: 0;
+    flex: 1 1 8rem;
+  }
+
+  .owner-desk .od-funnel-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.4rem 0.55rem;
+  }
+
+  .owner-desk .od-funnel-row .od-bar {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+
+  .owner-desk .od-hero h1 {
+    font-size: clamp(1.45rem, 8vw, 1.9rem);
+  }
+
+  .owner-desk .od-area-eyebrow + h1 + p,
+  .owner-desk .od-hero p {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 360px) {
+  .owner-desk .od-main {
+    padding: 12px;
+  }
+
+  .owner-desk .od-nav-reopen-row {
+    gap: 0.35rem;
+  }
+}
+
+/* Ultra-wide: keep main work surface readable without stretching forever */
+@media (min-width: 1920px) {
+  .owner-desk .od-main {
+    max-width: min(1280px, 100%);
+  }
 }

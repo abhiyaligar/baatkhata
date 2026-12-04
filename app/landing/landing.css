@@ -12,12 +12,14 @@
   --font-land-mono: var(--font-land-code), ui-monospace, monospace;
 
   min-height: 100dvh;
+  max-width: 100%;
+  min-width: 0;
   color: var(--land-black);
   background: var(--land-white);
   font-family: var(--font-land-body);
   font-size: 17px;
   line-height: 1.4;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .bk-land *,
@@ -105,8 +107,9 @@
 .bk-land-hero {
   position: relative;
   display: grid;
-  grid-template-columns: 1.05fr 0.95fr;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
   min-height: calc(100dvh - 3.25rem);
+  max-width: 100%;
   border-bottom: var(--land-rule) solid var(--land-black);
 }
 
@@ -119,37 +122,44 @@
   border-right: var(--land-rule) solid var(--land-black);
   background: var(--land-white);
   z-index: 1;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .bk-land-brand {
   margin: 0;
+  max-width: 100%;
   font-family: var(--font-land-display);
-  font-size: clamp(3.4rem, 11vw, 7.2rem);
+  /* Floor scales with viewport so "BAATKHATA" fits at 320 without clipping */
+  font-size: clamp(2.15rem, 9.2vw, 7.2rem);
   font-weight: 400;
   line-height: 0.88;
   letter-spacing: -0.04em;
   text-transform: uppercase;
   color: var(--land-teal);
+  overflow-wrap: anywhere;
   animation: bk-land-slam 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .bk-land-headline {
   margin: 0;
-  max-width: 18ch;
+  max-width: min(18ch, 100%);
   font-family: var(--font-land-display);
-  font-size: clamp(1.35rem, 2.8vw, 2.05rem);
+  font-size: clamp(1.15rem, 2.8vw, 2.05rem);
   font-weight: 400;
   line-height: 1.05;
   letter-spacing: -0.02em;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
   animation: bk-land-rise 0.65s 0.12s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .bk-land-lede {
   margin: 0;
-  max-width: 36ch;
+  max-width: min(36ch, 100%);
   font-size: 1.05rem;
   color: var(--land-black);
+  overflow-wrap: anywhere;
   animation: bk-land-rise 0.65s 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -364,7 +374,7 @@
 
 .bk-land-partner-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .bk-land-partner {
@@ -429,7 +439,8 @@
 /* —— Proof strip —— */
 .bk-land-proof {
   display: grid;
-  grid-template-columns: 1fr 1.2fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  max-width: 100%;
   border-bottom: var(--land-rule) solid var(--land-black);
 }
 
@@ -468,11 +479,12 @@
 
 .bk-land-proof-list li {
   display: grid;
-  grid-template-columns: 3.5rem 1fr;
+  grid-template-columns: 3.5rem minmax(0, 1fr);
   gap: 1rem;
   padding: 1.15rem 1.35rem;
   border-bottom: var(--land-rule-thin) solid var(--land-black);
   align-items: baseline;
+  min-width: 0;
 }
 
 .bk-land-proof-list li:last-child {
@@ -498,7 +510,8 @@
 /* —— Close CTA —— */
 .bk-land-close {
   display: grid;
-  grid-template-columns: 1.4fr 1fr;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  max-width: 100%;
   border-bottom: var(--land-rule) solid var(--land-black);
 }
 
@@ -679,6 +692,7 @@
 @media (max-width: 560px) {
   .bk-land-mast {
     flex-wrap: wrap;
+    gap: 0;
   }
 
   .bk-land-mast-brand {
@@ -688,8 +702,38 @@
   }
 
   .bk-land-mast-meta {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
-    overflow-x: auto;
+    max-width: 100%;
+    margin-left: 0;
+    overflow-x: clip;
+  }
+
+  .bk-land-hero-copy {
+    padding: 1.15rem 1rem 1.4rem;
+    gap: 1rem;
+  }
+
+  .bk-land-brand {
+    font-size: clamp(2.05rem, 11.5vw, 2.75rem);
+  }
+
+  .bk-land-headline {
+    font-size: clamp(1.05rem, 5.2vw, 1.35rem);
+  }
+
+  .bk-land-lede {
+    font-size: 0.95rem;
+  }
+
+  .bk-land-mast-meta a,
+  .bk-land-mast-meta span {
+    justify-content: center;
+    text-align: center;
+    min-width: 0;
+    padding: 0.7rem 0.35rem;
+    font-size: 0.62rem;
   }
 
   .bk-land-mast-meta a:first-child,

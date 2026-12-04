@@ -4,6 +4,9 @@
 
 .bk-app {
   min-height: 100dvh;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
   color: var(--bk-ink);
   background: var(--bk-bg-glow);
   font-family: var(--bk-font);
@@ -16,8 +19,11 @@
 
 .bk-app .bk-shell {
   max-width: 76rem;
+  width: 100%;
+  min-width: 0;
   margin: 0 auto;
   padding: var(--bk-page-margin, 24px) var(--bk-page-margin, 24px) 2rem;
+  box-sizing: border-box;
 }
 
 /* Counter desk: fill the viewport; chat workspace owns all remaining height. */
@@ -584,6 +590,8 @@
   overflow: hidden;
   background: var(--bk-surface-solid);
   margin-bottom: 1rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .bk-app .bk-tabs button {
@@ -597,7 +605,16 @@
   font: inherit;
   font-weight: 650;
   cursor: pointer;
+  flex: 1 1 auto;
+  min-width: 0;
   transition: background 0.2s ease, color 0.2s ease;
+}
+
+@media (max-width: 360px) {
+  .bk-app .bk-tabs button {
+    padding: 0.55rem 0.45rem;
+    font-size: 0.85rem;
+  }
 }
 
 .bk-app .bk-tabs button:last-child {
@@ -749,7 +766,7 @@
 .bk-app .bk-cmdk-panel {
   position: relative;
   z-index: 1;
-  width: min(36rem, calc(100vw - 1.5rem));
+  width: min(36rem, calc(100% - 1.5rem), calc(100dvw - 1.5rem));
   display: flex;
   flex-direction: column;
   max-height: min(32rem, calc(100dvh - 4rem));
@@ -1022,7 +1039,7 @@
 .bk-app .bk-cmdk-panel {
   position: relative;
   z-index: 1;
-  width: min(36rem, calc(100vw - 1.5rem));
+  width: min(36rem, calc(100% - 1.5rem), calc(100dvw - 1.5rem));
   display: flex;
   flex-direction: column;
   max-height: min(32rem, calc(100dvh - 4rem));
@@ -1258,7 +1275,7 @@
 }
 
 .bk-app .bk-cmdk.is-overlay .bk-cmdk-panel {
-  width: min(44rem, calc(100vw - 1.5rem));
+  width: min(44rem, calc(100% - 1.5rem), calc(100dvw - 1.5rem));
   max-height: min(72dvh, 40rem);
   border-radius: calc(var(--bk-radius-lg) + 4px);
   padding-top: 0.85rem;
@@ -1288,6 +1305,7 @@
 /* Settings page */
 .bk-app .bk-settings-shell {
   max-width: 40rem;
+  overflow-x: clip;
 }
 
 .bk-app .bk-settings-head {
@@ -1297,6 +1315,12 @@
   justify-content: space-between;
   gap: 1rem;
   margin-bottom: 1.25rem;
+  min-width: 0;
+}
+
+.bk-app .bk-settings-head > div {
+  min-width: 0;
+  flex: 1 1 12rem;
 }
 
 .bk-app .bk-settings-kicker {
@@ -1341,6 +1365,38 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem 1rem;
+  min-width: 0;
+}
+
+.bk-app .bk-settings-row > div {
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+
+.bk-app .bk-settings-row > .bk-btn,
+.bk-app .bk-settings-row > .bk-font-scale {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+@media (max-width: 560px) {
+  .bk-app .bk-shell {
+    padding: 16px 16px 1.5rem;
+  }
+
+  .bk-app .bk-settings-card {
+    padding: 1rem;
+  }
+
+  .bk-app .bk-settings-row > .bk-btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 360px) {
+  .bk-app .bk-shell {
+    padding: 12px 12px 1.25rem;
+  }
 }
 
 .bk-app .bk-settings-label {

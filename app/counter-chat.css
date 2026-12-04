@@ -4,11 +4,14 @@
 .bk-app .bk-counter-workspace {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
   gap: 0;
   /* Fill the counter desk shell — panes scroll inside, not the page. */
   flex: 1 1 auto;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
   height: auto;
   max-height: none;
   overflow: hidden;
@@ -19,6 +22,12 @@
   background: var(--bk-surface-solid);
   box-shadow: none;
   animation: bk-rise 0.5s var(--bk-ease) both;
+}
+
+@media (min-width: 901px) {
+  .bk-app .bk-counter-workspace {
+    grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+  }
 }
 
 .bk-app .bk-counter-workspace.is-nav-closed {
@@ -237,10 +246,13 @@
 
 .bk-app .bk-chat-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(16rem, 0.85fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 0.85fr);
   gap: 0;
   flex: 1 1 auto;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
   overflow: hidden;
   border: 0;
   background: transparent;
@@ -248,6 +260,19 @@
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   animation: none;
+}
+
+@media (min-width: 901px) {
+  .bk-app .bk-chat-layout {
+    /* Keep order pane usable without forcing horizontal overflow beside chat nav */
+    grid-template-columns: minmax(0, 1.55fr) minmax(14rem, 0.85fr);
+  }
+}
+
+@media (min-width: 1100px) {
+  .bk-app .bk-chat-layout {
+    grid-template-columns: minmax(0, 1.55fr) minmax(16rem, 0.85fr);
+  }
 }
 
 .bk-app .bk-chat-stage > .bk-chat-empty-shell {
@@ -1303,9 +1328,11 @@
 
 .bk-app .bk-order-subtotal {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.45rem 0.75rem;
+  min-width: 0;
   font-size: 0.8rem;
   color: var(--bk-quiet);
 }
@@ -1319,12 +1346,15 @@
 
 .bk-app .bk-order-pay-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.45rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .bk-app .bk-order-pay-btn {
   width: 100%;
+  min-width: 0;
   justify-content: center;
   min-height: 2.75rem;
   background: var(--bk-surface-low) !important;
