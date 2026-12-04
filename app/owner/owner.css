@@ -3548,11 +3548,6 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   margin-left: auto;
 }
 
-.owner-desk .od-nav-search-inline {
-  width: auto;
-  min-width: 9.5rem;
-}
-
 .owner-desk .od-nav-reopen-row {
   display: flex;
   flex-wrap: wrap;
@@ -3562,40 +3557,35 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 }
 
 .owner-desk .od-nav-reopen,
-.owner-desk .od-nav-settings,
-.owner-desk .od-assistant-settings {
+.owner-desk .od-nav-settings {
   appearance: none;
   display: inline-grid;
   place-items: center;
   min-width: 2.25rem;
+  width: 2.25rem;
   height: 2.25rem;
-  padding: 0 0.65rem;
+  padding: 0;
   border: 1px solid var(--od-line);
   border-radius: var(--od-radius);
   background: var(--od-surface-solid);
   color: var(--od-quiet);
   font: inherit;
-  font-size: 0.78rem;
-  font-weight: 650;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
   text-decoration: none;
   cursor: pointer;
 }
 
 .owner-desk .od-nav-reopen:hover,
-.owner-desk .od-nav-settings:hover,
-.owner-desk .od-assistant-settings:hover {
+.owner-desk .od-nav-settings:hover {
   color: var(--od-ink);
   background: var(--od-surface-container);
 }
 
 .owner-desk .od-assistant-context {
   justify-content: flex-end;
-}
-
-.owner-desk .od-assistant-settings {
-  width: 2.25rem;
-  padding: 0;
-  color: var(--od-quiet);
 }
 
 @media (max-width: 900px) {
@@ -3721,11 +3711,6 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   .owner-desk .od-main .od-card.od-kpi,
   .owner-desk .od-main .od-kpi {
     padding: 12px;
-  }
-
-  .owner-desk .od-nav-search-inline {
-    min-width: 0;
-    flex: 1 1 8rem;
   }
 
   .owner-desk .od-funnel-row {

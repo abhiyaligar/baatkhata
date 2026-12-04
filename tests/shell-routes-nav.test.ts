@@ -30,6 +30,24 @@ describe("Shell routes + settings nav", () => {
     expect(css).toMatch(/od-sidenav-title[\s\S]*?font-size:\s*11px/);
   });
 
+  it("Desk reopen is >> only; Search and Settings live in the sidebar", () => {
+    const owner = readFileSync(join(root, "app/owner/page.tsx"), "utf8");
+    const panels = readFileSync(join(root, "app/owner/panels.tsx"), "utf8");
+    const counter = readFileSync(join(root, "app/counter/page.tsx"), "utf8");
+    const reopen = owner.slice(owner.indexOf("od-nav-reopen-row"), owner.indexOf("od-area-eyebrow"));
+    expect(reopen).toMatch(/&gt;&gt;/);
+    expect(reopen).not.toMatch(/>\s*Desk\s*</);
+    expect(reopen).not.toMatch(/od-nav-search-inline|od-nav-search-tab/);
+    expect(reopen).not.toMatch(/od-nav-settings/);
+    expect(owner).toMatch(/od-nav-search-tab/);
+    expect(owner).toMatch(/od-nav-settings-rail/);
+    expect(panels).not.toMatch(/od-assistant-settings/);
+    expect(panels).toMatch(/od-assistant-new-chat/);
+    expect(counter).toMatch(/bk-chat-nav-open[\s\S]*?&gt;&gt;/);
+    expect(counter).toMatch(/bk-chat-nav-settings/);
+    expect(counter).not.toMatch(/CommandPalette/);
+  });
+
   it("Settings holds logout + theme + font prefs", () => {
     const settings = readFileSync(join(root, "app/settings/page.tsx"), "utf8");
     expect(settings).toMatch(/\/api\/auth\/logout/);

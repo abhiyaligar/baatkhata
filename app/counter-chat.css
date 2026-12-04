@@ -84,14 +84,21 @@
 
 .bk-app .bk-chat-nav-toggle {
   appearance: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
   border: 1px solid var(--bk-line);
   border-radius: var(--bk-radius-sm);
   background: color-mix(in oklab, var(--bk-surface-solid) 88%, transparent);
   color: var(--bk-ink);
-  padding: 0.38rem 0.55rem;
+  padding: 0;
   font: inherit;
-  font-size: 0.8rem;
-  font-weight: 650;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;

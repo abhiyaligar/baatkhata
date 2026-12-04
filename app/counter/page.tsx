@@ -918,9 +918,11 @@ export default function CounterPage() {
                     className="bk-chat-nav-toggle bk-chat-nav-open"
                     aria-expanded={chatNavOpen}
                     aria-controls="bk-counter-chat-nav"
+                    aria-label={chats.length ? `Show chats (${chats.length})` : "Show chats"}
+                    title="Show chats"
                     onClick={() => toggleChatNav(true)}
                   >
-                    Chats{chats.length ? ` (${chats.length})` : ""}
+                    <span aria-hidden="true">&gt;&gt;</span>
                   </button>
                   {activeChatId ? (
                     <p className="bk-chat-stage-label">{activeChatTitle}</p>
