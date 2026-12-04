@@ -36,9 +36,11 @@ import { loadCustomerProfile } from "./customers";
 import { HttpError } from "./http-error";
 import {
   isClearOosText,
+  isDoneOrderingText,
   isRemoveLineText,
   isSubstituteText,
   payMethodFromChoice,
+  paymentMethodFromText,
   resolvePayStepTextIntent,
 } from "./payment-choice";
 import { loadCustomerEmailForOrder, sendOrderReceiptEmail } from "./trust-email";
@@ -49,6 +51,7 @@ export {
   paymentMethodFromText,
   payMethodFromChoice,
   resolvePayStepTextIntent,
+  isDoneOrderingText,
   isReopenCartText,
   hasCartEditIntent,
   isClearOosText,
@@ -91,6 +94,7 @@ type Decision = "accept" | "part_fill" | "hold" | "ask" | "no_match";
 type OrderStatus =
   | "needs_name"
   | "needs_clarification"
+  | "confirming_done"
   | "awaiting_payment_choice"
   | "held_for_counter"
   | "upi_draft"
@@ -324,6 +328,9 @@ async function handleInboundScoped(
     const status = String(existing.status) as OrderStatus;
     if (status === "needs_name") return continueName(shop, existing, read.text, options);
     if (status === "needs_clarification") return continueClarification(shop, existing, read.text, options);
+    if (status === "confirming_done") {
+      return continueConfirmingDone(shop, existing, read.text, options);
+    }
     if (status === "awaiting_payment_choice") {
       return continuePaymentChoice(shop, existing, read.text, options);
     }
@@ -497,6 +504,145 @@ async function continueClarification(
     },
     options,
   );
+}
+
+/**
+ * Items settled: ask "Anything else?" before the bill.
+ * Done / no → close bill (awaiting_payment_choice + PayChoice).
+ * Clear pay keyword → close bill then pay.
+ * Otherwise merge more items / cart edits via saveSettled.
+ */
+async function continueConfirmingDone(
+  shop: ShopRow,
+  order: Row,
+  text: string,
+  options: InboundOptions = {},
+): Promise<Record<string, unknown>> {
+  const payMethod = paymentMethodFromText(text);
+  if (isDoneOrderingText(text) || payMethod) {
+    const closed = await closeBillToPayment(shop, order, text, options);
+    if (payMethod && !isDoneOrderingText(text)) {
+      return payOrder(String(order.id), payMethod);
+    }
+    return closed;
+  }
+
+  const language = languageOf(order);
+  const drafts = await loadDrafts(String(order.id));
+  const structuralEdit =
+    isClearOosText(text) || isRemoveLineText(text) || isSubstituteText(text);
+
+  let extraction: Extraction;
+  try {
+    extraction = await extractOrder(text, { onStatus: options.onStatus });
+  } catch (err) {
+    if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
+    if (isSieOutage(err)) return saveUnreadable(shop, "text", null, text, String(order.id));
+    throw err;
+  }
+
+  const baseStored = drafts.length > 0 ? draftsAsExtracted(drafts) : ((await storedExtraction(String(order.id)))?.lines ?? []);
+
+  if (extraction.lines.length === 0 && !structuralEdit) {
+    const totals = totalsOf(drafts);
+    const facts = baseFacts(
+      language,
+      "ask_anything_else",
+      await replyLinesWithSubstitutes(shop.id, drafts),
+      totals.total,
+    );
+    const reply = await composeReplyWithStatus(facts, options);
+    const body =
+      language === "hi"
+        ? `${reply.sent.body} और सामान जोड़ें, या “नहीं / बिल बनाओ” कहें।`
+        : `${reply.sent.body} Add more items, or say “no / make the bill”.`;
+    const patched = { ...reply, sent: { ...reply.sent, body } };
+    await withTransaction(async (client) => {
+      await insertThreadOn(
+        client,
+        String(order.id),
+        shop.id,
+        text,
+        extraction,
+        patched,
+        {
+          ...(await orderDtoIn(client, String(order.id))),
+          line_ids: drafts.map((line) => line.id).filter((id): id is string => Boolean(id)),
+        },
+      );
+    });
+    return inboundBody(await getOrder(String(order.id)), patched);
+  }
+
+  const lines = applyMidCheckoutEdits({
+    stored: baseStored,
+    follow: extraction.lines,
+    drafts: drafts.map((line) => ({
+      decision: line.decision,
+      rawPhrase: line.rawPhrase,
+      productName: line.productName,
+    })),
+    text,
+  });
+  const nextDrafts = await draftsFromLines(shop.id, lines, options);
+  return saveSettled(
+    shop,
+    {
+      orderId: String(order.id),
+      format: "text",
+      text,
+      uploadPath: null,
+      language: extraction.language || language,
+      customerName: null,
+      extraction,
+      drafts: nextDrafts,
+      keepRaw: true,
+    },
+    options,
+  );
+}
+
+/** Move confirming_done → awaiting_payment_choice and narrate the bill + pay prompt. */
+async function closeBillToPayment(
+  shop: ShopRow,
+  order: Row,
+  text: string,
+  options: InboundOptions = {},
+): Promise<Record<string, unknown>> {
+  const language = languageOf(order);
+  const drafts = await loadDrafts(String(order.id));
+  const totals = totalsOf(drafts);
+  const facts = baseFacts(
+    language,
+    "payment_choice",
+    await replyLinesWithSubstitutes(shop.id, drafts),
+    totals.total,
+  );
+  const reply = await composeReplyWithStatus(facts, options);
+  await withTransaction(async (client) => {
+    await rowsOf(
+      client,
+      `UPDATE orders SET status = 'awaiting_payment_choice', subtotal_paise = $2, total_paise = $3 WHERE id = $1`,
+      [order.id, totals.subtotal, totals.total],
+    );
+    await insertThreadOn(
+      client,
+      String(order.id),
+      shop.id,
+      text,
+      { customer_name: null, language, lines: [] },
+      reply,
+      {
+        ...(await orderDtoIn(client, String(order.id))),
+        status: "awaiting_payment_choice",
+        subtotal_paise: totals.subtotal,
+        total_paise: totals.total,
+        line_ids: drafts.map((line) => line.id).filter((id): id is string => Boolean(id)),
+        bill_closed: true,
+      },
+    );
+  });
+  return inboundBody(await getOrder(String(order.id)), reply);
 }
 
 /**
@@ -966,11 +1112,12 @@ async function saveSettled(
 
 function statusFor(lines: DraftLine[]): OrderStatus {
   if (lines.some((line) => line.decision === "ask" || line.decision === "no_match")) return "needs_clarification";
-  if (lines.some((line) => line.decision === "accept" || line.decision === "part_fill")) return "awaiting_payment_choice";
+  if (lines.some((line) => line.decision === "accept" || line.decision === "part_fill")) return "confirming_done";
   return "rejected";
 }
 
 function purposeFor(status: OrderStatus, pending: DraftLine | undefined): ReplyPurpose {
+  if (status === "confirming_done") return "ask_anything_else";
   if (status === "awaiting_payment_choice") return "payment_choice";
   if (status === "rejected") return "rejected_stock";
   if (!pending) return "ask_list";

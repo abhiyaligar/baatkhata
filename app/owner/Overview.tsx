@@ -41,10 +41,19 @@ export function Overview({
 }: Props) {
   const needsName = countByStatus(orders, "needs_name");
   const needsClarification = countByStatus(orders, "needs_clarification");
+  const confirmingDone = countByStatus(orders, "confirming_done");
   const awaitingPay = countByStatus(orders, "awaiting_payment_choice");
   const held = countByStatus(orders, "held_for_counter");
   const upi = countByStatus(orders, "upi_draft");
-  const pipelineMax = Math.max(1, needsName, needsClarification, awaitingPay, held + upi, orders.length);
+  const pipelineMax = Math.max(
+    1,
+    needsName,
+    needsClarification,
+    confirmingDone,
+    awaitingPay,
+    held + upi,
+    orders.length,
+  );
   const pendingShelf = drafts.filter((draft) => draft.status === "pending_owner").length;
   const activeVendors = vendors.filter((vendor) => vendor.active).length;
   const sales = analytics?.sales ?? null;
@@ -143,6 +152,11 @@ export function Overview({
           <div className="od-funnel">
             <FunnelRow label="Needs name" count={needsName} width={pct(needsName, pipelineMax)} />
             <FunnelRow label="Needs answer" count={needsClarification} width={pct(needsClarification, pipelineMax)} />
+            <FunnelRow
+              label="Anything else?"
+              count={confirmingDone}
+              width={pct(confirmingDone, pipelineMax)}
+            />
             <FunnelRow
               label="Choose payment"
               count={awaitingPay}

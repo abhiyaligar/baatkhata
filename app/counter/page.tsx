@@ -13,12 +13,22 @@ import { formatRupees } from "../components/OrderCard";
 import "../glass-theme.css";
 import "../counter-chat.css";
 
-const FOLLOW_UP = new Set(["needs_name", "needs_clarification", "awaiting_payment_choice"]);
+const FOLLOW_UP = new Set([
+  "needs_name",
+  "needs_clarification",
+  "confirming_done",
+  "awaiting_payment_choice",
+]);
 const CHAT_NAV_MOBILE_MQ = "(max-width: 720px)";
+const ORDER_RAIL_MOBILE_MQ = "(max-width: 900px)";
 const CHAT_NAV_STORAGE_KEY = "baatkhata-counter-chat-nav";
 
 function isChatNavMobileViewport(): boolean {
   return typeof window !== "undefined" && window.matchMedia(CHAT_NAV_MOBILE_MQ).matches;
+}
+
+function isOrderRailMobileViewport(): boolean {
+  return typeof window !== "undefined" && window.matchMedia(ORDER_RAIL_MOBILE_MQ).matches;
 }
 
 function readDesktopChatNavOpen(): boolean {
@@ -409,6 +419,8 @@ export default function CounterPage() {
   const [dark, setDark] = useState(false);
   // Default closed to avoid desktop "open" bleeding into the mobile drawer before hydrate.
   const [chatNavOpen, setChatNavOpen] = useState(false);
+  /** Mobile: Order rail starts minimized so chat can fill the viewport. */
+  const [orderRailOpen, setOrderRailOpen] = useState(false);
   const [skuOptions, setSkuOptions] = useState<SkuOption[]>([]);
   const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
   const busy = useRef(false);
@@ -419,6 +431,7 @@ export default function CounterPage() {
     applyBkFontScale(readBkFontScale());
     // Mobile drawer is ephemeral; only desktop open/closed is restored from storage.
     setChatNavOpen(isChatNavMobileViewport() ? false : readDesktopChatNavOpen());
+    setOrderRailOpen(!isOrderRailMobileViewport());
   }, []);
 
   useEffect(() => {
@@ -433,6 +446,16 @@ export default function CounterPage() {
     }
     mq.addEventListener("change", onViewportChange);
     return () => mq.removeEventListener("change", onViewportChange);
+  }, []);
+
+  useEffect(() => {
+    const mq = window.matchMedia(ORDER_RAIL_MOBILE_MQ);
+    function onOrderRailViewport() {
+      // Desktop always shows the Order rail; mobile keeps chat fullscreen until expanded.
+      setOrderRailOpen(!mq.matches);
+    }
+    mq.addEventListener("change", onOrderRailViewport);
+    return () => mq.removeEventListener("change", onOrderRailViewport);
   }, []);
 
   function toggleChatNav(next?: boolean) {
@@ -570,6 +593,14 @@ export default function CounterPage() {
     if (!pane) return;
     pane.scrollTo({ top: pane.scrollHeight, behavior: "smooth" });
   }, [sending, progressLines]);
+
+  useEffect(() => {
+    const status = orderFields(order)?.status;
+    if (status !== "awaiting_payment_choice" && status !== "confirming_done") return;
+    const pane = chatScrollRef.current;
+    if (!pane) return;
+    pane.scrollTo({ top: pane.scrollHeight, behavior: "smooth" });
+  }, [order, messages.length]);
 
   async function submitAuth(fields: { email: string; password: string; name: string; phone: string }) {
     setAuthBusy(true);
@@ -898,7 +929,10 @@ export default function CounterPage() {
                   )}
                 </div>
                 {activeChatId ? (
-                  <div className="bk-chat-layout">
+                  <div
+                    className={`bk-chat-layout${orderRailOpen ? " is-order-open" : " is-order-min"}`}
+                    data-order-rail={orderRailOpen ? "open" : "min"}
+                  >
                     <section
                       className={`bk-chat-main${chatActive ? " is-active" : " is-empty"}`}
                       aria-label="Chat"
@@ -989,87 +1023,117 @@ export default function CounterPage() {
                             Order
                           </h2>
                           <span className="bk-side-chat-badge">{activeChatTitle}</span>
+                          <button
+                            type="button"
+                            className="bk-order-rail-toggle"
+                            aria-expanded={orderRailOpen}
+                            aria-controls="bk-counter-order-panel"
+                            onClick={() => setOrderRailOpen((prev) => !prev)}
+                          >
+                            {orderRailOpen ? "Hide bill" : "Show bill"}
+                          </button>
                         </div>
-                        <div className="bk-order-body">
-                          {current ? (
-                            <OrderCard
-                              id={current.id}
-                              status={current.status}
-                              payMethod={current.payMethod}
-                              lines={current.lines}
-                              totalPaise={current.totalPaise}
-                              upiLink={current.upiLink}
-                              disabled={sending || paying}
-                              onCartAction={(text) => {
-                                void send({ kind: "text", text });
-                              }}
-                            />
-                          ) : (
-                            <div className="bk-order-empty">
-                              <div className="bk-order-empty-icon" aria-hidden="true">
-                                <svg viewBox="0 0 24 24" width="28" height="28" fill="none">
-                                  <path
-                                    d="M6.5 8.5h11l-.7 9.2a1.6 1.6 0 0 1-1.6 1.5H8.8a1.6 1.6 0 0 1-1.6-1.5L6.5 8.5Z"
-                                    stroke="currentColor"
-                                    strokeWidth="1.5"
-                                    strokeLinejoin="round"
-                                  />
-                                  <path
-                                    d="M9 8.5V7a3 3 0 0 1 6 0v1.5"
-                                    stroke="currentColor"
-                                    strokeWidth="1.5"
-                                    strokeLinecap="round"
-                                  />
-                                </svg>
-                              </div>
-                              <p className="bk-order-empty-title">
-                                {sending ? "Building order…" : "No items added yet"}
-                              </p>
-                              <p className="bk-order-empty-hint">
-                                Items you type, speak, or tap from quick staples will build the bill here.
-                              </p>
-                            </div>
-                          )}
-                        </div>
-                        <div
-                          className="bk-order-footer"
-                          data-pay-state={payState}
-                        >
-                          <div className="bk-order-subtotal">
-                            <span>Subtotal</span>
+                        <div className="bk-order-rail-summary" aria-hidden={orderRailOpen}>
+                          <div className="bk-order-rail-summary-copy">
+                            <span className="bk-order-rail-kicker">Bill</span>
                             <strong>{subtotalLabel === "—" ? "₹0.00" : subtotalLabel}</strong>
+                            {current?.status === "confirming_done" ? (
+                              <span className="bk-order-rail-hint">Anything else?</span>
+                            ) : null}
+                            {payState === "ready" ? (
+                              <span className="bk-order-rail-hint">Choose payment in chat</span>
+                            ) : null}
                           </div>
-                          {payState === "held" ? (
-                            <p className="bk-order-state is-held" role="status">
-                              Held at counter — bag ready
-                            </p>
-                          ) : null}
-                          {payState === "upi" ? (
-                            <p className="bk-order-state is-upi" role="status">
-                              UPI draft ready — not collected
-                            </p>
-                          ) : null}
-                          <div className="bk-order-pay-actions" role="group" aria-label="Bill actions">
-                            <button
-                              type="button"
-                              className={`bk-btn bk-order-pay-btn${payState === "held" ? " is-done" : ""}`}
-                              disabled={!canPayActions}
-                              data-pay-method="counter"
-                              aria-pressed={payState === "held"}
-                              onClick={() => void choosePayment("counter")}
-                            >
-                              {paying ? "Saving…" : payState === "held" ? "Held" : "Hold bill"}
-                            </button>
-                            <button
-                              type="button"
-                              className={`bk-btn bk-order-pay-btn${payState === "upi" ? " is-done" : ""}${payState === "ready" ? " is-accent" : ""}`}
-                              disabled={!canPayActions}
-                              data-pay-method="upi"
-                              aria-pressed={payState === "upi"}
-                              onClick={() => void choosePayment("upi")}
-                            >
-                              {paying ? "Saving…" : payState === "upi" ? "UPI ready" : "Pay / UPI"}
-                            </button>
+                          <button
+                            type="button"
+                            className="bk-btn bk-order-rail-expand"
+                            onClick={() => setOrderRailOpen(true)}
+                          >
+                            Open
+                          </button>
+                        </div>
+                        <div id="bk-counter-order-panel" className="bk-order-panel">
+                          <div className="bk-order-body">
+                            {current ? (
+                              <OrderCard
+                                id={current.id}
+                                status={current.status}
+                                payMethod={current.payMethod}
+                                lines={current.lines}
+                                totalPaise={current.totalPaise}
+                                upiLink={current.upiLink}
+                                disabled={sending || paying}
+                                onCartAction={(text) => {
+                                  void send({ kind: "text", text });
+                                }}
+                              />
+                            ) : (
+                              <div className="bk-order-empty">
+                                <div className="bk-order-empty-icon" aria-hidden="true">
+                                  <svg viewBox="0 0 24 24" width="28" height="28" fill="none">
+                                    <path
+                                      d="M6.5 8.5h11l-.7 9.2a1.6 1.6 0 0 1-1.6 1.5H8.8a1.6 1.6 0 0 1-1.6-1.5L6.5 8.5Z"
+                                      stroke="currentColor"
+                                      strokeWidth="1.5"
+                                      strokeLinejoin="round"
+                                    />
+                                    <path
+                                      d="M9 8.5V7a3 3 0 0 1 6 0v1.5"
+                                      stroke="currentColor"
+                                      strokeWidth="1.5"
+                                      strokeLinecap="round"
+                                    />
+                                  </svg>
+                                </div>
+                                <p className="bk-order-empty-title">
+                                  {sending ? "Building order…" : "No items added yet"}
+                                </p>
+                                <p className="bk-order-empty-hint">
+                                  Items you type, speak, or tap from quick staples will build the bill here.
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                          <div
+                            className="bk-order-footer"
+                            data-pay-state={payState}
+                          >
+                            <div className="bk-order-subtotal">
+                              <span>Subtotal</span>
+                              <strong>{subtotalLabel === "—" ? "₹0.00" : subtotalLabel}</strong>
+                            </div>
+                            {payState === "held" ? (
+                              <p className="bk-order-state is-held" role="status">
+                                Held at counter — bag ready
+                              </p>
+                            ) : null}
+                            {payState === "upi" ? (
+                              <p className="bk-order-state is-upi" role="status">
+                                UPI draft ready — not collected
+                              </p>
+                            ) : null}
+                            <div className="bk-order-pay-actions" role="group" aria-label="Bill actions">
+                              <button
+                                type="button"
+                                className={`bk-btn bk-order-pay-btn${payState === "held" ? " is-done" : ""}`}
+                                disabled={!canPayActions}
+                                data-pay-method="counter"
+                                aria-pressed={payState === "held"}
+                                onClick={() => void choosePayment("counter")}
+                              >
+                                {paying ? "Saving…" : payState === "held" ? "Held" : "Hold bill"}
+                              </button>
+                              <button
+                                type="button"
+                                className={`bk-btn bk-order-pay-btn${payState === "upi" ? " is-done" : ""}${payState === "ready" ? " is-accent" : ""}`}
+                                disabled={!canPayActions}
+                                data-pay-method="upi"
+                                aria-pressed={payState === "upi"}
+                                onClick={() => void choosePayment("upi")}
+                              >
+                                {paying ? "Saving…" : payState === "upi" ? "UPI ready" : "Pay / UPI"}
+                              </button>
+                            </div>
                           </div>
                         </div>
                       </div>

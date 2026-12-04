@@ -83,6 +83,31 @@ describe("natural counter prompts", () => {
     expect(body).toContain("UPI");
     expect(body).toContain(nativeTag("ta"));
   });
+
+  it("asks anything-else without quoting a bill total", () => {
+    const facts = {
+      language: "hinglish" as const,
+      purpose: "ask_anything_else" as const,
+      lines: [
+        {
+          rawPhrase: "maggi",
+          sku: "MAGGI-12",
+          name: "Maggi 12-pack",
+          qty: 2,
+          fulfilledQty: 2,
+          pricePaise: 12000,
+          lineTotalPaise: 24000,
+          decision: "accept" as const,
+        },
+      ],
+      totalPaise: 24000,
+    };
+    const body = fallbackBody(facts);
+    expect(body).toMatch(/2 Maggi 12-pack/);
+    expect(body.toLowerCase()).toMatch(/aur kuch|bill/);
+    expect(body).not.toMatch(/₹/);
+    expect(proseAgrees(body, facts).ok).toBe(true);
+  });
 });
 
 describe("owner SKU tools", () => {

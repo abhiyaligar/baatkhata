@@ -4,6 +4,7 @@ export const ORDER_STATUS_FILTERS = [
   "all",
   "needs_name",
   "needs_clarification",
+  "confirming_done",
   "awaiting_payment_choice",
   "held_for_counter",
   "upi_draft",

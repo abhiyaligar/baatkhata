@@ -7,6 +7,7 @@ import {
 
 describe("order labels", () => {
   it("humanizes status and pay method", () => {
+    expect(orderStatusLabel("confirming_done")).toBe("Anything else?");
     expect(orderStatusLabel("awaiting_payment_choice")).toBe("Choose payment");
     expect(orderStatusLabel("held_for_counter")).toBe("Held at counter");
     expect(orderStatusLabel("upi_draft")).toBe("UPI draft ready");

@@ -4,6 +4,7 @@ import {
   hasCartEditIntent,
   hasMindChangeCue,
   isClearOosText,
+  isDoneOrderingText,
   isRemoveLineText,
   isReopenCartText,
   isSubstituteText,
@@ -263,5 +264,26 @@ describe("applyMidCheckoutEdits", () => {
       text: "skip oos",
     });
     expect(afterClear.map((line) => [line.gloss ?? line.phrase, line.qty])).toEqual([["milk", 3]]);
+  });
+});
+
+describe("isDoneOrderingText", () => {
+  it("detects clear no / done / make-bill answers", () => {
+    expect(isDoneOrderingText("no")).toBe(true);
+    expect(isDoneOrderingText("Nope")).toBe(true);
+    expect(isDoneOrderingText("done")).toBe(true);
+    expect(isDoneOrderingText("that's all")).toBe(true);
+    expect(isDoneOrderingText("bas")).toBe(true);
+    expect(isDoneOrderingText("make the bill")).toBe(true);
+    expect(isDoneOrderingText("बिल बनाओ")).toBe(true);
+  });
+
+  it("does not treat adds, removes, or pay methods as done", () => {
+    expect(isDoneOrderingText("also 2 milk")).toBe(false);
+    expect(isDoneOrderingText("no more milk")).toBe(false);
+    expect(isDoneOrderingText("remove maggi")).toBe(false);
+    expect(isDoneOrderingText("counter")).toBe(false);
+    expect(isDoneOrderingText("upi")).toBe(false);
+    expect(isDoneOrderingText("")).toBe(false);
   });
 });

@@ -264,10 +264,21 @@
   .bk-app .bk-chat-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) minmax(11.5rem, 36%);
+    /* Chat fills the viewport; Order is a compact strip unless expanded. */
+    grid-template-rows: minmax(0, 1fr) auto;
     overflow: hidden;
     gap: 0;
     min-height: 0;
+    height: 100%;
+  }
+
+  .bk-app .bk-chat-layout.is-order-open {
+    grid-template-rows: minmax(0, 1fr) minmax(12rem, 42%);
+  }
+
+  .bk-app .bk-chat-layout.is-order-min .bk-chat-main {
+    min-height: 0;
+    max-height: none;
   }
 }
 
@@ -1018,6 +1029,27 @@
   .bk-app .bk-catalogue-suggestions {
     padding-bottom: 0.35rem;
   }
+
+  /* Minimized Order rail: thin summary strip so chat owns the viewport. */
+  .bk-app .bk-chat-layout.is-order-min .bk-order-panel {
+    display: none;
+  }
+
+  .bk-app .bk-chat-layout.is-order-min .bk-side-head {
+    display: none;
+  }
+
+  .bk-app .bk-chat-layout.is-order-min .bk-order-rail-summary {
+    display: flex;
+  }
+
+  .bk-app .bk-chat-layout.is-order-open .bk-order-rail-summary {
+    display: none;
+  }
+
+  .bk-app .bk-chat-layout.is-order-open .bk-order-rail-toggle {
+    display: inline-flex;
+  }
 }
 
 /* Quiet Grok-style thinking lines inside the chat transcript. */
@@ -1098,6 +1130,89 @@
   border-radius: var(--bk-radius-sm);
   background: var(--bk-surface-low);
   border: 1px solid var(--bk-line);
+  margin-left: auto;
+}
+
+.bk-app .bk-order-rail-toggle {
+  appearance: none;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0.28rem 0.55rem;
+  border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-sm);
+  background: var(--bk-surface-low);
+  color: var(--bk-ink);
+  font-size: 0.72rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.bk-app .bk-order-rail-toggle:hover {
+  background: color-mix(in oklab, var(--bk-ink) 5%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-order-rail-summary {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.85rem;
+  flex-shrink: 0;
+}
+
+.bk-app .bk-order-rail-summary-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.65rem;
+  min-width: 0;
+}
+
+.bk-app .bk-order-rail-kicker {
+  font-size: 0.68rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bk-quiet);
+}
+
+.bk-app .bk-order-rail-summary-copy strong {
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.bk-app .bk-order-rail-hint {
+  font-size: 0.72rem;
+  color: var(--bk-quiet);
+}
+
+.bk-app .bk-order-rail-expand {
+  flex-shrink: 0;
+  min-height: 2.2rem;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.78rem;
+}
+
+.bk-app .bk-order-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (min-width: 901px) {
+  .bk-app .bk-order-rail-summary,
+  .bk-app .bk-order-rail-toggle {
+    display: none !important;
+  }
+
+  .bk-app .bk-order-panel {
+    display: flex !important;
+  }
 }
 
 .bk-app .bk-order-body {
@@ -1308,8 +1423,12 @@
     flex: 0 0 auto;
   }
 
-  .bk-app .bk-chat-layout {
-    grid-template-rows: minmax(0, 1fr) minmax(10.5rem, 34%);
+  .bk-app .bk-chat-layout.is-order-open {
+    grid-template-rows: minmax(0, 1fr) minmax(11rem, 40%);
+  }
+
+  .bk-app .bk-chat-layout.is-order-min {
+    grid-template-rows: minmax(0, 1fr) auto;
   }
 }
 
@@ -1384,11 +1503,13 @@
   flex-direction: column;
   align-items: stretch;
   gap: 0.55rem;
-  margin: 0.85rem 0 0.35rem;
+  /* Extra bottom margin so buttons clear the floating composer after scroll. */
+  margin: 0.85rem 0 4.5rem;
   padding: 0.85rem 0.9rem;
   border: 1px solid var(--bk-line);
   background: color-mix(in oklab, var(--bk-amber-soft) 40%, var(--bk-surface-solid));
   animation: bk-rise 0.35s var(--bk-ease) both;
+  scroll-margin-bottom: 5.5rem;
 }
 
 .bk-app .bk-pay-title {

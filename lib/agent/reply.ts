@@ -22,6 +22,7 @@ export type ReplyPurpose =
   | "ask_qty"
   | "ask_rename"
   | "ask_list"
+  | "ask_anything_else"
   | "payment_choice"
   | "rejected_stock"
   | "confirm_counter"
@@ -103,6 +104,9 @@ export function proseAgrees(body: string, facts: ReplyFacts): { ok: boolean; rea
   if (facts.purpose === "ask_which" || facts.purpose === "ask_qty" || facts.purpose === "ask_rename") {
     return questionAgrees(text, facts);
   }
+  if (facts.purpose === "ask_anything_else") {
+    return anythingElseAgrees(text, facts);
+  }
   if (!MONEY_PURPOSES.has(facts.purpose) && facts.purpose !== "rejected_stock") {
     return unexpectedMoney(text, facts);
   }
@@ -179,6 +183,20 @@ function questionAgrees(text: string, facts: ReplyFacts): { ok: boolean; reason:
   }
   if (facts.purpose === "ask_qty" && !/(कितन|kitn|how many|quantity)/i.test(text)) {
     return { ok: false, reason: "The quantity question does not ask how many." };
+  }
+  return unexpectedMoney(text, facts);
+}
+
+/** Soft cart confirm + close question — no rupee totals until the bill step. */
+function anythingElseAgrees(text: string, facts: ReplyFacts): { ok: boolean; reason: string } {
+  if (!/(anything else|aur kuch|और कुछ|bill|बिल|bas|बस|\?)/i.test(text)) {
+    return { ok: false, reason: "The close-bill prompt does not ask if anything else is needed." };
+  }
+  for (const line of facts.lines) {
+    if (line.decision === "ask" || line.decision === "no_match") continue;
+    if (!hasNumberToken(text, line.qty) && !(line.decision === "part_fill" && hasNumberToken(text, line.fulfilledQty))) {
+      return { ok: false, reason: `Requested qty ${line.qty} is missing for ${line.rawPhrase}.` };
+    }
   }
   return unexpectedMoney(text, facts);
 }
@@ -291,6 +309,8 @@ function hinglishFallback(facts: ReplyFacts): string {
       return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. UPI draft ready (payment not collected yet): ${facts.upiLink ?? ""}`;
     case "confirm_counter":
       return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Order counter pe hold hai — pay when you pick up.`;
+    case "ask_anything_else":
+      return `${softCartSentence(facts, "hinglish")} Aur kuch chahiye, ya bill banaun?`;
     case "payment_choice":
       return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Counter pe doge ya UPI? Add/remove, qty change, OOS skip, ya "uske jagah …" substitute likh do.`;
     default:
@@ -322,6 +342,8 @@ function hindiFallback(facts: ReplyFacts): string {
       return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। यह UPI लिंक भुगतान का वादा नहीं है: ${facts.upiLink ?? ""}`;
     case "confirm_counter":
       return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। ऑर्डर काउंटर पर रखा है।`;
+    case "ask_anything_else":
+      return `${softCartSentence(facts, "hi")} और कुछ चाहिए, या बिल बनाऊँ?`;
     case "payment_choice":
       return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। काउंटर पर देंगे या UPI? जोड़ें/हटाएँ, मात्रा बदलें, आउट-ऑफ़-स्टॉक छोड़ें, या “उसके जगह …” लिख दें।`;
     default:
@@ -348,6 +370,33 @@ function lineSentences(facts: ReplyFacts, language: "hi" | "hinglish"): string {
     .filter((line) => line.decision === "accept" || line.decision === "part_fill" || line.decision === "hold")
     .map((line) => lineSentence(line, language))
     .join(" ");
+}
+
+/** Item list without rupees — used before the bill / PayChoice step. */
+function softCartSentence(facts: ReplyFacts, language: "hi" | "hinglish"): string {
+  const bits = facts.lines
+    .filter((line) => line.decision === "accept" || line.decision === "part_fill" || line.decision === "hold")
+    .map((line) => softLineBit(line, language));
+  if (bits.length === 0) {
+    return language === "hi" ? "ठीक है।" : "Theek hai.";
+  }
+  const list = bits.join(", ");
+  return language === "hi" ? `ठीक है — ${list}.` : `Theek hai — ${list}.`;
+}
+
+function softLineBit(line: ReplyLine, language: "hi" | "hinglish"): string {
+  const name = line.name || line.rawPhrase;
+  if (line.decision === "hold") {
+    return language === "hi"
+      ? `${formatQty(line.qty)} ${name} (स्टॉक में नहीं)`
+      : `${formatQty(line.qty)} ${name} (out of stock)`;
+  }
+  if (line.decision === "part_fill") {
+    return language === "hi"
+      ? `${formatQty(line.fulfilledQty)} ${name} (माँगे ${formatQty(line.qty)})`
+      : `${formatQty(line.fulfilledQty)} ${name} (asked ${formatQty(line.qty)})`;
+  }
+  return `${formatQty(line.qty)} ${name}`;
 }
 
 function lineSentence(line: ReplyLine, language: "hi" | "hinglish"): string {
