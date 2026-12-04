@@ -1,62 +1,16 @@
-/* Soft glass owner desk — smooth near-rect curves; charcoal rail; shadows chat-only. */
+/* Owner desk chrome. Palette comes from clean-desk-tokens.css via .bk-app (--od-* aliases). */
 
 .owner-desk {
-  --od-bg: #f3f4f8;
-  --od-bg-glow: radial-gradient(1200px 600px at 10% -10%, rgba(59, 110, 255, 0.12), transparent 55%),
-    radial-gradient(900px 500px at 90% 0%, rgba(255, 122, 89, 0.1), transparent 50%),
-    var(--od-bg);
-  --od-surface: rgba(255, 255, 255, 0.86);
-  --od-surface-solid: #ffffff;
-  --od-ink: #14161f;
-  --od-quiet: #6b7285;
-  --od-line: rgba(20, 22, 31, 0.08);
-  --od-blue: #3b6eff;
-  --od-blue-soft: rgba(59, 110, 255, 0.14);
-  --od-green: #16a34a;
-  --od-green-soft: rgba(22, 163, 74, 0.14);
-  --od-pink: #ec4899;
-  --od-pink-soft: rgba(236, 72, 153, 0.12);
-  --od-amber: #f59e0b;
-  --od-amber-soft: rgba(245, 158, 11, 0.16);
-  --od-danger: #dc2626;
-  --od-shadow: 0 14px 32px rgba(24, 32, 64, 0.06), 0 2px 8px rgba(24, 32, 64, 0.03);
-  --od-shadow-sm: 0 6px 14px rgba(24, 32, 64, 0.05);
-  --od-radius-xs: var(--bk-radius-xs);
-  --od-radius-sm: var(--bk-radius-sm);
-  --od-radius: var(--bk-radius);
-  --od-radius-lg: var(--bk-radius-lg);
-  --od-radius-composer: var(--bk-radius-composer);
-  --od-glass: rgba(255, 255, 255, 0.55);
-  --od-nav: rgba(255, 255, 255, 0.72);
-  --od-pill: #161822;
-  --od-pill-text: #fff;
-  --od-font: var(--font-owner), "Noto Sans Devanagari", sans-serif;
-  --od-ease: cubic-bezier(0.22, 1, 0.36, 1);
-
   min-height: 100dvh;
   color: var(--od-ink);
   background: var(--od-bg-glow);
   font-family: var(--od-font);
-  transition: background 0.35s var(--od-ease), color 0.25s ease;
+  transition: background var(--bk-motion-enter, 200ms) var(--od-ease),
+    color var(--bk-motion-fast, 120ms) ease-out;
 }
 
 .owner-desk.dark {
   color-scheme: dark;
-  --od-bg: #0f1117;
-  --od-bg-glow: radial-gradient(1000px 500px at 8% -8%, rgba(59, 110, 255, 0.18), transparent 55%),
-    radial-gradient(800px 420px at 92% 0%, rgba(236, 72, 153, 0.12), transparent 50%),
-    var(--od-bg);
-  --od-surface: rgba(28, 31, 42, 0.9);
-  --od-surface-solid: #1a1d28;
-  --od-ink: #f4f5f8;
-  --od-quiet: #9aa1b5;
-  --od-line: rgba(255, 255, 255, 0.08);
-  --od-shadow: 0 18px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --od-shadow-sm: 0 8px 18px rgba(0, 0, 0, 0.28);
-  --od-glass: rgba(28, 31, 42, 0.65);
-  --od-nav: rgba(22, 25, 34, 0.8);
-  --od-pill: #f4f5f8;
-  --od-pill-text: #12141c;
 }
 
 .owner-desk a {

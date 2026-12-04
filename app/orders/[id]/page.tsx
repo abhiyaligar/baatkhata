@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { JsonPane } from "../../components/JsonPane";
 import { Thread, type ThreadMessage } from "../../components/Thread";
+import { resolveInitialDark, writeBkTheme } from "../../../lib/theme";
 import "../../glass-theme.css";
 
 type ApiMessage = {
@@ -123,7 +124,15 @@ function whoLabel(direction: string): string {
   return direction || "Message";
 }
 
-function Header({ shopName }: { shopName: string | null }) {
+function Header({
+  shopName,
+  dark,
+  onToggleDark,
+}: {
+  shopName: string | null;
+  dark: boolean;
+  onToggleDark: () => void;
+}) {
   return (
     <header className="bk-mast">
       <div className="bk-brand-block">
@@ -132,11 +141,22 @@ function Header({ shopName }: { shopName: string | null }) {
           BaatKhata
           {shopName ? <span className="muted"> · {shopName}</span> : null}
         </p>
-        <div className="bk-meta" aria-label="Sections">
+        <nav className="bk-mode-nav" aria-label="Workspace mode">
           <a href="/">Counter</a>
-          <span aria-hidden="true">·</span>
           <a href="/owner">Owner</a>
-        </div>
+        </nav>
+      </div>
+      <div className="bk-tools">
+        <button
+          type="button"
+          className="bk-icon-btn"
+          aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+          aria-pressed={dark}
+          onClick={onToggleDark}
+          title={dark ? "Light mode" : "Dark mode"}
+        >
+          <span aria-hidden="true">{dark ? "☀" : "☾"}</span>
+        </button>
       </div>
     </header>
   );
@@ -146,6 +166,19 @@ export default function OrderPage() {
   const params = useParams();
   const rawId = params?.id;
   const orderId = Array.isArray(rawId) ? rawId[0] : rawId;
+  const [dark, setDark] = useState(false);
+
+  useEffect(() => {
+    setDark(resolveInitialDark());
+  }, []);
+
+  function toggleDark() {
+    setDark((prev) => {
+      const next = !prev;
+      writeBkTheme(next ? "dark" : "light");
+      return next;
+    });
+  }
 
   const [shopName, setShopName] = useState<string | null>(null);
   const [messages, setMessages] = useState<ApiMessage[]>([]);
@@ -212,9 +245,9 @@ export default function OrderPage() {
   const showPayloads = messages.some((message) => message.payload !== null && message.payload !== undefined);
 
   return (
-    <div className="bk-app">
+    <div className={`bk-app${dark ? " dark" : ""}`}>
       <div className="bk-shell">
-      <Header shopName={shopName} />
+      <Header shopName={shopName} dark={dark} onToggleDark={toggleDark} />
       <main className="stack">
         <div className="bk-hero">
           <div>

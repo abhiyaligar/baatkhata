@@ -1,0 +1,184 @@
+/* BaatKhata Clean Desk — shared theme tokens (Counter + Owner).
+   Light-first teal/mint. Dark variants keep the same alias names.
+   localStorage key: bk-theme = light | dark (see lib/theme.ts). */
+
+.bk-app {
+  color-scheme: light;
+
+  /* Design-system semantic tokens */
+  --cd-primary: #005c55;
+  --cd-on-primary: #ffffff;
+  --cd-primary-container: #d2f4ee;
+  --cd-on-primary-container: #003733;
+  --cd-secondary: #466460;
+  --cd-on-secondary: #ffffff;
+  --cd-secondary-container: #e3ecea;
+  --cd-on-secondary-container: #173532;
+  --cd-tertiary: #7f4025;
+  --cd-on-tertiary: #ffffff;
+  --cd-tertiary-container: #ffede7;
+  --cd-on-tertiary-container: #552007;
+  --cd-error: #ba1a1a;
+  --cd-on-error: #ffffff;
+  --cd-error-container: #fee2e2;
+  --cd-on-error-container: #991b1b;
+  --cd-warning: #b45309;
+  --cd-on-warning: #ffffff;
+  --cd-warning-container: #fef3c7;
+  --cd-on-warning-container: #78350f;
+  --cd-success: #15803d;
+  --cd-on-success: #ffffff;
+  --cd-success-container: #dcfce7;
+  --cd-on-success-container: #14532d;
+  --cd-background: #f7faf8;
+  --cd-on-background: #181c1c;
+  --cd-surface: #f7faf8;
+  --cd-surface-dim: #e5e9e7;
+  --cd-surface-bright: #ffffff;
+  --cd-surface-container-lowest: #ffffff;
+  --cd-surface-container-low: #f1f4f3;
+  --cd-surface-container: #ebefed;
+  --cd-surface-container-high: #e5e9e7;
+  --cd-surface-container-highest: #e0e3e1;
+  --cd-on-surface: #181c1c;
+  --cd-surface-variant: #d9e5e2;
+  --cd-on-surface-variant: #3e4947;
+  --cd-outline: #6e7977;
+  --cd-outline-variant: #d4ddd9;
+  --cd-inverse-surface: #2d3130;
+  --cd-inverse-on-surface: #eef1f0;
+
+  /* Stable aliases used by glass-theme / counter-chat / owner */
+  --bk-bg: var(--cd-background);
+  --bk-bg-glow: radial-gradient(920px 480px at 6% -8%, rgba(0, 92, 85, 0.08), transparent 55%),
+    radial-gradient(780px 420px at 96% 4%, rgba(210, 244, 238, 0.7), transparent 52%),
+    var(--bk-bg);
+  --bk-surface: var(--cd-surface-container-lowest);
+  --bk-surface-solid: var(--cd-surface-container-lowest);
+  --bk-surface-low: var(--cd-surface-container-low);
+  --bk-ink: var(--cd-on-surface);
+  --bk-quiet: var(--cd-on-surface-variant);
+  --bk-line: var(--cd-outline-variant);
+  --bk-blue: var(--cd-primary);
+  --bk-blue-soft: color-mix(in oklab, var(--cd-primary) 16%, transparent);
+  --bk-green: var(--cd-success);
+  --bk-green-soft: color-mix(in oklab, var(--cd-success) 16%, transparent);
+  --bk-pink: var(--cd-tertiary);
+  --bk-amber: var(--cd-warning);
+  --bk-amber-soft: color-mix(in oklab, var(--cd-warning) 16%, transparent);
+  --bk-danger: var(--cd-error);
+  --bk-shadow: 0 1px 2px rgba(24, 28, 28, 0.04);
+  --bk-shadow-sm: 0 1px 2px rgba(24, 28, 28, 0.04);
+  --bk-glass: color-mix(in oklab, var(--cd-surface-container-lowest) 92%, transparent);
+  --bk-solid: var(--cd-primary);
+  --bk-solid-text: var(--cd-on-primary);
+  --bk-primary-container: var(--cd-primary-container);
+  --bk-on-primary-container: var(--cd-on-primary-container);
+  --bk-font: var(--font-body), "Noto Sans Devanagari", sans-serif;
+  --bk-font-display: var(--font-display), var(--font-body), sans-serif;
+  --bk-font-mono: var(--font-mono), ui-monospace, monospace;
+  --bk-ease: cubic-bezier(0.2, 0, 0, 1);
+  --bk-motion-fast: 120ms;
+  --bk-motion-enter: 200ms;
+
+  /* Clean Desk radius scale (also mirrors --bk-radius* in globals) */
+  --bk-radius-xs: 6px;
+  --bk-radius-sm: 6px;
+  --bk-radius: 8px;
+  --bk-radius-lg: 12px;
+  --bk-radius-composer: 12px;
+  --bk-radius-xl: 16px;
+
+  /* Bridge legacy globals used by OrderCard / Thread / PayChoice markup */
+  --ink: var(--bk-ink);
+  --quiet: var(--bk-quiet);
+  --line: var(--bk-line);
+  --paper: var(--bk-bg);
+  --card: var(--bk-surface-solid);
+  --green: var(--cd-primary);
+  --danger: var(--cd-error);
+
+  /* Bridge Owner --od-* aliases so desk chrome shares the same palette */
+  --od-bg: var(--cd-background);
+  --od-bg-glow: var(--bk-bg-glow);
+  --od-surface: var(--bk-surface);
+  --od-surface-solid: var(--bk-surface-solid);
+  --od-ink: var(--bk-ink);
+  --od-quiet: var(--bk-quiet);
+  --od-line: var(--bk-line);
+  --od-blue: var(--cd-primary);
+  --od-blue-soft: var(--bk-blue-soft);
+  --od-green: var(--cd-success);
+  --od-green-soft: var(--bk-green-soft);
+  --od-pink: var(--cd-tertiary);
+  --od-pink-soft: color-mix(in oklab, var(--cd-tertiary) 16%, transparent);
+  --od-amber: var(--cd-warning);
+  --od-amber-soft: var(--bk-amber-soft);
+  --od-danger: var(--cd-error);
+  --od-shadow: var(--bk-shadow);
+  --od-shadow-sm: var(--bk-shadow-sm);
+  --od-radius-xs: var(--bk-radius-xs);
+  --od-radius-sm: var(--bk-radius-sm);
+  --od-radius: var(--bk-radius);
+  --od-radius-lg: var(--bk-radius-lg);
+  --od-radius-composer: var(--bk-radius-composer);
+  --od-glass: var(--bk-glass);
+  --od-nav: var(--cd-surface-container-low);
+  --od-pill: var(--cd-primary);
+  --od-pill-text: var(--cd-on-primary);
+  --od-font: var(--bk-font);
+  --od-ease: var(--bk-ease);
+}
+
+.bk-app.dark {
+  color-scheme: dark;
+
+  --cd-primary: #7dd3c7;
+  --cd-on-primary: #003733;
+  --cd-primary-container: #004944;
+  --cd-on-primary-container: #d2f4ee;
+  --cd-secondary: #a8c5c0;
+  --cd-on-secondary: #173532;
+  --cd-secondary-container: #2d4441;
+  --cd-on-secondary-container: #e3ecea;
+  --cd-tertiary: #f0b59a;
+  --cd-on-tertiary: #552007;
+  --cd-tertiary-container: #6b3420;
+  --cd-on-tertiary-container: #ffede7;
+  --cd-error: #ffb4ab;
+  --cd-on-error: #690005;
+  --cd-error-container: #93000a;
+  --cd-on-error-container: #ffdad6;
+  --cd-warning: #fbbf24;
+  --cd-on-warning: #422006;
+  --cd-warning-container: #78350f;
+  --cd-on-warning-container: #fef3c7;
+  --cd-success: #86efac;
+  --cd-on-success: #14532d;
+  --cd-success-container: #166534;
+  --cd-on-success-container: #dcfce7;
+  --cd-background: #101413;
+  --cd-on-background: #eef1f0;
+  --cd-surface: #101413;
+  --cd-surface-dim: #0c0f0e;
+  --cd-surface-bright: #2a2f2e;
+  --cd-surface-container-lowest: #0c0f0e;
+  --cd-surface-container-low: #181c1b;
+  --cd-surface-container: #1c211f;
+  --cd-surface-container-high: #262b29;
+  --cd-surface-container-highest: #303534;
+  --cd-on-surface: #eef1f0;
+  --cd-surface-variant: #3e4947;
+  --cd-on-surface-variant: #bdc9c5;
+  --cd-outline: #879390;
+  --cd-outline-variant: #3e4947;
+  --cd-inverse-surface: #eef1f0;
+  --cd-inverse-on-surface: #2d3130;
+
+  --bk-bg-glow: radial-gradient(900px 460px at 8% -10%, rgba(125, 211, 199, 0.12), transparent 55%),
+    radial-gradient(760px 400px at 94% 0%, rgba(0, 73, 68, 0.45), transparent 52%),
+    var(--bk-bg);
+  --bk-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --bk-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --bk-glass: color-mix(in oklab, var(--cd-surface-container-low) 88%, transparent);
+}

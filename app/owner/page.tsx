@@ -31,6 +31,7 @@ import {
 } from "./panels";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CommandPalette, type CommandItem } from "../components/CommandPalette";
+import { resolveInitialDark, writeBkTheme } from "../../lib/theme";
 import "../glass-theme.css";
 import "./owner.css";
 
@@ -373,21 +374,17 @@ function Header({
           BaatKhata
           {shopName ? <span className="muted"> · {shopName}</span> : null}
         </p>
-        <div className="bk-meta" aria-label="Sections">
+        <nav className="bk-mode-nav" aria-label="Workspace mode">
           <a href="/">Counter</a>
-          <span aria-hidden="true">·</span>
           <a href="/owner" aria-current="page">
             Owner
           </a>
           {unlocked && onLogout ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <button type="button" className="linkish" onClick={onLogout} disabled={loggingOut}>
-                {loggingOut ? "Signing out…" : "Log out"}
-              </button>
-            </>
+            <button type="button" className="linkish" onClick={onLogout} disabled={loggingOut}>
+              {loggingOut ? "Signing out…" : "Log out"}
+            </button>
           ) : null}
-        </div>
+        </nav>
       </div>
       <div className="bk-tools">
         {unlocked && onOpenCommand ? (
@@ -412,9 +409,11 @@ function Header({
           type="button"
           className="bk-icon-btn"
           aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+          aria-pressed={dark}
           onClick={onToggleDark}
+          title={dark ? "Light mode" : "Dark mode"}
         >
-          {dark ? "☀" : "☾"}
+          <span aria-hidden="true">{dark ? "☀" : "☾"}</span>
         </button>
         <button
           type="button"
@@ -472,8 +471,7 @@ export default function OwnerPage() {
 
   useEffect(() => {
     try {
-      const stored = window.localStorage.getItem("baatkhata-theme") ?? window.localStorage.getItem("baatkhata-owner-theme");
-      if (stored === "dark") setDark(true);
+      setDark(resolveInitialDark());
       if (window.localStorage.getItem("baatkhata-owner-nav") === "collapsed") setNavCollapsed(true);
     } catch {
       /* ignore */
@@ -533,11 +531,7 @@ export default function OwnerPage() {
   function toggleDark() {
     setDark((prev) => {
       const next = !prev;
-      try {
-        window.localStorage.setItem("baatkhata-theme", next ? "dark" : "light");
-      } catch {
-        /* ignore */
-      }
+      writeBkTheme(next ? "dark" : "light");
       return next;
     });
   }
