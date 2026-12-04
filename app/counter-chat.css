@@ -321,7 +321,8 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 0.65rem;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.85rem;
   flex-shrink: 0;
   padding: var(--bk-page-margin, 24px) var(--bk-page-margin, 24px) 0.5rem;
 }
@@ -345,14 +346,38 @@
 
 .bk-app .bk-chat-context-label {
   font-family: var(--bk-font);
-  font-size: 0.78rem;
+  font-size: var(--bk-chat-label, 0.72rem);
   font-weight: 650;
   letter-spacing: 0.01em;
 }
 
 .bk-app .bk-chat-context-meta {
-  font-size: 0.78rem;
+  font-size: var(--bk-chat-meta, 0.74rem);
   color: var(--bk-quiet);
+}
+
+.bk-app .bk-chat-new-chat {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 0;
+  background: transparent;
+  color: var(--bk-quiet);
+  font: inherit;
+  font-size: var(--bk-chat-label, 0.72rem);
+  font-weight: 650;
+  cursor: pointer;
+  padding: 0.25rem 0.35rem;
+}
+
+.bk-app .bk-chat-new-chat:hover:not(:disabled) {
+  color: var(--bk-ink);
+}
+
+.bk-app .bk-chat-new-chat:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .bk-app .bk-chat-scroll.is-catalogue-empty {
@@ -362,7 +387,7 @@
 }
 
 .bk-app .bk-catalogue-canvas {
-  width: min(100%, 47.5rem);
+  width: min(100%, var(--bk-chat-column, 47.5rem));
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -372,11 +397,34 @@
   box-sizing: border-box;
 }
 
+.bk-app .bk-catalogue-column,
 .bk-app .bk-catalogue-thread {
+  width: min(100%, var(--bk-chat-column, 47.5rem));
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+  box-sizing: border-box;
+}
+
+.bk-app .bk-chat-main.is-active {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.bk-app .bk-composer-dock {
+  flex-shrink: 0;
   width: 100%;
+  border-top: 1px solid var(--bk-line);
+  padding: 0.75rem var(--bk-page-margin, 24px) var(--bk-page-margin, 24px);
+  background: var(--bk-surface-solid);
+  display: flex;
+  justify-content: center;
+}
+
+.bk-app .bk-composer-dock .bk-composer-floating {
+  width: min(100%, var(--bk-chat-column, 47.5rem));
 }
 
 .bk-app .bk-catalogue-suggestions {
@@ -390,7 +438,7 @@
 .bk-app .bk-catalogue-suggestions-hint {
   margin: 0;
   text-align: center;
-  font-size: 0.8rem;
+  font-size: var(--bk-chat-hint, 0.74rem);
 }
 
 .bk-app .bk-chat-empty {
@@ -438,7 +486,7 @@
   margin: 0;
   color: var(--bk-ink);
   font-family: var(--bk-font-display);
-  font-size: clamp(1.45rem, 2.6vw, 2rem);
+  font-size: var(--bk-chat-title, clamp(1.1rem, 0.95rem + 0.7vw, 1.7rem));
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.2;
@@ -450,7 +498,7 @@
 .bk-app .bk-chat-empty .empty {
   margin: 0;
   max-width: 34rem;
-  font-size: 0.95rem;
+  font-size: var(--bk-chat-body, 0.88rem);
   line-height: 1.45;
   color: var(--bk-quiet);
   text-wrap: pretty;
@@ -485,7 +533,7 @@
   background: var(--bk-surface-solid);
   color: var(--bk-ink);
   font: inherit;
-  font-size: 0.86rem;
+  font-size: var(--bk-chat-chip, 0.8rem);
   font-weight: 650;
   line-height: 1.3;
   padding: 0.42rem 0.8rem;
@@ -533,6 +581,42 @@
   gap: 0.8rem;
 }
 
+.bk-app .bk-user-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.bk-app .bk-assistant-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  max-width: 100%;
+}
+
+.bk-app .bk-assistant-avatar {
+  flex: 0 0 auto;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-top: 0.2rem;
+  border-radius: 9999px;
+  background: var(--cd-primary);
+  color: var(--cd-on-primary);
+  display: grid;
+  place-items: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  box-shadow: var(--bk-shadow-sm);
+}
+
+.bk-app .bk-assistant-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .bk-app .bk-bubble {
   max-width: min(36rem, 94%);
   padding: 0.78rem 0.9rem;
@@ -552,7 +636,8 @@
 
 .bk-app .bk-bubble.out {
   align-self: flex-start;
-  background: var(--bk-surface-low);
+  background: var(--bk-surface-solid);
+  max-width: 100%;
 }
 
 .bk-app .bk-bubble.blocked {
@@ -565,11 +650,23 @@
   gap: 0.5rem;
   align-items: center;
   margin-bottom: 0.28rem;
-  font-size: 0.72rem;
+  font-size: var(--bk-chat-label, 0.68rem);
   font-weight: 700;
   color: var(--bk-quiet);
   text-transform: uppercase;
   letter-spacing: 0.045em;
+}
+
+.bk-app .bk-assistant-stack .bk-bubble-head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.bk-app .bk-assistant-stack .bk-bubble {
+  position: relative;
 }
 
 .bk-app .bk-bubble .body {
@@ -577,7 +674,7 @@
   white-space: pre-wrap;
   overflow-wrap: break-word;
   line-height: 1.55;
-  font-size: 0.95rem;
+  font-size: var(--bk-chat-body, 0.88rem);
 }
 
 .bk-app .bk-composer {
@@ -609,7 +706,8 @@
     padding: var(--bk-page-margin-lg, 32px) var(--bk-page-margin-lg, 32px) 0.65rem;
   }
 
-  .bk-app .bk-chat-main > .bk-composer-floating {
+  .bk-app .bk-chat-main > .bk-composer-floating,
+  .bk-app .bk-composer-dock {
     padding: 0.85rem var(--bk-page-margin-lg, 32px) var(--bk-page-margin-lg, 32px);
   }
 }
@@ -651,7 +749,7 @@
   max-height: 9.5rem;
   padding: 0.35rem 0.25rem;
   line-height: 1.5;
-  font-size: 0.98rem;
+  font-size: var(--bk-chat-composer, 0.9rem);
   color: var(--bk-ink);
 }
 
@@ -686,7 +784,7 @@
   color: var(--bk-ink);
   padding: 0.42rem 0.75rem;
   font: inherit;
-  font-size: 0.86rem;
+  font-size: var(--bk-chat-chip, 0.8rem);
   font-weight: 650;
   cursor: pointer;
   transition: background var(--bk-motion-fast) ease-out, border-color var(--bk-motion-fast) ease-out;
@@ -730,7 +828,7 @@
 
 .bk-app .bk-composer-hint {
   margin: 0.45rem 0 0;
-  font-size: 0.78rem;
+  font-size: var(--bk-chat-hint, 0.74rem);
   letter-spacing: 0.01em;
 }
 

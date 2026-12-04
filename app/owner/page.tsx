@@ -1685,6 +1685,12 @@ export default function OwnerPage() {
                   onConfirm={confirmAssistantPending}
                   onCancelPending={cancelAssistantPending}
                   onRetryRecovery={retryAssistantRecovery}
+                  onNewChat={() => {
+                    setAssistantTurns([]);
+                    setAssistantPending(null);
+                    setAssistantRecovery(null);
+                    setAssistantSession({ last_sku: null, last_vendor_id: null, last_vendor_name: null });
+                  }}
                 />
               </TabsContent>
               <TabsContent value="analytics" data-owner-panel="analytics">

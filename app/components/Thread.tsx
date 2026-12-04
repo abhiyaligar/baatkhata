@@ -96,10 +96,10 @@ export function Thread({
         const who = place === "in" ? "You" : place === "out" ? "BaatKhata" : message.direction || "Message";
         const lang = htmlLang(message.language);
         const dir = readingDirection(message.body);
+        const isAssistant = place === "out";
         const className = ["bk-bubble", "bubble", place, message.blocked ? "blocked" : ""].filter(Boolean).join(" ");
-        return (
+        const bubble = (
           <article
-            key={`${message.id}-${index}`}
             className={className}
             data-direction={message.direction}
             data-blocked={message.blocked ? "true" : "false"}
@@ -114,13 +114,48 @@ export function Thread({
             </p>
           </article>
         );
+        if (!isAssistant) {
+          return (
+            <div key={`${message.id}-${index}`} className="bk-user-row">
+              {bubble}
+            </div>
+          );
+        }
+        const chipsUnder =
+          index === messages.length - 1 && skuOptions.length > 0 && onPickSku ? (
+            <div className="bk-sku-picks bk-sku-picks-inline" role="group" aria-label="Add more items">
+              <div className="bk-sku-picks-row">
+                {skuOptions.slice(0, 6).map((option) => (
+                  <button
+                    key={`inline-${option.sku}`}
+                    type="button"
+                    className="bk-chip bk-sku-chip"
+                    onClick={() => onPickSku(option)}
+                  >
+                    + {option.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null;
+        return (
+          <div key={`${message.id}-${index}`} className="bk-assistant-row">
+            <div className="bk-assistant-avatar" aria-hidden="true">
+              ✦
+            </div>
+            <div className="bk-assistant-stack">
+              {bubble}
+              {chipsUnder}
+            </div>
+          </div>
+        );
       })}
-      {skuOptions.length > 0 && onPickSku ? (
+      {skuOptions.length > 0 && onPickSku && side(messages[messages.length - 1]?.direction ?? "") !== "out" ? (
         <div className="bk-sku-picks bk-sku-picks-inline" role="group" aria-label="Add more items">
           <div className="bk-sku-picks-row">
             {skuOptions.slice(0, 6).map((option) => (
               <button
-                key={`inline-${option.sku}`}
+                key={`inline-tail-${option.sku}`}
                 type="button"
                 className="bk-chip bk-sku-chip"
                 onClick={() => onPickSku(option)}

@@ -14,6 +14,8 @@ export function Composer({
   draftKey,
   placeholder = "What would you like to order today?",
   floating = false,
+  hint = "Enter to send · Shift+Enter for a new line · one of text, voice, or photo",
+  hideHint = false,
 }: {
   disabled: boolean;
   onSend: (part: ComposerPart) => Promise<void>;
@@ -22,6 +24,8 @@ export function Composer({
   placeholder?: string;
   /** Catalogue-style floating card (bordered shell with toolbar). */
   floating?: boolean;
+  hint?: string;
+  hideHint?: boolean;
 }) {
   const [text, setText] = useState("");
   const [audio, setAudio] = useState<File | null>(null);
@@ -208,7 +212,7 @@ export function Composer({
           </button>
         </div>
       </div>
-      <p className="hint bk-composer-hint">Enter to send · Shift+Enter for a new line · one of text, voice, or photo</p>
+      {!hideHint && hint ? <p className="hint bk-composer-hint">{hint}</p> : null}
       {localError ? (
         <p className="error" role="alert">
           {localError}

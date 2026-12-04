@@ -95,6 +95,18 @@
   --od-page-margin: var(--bk-page-margin);
   --od-page-margin-lg: var(--bk-page-margin-lg);
 
+  /* Soft max-width for Catalogue / Counter conversational column */
+  --bk-chat-column: 47.5rem;
+
+  /* Responsive chat type scale (~12% tighter than first pass; still clamps) */
+  --bk-chat-body: clamp(0.78rem, 0.74rem + 0.2vw, 0.88rem);
+  --bk-chat-label: clamp(0.62rem, 0.58rem + 0.12vw, 0.72rem);
+  --bk-chat-chip: clamp(0.72rem, 0.68rem + 0.14vw, 0.8rem);
+  --bk-chat-composer: clamp(0.8rem, 0.76rem + 0.18vw, 0.9rem);
+  --bk-chat-hint: clamp(0.65rem, 0.62rem + 0.1vw, 0.74rem);
+  --bk-chat-title: clamp(1.1rem, 0.95rem + 0.7vw, 1.7rem);
+  --bk-chat-meta: clamp(0.65rem, 0.62rem + 0.1vw, 0.74rem);
+
   /* Bridge legacy globals used by OrderCard / Thread / PayChoice markup */
   --ink: var(--bk-ink);
   --quiet: var(--bk-quiet);
