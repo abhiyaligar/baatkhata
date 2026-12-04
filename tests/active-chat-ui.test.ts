@@ -116,8 +116,9 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(counterCss).toMatch(
       /\.bk-app \.bk-counter-workspace \{[\s\S]*?border-radius:\s*0\s*!important/,
     );
+    expect(ownerCss).toMatch(/\.panel\.od-assistant[\s\S]*?border-radius:\s*0\s*!important/);
     expect(ownerCss).toMatch(
-      /\.owner-desk \.od-main \.panel\.od-assistant,\s*\.owner-desk \.od-assistant \{[\s\S]*?border-radius:\s*0/,
+      /\.od-desk-layout\.od-catalogue-focus \.od-assistant \{[\s\S]*?border-radius:\s*0\s*!important/,
     );
   });
 
@@ -143,5 +144,17 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(counterCss).toMatch(/\.bk-app \.bk-composer-more-menu/);
     expect(ownerCss).toMatch(/\.owner-desk \.od-assistant-composer textarea[\s\S]*?min-height:\s*2\.1rem/);
     expect(ownerCss).toMatch(/\.owner-desk \.od-composer-more-menu/);
+  });
+
+  it("Counter/Owner chat desks fill the viewport without nested page scroll", () => {
+    const glass = readFileSync(join(root, "app/glass-theme.css"), "utf8");
+    const counterCss = readFileSync(join(root, "app/counter-chat.css"), "utf8");
+    const ownerCss = readFileSync(join(root, "app/owner/owner.css"), "utf8");
+    expect(glass).toMatch(/\.bk-app\.is-counter-desk \{[\s\S]*?height:\s*100dvh/);
+    expect(glass).toMatch(/\.bk-app\.is-counter-desk \.bk-shell \{[\s\S]*?padding:\s*0/);
+    expect(counterCss).toMatch(/\.bk-app \.bk-counter-workspace \{[\s\S]*?flex:\s*1 1 auto/);
+    expect(counterCss).not.toMatch(/height:\s*min\(78dvh/);
+    expect(ownerCss).toMatch(/\.owner-desk \{[\s\S]*?height:\s*100dvh/);
+    expect(ownerCss).toMatch(/\.od-desk-layout\.od-catalogue-focus \.od-main \{[\s\S]*?padding:\s*0/);
   });
 });

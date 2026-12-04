@@ -20,9 +20,39 @@
   padding: var(--bk-page-margin, 24px) var(--bk-page-margin, 24px) 2rem;
 }
 
+/* Counter desk: fill the viewport; chat workspace owns all remaining height. */
+.bk-app.is-counter-desk {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
 .bk-app.is-counter-desk .bk-shell {
-  max-width: 88rem;
-  padding: var(--bk-page-margin, 24px);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bk-app.is-counter-desk .bk-shell > .stack {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bk-app.is-counter-desk .bk-shell > .stack > .error,
+.bk-app.is-counter-desk .bk-shell > .stack > .notice,
+.bk-app.is-counter-desk .bk-shell > .stack > .empty {
+  flex-shrink: 0;
+  margin: 0.65rem var(--bk-page-margin, 24px) 0;
 }
 
 .bk-app .bk-font-scale {

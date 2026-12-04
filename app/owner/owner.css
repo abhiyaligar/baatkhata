@@ -2,6 +2,9 @@
 
 .owner-desk {
   min-height: 100dvh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
   color: var(--od-ink);
   background: var(--od-bg);
   font-family: var(--od-font);
@@ -25,6 +28,9 @@
   margin: 0;
   padding: 0;
   min-height: 100dvh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -205,9 +211,11 @@
   display: grid;
   grid-template-columns: var(--od-nav-width, 240px) minmax(0, 1fr);
   gap: 0;
-  align-items: start;
+  align-items: stretch;
   flex: 1 1 auto;
   min-height: 0;
+  height: 100%;
+  overflow: hidden;
   transition: grid-template-columns var(--od-dur-enter) var(--od-ease);
 }
 
@@ -228,15 +236,33 @@
 
 .owner-desk .od-desk-layout.od-catalogue-focus .od-main {
   max-width: none;
-  padding: 0.75rem clamp(0.75rem, 2vw, 1.5rem) 1.25rem;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
 }
 
 .owner-desk .od-desk-layout.od-catalogue-focus .od-assistant {
-  min-height: calc(100dvh - 3.5rem);
-  border-radius: 0;
-  border-left: 0;
-  border-right: 0;
-  box-shadow: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  max-height: none;
+  border-radius: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  overflow: hidden;
+}
+
+.owner-desk .od-tabs.od-desk-layout {
+  height: 100%;
+  min-height: 0;
+  /* Override shadcn Tabs flex/gap so the desk grid owns layout. */
+  display: grid !important;
+  gap: 0 !important;
 }
 
 .owner-desk .od-sidenav {
@@ -248,14 +274,16 @@
   --od-rail-active: var(--od-primary-container);
   --od-rail-line: var(--od-line);
   --od-rail-mark: color-mix(in srgb, var(--od-primary) 12%, transparent);
-  position: sticky;
-  top: 0;
+  position: relative;
+  top: auto;
   z-index: 20;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-height: 100dvh;
-  max-height: 100dvh;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  align-self: stretch;
   padding: 12px 10px;
   border: 0;
   border-right: 1px solid var(--od-line);
@@ -387,8 +415,12 @@
 
 .owner-desk .od-main {
   min-width: 0;
+  min-height: 0;
   max-width: 1280px;
   width: 100%;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
   /* All-side Clean Desk page gutters (~24px inset from shell edges) */
   padding: var(--od-page-margin, 24px);
   box-sizing: border-box;
@@ -632,17 +664,19 @@
 }
 
 .owner-desk .od-main .panel.od-assistant,
+.owner-desk .panel.od-assistant,
 .owner-desk .od-assistant {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  border: 1px solid var(--od-line);
-  /* Chat workspace is edge-flush / square — no rounded card frame. */
-  border-radius: 0;
-  background: var(--od-surface-solid);
-  box-shadow: none;
+  gap: 0.55rem;
+  border: 1px solid var(--od-line) !important;
+  /* Beat later .panel !important chrome — chat workspace stays square. */
+  border-radius: 0 !important;
+  background: var(--od-surface-solid) !important;
+  box-shadow: none !important;
   padding: var(--od-page-margin, 24px);
-  min-height: min(62dvh, 40rem);
+  min-height: 0;
+  overflow: hidden;
 }
 
 .owner-desk .od-assistant > .hint {
@@ -668,10 +702,10 @@
   background: transparent;
   color: var(--od-quiet);
   font: inherit;
-  font-size: var(--bk-chat-label, 0.72rem);
+  font-size: 0.82rem;
   font-weight: 650;
   cursor: pointer;
-  padding: 0.25rem 0.35rem;
+  padding: 0.35rem 0.45rem;
 }
 
 .owner-desk .od-assistant-new-chat:hover:not(:disabled) {
@@ -686,11 +720,12 @@
 .owner-desk .od-assistant-stage {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.65rem;
   flex: 1 1 auto;
-  min-height: min(52dvh, 32rem);
+  min-height: 0;
   width: 100%;
   box-sizing: border-box;
+  overflow: hidden;
 }
 
 .owner-desk .od-assistant-stage.is-empty {
@@ -700,12 +735,15 @@
 
 .owner-desk .od-assistant-stage.is-empty .od-assistant-canvas {
   flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
   justify-content: center;
 }
 
 .owner-desk .od-assistant-stage.is-active {
   min-height: 0;
-  gap: 0.65rem;
+  gap: 0.55rem;
 }
 
 .owner-desk .od-assistant-canvas {
@@ -726,8 +764,9 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.55rem;
   box-sizing: border-box;
+  overflow: hidden;
 }
 
 @media (min-width: 900px) {
@@ -866,12 +905,13 @@
 
 .owner-desk .od-assistant-composer-dock {
   flex-shrink: 0;
-  width: 100%;
+  width: min(100%, var(--bk-chat-column, 47.5rem));
+  margin-inline: auto;
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
-  /* Same dock slot for empty → active to avoid layout jump. */
-  min-height: 5.5rem;
+  /* Compact dock — matches shorter composer input. */
+  min-height: 4.25rem;
 }
 
 .owner-desk .od-assistant-composer-dock.is-empty-dock {
@@ -1255,10 +1295,12 @@
   align-items: center;
   justify-content: center;
   min-height: 2.15rem;
-  padding: 0.3rem 0.65rem !important;
+  height: 2.15rem;
+  padding: 0.3rem 0.7rem !important;
   border-radius: var(--od-radius-lg, 12px) !important;
   font-size: var(--bk-chat-chip, 0.8rem) !important;
   font-weight: 650;
+  line-height: 1;
 }
 
 .owner-desk .od-composer-send {
@@ -2777,14 +2819,15 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   }
 
   .owner-desk .od-sidenav {
-    position: sticky;
-    top: 0;
+    position: relative;
+    top: auto;
     left: auto;
     bottom: auto;
     z-index: 20;
     width: 3.55rem;
-    min-height: calc(100dvh - 4.5rem);
-    max-height: calc(100dvh - 3.5rem);
+    height: 100%;
+    min-height: 0;
+    max-height: none;
     transform: none;
     border-right: 1px solid var(--od-line);
     box-shadow: none;
@@ -3264,14 +3307,15 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   }
 
   .owner-desk .od-sidenav {
-    position: sticky;
-    top: 0;
+    position: relative;
+    top: auto;
     left: auto;
     bottom: auto;
     z-index: 20;
     width: 3.55rem;
-    min-height: calc(100dvh - 4.5rem);
-    max-height: calc(100dvh - 3.5rem);
+    height: 100%;
+    min-height: 0;
+    max-height: none;
     transform: none;
     border-right: 1px solid var(--od-line);
     box-shadow: none;
