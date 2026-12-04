@@ -14,12 +14,24 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(panels).toMatch(/od-assistant-avatar/);
     expect(panels).toMatch(/suggestionChips\("thread"\)/);
     expect(panels).toMatch(/Reply to Owner AI/);
+    expect(panels).not.toMatch(/od-assistant-context-pill/);
+    expect(panels).not.toMatch(/Hinglish \/ Kannada \+ Photo/);
+    expect(panels).toMatch(/aria-label="Voice note"/);
+    expect(panels).toMatch(/aria-label="Photo"/);
+    expect(panels).toMatch(/aria-label="Refresh"/);
+    expect(panels).toMatch(/od-composer-icon/);
+    expect(panels).toMatch(/od-composer-shelf/);
+    expect(panels).toMatch(/onRefresh/);
+    expect(panels).toMatch(/onCheckShelf/);
   });
 
-  it("Owner page wires New chat to clear assistant state", () => {
+  it("Owner page hides catalogue hero and wires composer desk actions", () => {
     const page = readFileSync(join(root, "app/owner/page.tsx"), "utf8");
     expect(page).toMatch(/onNewChat=/);
     expect(page).toMatch(/setAssistantTurns\(\[\]\)/);
+    expect(page).toMatch(/tab !== "catalogue"/);
+    expect(page).toMatch(/onRefresh=\{\(\) => void load\(\)\}/);
+    expect(page).toMatch(/onCheckShelf=\{\(\) => void checkShelf\(\)\}/);
   });
 
   it("Counter active chat has New chat, centered column, floating composer dock", () => {
