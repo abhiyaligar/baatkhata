@@ -1438,9 +1438,14 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
     width: 100% !important;
     max-width: 100% !important;
     max-height: min(88dvh, 40rem) !important;
-    /* Tailwind -translate-x/y-1/2 uses the translate property — reset both. */
+    /*
+     * DialogContent uses Tailwind -translate-x/y-1/2 (CSS `translate`).
+     * Do not also set `transform: none` here — Lightning CSS may drop `translate`
+     * when both appear in the same rule.
+     */
+    --tw-translate-x: 0px;
+    --tw-translate-y: 0px;
     translate: 0 0 !important;
-    transform: none !important;
     border-radius: 0 !important;
     border-left: 0 !important;
     border-right: 0 !important;
