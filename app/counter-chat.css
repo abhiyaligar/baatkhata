@@ -718,13 +718,17 @@
   }
 }
 
-/* Kill legacy rounded globals inside the Counter chat shell. */
-.bk-app .bubble,
+/* Smooth curves across Counter chat chrome (override legacy globals). */
 .bk-app .bk-counter-workspace {
   border-radius: var(--bk-radius-lg) !important;
 }
 
+.bk-app .bk-chat-side {
+  border-radius: 0 var(--bk-radius-lg) var(--bk-radius-lg) 0;
+}
+
 .bk-app .bk-bubble,
+.bk-app .bubble,
 .bk-app .bk-orb,
 .bk-app .order-card,
 .bk-app .reorder-card,

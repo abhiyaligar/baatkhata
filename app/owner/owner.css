@@ -1452,13 +1452,16 @@
   margin: 0.2rem 0 0;
 }
 
-.owner-desk .od-nav-area {
-  display: flex;
-  flex-direction: column;
-  gap: 0.12rem;
-  padding-bottom: 0.55rem;
-  margin-bottom: 0.2rem;
-  border-bottom: 0;
+/* Soften shadcn pills inside Owner — near-rect, not rounded-full */
+.owner-desk [data-slot="badge"],
+.owner-desk .badge {
+  border-radius: var(--od-radius-sm) !important;
+}
+
+/* Dialogs portal outside .owner-desk — keep smooth curves, no drop shadow */
+[data-slot="dialog-content"] {
+  border-radius: var(--bk-radius-lg, 0.625rem) !important;
+  box-shadow: none !important;
 }
 
 .owner-desk .od-nav-area:last-of-type {

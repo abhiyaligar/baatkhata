@@ -637,6 +637,12 @@
   }
 }
 
+/* Soften shadcn pills inside Counter — near-rect, not rounded-full */
+.bk-app [data-slot="badge"],
+.bk-app .badge {
+  border-radius: var(--bk-radius-sm) !important;
+}
+
 /* Modals / dialogs: smooth curves, no elevation shadow */
 .bk-app [data-slot="dialog-content"],
 .bk-app [data-slot="card"] {
