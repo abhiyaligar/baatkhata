@@ -26,14 +26,18 @@ import {
   looksLikeCancellation,
   looksLikeConfirmation,
   looksLikeRestockIt,
+  mergePendingActions,
   mergeSessionMemory,
   normalizeSessionMemory,
   parseMakeItOnHand,
   parsePendingAction,
   proposeAdjustStock,
+  proposeBulkPriceChange,
   proposePriceUpdate,
+  proposeRestockMatchingPlan,
   proposeRestockSku,
   sessionPromptBlock,
+  type OpsRecovery,
   type OwnerSessionMemory,
   type PendingOwnerAction,
 } from "./owner-assistant-ops";
@@ -72,7 +76,7 @@ import {
   SieConfigError,
 } from "./sie";
 
-export type { OwnerSessionMemory, PendingOwnerAction };
+export type { OpsRecovery, OwnerSessionMemory, PendingOwnerAction };
 
 const MAX_TOOL_ROUNDS = 6;
 
@@ -397,10 +401,55 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "restock_matching",
+      description:
+        "Propose restocking every low-stock alert matching a query (e.g. Maggi). Optional include_vendor_email drafts a PO; send_email=true adds a send step. All steps become ONE confirm-then-act plan.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Match sku/name/alias/group, e.g. Maggi" },
+          include_vendor_email: {
+            type: "boolean",
+            description: "If true, also draft a vendor email for the first matched SKU",
+          },
+          send_email: {
+            type: "boolean",
+            description: "If true, include a confirm-then-act send step for the vendor email",
+          },
+        },
+        required: ["query"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "bulk_price_change",
+      description:
+        "Propose raising or cutting prices for every active SKU matching a query (confirm-then-act). Example: query=oil, percent=5 for raise all oils +5%.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Match sku/name/alias/substitute_group" },
+          percent: { type: "number", description: "Signed percent, e.g. 5 or -5" },
+          amount_rupees: {
+            type: "number",
+            description: "Signed flat rupee change per SKU when percent is not used",
+          },
+        },
+        required: ["query"],
+        additionalProperties: false,
+      },
+    },
+  },
 ];
 
 const SYSTEM_PROMPT = `You are BaatKhata's owner desk assistant for the kirana catalogue and day-to-day ops.
-You help the owner add or update SKUs, bulk-import lists, link SKUs to vendors, clean up QA junk, refresh staple brand aliases, set substitute groups for OOS alternatives, undo the last catalogue change, check stock alerts and daily sales, restock or adjust stock, list recent orders, and draft vendor emails.
+You help the owner add or update SKUs, bulk-import lists, link SKUs to vendors, clean up QA junk, refresh staple brand aliases, set substitute groups for OOS alternatives, undo the last catalogue change, check stock alerts and daily sales, restock or adjust stock, list recent orders, draft vendor emails, multi-step restock+email plans, and bulk price changes.
 Prefer calling tools instead of inventing catalogue rows or stock numbers.
 When details are missing (especially sku, name, or price), ask one clear question. Do not invent prices.
 Pack photos are pre-read into a draft SKU (name, pack, MRP, barcode). Ask only for fields still missing from that draft. Map barcode→sku (or a short slug from name), pack into name/unit, MRP→price_rupees, then call create_sku.
@@ -412,9 +461,11 @@ When adding brand depth, put real brand aliases on primary SKUs and add alternat
 When the owner asks to undo or revert, call undo_last_change.
 For "what's low", "reorder", or cover questions, call list_stock_alerts and answer from live on_hand / suggested_qty / reason.
 For today's sales, call daily_sales. For recent bills, call list_recent_orders.
-Stock adjusts use adjust_stock. Restock from alerts uses restock_sku. Price changes via update_sku with price_rupees/price_paise are confirm-then-act (tool returns needs_confirmation — do not claim the price changed until the owner confirms).
+Stock adjusts use adjust_stock. Restock one SKU with restock_sku. Restock all low matches (e.g. Maggi) with restock_matching; set include_vendor_email or send_email when they also want a vendor PO draft/send — that becomes ONE multi-step plan with a single Confirm.
+Bulk price moves use bulk_price_change (query + percent or amount_rupees), e.g. raise all oils +5%. Single SKU price via update_sku still confirm-then-act.
 Vendor PO emails: draft_vendor_email for preview; only pass send=true after they ask to send, and still wait for confirm.
-When a tool returns needs_confirmation, explain the plan in one short sentence and ask them to Confirm in the UI or reply yes. Never claim stock/price/restock/vendor-send succeeded until a later confirmed tool result.
+When tools return needs_confirmation, summarize the full plan (all steps) in one short sentence and ask them to Confirm once in the UI or reply yes. Never claim stock/price/restock/vendor-send succeeded until a later confirmed tool result.
+If several confirm tools fire in one turn, they merge into one plan — still one Confirm.
 Use session memory for short follow-ups like "make it 50" (last SKU) without re-asking.
 Keep replies short and practical. Plain text only — no markdown.
 Confirm create/update/import/link/retire/alias/substitute/undo only after a successful matching tool result in this turn.
@@ -458,6 +509,7 @@ export type OwnerAssistantResult = {
   pending_action: PendingOwnerAction | null;
   activity_lines: string[];
   session: OwnerSessionMemory;
+  recovery: OpsRecovery | null;
 };
 
 export type OwnerAssistantOptions = {
@@ -912,6 +964,10 @@ async function runTool(
         return proposeAdjustStock(shopId, args, session);
       case "restock_sku":
         return proposeRestockSku(shopId, args, session);
+      case "restock_matching":
+        return proposeRestockMatchingPlan(shopId, args, session);
+      case "bulk_price_change":
+        return proposeBulkPriceChange(shopId, args);
       case "list_stock_alerts":
         return listStockAlertsTool(shopId);
       case "daily_sales":
@@ -995,6 +1051,7 @@ export async function runOwnerAssistant(
   const activityLines: string[] = [];
   const toolTrace: OwnerAssistantResult["tool_trace"] = [];
   let pendingAction: PendingOwnerAction | null = null;
+  let recovery: OpsRecovery | null = null;
   const language = resolveOwnerReplyLanguage(userText, history);
   let draft: DraftSku | null = null;
 
@@ -1006,6 +1063,7 @@ export async function runOwnerAssistant(
       pending_action: null,
       activity_lines: activityLines,
       session,
+      recovery: null,
     };
   }
 
@@ -1017,19 +1075,36 @@ export async function runOwnerAssistant(
       summary: executed.summary,
     });
     session = mergeSessionMemory(session, executed.session_patch);
-    if (executed.activity_line) activityLines.push(executed.activity_line);
-    else {
+    if (executed.activity_lines && executed.activity_lines.length > 0) {
+      activityLines.push(...executed.activity_lines);
+    } else if (executed.activity_line) {
+      activityLines.push(executed.activity_line);
+    } else {
       const line = activityLineForTool("confirm_pending_action", executed.ok, executed.summary);
       if (line) activityLines.push(line);
     }
+    recovery = executed.recovery ?? null;
+    const failMessage = recovery
+      ? (() => {
+          const raw = recovery.message.replace(/^(Email failed|Step failed)\s*[—-]\s*/i, "").trim();
+          const lead = recovery.tool === "send_vendor_email" ? "Email failed" : "Step failed";
+          const hint = recovery.can_retry
+            ? recovery.draft
+              ? "Retry or copy the draft."
+              : "Retry."
+            : recovery.draft
+              ? "Copy the draft or dismiss."
+              : "Dismiss and try again.";
+          return `${lead} — ${raw}. ${hint}`;
+        })()
+      : executed.summary || "That change could not be applied.";
     return {
-      message: executed.ok
-        ? executed.summary
-        : executed.summary || "That change could not be applied.",
+      message: executed.ok ? executed.summary : failMessage,
       tool_trace: toolTrace,
-      pending_action: null,
+      pending_action: recovery?.retry_action ?? null,
       activity_lines: activityLines,
       session,
+      recovery,
     };
   }
 
@@ -1042,6 +1117,7 @@ export async function runOwnerAssistant(
       pending_action: null,
       activity_lines: activityLines,
       session,
+      recovery: null,
     };
   }
 
@@ -1061,6 +1137,7 @@ export async function runOwnerAssistant(
         pending_action: pendingAction,
         activity_lines: activityLines,
         session,
+        recovery: null,
       };
     }
     if (looksLikeRestockIt(userText)) {
@@ -1076,6 +1153,7 @@ export async function runOwnerAssistant(
         pending_action: pendingAction,
         activity_lines: activityLines,
         session,
+        recovery: null,
       };
     }
   }
@@ -1096,6 +1174,7 @@ export async function runOwnerAssistant(
       pending_action: null,
       activity_lines: activityLines,
       session,
+      recovery: null,
     };
   }
 
@@ -1158,6 +1237,7 @@ export async function runOwnerAssistant(
         pending_action: pendingAction,
         activity_lines: activityLines,
         session,
+        recovery,
       };
     }
 
@@ -1167,7 +1247,7 @@ export async function runOwnerAssistant(
       const result = await runTool(shopId, call, session);
       toolTrace.push({ name: call.function.name, ok: result.ok, summary: result.summary });
       session = mergeSessionMemory(session, result.session_patch);
-      if (result.pending) pendingAction = result.pending;
+      if (result.pending) pendingAction = mergePendingActions(pendingAction, result.pending);
       if (result.activity_line) activityLines.push(result.activity_line);
       else {
         const line = activityLineForTool(call.function.name, result.ok, result.summary);
@@ -1189,5 +1269,6 @@ export async function runOwnerAssistant(
     pending_action: pendingAction,
     activity_lines: activityLines,
     session,
+    recovery,
   };
 }

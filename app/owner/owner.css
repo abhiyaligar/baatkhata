@@ -489,6 +489,109 @@
   pointer-events: none;
 }
 
+.owner-desk .od-assistant-plan-steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+  list-style: decimal;
+  list-style-position: outside;
+}
+
+.owner-desk .od-assistant-favorites {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0 0 0.85rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--od-line);
+  background: color-mix(in srgb, var(--od-surface-solid) 88%, transparent);
+}
+
+.owner-desk .od-assistant-favorites-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: baseline;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.owner-desk .od-assistant-favorite-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.owner-desk .od-assistant-favorite {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--od-line);
+  background: var(--od-surface-solid);
+}
+
+.owner-desk .od-assistant-favorite.is-pinned {
+  border-color: color-mix(in srgb, var(--od-pill) 45%, var(--od-line));
+  background: color-mix(in srgb, var(--od-pill) 8%, var(--od-surface-solid));
+}
+
+.owner-desk .od-assistant-favorite-run,
+.owner-desk .od-assistant-favorite-pin {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0.4rem 0.55rem;
+}
+
+.owner-desk .od-assistant-favorite-run:disabled,
+.owner-desk .od-assistant-favorite-pin:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.owner-desk .od-assistant-favorite-pin {
+  border-left: 1px solid var(--od-line);
+  min-width: 2rem;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.owner-desk .od-assistant-home .empty {
+  margin: 0;
+}
+
+.owner-desk .od-assistant-recovery {
+  padding: 0.75rem 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--od-danger) 45%, var(--od-line));
+  background: color-mix(in srgb, var(--od-danger) 8%, var(--od-surface-solid));
+  display: grid;
+  gap: 0.55rem;
+}
+
+.owner-desk .od-assistant-recovery p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.owner-desk .od-assistant-draft {
+  margin: 0;
+  padding: 0.55rem 0.65rem;
+  max-height: 10rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 0.82rem;
+  line-height: 1.35;
+  border: 1px solid var(--od-line);
+  background: var(--od-surface-solid);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
 .owner-desk .od-assistant-bubble p {
   margin: 0;
   white-space: pre-wrap;
@@ -557,6 +660,18 @@
   .owner-desk .od-assistant-actions {
     justify-content: flex-end;
   }
+}
+
+.owner-desk .bk-file-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .owner-desk .od-pill,

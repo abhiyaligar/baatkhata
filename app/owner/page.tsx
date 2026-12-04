@@ -18,6 +18,7 @@ import {
   type ActivityRow,
   type AnalyticsView,
   type AssistantPendingAction,
+  type AssistantRecovery,
   type AssistantTurn,
   type ChannelView,
   type CustomerRow,
@@ -1040,7 +1041,41 @@ export default function OwnerPage() {
       item.args && typeof item.args === "object" && !Array.isArray(item.args)
         ? (item.args as Record<string, unknown>)
         : {};
-    return { id, tool, summary, args };
+    const steps = Array.isArray(item.steps)
+      ? item.steps.flatMap((row) => {
+          const step = asRecord(row);
+          if (!step || typeof step.tool !== "string" || typeof step.summary !== "string") return [];
+          const stepArgs =
+            step.args && typeof step.args === "object" && !Array.isArray(step.args)
+              ? (step.args as Record<string, unknown>)
+              : {};
+          return [{ tool: step.tool, summary: step.summary, args: stepArgs }];
+        })
+      : [{ tool, summary, args }];
+    return { id, tool, summary, args, steps };
+  }
+
+  function mapRecovery(raw: unknown): AssistantRecovery | null {
+    const item = asRecord(raw);
+    if (!item || item.kind !== "tool_failure") return null;
+    const tool = typeof item.tool === "string" ? item.tool : "tool";
+    const message = typeof item.message === "string" ? item.message : "Something failed";
+    const draftRaw = asRecord(item.draft);
+    const draft = draftRaw
+      ? {
+          to: typeof draftRaw.to === "string" ? draftRaw.to : null,
+          subject: typeof draftRaw.subject === "string" ? draftRaw.subject : "",
+          body: typeof draftRaw.body === "string" ? draftRaw.body : "",
+        }
+      : undefined;
+    return {
+      kind: "tool_failure",
+      tool,
+      message,
+      can_retry: item.can_retry !== false,
+      draft: draft && (draft.subject || draft.body) ? draft : undefined,
+      retry_action: mapPendingAction(item.retry_action),
+    };
   }
 
   function applyAssistantSession(raw: unknown) {
@@ -1134,6 +1169,7 @@ export default function OwnerPage() {
         },
       ]);
       setAssistantPending(mapPendingAction(root?.pending_action));
+      setAssistantRecovery(mapRecovery(root?.recovery));
       applyAssistantSession(root?.session);
       const touched =
         Array.isArray(trace) &&
@@ -1192,7 +1228,18 @@ export default function OwnerPage() {
     });
   }
 
+  async function retryAssistantRecovery() {
+    const retry = assistantRecovery?.retry_action ?? assistantPending;
+    if (!retry) return;
+    await postAssistant({
+      text: "retry",
+      confirmAction: retry,
+      historyText: "Retry",
+    });
+  }
+
   async function cancelAssistantPending() {
+    setAssistantRecovery(null);
     await postAssistant({ text: "cancel", cancelPending: true, historyText: "Cancel" });
   }
 
@@ -1313,6 +1360,7 @@ export default function OwnerPage() {
   const unlocked = auth === "open";
   const [assistantTurns, setAssistantTurns] = useState<AssistantTurn[]>([]);
   const [assistantPending, setAssistantPending] = useState<AssistantPendingAction | null>(null);
+  const [assistantRecovery, setAssistantRecovery] = useState<AssistantRecovery | null>(null);
   const [assistantSession, setAssistantSession] = useState<{
     last_sku: string | null;
     last_vendor_id: string | null;
@@ -1635,10 +1683,12 @@ export default function OwnerPage() {
                   busy={busy}
                   turns={assistantTurns}
                   pendingAction={assistantPending}
+                  recovery={assistantRecovery}
                   sessionHint={assistantSessionHint || null}
                   onSend={sendAssistant}
                   onConfirm={confirmAssistantPending}
                   onCancelPending={cancelAssistantPending}
+                  onRetryRecovery={retryAssistantRecovery}
                 />
               </TabsContent>
               <TabsContent value="analytics" data-owner-panel="analytics">

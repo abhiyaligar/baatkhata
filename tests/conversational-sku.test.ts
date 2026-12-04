@@ -92,6 +92,7 @@ describe("owner SKU tools", () => {
       [
         "adjust_stock",
         "bulk_import_skus",
+        "bulk_price_change",
         "bulk_retire_skus",
         "bulk_set_substitute_groups",
         "bulk_update_aliases",
@@ -104,6 +105,7 @@ describe("owner SKU tools", () => {
         "list_skus",
         "list_stock_alerts",
         "list_vendors",
+        "restock_matching",
         "restock_sku",
         "undo_last_change",
         "update_sku",

@@ -1621,40 +1621,129 @@ export type AssistantTurn = {
   activity?: string[];
 };
 
-export type AssistantPendingAction = {
-  id: string;
+export type AssistantPendingStep = {
   tool: string;
   summary: string;
   args: Record<string, unknown>;
 };
 
+export type AssistantPendingAction = {
+  id: string;
+  tool: string;
+  summary: string;
+  args: Record<string, unknown>;
+  steps: AssistantPendingStep[];
+};
+
+export type AssistantRecovery = {
+  kind: "tool_failure";
+  tool: string;
+  message: string;
+  can_retry: boolean;
+  draft?: { to: string | null; subject: string; body: string };
+  retry_action?: AssistantPendingAction | null;
+};
+
+export type OwnerAiFavorite = {
+  id: string;
+  label: string;
+  prompt: string;
+  kind: "text" | "photo";
+};
+
+export const OWNER_AI_DEFAULT_FAVORITES: OwnerAiFavorite[] = [
+  { id: "whats-low", label: "What’s low?", prompt: "what’s low?", kind: "text" },
+  { id: "draft-po", label: "Draft PO", prompt: "draft a vendor PO email for the lowest stock SKU", kind: "text" },
+  { id: "add-photo", label: "Add from photo", prompt: "Add this pack as a new SKU", kind: "photo" },
+];
+
+const FAVORITES_STORAGE_KEY = "baatkhata.owner-ai.favorites";
+
+function loadPinnedFavoriteIds(): string[] {
+  if (typeof window === "undefined") return OWNER_AI_DEFAULT_FAVORITES.map((row) => row.id);
+  try {
+    const raw = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
+    if (!raw) return OWNER_AI_DEFAULT_FAVORITES.map((row) => row.id);
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return OWNER_AI_DEFAULT_FAVORITES.map((row) => row.id);
+    const ids = parsed.map((item) => String(item)).filter(Boolean);
+    return ids.length > 0 ? ids : OWNER_AI_DEFAULT_FAVORITES.map((row) => row.id);
+  } catch {
+    return OWNER_AI_DEFAULT_FAVORITES.map((row) => row.id);
+  }
+}
+
 export function CatalogueAssistantPanel({
   busy,
   turns,
   pendingAction,
+  recovery,
   sessionHint,
   onSend,
   onConfirm,
   onCancelPending,
+  onRetryRecovery,
 }: {
   busy: boolean;
   turns: AssistantTurn[];
   pendingAction?: AssistantPendingAction | null;
+  recovery?: AssistantRecovery | null;
   sessionHint?: string | null;
   onSend: (text: string, image: File | null, audio?: File | null) => Promise<void>;
   onConfirm?: () => Promise<void>;
   onCancelPending?: () => Promise<void>;
+  onRetryRecovery?: () => Promise<void>;
 }) {
   const [text, setText] = useState("");
   const [image, setImage] = useState<File | null>(null);
   const [audio, setAudio] = useState<File | null>(null);
+  const [pinnedIds, setPinnedIds] = useState<string[]>(() => OWNER_AI_DEFAULT_FAVORITES.map((row) => row.id));
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    setPinnedIds(loadPinnedFavoriteIds());
+  }, []);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [turns, busy, pendingAction]);
+  }, [turns, busy, pendingAction, recovery]);
+
+  function persistPins(next: string[]) {
+    setPinnedIds(next);
+    try {
+      window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore quota */
+    }
+  }
+
+  function togglePin(id: string) {
+    persistPins(pinnedIds.includes(id) ? pinnedIds.filter((row) => row !== id) : [...pinnedIds, id]);
+  }
+
+  async function runFavorite(fav: OwnerAiFavorite) {
+    if (fav.kind === "photo") {
+      imageRef.current?.click();
+      setText(fav.prompt);
+      return;
+    }
+    await onSend(fav.prompt, null);
+  }
+
+  async function copyDraft() {
+    const draft = recovery?.draft;
+    if (!draft) return;
+    const blob = [`To: ${draft.to || "(no email)"}`, `Subject: ${draft.subject}`, "", draft.body].join("\n");
+    try {
+      await navigator.clipboard.writeText(blob);
+      setCopyNotice("Draft copied");
+    } catch {
+      setCopyNotice("Could not copy — select the draft text instead");
+    }
+  }
 
   function clearAttachments() {
     setImage(null);
@@ -1670,25 +1759,74 @@ export function CatalogueAssistantPanel({
     await onSend(next, image, audio);
     setText("");
     clearAttachments();
+    setCopyNotice(null);
   }
 
   const attachment = audio?.name ?? image?.name ?? null;
+  const pinnedFavorites = OWNER_AI_DEFAULT_FAVORITES.filter((fav) => pinnedIds.includes(fav.id));
+  const planSteps =
+    pendingAction?.steps && pendingAction.steps.length > 0
+      ? pendingAction.steps
+      : pendingAction
+        ? [{ tool: pendingAction.tool, summary: pendingAction.summary, args: pendingAction.args }]
+        : [];
 
   return (
     <section className="panel od-assistant" aria-labelledby="catalogue-ai-heading">
       <h2 id="catalogue-ai-heading">Owner AI</h2>
       <p className="hint">
-        Catalogue edits, stock alerts, daily sales, restock/adjust (confirm before write), recent orders, vendor email
-        drafts, and sales day/SKU Q&A. Short follow-ups like “make it 50” use the last SKU in this chat. Voice notes use
-        the same Whisper path as Counter talk. Pack photos draft name, pack, MRP, and barcode (Hinglish / Kannada OK).
+        Catalogue edits, stock alerts, multi-step restock + vendor email (one Confirm), bulk price changes, sales
+        day/SKU Q&A, and recovery when a send fails. Pin favorite prompts below. Short follow-ups like “make it 50”
+        use the last SKU. Voice notes use Counter Whisper; pack photos draft name/pack/MRP/barcode (Hinglish / Kannada
+        OK).
       </p>
       {sessionHint ? <p className="hint od-assistant-session">{sessionHint}</p> : null}
+
+      <div className="od-assistant-favorites" aria-label="Pinned Owner AI prompts">
+        <div className="od-assistant-favorites-head">
+          <span>Pinned</span>
+          <span className="hint">Tap star to pin / unpin</span>
+        </div>
+        <div className="od-assistant-favorite-row">
+          {OWNER_AI_DEFAULT_FAVORITES.map((fav) => {
+            const pinned = pinnedIds.includes(fav.id);
+            return (
+              <div key={fav.id} className={`od-assistant-favorite${pinned ? " is-pinned" : ""}`}>
+                <button
+                  type="button"
+                  className="od-assistant-favorite-run"
+                  disabled={busy}
+                  onClick={() => void runFavorite(fav)}
+                >
+                  {fav.label}
+                </button>
+                <button
+                  type="button"
+                  className="od-assistant-favorite-pin"
+                  aria-pressed={pinned}
+                  aria-label={pinned ? `Unpin ${fav.label}` : `Pin ${fav.label}`}
+                  onClick={() => togglePin(fav.id)}
+                >
+                  {pinned ? "★" : "☆"}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="od-assistant-thread" role="log" aria-live="polite">
         {turns.length === 0 ? (
-          <EmptyNext
-            title="Owner AI is ready"
-            next='Try “compare today and yesterday”, “what’s low?”, “make it 50”, a voice note, or a pack photo.'
-          />
+          <div className="od-assistant-home">
+            <p className="empty">
+              Start from a pin
+              {pinnedFavorites.length > 0
+                ? ` (${pinnedFavorites.map((fav) => fav.label).join(", ")})`
+                : ""}
+              , or try “compare today and yesterday”, “restock all low Maggi and draft vendor email”, a voice note, or a
+              pack photo.
+            </p>
+          </div>
         ) : (
           turns.map((turn) => (
             <article key={turn.id} className={`od-assistant-bubble ${turn.role}`}>
@@ -1707,9 +1845,16 @@ export function CatalogueAssistantPanel({
             </article>
           ))
         )}
-        {pendingAction ? (
-          <div className="od-assistant-confirm" role="group" aria-label="Confirm pending change">
+        {pendingAction && !recovery ? (
+          <div className="od-assistant-confirm" role="group" aria-label="Confirm pending plan">
             <p>{pendingAction.summary}</p>
+            {planSteps.length > 1 ? (
+              <ol className="od-assistant-plan-steps">
+                {planSteps.map((step, index) => (
+                  <li key={`${pendingAction.id}-${index}`}>{step.summary}</li>
+                ))}
+              </ol>
+            ) : null}
             <div className="od-assistant-actions">
               <button
                 type="button"
@@ -1728,6 +1873,44 @@ export function CatalogueAssistantPanel({
                 Cancel
               </button>
             </div>
+          </div>
+        ) : null}
+        {recovery ? (
+          <div className="od-assistant-recovery" role="group" aria-label="Tool failure recovery">
+            <p>
+              {recovery.tool === "send_vendor_email" ? "Email failed" : "Step failed"} — {recovery.message}
+            </p>
+            {recovery.draft ? (
+              <pre className="od-assistant-draft">
+                {`To: ${recovery.draft.to || "(no email)"}\nSubject: ${recovery.draft.subject}\n\n${recovery.draft.body}`}
+              </pre>
+            ) : null}
+            <div className="od-assistant-actions">
+              {recovery.can_retry ? (
+                <button
+                  type="button"
+                  className="bk-btn bk-btn-primary"
+                  disabled={busy || !onRetryRecovery}
+                  onClick={() => void onRetryRecovery?.()}
+                >
+                  Retry
+                </button>
+              ) : null}
+              {recovery.draft ? (
+                <button type="button" className="bk-btn" disabled={busy} onClick={() => void copyDraft()}>
+                  Copy draft
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="bk-btn"
+                disabled={busy || !onCancelPending}
+                onClick={() => void onCancelPending?.()}
+              >
+                Dismiss
+              </button>
+            </div>
+            {copyNotice ? <p className="hint">{copyNotice}</p> : null}
           </div>
         ) : null}
         {busy ? <p className="hint">Working with Owner AI tools…</p> : null}
