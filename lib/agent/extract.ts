@@ -286,6 +286,16 @@ export function normalizeSpokenList(text: string): string {
   );
   out = replaceSpokenWord(
     out,
+    ["sugar", "chini", "cheeni", "sakkare", "sakkre", "चीनी", "शक्कर", "ಸಕ್ಕರೆ", "சர்க்கரை", "പഞ്ചസാര", "చక్కెర"],
+    "sugar",
+  );
+  out = replaceSpokenWord(
+    out,
+    ["tea", "chai", "chaha", "chaya", "चाय", "चहा", "ಚಹಾ", "டீ", "ചായ", "టీ"],
+    "tea",
+  );
+  out = replaceSpokenWord(
+    out,
     ["sunflower", "ಸನ್‌ಫ್ಲವರ್", "సన్‌ఫ్లవర్", "சன்ஃப்ளவர்", "സൺഫ്ലവർ", "सूरजमुखी", "সূর্যমুখী"],
     "sunflower",
   );

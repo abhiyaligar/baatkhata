@@ -232,7 +232,8 @@ Which bot sends owner notes. Tokens are not stored here.
 
 ## Seed shape
 
-- 1 shop, 1 or 2 suppliers, 19 seeded staples with Hindi/Hinglish brand aliases and substitute groups (plus room to grow toward ~40).
+- 1 shop, 1 or 2 suppliers, 21 seeded staples with Hindi/Hinglish/Kannada brand aliases and substitute groups (plus room to grow toward ~40). Includes sugar and tea.
+
 - 14 days of `sales_daily`.
 - One toothbrush (or the same idea under a clear SKU) below safety stock with 7 observed days, so a reorder draft is due.
 - One SKU with fewer than 70% observed days, so autonomy must refuse it even if a rule is enabled.
