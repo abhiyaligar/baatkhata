@@ -28,6 +28,8 @@ type CommandPaletteProps = {
   /** When false, Ctrl/Cmd+K is ignored (e.g. before unlock). */
   enabled?: boolean;
   shortcutLabel?: string;
+  /** Gemini-like full search overlay (Owner desk). */
+  variant?: "default" | "overlay";
 };
 
 export { filterCommandItems, fuzzyScore } from "../../lib/command-palette";
@@ -40,6 +42,7 @@ export function CommandPalette({
   title = "Owner command",
   enabled = true,
   shortcutLabel,
+  variant = "default",
 }: CommandPaletteProps) {
   const listId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -139,9 +142,11 @@ export function CommandPalette({
 
   let runningIndex = -1;
 
+  const overlay = variant === "overlay";
+
   return (
-    <div className="bk-cmdk" role="presentation">
-      <button type="button" className="bk-cmdk-scrim" aria-label="Close command palette" onClick={close} />
+    <div className={`bk-cmdk${overlay ? " is-overlay" : ""}`} role="presentation">
+      <button type="button" className="bk-cmdk-scrim" aria-label="Close search" onClick={close} />
       <div
         className="bk-cmdk-panel"
         role="dialog"
@@ -149,6 +154,7 @@ export function CommandPalette({
         aria-label={title}
         onMouseDown={(event) => event.stopPropagation()}
       >
+        {overlay ? <p className="bk-cmdk-overlay-title">{title}</p> : null}
         <div className="bk-cmdk-input-row">
           <span className="bk-cmdk-search-icon" aria-hidden="true">
             ⌕

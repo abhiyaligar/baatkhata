@@ -142,8 +142,9 @@ function Header({
           {shopName ? <span className="muted"> · {shopName}</span> : null}
         </p>
         <nav className="bk-mode-nav" aria-label="Workspace mode">
-          <a href="/">Counter</a>
+          <a href="/counter">Counter</a>
           <a href="/owner">Owner</a>
+          <a href="/settings">Settings</a>
         </nav>
       </div>
       <div className="bk-tools">

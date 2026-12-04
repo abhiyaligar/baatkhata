@@ -37,7 +37,8 @@ describe("Active Catalogue / Counter message interface", () => {
   });
 
   it("Counter active chat has New chat, centered column, floating composer dock", () => {
-    const page = readFileSync(join(root, "app/page.tsx"), "utf8");
+    const page = readFileSync(join(root, "app/counter/page.tsx"), "utf8");
+    const settings = readFileSync(join(root, "app/settings/page.tsx"), "utf8");
     expect(page).toMatch(/bk-chat-new-chat/);
     expect(page).toMatch(/bk-catalogue-column/);
     expect(page).toMatch(/bk-composer-dock/);
@@ -46,7 +47,9 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(page).toMatch(/Hold bill/);
     expect(page).toMatch(/Pay \/ UPI/);
     expect(page).toMatch(/data-pay-state/);
-    expect(page).toMatch(/bk-font-scale/);
+    expect(page).toMatch(/bk-chat-nav-settings/);
+    expect(page).toMatch(/href="\/settings"/);
+    expect(settings).toMatch(/bk-font-scale/);
     expect(page).not.toMatch(/CommandPalette/);
   });
 
