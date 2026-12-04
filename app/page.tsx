@@ -5,7 +5,7 @@ import { Composer, type ComposerPart } from "./components/Composer";
 import { OrderCard } from "./components/OrderCard";
 import { PayChoice } from "./components/PayChoice";
 import { ChatThinking } from "./components/ChatThinking";
-import { Thread, type ThreadMessage } from "./components/Thread";
+import { SuggestionChips, Thread, type ThreadMessage } from "./components/Thread";
 import { READING_STATUS, readInboundStream } from "../lib/inbound-stream";
 import { resolveInitialDark, writeBkTheme } from "../lib/theme";
 import "./glass-theme.css";
@@ -935,34 +935,84 @@ export default function CounterPage() {
                 {activeChatId ? (
                   <div className="bk-chat-layout">
                     <section className="bk-chat-main" aria-label="Chat">
-                      <div className="bk-chat-scroll" ref={chatScrollRef}>
-                        <Thread
-                          messages={toThread(messages)}
-                          emptyLabel="What would you like to order today?"
-                          skuOptions={sending ? [] : skuOptions}
-                          hideEmpty={sending && progressLines.length > 0}
-                          onPickSku={(option) => {
-                            setDraft((prev) => ({
-                              text: `1 ${option.name}`,
-                              key: (prev?.key ?? 0) + 1,
-                            }));
-                          }}
-                        />
-                        <ChatThinking statuses={progressLines} running={sending} />
-                        <PayChoice
-                          status={current?.status ?? ""}
-                          disabled={sending || paying}
-                          totalPaise={current?.totalPaise}
-                          onChoose={(method) => void choosePayment(method)}
-                        />
+                      <div className="bk-chat-context">
+                        <div className="bk-chat-context-pill">
+                          <span className="bk-chat-context-icon" aria-hidden="true">
+                            ✦
+                          </span>
+                          <span className="bk-chat-context-label">Counter</span>
+                          <span className="bk-chat-context-meta">· Text, voice, or photo list</span>
+                        </div>
                       </div>
-                      <Composer
-                        disabled={sending || paying || !shopId || !activeChatId}
-                        onSend={send}
-                        draftText={draft?.text}
-                        draftKey={draft?.key}
-                        placeholder="What would you like to order today?"
-                      />
+                      <div
+                        className={`bk-chat-scroll${messages.length === 0 && !sending ? " is-catalogue-empty" : ""}`}
+                        ref={chatScrollRef}
+                      >
+                        <div
+                          className={
+                            messages.length === 0 && !sending ? "bk-catalogue-canvas" : "bk-catalogue-thread"
+                          }
+                        >
+                          <Thread
+                            messages={toThread(messages)}
+                            emptyLabel="What would you like to order today?"
+                            emptyHint="Type, speak, or photo a list — tap a staple to start."
+                            skuOptions={sending ? [] : skuOptions}
+                            hideEmpty={sending && progressLines.length > 0}
+                            hideChips
+                            onPickSku={(option) => {
+                              setDraft((prev) => ({
+                                text: `1 ${option.name}`,
+                                key: (prev?.key ?? 0) + 1,
+                              }));
+                            }}
+                          />
+                          <ChatThinking statuses={progressLines} running={sending} />
+                          <PayChoice
+                            status={current?.status ?? ""}
+                            disabled={sending || paying}
+                            totalPaise={current?.totalPaise}
+                            onChoose={(method) => void choosePayment(method)}
+                          />
+                          {messages.length === 0 && !sending ? (
+                            <>
+                              <Composer
+                                floating
+                                disabled={sending || paying || !shopId || !activeChatId}
+                                onSend={send}
+                                draftText={draft?.text}
+                                draftKey={draft?.key}
+                                placeholder="Ask for items, or send a voice note / photo list…"
+                              />
+                              <div className="bk-catalogue-suggestions">
+                                <SuggestionChips
+                                  options={skuOptions.slice(0, 8)}
+                                  label="Popular items"
+                                  onPick={(option) => {
+                                    setDraft((prev) => ({
+                                      text: `1 ${option.name}`,
+                                      key: (prev?.key ?? 0) + 1,
+                                    }));
+                                  }}
+                                />
+                                <p className="hint bk-catalogue-suggestions-hint">
+                                  Tap any chip to start. One of text, voice, or photo per send.
+                                </p>
+                              </div>
+                            </>
+                          ) : null}
+                        </div>
+                      </div>
+                      {messages.length > 0 || sending ? (
+                        <Composer
+                          floating
+                          disabled={sending || paying || !shopId || !activeChatId}
+                          onSend={send}
+                          draftText={draft?.text}
+                          draftKey={draft?.key}
+                          placeholder="Add more items, or send a voice note / photo…"
+                        />
+                      ) : null}
                     </section>
                     <aside className="bk-chat-side" aria-label="Order">
                       <div className="bk-plan-order">
@@ -993,8 +1043,11 @@ export default function CounterPage() {
                   </div>
                 ) : (
                   <div className="bk-chat-empty bk-chat-empty-shell">
+                    <div className="bk-empty-orb" aria-hidden="true">
+                      ✦
+                    </div>
                     <p className="bk-empty-title">Open a chat to start</p>
-                    <p className="empty">Pick Chats, then send your list.</p>
+                    <p className="empty">Pick Chats, then send your list — text, voice, or photo.</p>
                     <button
                       type="button"
                       className="bk-btn bk-btn-primary"

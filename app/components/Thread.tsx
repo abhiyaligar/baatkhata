@@ -22,43 +22,68 @@ function side(direction: string): "in" | "out" | "unknown" {
   return "unknown";
 }
 
+export function SuggestionChips({
+  options,
+  onPick,
+  prefix = "",
+  label = "Suggestions",
+}: {
+  options: SkuOption[];
+  onPick?: (option: SkuOption) => void;
+  prefix?: string;
+  label?: string;
+}) {
+  if (options.length === 0) return null;
+  return (
+    <div className="bk-sku-picks" role="group" aria-label={label}>
+      <div className="bk-sku-picks-row">
+        {options.map((option) => (
+          <button
+            key={`${prefix}${option.sku}`}
+            type="button"
+            className="bk-chip bk-sku-chip"
+            onClick={() => onPick?.(option)}
+          >
+            {prefix ? `${prefix}${option.name}` : option.name}
+            {!prefix && option.priceDisplay ? <span className="muted"> · {option.priceDisplay}</span> : null}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function Thread({
   messages,
   emptyLabel = "What would you like to order today?",
+  emptyHint = "Type, speak, or photo a list — or tap a staple below.",
   skuOptions = [],
   hideEmpty = false,
+  hideChips = false,
   onPickSku,
 }: {
   messages: ThreadMessage[];
   emptyLabel?: string;
+  emptyHint?: string;
   skuOptions?: SkuOption[];
   hideEmpty?: boolean;
+  /** When true, empty hero omits chips (page places them under the composer). */
+  hideChips?: boolean;
   onPickSku?: (option: SkuOption) => void;
 }) {
   if (messages.length === 0) {
     if (hideEmpty) return null;
     return (
       <div className="bk-chat-empty">
-        <div className="bk-empty-copy">
-          <p className="bk-empty-title">{emptyLabel}</p>
-          <p className="hint">Type, speak, or photo a list — or tap a staple below.</p>
+        <div className="bk-empty-orb" aria-hidden="true">
+          ✦
         </div>
-        {skuOptions.length > 0 ? (
-          <div className="bk-sku-picks" role="group" aria-label="Popular items">
-            <div className="bk-sku-picks-row">
-              {skuOptions.slice(0, 8).map((option) => (
-                <button
-                  key={option.sku}
-                  type="button"
-                  className="bk-chip bk-sku-chip"
-                  onClick={() => onPickSku?.(option)}
-                >
-                  {option.name}
-                  {option.priceDisplay ? <span className="muted"> · {option.priceDisplay}</span> : null}
-                </button>
-              ))}
-            </div>
-          </div>
+        <div className="bk-empty-copy">
+          <h2 className="bk-empty-title">{emptyLabel}</h2>
+          <p className="hint bk-empty-hint">{emptyHint}</p>
+        </div>
+        {!hideChips && skuOptions.length > 0 ? (
+          <SuggestionChips options={skuOptions.slice(0, 8)} onPick={onPickSku} label="Popular items" />
         ) : null}
       </div>
     );

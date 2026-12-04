@@ -28,6 +28,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "audience must be customer or owner" }, { status: 400 });
     }
 
+    // Public /orders/[id] judge view loads one order's customer messages by order_id.
+    // Counter chat threads (chat_id) always require the customer session.
     const orderId = url.searchParams.get("order_id")?.trim() ?? "";
     if (orderId) {
       const messages = await listMessages(shopId, audience, { orderId });
