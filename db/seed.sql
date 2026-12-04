@@ -35,7 +35,8 @@ INSERT INTO products (
   on_hand,
   safety_days,
   embedding,
-  active
+  active,
+  substitute_group
 ) VALUES
   (
     '33333333-3333-4333-8333-333333333301',
@@ -43,13 +44,14 @@ INSERT INTO products (
     '22222222-2222-4222-8222-222222222222',
     'MAGGI-12',
     'Maggi 12-pack',
-    ARRAY['Maggi 12 wala box', 'maggi 12', 'maggi', 'मैगी 12', 'मैगी'],
+    ARRAY['Maggi 12 wala box', 'maggi 12', 'maggi', 'maggi noodles', 'मैगी 12', 'मैगी'],
     'box',
     4800,
     20,
     3,
     NULL,
-    true
+    true,
+    'noodles'
   ),
   (
     '33333333-3333-4333-8333-333333333302',
@@ -63,91 +65,98 @@ INSERT INTO products (
     30,
     4,
     NULL,
-    true
+    true,
+    'toothpaste'
   ),
   (
     '33333333-3333-4333-8333-333333333303',
     '11111111-1111-4111-8111-111111111111',
     '22222222-2222-4222-8222-222222222222',
     'ATTA-5',
-    'Atta 5kg',
-    ARRAY['atta', 'aata', 'atta 5kg', 'aata 5 kilo', 'atta 5 kilo', '5kg atta', 'flour', 'आटा', 'आटा 5 किलो'],
+    'Aashirvaad Atta 5kg',
+    ARRAY['atta', 'aata', 'atta 5kg', 'aata 5 kilo', 'atta 5 kilo', '5kg atta', 'flour', 'aashirvaad', 'aashirvad', 'ashirvad atta', 'aashirvaad atta', 'आटा', 'आटा 5 किलो', 'आशीर्वाद आटा'],
     'bag',
     25000,
     12,
     5,
     NULL,
-    true
+    true,
+    'atta'
   ),
   (
     '33333333-3333-4333-8333-333333333304',
     '11111111-1111-4111-8111-111111111111',
     '22222222-2222-4222-8222-222222222222',
     'OIL-SUN',
-    'Sunflower oil 1L',
-    ARRAY['sunflower oil', 'sunflower tel', 'sun flower oil', 'सूरजमुखी तेल', 'सूरजमुखी'],
+    'Fortune Sunflower Oil 1L',
+    ARRAY['sunflower oil', 'sunflower tel', 'sun flower oil', 'fortune oil', 'fortune sunflower', 'fortune tel', 'सूरजमुखी तेल', 'सूरजमुखी', 'फॉर्च्यून तेल'],
     'bottle',
     14000,
     8,
     3,
     NULL,
-    true
+    true,
+    'oil'
   ),
   (
     '33333333-3333-4333-8333-333333333305',
     '11111111-1111-4111-8111-111111111111',
     '22222222-2222-4222-8222-222222222222',
     'OIL-MUST',
-    'Mustard oil 1L',
-    ARRAY['mustard oil', 'sarson tel', 'sarso oil', 'mustard tel', 'सरसों तेल', 'सरसों'],
+    'Engine Mustard Oil 1L',
+    ARRAY['mustard oil', 'sarson tel', 'sarso oil', 'mustard tel', 'engine oil mustard', 'engine sarson', 'engine tel', 'सरसों तेल', 'सरसों', 'इंजन तेल'],
     'bottle',
     15000,
     8,
     3,
     NULL,
-    true
+    true,
+    'oil'
   ),
   (
     '33333333-3333-4333-8333-333333333306',
     '11111111-1111-4111-8111-111111111111',
     '22222222-2222-4222-8222-222222222222',
     'BRUSH',
-    'Toothbrush',
-    ARRAY['toothbrush', 'brush', 'tooth brush', 'brushes', 'टूथब्रश', 'ब्रश'],
+    'Colgate Soft Toothbrush',
+    ARRAY['toothbrush', 'brush', 'tooth brush', 'brushes', 'colgate brush', 'colgate toothbrush', 'टूथब्रश', 'ब्रश', 'कोलगेट ब्रश'],
     'pcs',
     2500,
     3,
     7,
     NULL,
-    true
+    true,
+    'brush'
   ),
   (
     '33333333-3333-4333-8333-333333333307',
     '11111111-1111-4111-8111-111111111111',
     '22222222-2222-4222-8222-222222222222',
     'RICE-1',
-    'Rice 1kg',
-    ARRAY['rice', 'rice 1kg', 'chawal', 'chawal 1kg', 'chaawal', '1kg rice', 'चावल'],
+    'India Gate Classic Rice 1kg',
+    ARRAY['rice', 'rice 1kg', 'chawal', 'chawal 1kg', 'chaawal', '1kg rice', 'india gate', 'india gate rice', 'indiagate', 'चावल', 'इंडिया गेट'],
     'kg',
     6000,
     0,
     4,
     NULL,
-    true
+    true,
+    'rice'
   ),
   (
     '33333333-3333-4333-8333-333333333308',
     '11111111-1111-4111-8111-111111111111',
     '22222222-2222-4222-8222-222222222222',
     'DAL-1',
-    'Toor dal 1kg',
-    ARRAY['toor dal', 'dal', 'अरहर'],
+    'Tata Sampann Toor Dal 1kg',
+    ARRAY['toor dal', 'dal', 'arhar', 'tuvar dal', 'tata dal', 'tata sampann', 'sampann dal', 'अरहर', 'तूर दाल', 'टाटा दाल'],
     'kg',
     9000,
     4,
     3,
     NULL,
-    true
+    true,
+    'dal'
   ),
   (
     '33333333-3333-4333-8333-333333333309',
@@ -155,13 +164,14 @@ INSERT INTO products (
     '22222222-2222-4222-8222-222222222222',
     'BISCUIT',
     'Parle-G',
-    ARRAY['parle g', 'parle-g', 'parleg', 'parle', 'biscuit', 'biscuits', 'parle g biscuit', 'बिस्किट', 'पार्ले जी'],
+    ARRAY['parle g', 'parle-g', 'parleg', 'parle', 'biscuit', 'biscuits', 'parle g biscuit', 'glucose biscuit', 'बिस्किट', 'पार्ले जी'],
     'pcs',
     1000,
     2,
     3,
     NULL,
-    true
+    true,
+    'biscuit'
   ),
   (
     '33333333-3333-4333-8333-33333333330a',
@@ -175,7 +185,8 @@ INSERT INTO products (
     12,
     3,
     NULL,
-    true
+    true,
+    'soap'
   ),
   (
     '33333333-3333-4333-8333-33333333330b',
@@ -183,13 +194,134 @@ INSERT INTO products (
     '22222222-2222-4222-8222-222222222222',
     'MILK-1L',
     'Amul Taaza milk 1L',
-    ARRAY['milk', 'doodh', 'amul milk', 'amul taaza', 'milk packet', 'milk pack', '1 litre milk', 'litre milk', 'दूध', 'अमूल दूध', 'दूध पैकेट'],
+    ARRAY['milk', 'doodh', 'amul milk', 'amul taaza', 'amul doodh', 'milk packet', 'milk pack', '1 litre milk', 'litre milk', 'दूध', 'अमूल दूध', 'अमूल ताजा', 'दूध पैकेट'],
     'packet',
     6000,
     24,
     3,
     NULL,
-    true
+    true,
+    'milk'
+  ),
+  (
+    '33333333-3333-4333-8333-33333333330c',
+    '11111111-1111-4111-8111-111111111111',
+    '22222222-2222-4222-8222-222222222222',
+    'RICE-DAAWAT',
+    'Daawat Traditional Basmati 1kg',
+    ARRAY['daawat', 'dawat rice', 'daawat rice', 'daawat basmati', 'दावत', 'दावत चावल'],
+    'kg',
+    7500,
+    10,
+    4,
+    NULL,
+    true,
+    'rice'
+  ),
+  (
+    '33333333-3333-4333-8333-33333333330d',
+    '11111111-1111-4111-8111-111111111111',
+    '22222222-2222-4222-8222-222222222222',
+    'BRUSH-ORALB',
+    'Oral-B CrissCross Toothbrush',
+    ARRAY['oral b', 'oral-b', 'oralb', 'oral b brush', 'oral-b toothbrush', 'ओरल बी', 'ओरल बी ब्रश'],
+    'pcs',
+    3500,
+    15,
+    7,
+    NULL,
+    true,
+    'brush'
+  ),
+  (
+    '33333333-3333-4333-8333-33333333330e',
+    '11111111-1111-4111-8111-111111111111',
+    '22222222-2222-4222-8222-222222222222',
+    'ATTA-FORTUNE',
+    'Fortune Chakki Fresh Atta 5kg',
+    ARRAY['fortune atta', 'fortune chakki', 'fortune flour', 'फॉर्च्यून आटा'],
+    'bag',
+    24000,
+    8,
+    5,
+    NULL,
+    true,
+    'atta'
+  ),
+  (
+    '33333333-3333-4333-8333-33333333330f',
+    '11111111-1111-4111-8111-111111111111',
+    '22222222-2222-4222-8222-222222222222',
+    'SOAP-DOVE',
+    'Dove Beauty Bar',
+    ARRAY['dove', 'dove soap', 'dove sabun', 'डव', 'डव साबुन'],
+    'pcs',
+    4500,
+    10,
+    3,
+    NULL,
+    true,
+    'soap'
+  ),
+  (
+    '33333333-3333-4333-8333-333333333310',
+    '11111111-1111-4111-8111-111111111111',
+    '22222222-2222-4222-8222-222222222222',
+    'MILK-MD',
+    'Mother Dairy Milk 1L',
+    ARRAY['mother dairy', 'mother dairy milk', 'md milk', 'मदर डेयरी', 'मदर डेयरी दूध'],
+    'packet',
+    5800,
+    18,
+    3,
+    NULL,
+    true,
+    'milk'
+  ),
+  (
+    '33333333-3333-4333-8333-333333333311',
+    '11111111-1111-4111-8111-111111111111',
+    '22222222-2222-4222-8222-222222222222',
+    'BISCUIT-GD',
+    'Britannia Good Day',
+    ARRAY['good day', 'goodday', 'britannia good day', 'britannia biscuit', 'गुड डे', 'ब्रिटानिया'],
+    'pcs',
+    2000,
+    20,
+    3,
+    NULL,
+    true,
+    'biscuit'
+  ),
+  (
+    '33333333-3333-4333-8333-333333333312',
+    '11111111-1111-4111-8111-111111111111',
+    '22222222-2222-4222-8222-222222222222',
+    'NOODLES-YIPPEE',
+    'Sunfeast Yippee 12-pack',
+    ARRAY['yippee', 'yippe', 'sunfeast yippee', 'yippee noodles', 'यिप्पी', 'सनफीस्ट यिप्पी'],
+    'box',
+    4500,
+    12,
+    3,
+    NULL,
+    true,
+    'noodles'
+  ),
+  (
+    '33333333-3333-4333-8333-333333333313',
+    '11111111-1111-4111-8111-111111111111',
+    '22222222-2222-4222-8222-222222222222',
+    'DAL-MTR',
+    'MTR Toor Dal 1kg',
+    ARRAY['mtr dal', 'mtr toor', 'mtr toor dal', 'एमटीआर दाल', 'एम टी आर दाल'],
+    'kg',
+    9500,
+    6,
+    3,
+    NULL,
+    true,
+    'dal'
   );
 
 -- One ledger row per product. delta is the seeded on_hand, including 0 for rice.
@@ -205,7 +337,15 @@ VALUES
   ('44444444-4444-4444-8444-444444444408', '33333333-3333-4333-8333-333333333308', 4, 'seed'),
   ('44444444-4444-4444-8444-444444444409', '33333333-3333-4333-8333-333333333309', 2, 'seed'),
   ('44444444-4444-4444-8444-44444444440a', '33333333-3333-4333-8333-33333333330a', 12, 'seed'),
-  ('44444444-4444-4444-8444-44444444440b', '33333333-3333-4333-8333-33333333330b', 24, 'seed');
+  ('44444444-4444-4444-8444-44444444440b', '33333333-3333-4333-8333-33333333330b', 24, 'seed'),
+  ('44444444-4444-4444-8444-44444444440c', '33333333-3333-4333-8333-33333333330c', 10, 'seed'),
+  ('44444444-4444-4444-8444-44444444440d', '33333333-3333-4333-8333-33333333330d', 15, 'seed'),
+  ('44444444-4444-4444-8444-44444444440e', '33333333-3333-4333-8333-33333333330e', 8, 'seed'),
+  ('44444444-4444-4444-8444-44444444440f', '33333333-3333-4333-8333-33333333330f', 10, 'seed'),
+  ('44444444-4444-4444-8444-444444444410', '33333333-3333-4333-8333-333333333310', 18, 'seed'),
+  ('44444444-4444-4444-8444-444444444411', '33333333-3333-4333-8333-333333333311', 20, 'seed'),
+  ('44444444-4444-4444-8444-444444444412', '33333333-3333-4333-8333-333333333312', 12, 'seed'),
+  ('44444444-4444-4444-8444-444444444413', '33333333-3333-4333-8333-333333333313', 6, 'seed');
 
 INSERT INTO sales_daily (shop_id, product_id, day, qty, is_observed)
 SELECT
@@ -271,8 +411,8 @@ BEGIN
     RAISE EXCEPTION 'expected exactly one supplier';
   END IF;
 
-  IF (SELECT count(*) FROM products) <> 11 THEN
-    RAISE EXCEPTION 'expected 11 products';
+  IF (SELECT count(*) FROM products) <> 19 THEN
+    RAISE EXCEPTION 'expected 19 products';
   END IF;
 
   IF EXISTS (SELECT 1 FROM products WHERE embedding IS NOT NULL) THEN
@@ -292,8 +432,8 @@ BEGIN
     RAISE EXCEPTION 'on_hand does not match stock_ledger for % products', bad;
   END IF;
 
-  IF (SELECT count(*) FROM sales_daily) <> 77 THEN
-    RAISE EXCEPTION 'expected 77 sales_daily rows (11 products x 7 days)';
+  IF (SELECT count(*) FROM sales_daily) <> 133 THEN
+    RAISE EXCEPTION 'expected 133 sales_daily rows (19 products x 7 days)';
   END IF;
 
   IF (SELECT min(day) FROM sales_daily) <> DATE '2026-11-25'
@@ -344,7 +484,7 @@ BEGIN
     WHERE p.sku NOT IN ('BRUSH', 'BISCUIT', 'SOAP-LUX')
       AND s.qty = 1
       AND s.is_observed
-  ) <> 49 THEN
+  ) <> 112 THEN
     RAISE EXCEPTION 'other SKUs must be qty 1 and observed on all 7 days';
   END IF;
 

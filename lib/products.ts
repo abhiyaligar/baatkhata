@@ -21,6 +21,8 @@ export type ProductInput = {
   safety_days?: number;
   supplier_id?: string;
   active?: boolean;
+  /** Staple family for OOS brand alternatives, e.g. rice / milk / soap. */
+  substitute_group?: string | null;
 };
 
 /** Where a catalogue/stock write came from — recorded on action_log. */
@@ -90,6 +92,13 @@ async function embedPhrases(phrases: string[]): Promise<string | null> {
   return vectorLiteral(meanUnit(vectors));
 }
 
+function normalizeSubstituteGroup(value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim().toLowerCase();
+  return trimmed.length > 0 ? trimmed.slice(0, 32) : null;
+}
+
 function productDto(row: Row): Record<string, unknown> {
   const price = Math.round(Number(row.price_paise ?? 0));
   return {
@@ -105,6 +114,7 @@ function productDto(row: Row): Record<string, unknown> {
     on_hand: Number(row.on_hand ?? 0),
     safety_days: Number(row.safety_days ?? 0),
     active: row.active !== false && row.active !== "f",
+    substitute_group: normalizeSubstituteGroup(row.substitute_group),
     supplier_name: row.supplier_name ? String(row.supplier_name) : null,
     has_embedding: row.embedding != null,
   };
@@ -151,7 +161,7 @@ export async function listProducts(shopId: string): Promise<Array<Record<string,
   assertUuid(shopId, "shop_id");
   const rows = await query(
     `SELECT p.id, p.shop_id, p.supplier_id, p.sku, p.name, p.aliases, p.unit, p.price_paise,
-            p.on_hand, p.safety_days, p.active, p.embedding, s.name AS supplier_name
+            p.on_hand, p.safety_days, p.active, p.substitute_group, p.embedding, s.name AS supplier_name
      FROM products p
      JOIN suppliers s ON s.id = p.supplier_id
      WHERE p.shop_id = $1
@@ -167,7 +177,7 @@ export async function getProductBySku(shopId: string, sku: string): Promise<Reco
   if (!trimmed) throw new HttpError(400, "sku is required");
   const rows = await query(
     `SELECT p.id, p.shop_id, p.supplier_id, p.sku, p.name, p.aliases, p.unit, p.price_paise,
-            p.on_hand, p.safety_days, p.active, p.embedding, s.name AS supplier_name
+            p.on_hand, p.safety_days, p.active, p.substitute_group, p.embedding, s.name AS supplier_name
      FROM products p
      JOIN suppliers s ON s.id = p.supplier_id
      WHERE p.shop_id = $1 AND p.sku = $2`,
@@ -196,6 +206,7 @@ function undoSnapshot(product: Record<string, unknown>): Record<string, unknown>
     safety_days: Number(product.safety_days ?? 0),
     supplier_id: String(product.supplier_id),
     active: product.active !== false && product.active !== "f",
+    substitute_group: normalizeSubstituteGroup(product.substitute_group),
   };
 }
 
@@ -220,6 +231,8 @@ export async function createProduct(
     ? Math.max(0, Math.round(Number(input.safety_days)))
     : 3;
   const supplierId = await defaultSupplierId(shopId, input.supplier_id ?? null);
+  const substituteGroup =
+    input.substitute_group === undefined ? null : normalizeSubstituteGroup(input.substitute_group);
   const embedding = await embedPhrases([name, ...aliases]);
 
   const pool = getPool();
@@ -228,10 +241,10 @@ export async function createProduct(
     await client.query("BEGIN");
     const inserted = await client.query(
       `INSERT INTO products (
-         shop_id, supplier_id, sku, name, aliases, unit, price_paise, on_hand, safety_days, embedding, active
-       ) VALUES ($1, $2, $3, $4, $5::text[], $6, $7, $8, $9, $10::vector, true)
+         shop_id, supplier_id, sku, name, aliases, unit, price_paise, on_hand, safety_days, embedding, active, substitute_group
+       ) VALUES ($1, $2, $3, $4, $5::text[], $6, $7, $8, $9, $10::vector, true, $11)
        RETURNING id`,
-      [shopId, supplierId, sku, name, aliases, unit, pricePaise, onHand, safetyDays, embedding],
+      [shopId, supplierId, sku, name, aliases, unit, pricePaise, onHand, safetyDays, embedding, substituteGroup],
     );
     const productId = String(inserted.rows[0].id);
     if (onHand > 0) {
@@ -396,6 +409,11 @@ export async function updateProduct(
     add("supplier_id", supplierId);
     patch.supplier_id = supplierId;
   }
+  if (input.substitute_group !== undefined) {
+    const group = normalizeSubstituteGroup(input.substitute_group);
+    add("substitute_group", group);
+    patch.substitute_group = group;
+  }
   let nextSku = String(existing.sku);
   if (typeof input.sku === "string" && input.sku.trim()) {
     nextSku = input.sku.trim().toUpperCase();
@@ -508,6 +526,53 @@ async function markActionUndone(actionId: string): Promise<void> {
   );
 }
 
+export async function bulkSetSubstituteGroups(
+  shopId: string,
+  updates: Array<{ sku: string; substitute_group: string | null }>,
+): Promise<{ updated: string[]; errors: Array<{ sku: string; error: string }> }> {
+  assertUuid(shopId, "shop_id");
+  if (!Array.isArray(updates) || updates.length === 0) {
+    throw new HttpError(400, "updates must be a non-empty array");
+  }
+  if (updates.length > 40) throw new HttpError(400, "Update at most 40 SKUs per call");
+
+  const updated: string[] = [];
+  const errors: Array<{ sku: string; error: string }> = [];
+  for (const row of updates) {
+    const sku = typeof row.sku === "string" ? row.sku.trim() : "";
+    if (!sku) {
+      errors.push({ sku: "(missing)", error: "sku is required" });
+      continue;
+    }
+    try {
+      await updateProduct(
+        shopId,
+        sku,
+        { substitute_group: row.substitute_group },
+        { source: "catalogue_ai", skipActionLog: true },
+      );
+      updated.push(sku.toUpperCase());
+    } catch (err) {
+      errors.push({ sku, error: err instanceof Error ? err.message : "failed" });
+    }
+  }
+
+  if (updated.length > 0) {
+    await query(
+      `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'sku_updated', $2::jsonb)`,
+      [
+        shopId,
+        JSON.stringify({
+          bulk_substitute_groups: updated,
+          source: "catalogue_ai",
+        }),
+      ],
+    );
+  }
+
+  return { updated, errors };
+}
+
 export async function undoLastCatalogueChange(shopId: string): Promise<Record<string, unknown>> {
   assertUuid(shopId, "shop_id");
   const rows = await query(
@@ -560,6 +625,10 @@ export async function undoLastCatalogueChange(shopId: string): Promise<Record<st
       safety_days: typeof before.safety_days === "number" ? before.safety_days : undefined,
       supplier_id: typeof before.supplier_id === "string" ? before.supplier_id : undefined,
       active: typeof before.active === "boolean" ? before.active : undefined,
+      substitute_group:
+        before.substitute_group === null || typeof before.substitute_group === "string"
+          ? (before.substitute_group as string | null)
+          : undefined,
     };
     restored = await updateProduct(shopId, currentSku, patch, { source: "catalogue_ai", skipActionLog: true });
     summary = `Restored ${String(restored.sku)}`;

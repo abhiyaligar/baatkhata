@@ -153,7 +153,7 @@ Each item:
 
 ## GET /api/shop
 
-Shop name, owner language, and products: sku, name, aliases, unit, `price_paise`, `on_hand`, `safety_days`. No embeddings in this response.
+Shop name, owner language, and products: sku, name, aliases, unit, `price_paise`, `on_hand`, `safety_days`, `substitute_group`. No embeddings in this response.
 
 ## GET /api/products?shop_id=
 
@@ -196,12 +196,14 @@ Owner session required. JSON or `multipart/form-data`.
 | history | Prior `{ role, content }` turns (JSON array, or a JSON string in multipart). |
 | image | Optional product photo (`multipart`). |
 
-Runs Qwen chat with tool calling (`list_skus`, `get_sku`, `create_sku`, `update_sku`, `list_vendors`, `bulk_import_skus`, `bulk_retire_skus`, `bulk_update_aliases`, `link_vendor_sku`, `undo_last_change`). Response: `{ "message": string, "tool_trace": [ { "name", "ok", "summary" } ] }`.
+Runs Qwen chat with tool calling (`list_skus`, `get_sku`, `create_sku`, `update_sku`, `list_vendors`, `bulk_import_skus`, `bulk_retire_skus`, `bulk_update_aliases`, `bulk_set_substitute_groups`, `link_vendor_sku`, `undo_last_change`). Response: `{ "message": string, "tool_trace": [ { "name", "ok", "summary" } ] }`.
 
 - `bulk_import_skus` creates many SKUs in one call (max 40). Incomplete rows are reported; successful creates are one undoable `sku_bulk_import` action.
-- `bulk_retire_skus` hides QA junk (`active=false`); `bulk_update_aliases` refreshes staple nicknames in one turn.
+- `bulk_retire_skus` hides QA junk (`active=false`); `bulk_update_aliases` refreshes staple brand nicknames in one turn.
+- `bulk_set_substitute_groups` assigns staple families so Counter can suggest in-stock brand alternatives on OOS holds.
 - `link_vendor_sku` assigns an existing SKU to a vendor by `supplier_id` or `vendor_name` (same effect as `POST /api/suppliers/:id/assign`).
 - `undo_last_change` reverses the latest catalogue write (`sku_created`, `sku_updated`, `sku_linked`, or `sku_bulk_import`) that still has an undo snapshot.
+- Create/update/import accept optional `substitute_group`.
 
 ## POST /api/reorders/run
 

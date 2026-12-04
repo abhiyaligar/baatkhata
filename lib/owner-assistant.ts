@@ -6,6 +6,7 @@ import { HttpError } from "./http-error";
 import { assignSku, listVendors } from "./owner-ops";
 import {
   bulkCreateProducts,
+  bulkSetSubstituteGroups,
   createProduct,
   getProductBySku,
   listProducts,
@@ -36,6 +37,10 @@ const skuItemProperties = {
   on_hand: { type: "number" },
   safety_days: { type: "number" },
   supplier_id: { type: "string" },
+  substitute_group: {
+    type: "string",
+    description: "Staple family for OOS alternatives, e.g. rice, milk, soap, atta, oil, biscuit, noodles, dal, brush",
+  },
 } as const;
 
 export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
@@ -97,7 +102,7 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "update_sku",
       description:
-        "Update an existing SKU. Pass sku to find it, then any fields to change (name, aliases, price_rupees, on_hand, supplier_id, active, unit, safety_days, or a new sku code).",
+        "Update an existing SKU. Pass sku to find it, then any fields to change (name, aliases, price_rupees, on_hand, supplier_id, active, unit, safety_days, substitute_group, or a new sku code).",
       parameters: {
         type: "object",
         properties: {
@@ -111,6 +116,10 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
           safety_days: { type: "number" },
           supplier_id: { type: "string" },
           active: { type: "boolean" },
+          substitute_group: {
+            type: "string",
+            description: "Staple family for OOS alternatives; empty string clears",
+          },
           new_sku: { type: "string", description: "Optional replacement SKU code" },
         },
         required: ["sku"],
@@ -143,7 +152,7 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "bulk_update_aliases",
       description:
-        "Set aliases on several staple SKUs in one call. Each item needs sku plus aliases array (include the common spoken names).",
+        "Set aliases on several staple SKUs in one call. Each item needs sku plus aliases array (include the common spoken brand nicknames).",
       parameters: {
         type: "object",
         properties: {
@@ -156,6 +165,33 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
                 aliases: { type: "array", items: { type: "string" } },
               },
               required: ["sku", "aliases"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["updates"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "bulk_set_substitute_groups",
+      description:
+        "Assign staple substitute_group values so Counter can suggest in-stock brand alternatives when a SKU is OOS. Pass sku plus substitute_group (rice, milk, soap, atta, oil, biscuit, noodles, dal, brush, toothpaste) or empty string to clear.",
+      parameters: {
+        type: "object",
+        properties: {
+          updates: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                sku: { type: "string" },
+                substitute_group: { type: "string" },
+              },
+              required: ["sku", "substitute_group"],
               additionalProperties: false,
             },
           },
@@ -223,17 +259,18 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
 ];
 
 const SYSTEM_PROMPT = `You are BaatKhata's owner desk assistant for the kirana catalogue.
-You help the owner add or update SKUs, bulk-import lists, link SKUs to vendors, clean up QA junk, refresh staple aliases, and undo the last catalogue change.
+You help the owner add or update SKUs, bulk-import lists, link SKUs to vendors, clean up QA junk, refresh staple brand aliases, set substitute groups for OOS alternatives, and undo the last catalogue change.
 Prefer calling tools instead of inventing catalogue rows.
 When details are missing (especially sku, name, or price), ask one clear question. Do not invent prices.
-If the owner sends a product photo, read the pack label and propose sku/name/aliases/unit; still ask for price and stock if missing.
+If the owner sends a product photo, read the pack label and propose sku/name/aliases/unit/substitute_group; still ask for price and stock if missing.
 When the owner sends a photo together with sku, price, and stock, call create_sku (or update_sku) in that same turn.
 For many SKUs at once, call bulk_import_skus once with every complete row.
 To move a SKU to a vendor, call list_vendors if needed, then link_vendor_sku.
-For catalogue cleanup, prefer bulk_retire_skus for QA/duplicate junk and bulk_update_aliases for staple nicknames (milk, atta, rice, oil, biscuits, soap).
+For catalogue cleanup, prefer bulk_retire_skus for QA/duplicate junk and bulk_update_aliases for staple nicknames (milk, atta, rice, oil, biscuits, soap) including real brand names customers say.
+When adding brand depth, put real brand aliases on primary SKUs and add alternate brand SKUs with brand-specific aliases only (avoid bare rice/brush/biscuit on alts). Then call bulk_set_substitute_groups so OOS holds can suggest in-stock brands.
 When the owner asks to undo or revert, call undo_last_change.
 Keep replies short and practical. Plain text only — no markdown.
-Confirm create/update/import/link/retire/alias/undo only after a successful matching tool result in this turn.
+Confirm create/update/import/link/retire/alias/substitute/undo only after a successful matching tool result in this turn.
 Never claim a SKU was created, updated, imported, linked, retired, or undone from earlier chat history alone.`;
 
 const WRITE_TOOLS = new Set([
@@ -242,6 +279,7 @@ const WRITE_TOOLS = new Set([
   "bulk_import_skus",
   "bulk_retire_skus",
   "bulk_update_aliases",
+  "bulk_set_substitute_groups",
   "link_vendor_sku",
   "undo_last_change",
 ]);
@@ -250,7 +288,7 @@ const HONEST_NO_WRITE =
   "I have not saved that SKU yet. Confirm the sku code, name, and price (and on hand if you want stock), and I will call the catalogue tools.";
 
 const TOOL_NUDGE =
-  "Stop. You did not call a catalogue write tool. Call create_sku, update_sku, bulk_import_skus, bulk_retire_skus, bulk_update_aliases, link_vendor_sku, or undo_last_change now with the fields I already gave you. Do not claim success until the tool returns.";
+  "Stop. You did not call a catalogue write tool. Call create_sku, update_sku, bulk_import_skus, bulk_retire_skus, bulk_update_aliases, bulk_set_substitute_groups, link_vendor_sku, or undo_last_change now with the fields I already gave you. Do not claim success until the tool returns.";
 
 export type OwnerChatTurn = {
   role: "user" | "assistant";
@@ -311,6 +349,8 @@ function productInputFromArgs(args: Record<string, unknown>): ProductInput {
   const aliases = Array.isArray(args.aliases)
     ? args.aliases.map((item) => String(item)).filter(Boolean)
     : undefined;
+  const substituteGroup =
+    typeof args.substitute_group === "string" ? args.substitute_group : undefined;
   return {
     sku: typeof args.sku === "string" ? args.sku : typeof args.new_sku === "string" ? args.new_sku : undefined,
     name: typeof args.name === "string" ? args.name : undefined,
@@ -322,6 +362,7 @@ function productInputFromArgs(args: Record<string, unknown>): ProductInput {
     safety_days: typeof args.safety_days === "number" ? args.safety_days : undefined,
     supplier_id: typeof args.supplier_id === "string" ? args.supplier_id : undefined,
     active: typeof args.active === "boolean" ? args.active : undefined,
+    substitute_group: substituteGroup,
   };
 }
 
@@ -369,6 +410,7 @@ async function runTool(
           on_hand: row.on_hand,
           supplier_name: row.supplier_name,
           active: row.active,
+          substitute_group: row.substitute_group ?? null,
         }));
         return {
           ok: true,
@@ -463,6 +505,43 @@ async function runTool(
               : errors[0]?.error || "Retire failed",
         };
       }
+      case "bulk_set_substitute_groups": {
+        const raw = Array.isArray(args.updates) ? args.updates : [];
+        if (raw.length === 0) {
+          return {
+            ok: false,
+            content: JSON.stringify({ error: "updates is required" }),
+            summary: "Missing updates",
+          };
+        }
+        if (raw.length > 40) {
+          return {
+            ok: false,
+            content: JSON.stringify({ error: "Update at most 40 SKUs per call" }),
+            summary: "Too many updates",
+          };
+        }
+        const updates = raw.map((item) => {
+          const row = asRecord(item);
+          return {
+            sku: typeof row.sku === "string" ? row.sku : "",
+            substitute_group:
+              typeof row.substitute_group === "string" && row.substitute_group.trim()
+                ? row.substitute_group
+                : null,
+          };
+        });
+        const result = await bulkSetSubstituteGroups(shopId, updates);
+        return {
+          ok: result.updated.length > 0,
+          content: JSON.stringify(result),
+          summary:
+            result.updated.length > 0
+              ? `Set substitute groups on ${result.updated.length} SKU${result.updated.length === 1 ? "" : "s"}`
+              : result.errors[0]?.error || "Substitute group update failed",
+        };
+      }
+
       case "bulk_update_aliases": {
         const raw = Array.isArray(args.updates) ? args.updates : [];
         if (raw.length === 0) {

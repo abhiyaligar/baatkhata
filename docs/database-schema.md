@@ -57,6 +57,7 @@ Bot tokens are not stored on this table. They live in `TELEGRAM_BOT_TOKEN`, `WHA
 | safety_days | integer not null | Check ≥ 0. |
 | embedding | vector(1024) | Null until seed encodes aliases. |
 | active | boolean not null | Default true. |
+| substitute_group | text | Optional staple family (`rice`, `milk`, `soap`, …). OOS holds suggest in-stock SKUs in the same group. |
 
 Unique `(shop_id, sku)`.
 
@@ -231,7 +232,7 @@ Which bot sends owner notes. Tokens are not stored here.
 
 ## Seed shape
 
-- 1 shop, 1 or 2 suppliers, about 40 products with Hindi and Hinglish aliases.
+- 1 shop, 1 or 2 suppliers, 19 seeded staples with Hindi/Hinglish brand aliases and substitute groups (plus room to grow toward ~40).
 - 14 days of `sales_daily`.
 - One toothbrush (or the same idea under a clear SKU) below safety stock with 7 observed days, so a reorder draft is due.
 - One SKU with fewer than 70% observed days, so autonomy must refuse it even if a rule is enabled.

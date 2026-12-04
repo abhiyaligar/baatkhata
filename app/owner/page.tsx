@@ -1023,6 +1023,7 @@ export default function OwnerPage() {
               item.name === "bulk_import_skus" ||
               item.name === "bulk_retire_skus" ||
               item.name === "bulk_update_aliases" ||
+              item.name === "bulk_set_substitute_groups" ||
               item.name === "link_vendor_sku" ||
               item.name === "undo_last_change")
           );
