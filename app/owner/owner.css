@@ -448,6 +448,47 @@
   opacity: 0.85;
 }
 
+.owner-desk .od-assistant-session {
+  margin: -0.25rem 0 0.75rem;
+}
+
+.owner-desk .od-assistant-activity {
+  list-style: none;
+  margin: 0.45rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.owner-desk .od-assistant-activity li {
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.35rem 0.5rem;
+  border-left: 3px solid var(--od-pill);
+  background: color-mix(in srgb, var(--od-pill) 12%, var(--od-surface-solid));
+}
+
+.owner-desk .od-assistant-confirm {
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--od-line);
+  background: color-mix(in srgb, var(--od-pill) 10%, var(--od-surface-solid));
+  display: grid;
+  gap: 0.55rem;
+}
+
+.owner-desk .od-assistant-confirm p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.owner-desk .bk-file-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .owner-desk .od-assistant-bubble p {
   margin: 0;
   white-space: pre-wrap;
