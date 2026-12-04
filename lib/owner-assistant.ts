@@ -1,7 +1,7 @@
 /**
- * Owner desk AI assistant for SKU create/update via SIE tool calling.
+ * Owner desk AI assistant for catalogue + ops via SIE tool calling.
  * Vision draft SKU + multilingual replies live in additive modules so ops-tool
- * PRs can extend tools here without rewriting pack-photo / language paths.
+ * paths extend tools here without rewriting pack-photo / language paths.
  */
 import { models } from "./config/models";
 import { HttpError } from "./http-error";
@@ -15,6 +15,26 @@ import {
   resolveOwnerReplyLanguage,
   type OwnerReplyLanguage,
 } from "./owner-assistant-language";
+import {
+  activityLineForTool,
+  dailySalesTool,
+  draftVendorEmailTool,
+  emptySessionMemory,
+  executeConfirmedAction,
+  listRecentOrdersTool,
+  listStockAlertsTool,
+  looksLikeCancellation,
+  looksLikeConfirmation,
+  mergeSessionMemory,
+  normalizeSessionMemory,
+  parsePendingAction,
+  proposeAdjustStock,
+  proposePriceUpdate,
+  proposeRestockSku,
+  sessionPromptBlock,
+  type OwnerSessionMemory,
+  type PendingOwnerAction,
+} from "./owner-assistant-ops";
 import { assignSku, listVendors } from "./owner-ops";
 import {
   draftToProductInput,
@@ -44,6 +64,8 @@ import {
   SieAuthError,
   SieConfigError,
 } from "./sie";
+
+export type { OwnerSessionMemory, PendingOwnerAction };
 
 const MAX_TOOL_ROUNDS = 6;
 
@@ -276,11 +298,103 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "adjust_stock",
+      description:
+        "Propose a stock on-hand change for a SKU (confirm-then-act). Pass sku (or rely on session last SKU), plus delta or absolute on_hand. Does not mutate until the owner confirms in UI or chat.",
+      parameters: {
+        type: "object",
+        properties: {
+          sku: { type: "string", description: "SKU code; optional when session last_sku is set" },
+          delta: { type: "number", description: "Signed change, e.g. +12 or -3" },
+          on_hand: { type: "number", description: "Absolute on-hand target" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "restock_sku",
+      description:
+        "Propose restocking a low SKU from stock alerts (confirm-then-act). Confirms the open PO draft and may draft a vendor message after the owner confirms.",
+      parameters: {
+        type: "object",
+        properties: {
+          sku: { type: "string", description: "SKU code; optional when session last_sku is set" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_stock_alerts",
+      description:
+        "List live stock alerts (sku, on_hand, days cover, suggested_qty, reason). Use this for what's low / reorder answers — never invent cover from memory.",
+      parameters: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "daily_sales",
+      description: "Shop-today sales snapshot (units, held/UPI order count and value) plus the 7-day sales window.",
+      parameters: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_recent_orders",
+      description: "List the newest customer orders (status, customer, total, short raw text).",
+      parameters: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "draft_vendor_email",
+      description:
+        "Draft a vendor purchase-order email for a SKU. Default is preview only. Set send=true only when the owner asked to send — that still needs confirm-then-act before mail goes out.",
+      parameters: {
+        type: "object",
+        properties: {
+          sku: { type: "string" },
+          qty: { type: "number" },
+          supplier_id: { type: "string" },
+          vendor_name: { type: "string" },
+          reorder_id: { type: "string", description: "Optional existing reorder draft uuid" },
+          send: {
+            type: "boolean",
+            description: "If true, propose sending the draft (still needs owner confirm)",
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
 ];
 
-const SYSTEM_PROMPT = `You are BaatKhata's owner desk assistant for the kirana catalogue.
-You help the owner add or update SKUs, bulk-import lists, link SKUs to vendors, clean up QA junk, refresh staple brand aliases, set substitute groups for OOS alternatives, and undo the last catalogue change.
-Prefer calling tools instead of inventing catalogue rows.
+const SYSTEM_PROMPT = `You are BaatKhata's owner desk assistant for the kirana catalogue and day-to-day ops.
+You help the owner add or update SKUs, bulk-import lists, link SKUs to vendors, clean up QA junk, refresh staple brand aliases, set substitute groups for OOS alternatives, undo the last catalogue change, check stock alerts and daily sales, restock or adjust stock, list recent orders, and draft vendor emails.
+Prefer calling tools instead of inventing catalogue rows or stock numbers.
 When details are missing (especially sku, name, or price), ask one clear question. Do not invent prices.
 Pack photos are pre-read into a draft SKU (name, pack, MRP, barcode). Ask only for fields still missing from that draft. Map barcode→sku (or a short slug from name), pack into name/unit, MRP→price_rupees, then call create_sku.
 When the owner sends a photo together with the missing fields, call create_sku (or update_sku) in that same turn.
@@ -289,10 +403,17 @@ To move a SKU to a vendor, call list_vendors if needed, then link_vendor_sku.
 For catalogue cleanup, prefer bulk_retire_skus for QA/duplicate junk and bulk_update_aliases for staple nicknames (milk, atta, rice, oil, biscuits, soap, Maggi, sugar, tea) including Hinglish/Kannada speech and real brand names customers say.
 When adding brand depth, put real brand aliases on primary SKUs and add alternate brand SKUs with brand-specific aliases only (avoid bare rice/brush/biscuit on alts). Then call bulk_set_substitute_groups so OOS holds can suggest in-stock brands.
 When the owner asks to undo or revert, call undo_last_change.
+For "what's low", "reorder", or cover questions, call list_stock_alerts and answer from live on_hand / suggested_qty / reason.
+For today's sales, call daily_sales. For recent bills, call list_recent_orders.
+Stock adjusts use adjust_stock. Restock from alerts uses restock_sku. Price changes via update_sku with price_rupees/price_paise are confirm-then-act (tool returns needs_confirmation — do not claim the price changed until the owner confirms).
+Vendor PO emails: draft_vendor_email for preview; only pass send=true after they ask to send, and still wait for confirm.
+When a tool returns needs_confirmation, explain the plan in one short sentence and ask them to Confirm in the UI or reply yes. Never claim stock/price/restock/vendor-send succeeded until a later confirmed tool result.
+Use session memory for short follow-ups like "make it 50" (last SKU) without re-asking.
 Keep replies short and practical. Plain text only — no markdown.
 Confirm create/update/import/link/retire/alias/substitute/undo only after a successful matching tool result in this turn.
 Never claim a SKU was created, updated, imported, linked, retired, or undone from earlier chat history alone.`;
 
+/** Tools that actually mutate after a successful (non-pending) result. */
 const WRITE_TOOLS = new Set([
   "create_sku",
   "update_sku",
@@ -302,6 +423,7 @@ const WRITE_TOOLS = new Set([
   "bulk_set_substitute_groups",
   "link_vendor_sku",
   "undo_last_change",
+  "confirm_pending_action",
 ]);
 
 const TOOL_NUDGE =
@@ -325,29 +447,49 @@ function recoverDraftFromHistory(history: OwnerChatTurn[]): DraftSku | null {
 export type OwnerAssistantResult = {
   message: string;
   tool_trace: Array<{ name: string; ok: boolean; summary: string }>;
+  pending_action: PendingOwnerAction | null;
+  activity_lines: string[];
+  session: OwnerSessionMemory;
+};
+
+export type OwnerAssistantOptions = {
+  session?: OwnerSessionMemory | null;
+  confirm_action?: PendingOwnerAction | null;
+  cancel_pending?: boolean;
 };
 
 export function hasSuccessfulWrite(trace: OwnerAssistantResult["tool_trace"]): boolean {
-  return trace.some((row) => row.ok && WRITE_TOOLS.has(row.name));
+  return trace.some(
+    (row) => row.ok && WRITE_TOOLS.has(row.name) && !row.summary.startsWith("Awaiting confirm:"),
+  );
 }
 
 export function claimsWriteSuccess(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
   if (
-    /created successfully|updated successfully|imported successfully|linked successfully|undone successfully|has been (created|updated|saved|added|imported|linked|undone)|successfully (created|updated|saved|added|imported|linked|undone)/i.test(
+    /created successfully|updated successfully|imported successfully|linked successfully|undone successfully|has been (created|updated|saved|added|imported|linked|undone|restocked|adjusted|sent)|successfully (created|updated|saved|added|imported|linked|undone|restocked|adjusted|sent)/i.test(
       trimmed,
     )
   ) {
     return true;
   }
   const lower = trimmed.toLowerCase();
-  const action = /\b(created|updated|saved|added|imported|linked|undone|reverted)\b/.test(lower);
+  const action =
+    /\b(created|updated|saved|added|imported|linked|undone|reverted|restocked|adjusted|priced)\b/.test(
+      lower,
+    );
   const target =
-    /\b(sku|product|catalogue|catalog|vendor|bulk)\b/.test(lower) ||
+    /\b(sku|product|catalogue|catalog|vendor|bulk|stock|price)\b/.test(lower) ||
     /₹|rs\.?|rupees?|on hand|on_hand/.test(lower) ||
     /[A-Z0-9]+-[A-Z0-9-]+/.test(trimmed);
   return action && target;
+}
+
+export function claimsMutatingOpsSuccess(text: string): boolean {
+  return /\b(restocked|adjusted|priced|sent (the )?vendor|on hand (is now|set to)|price (is now|set to))\b/i.test(
+    text,
+  );
 }
 
 export function stripAssistantMarkdown(text: string): string {
@@ -421,10 +563,20 @@ async function resolveVendorId(
   throw new HttpError(409, `Multiple vendors match ${name}; pass supplier_id`);
 }
 
+type ToolRunResult = {
+  ok: boolean;
+  content: string;
+  summary: string;
+  pending?: PendingOwnerAction | null;
+  activity_line?: string | null;
+  session_patch?: Partial<OwnerSessionMemory>;
+};
+
 async function runTool(
   shopId: string,
   call: ChatToolCall,
-): Promise<{ ok: boolean; content: string; summary: string }> {
+  session: OwnerSessionMemory,
+): Promise<ToolRunResult> {
   try {
     const args = parseArgs(call.function.arguments);
     switch (call.function.name) {
@@ -446,9 +598,17 @@ async function runTool(
         };
       }
       case "get_sku": {
-        const sku = typeof args.sku === "string" ? args.sku : "";
+        const sku =
+          typeof args.sku === "string" && args.sku.trim()
+            ? args.sku
+            : session.last_sku || "";
         const product = await getProductBySku(shopId, sku);
-        return { ok: true, content: JSON.stringify({ product }), summary: `Loaded ${product.sku}` };
+        return {
+          ok: true,
+          content: JSON.stringify({ product }),
+          summary: `Loaded ${product.sku}`,
+          session_patch: { last_sku: String(product.sku) },
+        };
       }
       case "list_vendors": {
         const vendors = await listVendors(shopId);
@@ -479,12 +639,31 @@ async function runTool(
           ok: true,
           content: JSON.stringify({ created: product }),
           summary: `Created ${product.sku}`,
+          activity_line: `Created ${product.sku}`,
+          session_patch: { last_sku: String(product.sku) },
         };
       }
       case "update_sku": {
-        const sku = typeof args.sku === "string" ? args.sku : "";
+        const sku =
+          typeof args.sku === "string" && args.sku.trim()
+            ? args.sku
+            : session.last_sku || "";
         if (!sku.trim()) {
           return { ok: false, content: JSON.stringify({ error: "sku is required" }), summary: "Missing sku" };
+        }
+        const priceOnly =
+          (typeof args.price_rupees === "number" || typeof args.price_paise === "number") &&
+          args.name == null &&
+          args.aliases == null &&
+          args.unit == null &&
+          args.on_hand == null &&
+          args.safety_days == null &&
+          args.supplier_id == null &&
+          args.active == null &&
+          args.substitute_group == null &&
+          args.new_sku == null;
+        if (priceOnly) {
+          return proposePriceUpdate(shopId, sku, args);
         }
         const patch = productInputFromArgs(args);
         if (typeof args.new_sku === "string" && args.new_sku.trim()) {
@@ -492,11 +671,35 @@ async function runTool(
         } else {
           delete patch.sku;
         }
+        // Price changes still go through confirm-then-act even when bundled.
+        if (typeof args.price_rupees === "number" || typeof args.price_paise === "number") {
+          const pricePlan = await proposePriceUpdate(shopId, sku, args);
+          if (pricePlan.pending) {
+            delete patch.price_paise;
+            delete patch.price_rupees;
+            const otherKeys = Object.keys(patch).filter((key) => patch[key as keyof ProductInput] !== undefined);
+            if (otherKeys.length === 0) return pricePlan;
+            const product = await updateProduct(shopId, sku, patch, { source: "catalogue_ai" });
+            return {
+              ok: true,
+              content: JSON.stringify({
+                updated_without_price: product,
+                price_plan: JSON.parse(pricePlan.content),
+              }),
+              summary: `Updated ${product.sku}; ${pricePlan.summary}`,
+              pending: pricePlan.pending,
+              activity_line: `Updated ${product.sku}`,
+              session_patch: { last_sku: String(product.sku) },
+            };
+          }
+        }
         const product = await updateProduct(shopId, sku, patch, { source: "catalogue_ai" });
         return {
           ok: true,
           content: JSON.stringify({ updated: product }),
           summary: `Updated ${product.sku}`,
+          activity_line: `Updated ${product.sku}`,
+          session_patch: { last_sku: String(product.sku) },
         };
       }
 
@@ -653,7 +856,10 @@ async function runTool(
         };
       }
       case "link_vendor_sku": {
-        const sku = typeof args.sku === "string" ? args.sku : "";
+        const sku =
+          typeof args.sku === "string" && args.sku.trim()
+            ? args.sku
+            : session.last_sku || "";
         if (!sku.trim()) {
           return { ok: false, content: JSON.stringify({ error: "sku is required" }), summary: "Missing sku" };
         }
@@ -667,12 +873,22 @@ async function runTool(
             : undefined;
         const vendorId = await resolveVendorId(shopId, supplierId, vendorName);
         const linked = await assignSku(vendorId, sku);
+        const vendors = await listVendors(shopId);
+        const vendor = vendors.find((row) => String(row.id) === vendorId);
         return {
           ok: true,
           content: JSON.stringify({ linked }),
           summary: linked.unchanged
             ? `${linked.sku} already on that vendor`
             : `Linked ${linked.sku} to vendor`,
+          activity_line: linked.unchanged
+            ? `${linked.sku} already on that vendor`
+            : `Linked ${linked.sku} to vendor`,
+          session_patch: {
+            last_sku: String(linked.sku),
+            last_vendor_id: vendorId,
+            last_vendor_name: vendor ? String(vendor.name) : null,
+          },
         };
       }
       case "undo_last_change": {
@@ -681,8 +897,21 @@ async function runTool(
           ok: true,
           content: JSON.stringify({ undone }),
           summary: String(undone.summary ?? "Undone"),
+          activity_line: String(undone.summary ?? "Undone"),
         };
       }
+      case "adjust_stock":
+        return proposeAdjustStock(shopId, args, session);
+      case "restock_sku":
+        return proposeRestockSku(shopId, args, session);
+      case "list_stock_alerts":
+        return listStockAlertsTool(shopId);
+      case "daily_sales":
+        return dailySalesTool(shopId);
+      case "list_recent_orders":
+        return listRecentOrdersTool(shopId);
+      case "draft_vendor_email":
+        return draftVendorEmailTool(shopId, args, session);
       default:
         return {
           ok: false,
@@ -727,14 +956,83 @@ function userContent(
   return parts;
 }
 
+function hasConfirmedMutation(trace: OwnerAssistantResult["tool_trace"]): boolean {
+  return trace.some(
+    (row) =>
+      row.ok &&
+      (row.name === "confirm_pending_action" ||
+        row.name === "create_sku" ||
+        row.name === "update_sku" ||
+        row.name === "bulk_import_skus" ||
+        row.name === "bulk_retire_skus" ||
+        row.name === "bulk_update_aliases" ||
+        row.name === "bulk_set_substitute_groups" ||
+        row.name === "link_vendor_sku" ||
+        row.name === "undo_last_change") &&
+      !row.summary.startsWith("Awaiting confirm:"),
+  );
+}
+
 export async function runOwnerAssistant(
   shopId: string,
   history: OwnerChatTurn[],
   userText: string,
   imageDataUrl?: string | null,
+  options: OwnerAssistantOptions = {},
 ): Promise<OwnerAssistantResult> {
+  let session = normalizeSessionMemory(options.session ?? emptySessionMemory());
+  const activityLines: string[] = [];
+  const toolTrace: OwnerAssistantResult["tool_trace"] = [];
+  let pendingAction: PendingOwnerAction | null = null;
   const language = resolveOwnerReplyLanguage(userText, history);
   let draft: DraftSku | null = null;
+
+  const confirmAction = parsePendingAction(options.confirm_action);
+  if (options.cancel_pending || (confirmAction && looksLikeCancellation(userText))) {
+    return {
+      message: "Cancelled. Nothing was changed.",
+      tool_trace: toolTrace,
+      pending_action: null,
+      activity_lines: activityLines,
+      session,
+    };
+  }
+
+  if (confirmAction && (options.confirm_action || looksLikeConfirmation(userText) || !userText.trim())) {
+    const executed = await executeConfirmedAction(shopId, confirmAction);
+    toolTrace.push({
+      name: "confirm_pending_action",
+      ok: executed.ok,
+      summary: executed.summary,
+    });
+    session = mergeSessionMemory(session, executed.session_patch);
+    if (executed.activity_line) activityLines.push(executed.activity_line);
+    else {
+      const line = activityLineForTool("confirm_pending_action", executed.ok, executed.summary);
+      if (line) activityLines.push(line);
+    }
+    return {
+      message: executed.ok
+        ? executed.summary
+        : executed.summary || "That change could not be applied.",
+      tool_trace: toolTrace,
+      pending_action: null,
+      activity_lines: activityLines,
+      session,
+    };
+  }
+
+  // Chat "yes" without a structured confirm payload cannot safely mutate.
+  if (looksLikeConfirmation(userText) && !confirmAction && !imageDataUrl) {
+    return {
+      message:
+        "I do not have a pending change to confirm. Ask me to adjust stock, restock, change a price, or send a vendor email first.",
+      tool_trace: toolTrace,
+      pending_action: null,
+      activity_lines: activityLines,
+      session,
+    };
+  }
 
   if (imageDataUrl) {
     draft = mergeDraftFromOwnerText(await extractDraftSkuFromImage(imageDataUrl), userText);
@@ -748,14 +1046,17 @@ export async function runOwnerAssistant(
   if (draft && missingDraftFields(draft).length > 0) {
     return {
       message: askMissingDraftFields(missingDraftFields(draft), language, draft),
-      tool_trace: [],
+      tool_trace: toolTrace,
+      pending_action: null,
+      activity_lines: activityLines,
+      session,
     };
   }
 
   const messages: ChatMessage[] = [
     {
       role: "system",
-      content: `${SYSTEM_PROMPT}\n${ownerLanguageSystemAddon(language)}`,
+      content: `${SYSTEM_PROMPT}\n${ownerLanguageSystemAddon(language)}\n\n${sessionPromptBlock(session)}`,
     },
     ...history
       .filter((turn) => turn.content.trim())
@@ -764,7 +1065,6 @@ export async function runOwnerAssistant(
     { role: "user", content: userContent(userText, imageDataUrl, language, draft) },
   ];
 
-  const toolTrace: OwnerAssistantResult["tool_trace"] = [];
   let recoveredHallucination = false;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
@@ -782,7 +1082,7 @@ export async function runOwnerAssistant(
 
     if (completion.toolCalls.length === 0) {
       let body = stripAssistantMarkdown(completion.content.trim());
-      if (claimsWriteSuccess(body) && !hasSuccessfulWrite(toolTrace)) {
+      if (claimsWriteSuccess(body) && !hasSuccessfulWrite(toolTrace) && !pendingAction) {
         if (!recoveredHallucination) {
           recoveredHallucination = true;
           messages.push({
@@ -794,17 +1094,37 @@ export async function runOwnerAssistant(
         }
         body = honestNoWriteMessage(language);
       }
+      if (pendingAction && claimsMutatingOpsSuccess(body) && !hasConfirmedMutation(toolTrace)) {
+        body = `${pendingAction.summary}. Confirm in the UI or reply yes to apply it.`;
+      }
+      if (pendingAction && body && !/confirm/i.test(body)) {
+        body = `${body} Confirm in the UI or reply yes to apply it.`;
+      }
+      const withActivity =
+        activityLines.length > 0 && body && !activityLines.some((line) => body.includes(line))
+          ? `${body}\n${activityLines.join("\n")}`
+          : body || activityLines.join("\n") || photoPromptFallback(language);
       return {
-        message: body || photoPromptFallback(language),
+        message: withActivity,
         tool_trace: toolTrace,
+        pending_action: pendingAction,
+        activity_lines: activityLines,
+        session,
       };
     }
 
     recoveredHallucination = false;
     messages.push(completion.message);
     for (const call of completion.toolCalls) {
-      const result = await runTool(shopId, call);
+      const result = await runTool(shopId, call, session);
       toolTrace.push({ name: call.function.name, ok: result.ok, summary: result.summary });
+      session = mergeSessionMemory(session, result.session_patch);
+      if (result.pending) pendingAction = result.pending;
+      if (result.activity_line) activityLines.push(result.activity_line);
+      else {
+        const line = activityLineForTool(call.function.name, result.ok, result.summary);
+        if (line) activityLines.push(line);
+      }
       messages.push({
         role: "tool",
         tool_call_id: call.id,
@@ -814,7 +1134,12 @@ export async function runOwnerAssistant(
   }
 
   return {
-    message: replyLimitMessage(language, hasSuccessfulWrite(toolTrace)),
+    message: pendingAction
+      ? `${pendingAction.summary}. Confirm in the UI or reply yes to apply it.`
+      : replyLimitMessage(language, hasSuccessfulWrite(toolTrace)),
     tool_trace: toolTrace,
+    pending_action: pendingAction,
+    activity_lines: activityLines,
+    session,
   };
 }

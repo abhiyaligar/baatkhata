@@ -90,15 +90,21 @@ describe("owner SKU tools", () => {
     const names = OWNER_SKU_TOOLS.map((tool) => tool.function.name).sort();
     expect(names).toEqual(
       [
+        "adjust_stock",
         "bulk_import_skus",
         "bulk_retire_skus",
         "bulk_set_substitute_groups",
         "bulk_update_aliases",
         "create_sku",
+        "daily_sales",
+        "draft_vendor_email",
         "get_sku",
         "link_vendor_sku",
+        "list_recent_orders",
         "list_skus",
+        "list_stock_alerts",
         "list_vendors",
+        "restock_sku",
         "undo_last_change",
         "update_sku",
       ].sort(),

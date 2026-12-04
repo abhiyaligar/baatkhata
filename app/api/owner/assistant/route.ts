@@ -1,5 +1,14 @@
 import { NextResponse } from "next/server";
-import { runOwnerAssistant, type OwnerChatTurn } from "../../../../lib/owner-assistant";
+import {
+  runOwnerAssistant,
+  type OwnerChatTurn,
+  type OwnerSessionMemory,
+  type PendingOwnerAction,
+} from "../../../../lib/owner-assistant";
+import {
+  normalizeSessionMemory,
+  parsePendingAction,
+} from "../../../../lib/owner-assistant-ops";
 import { httpFailure } from "../../../../lib/orders";
 import { SieAuthError, SieConfigError } from "../../../../lib/sie";
 
@@ -16,6 +25,14 @@ function asHistory(value: unknown): OwnerChatTurn[] {
     if (!role || !content.trim()) return [];
     return [{ role, content }];
   });
+}
+
+function asSession(value: unknown): OwnerSessionMemory {
+  return normalizeSessionMemory(value);
+}
+
+function asConfirmAction(value: unknown): PendingOwnerAction | null {
+  return parsePendingAction(value);
 }
 
 async function imageDataUrlFrom(form: FormData): Promise<string | null> {
@@ -36,6 +53,9 @@ export async function POST(request: Request) {
     let text = "";
     let history: OwnerChatTurn[] = [];
     let imageDataUrl: string | null = null;
+    let session: OwnerSessionMemory = normalizeSessionMemory(null);
+    let confirmAction: PendingOwnerAction | null = null;
+    let cancelPending = false;
 
     if (contentType.includes("multipart/form-data")) {
       const form = await request.formData();
@@ -49,6 +69,23 @@ export async function POST(request: Request) {
           return NextResponse.json({ error: "history must be JSON" }, { status: 400 });
         }
       }
+      const sessionRaw = String(form.get("session") ?? "");
+      if (sessionRaw) {
+        try {
+          session = asSession(JSON.parse(sessionRaw));
+        } catch {
+          return NextResponse.json({ error: "session must be JSON" }, { status: 400 });
+        }
+      }
+      const confirmRaw = String(form.get("confirm_action") ?? "");
+      if (confirmRaw) {
+        try {
+          confirmAction = asConfirmAction(JSON.parse(confirmRaw));
+        } catch {
+          return NextResponse.json({ error: "confirm_action must be JSON" }, { status: 400 });
+        }
+      }
+      cancelPending = String(form.get("cancel_pending") ?? "") === "true";
       imageDataUrl = await imageDataUrlFrom(form);
     } else {
       const body = await request.json().catch(() => null);
@@ -59,15 +96,22 @@ export async function POST(request: Request) {
       shopId = typeof record.shop_id === "string" ? record.shop_id.trim() : "";
       text = typeof record.text === "string" ? record.text.trim() : "";
       history = asHistory(record.history);
+      session = asSession(record.session);
+      confirmAction = asConfirmAction(record.confirm_action);
+      cancelPending = record.cancel_pending === true;
       imageDataUrl = typeof record.image_data_url === "string" ? record.image_data_url : null;
     }
 
     if (!shopId) return NextResponse.json({ error: "shop_id is required" }, { status: 400 });
-    if (!text && !imageDataUrl) {
-      return NextResponse.json({ error: "Send text or a product image." }, { status: 400 });
+    if (!text && !imageDataUrl && !confirmAction && !cancelPending) {
+      return NextResponse.json({ error: "Send text, a product image, or a confirm/cancel action." }, { status: 400 });
     }
 
-    const result = await runOwnerAssistant(shopId, history, text, imageDataUrl);
+    const result = await runOwnerAssistant(shopId, history, text, imageDataUrl, {
+      session,
+      confirm_action: confirmAction,
+      cancel_pending: cancelPending,
+    });
     return NextResponse.json(result);
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError) {
