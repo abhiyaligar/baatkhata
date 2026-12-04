@@ -23,6 +23,8 @@ Shop id: `11111111-1111-4111-8111-111111111111`
 | BISCUIT-GD | `33333333-3333-4333-8333-333333333311` | Britannia Good Day alternate |
 | NOODLES-YIPPEE | `33333333-3333-4333-8333-333333333312` | Yippee noodles alternate |
 | DAL-MTR | `33333333-3333-4333-8333-333333333313` | MTR dal alternate |
+| SUGAR-1 | `33333333-3333-4333-8333-333333333314` | Madhur sugar; chini/sakkare aliases |
+| TEA-TATA | `33333333-3333-4333-8333-333333333315` | Tata Tea; chai/chaha aliases |
 
 ## Case 1 — `case-01.txt`
 
