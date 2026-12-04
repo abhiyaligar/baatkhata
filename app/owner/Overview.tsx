@@ -271,6 +271,20 @@ export function Overview({
               </span>
             </li>
             <li>
+              <span>Email (receipts / PO)</span>
+              <span
+                className={`od-badge ${
+                  !channel?.emailConfigured ? "off" : channel.emailGap ? "warn" : "ok"
+                }`}
+              >
+                {!channel?.emailConfigured
+                  ? "optional"
+                  : channel.emailOnboardingFrom
+                    ? "domain gap"
+                    : "ready"}
+              </span>
+            </li>
+            <li>
               <span>Autonomy rule</span>
               <span className={`od-badge ${autonomyEnabled ? "ok" : "off"}`}>{autonomyEnabled ? "enabled" : "disabled"}</span>
             </li>

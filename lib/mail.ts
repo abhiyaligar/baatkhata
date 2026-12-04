@@ -5,6 +5,10 @@
  * Required to send:
  * - MAIL_FROM (or EMAIL_FROM)
  * - and one of: RESEND_API_KEY | SENDGRID_API_KEY
+ *
+ * Resend's `onboarding@resend.dev` From only reaches the account owner and Resend test
+ * inboxes. Health / Owner Channels still report configured + a `gap` so the limit is
+ * visible; sends keep soft-failing via Activity (`receipt_email_*` / `vendor_email_*`).
  */
 
 export type MailSendResult =
@@ -23,10 +27,27 @@ export type MailEnv = {
   sendgrid: boolean;
   from: boolean;
   outboundReady: boolean;
+  onboardingFrom: boolean;
+  gap: string | null;
 };
+
+/** Operator-facing copy when MAIL_FROM is still Resend's shared onboarding sender. */
+export const RESEND_ONBOARDING_FROM_GAP =
+  "Resend onboarding From only reaches account/test inboxes. Verify a domain in Resend, then set MAIL_FROM to an address on that domain.";
 
 function trimEnv(name: string): string {
   return process.env[name]?.trim() ?? "";
+}
+
+function fromEmailOnly(from: string): string {
+  const match = from.match(/<([^>]+)>/);
+  return (match?.[1] ?? from).trim();
+}
+
+/** True when From is Resend's shared onboarding address (any display-name form). */
+export function isResendOnboardingFrom(from: string): boolean {
+  const email = fromEmailOnly(from).toLowerCase();
+  return email === "onboarding@resend.dev" || email.endsWith("@resend.dev");
 }
 
 export function mailFromAddress(): string {
@@ -44,18 +65,31 @@ export function mailStatus(): {
   from_set: boolean;
   resend: boolean;
   sendgrid: boolean;
+  onboarding_from: boolean;
   gap: string | null;
 } {
-  const fromSet = Boolean(mailFromAddress());
+  const from = mailFromAddress();
+  const fromSet = Boolean(from);
   const resend = Boolean(trimEnv("RESEND_API_KEY"));
   const sendgrid = Boolean(trimEnv("SENDGRID_API_KEY"));
   const configured = fromSet && (resend || sendgrid);
+  const onboardingFrom = fromSet && isResendOnboardingFrom(from);
   let gap: string | null = null;
   if (!configured) {
     if (!fromSet) gap = "Set MAIL_FROM (or EMAIL_FROM) on the server.";
     else gap = "Set RESEND_API_KEY or SENDGRID_API_KEY on the server.";
+  } else if (onboardingFrom) {
+    // Keys work for limited test sends; surface the domain limit so Owner/health are not silent.
+    gap = RESEND_ONBOARDING_FROM_GAP;
   }
-  return { configured, from_set: fromSet, resend, sendgrid, gap };
+  return {
+    configured,
+    from_set: fromSet,
+    resend,
+    sendgrid,
+    onboarding_from: onboardingFrom,
+    gap,
+  };
 }
 
 /** Compact env flags for Owner channel / vendor PO UI. */
@@ -66,10 +100,12 @@ export function mailEnv(): MailEnv {
     sendgrid: status.sendgrid,
     from: status.from_set,
     outboundReady: status.configured,
+    onboardingFrom: status.onboarding_from,
+    gap: status.gap,
   };
 }
 
-/** Why vendor email cannot send. Never echoes secrets. */
+/** Why mail is incomplete or domain-limited. Never echoes secrets. */
 export function mailGap(): string | null {
   return mailStatus().gap;
 }
@@ -80,11 +116,6 @@ function scrub(text: string): string {
     .replace(/\bSG\.[A-Za-z0-9_\-]+/g, "[redacted]")
     .replace(/\bre_[A-Za-z0-9]+/g, "[redacted]")
     .slice(0, 300);
-}
-
-function fromEmailOnly(from: string): string {
-  const match = from.match(/<([^>]+)>/);
-  return (match?.[1] ?? from).trim();
 }
 
 async function sendViaResend(message: MailMessage, from: string, apiKey: string): Promise<MailSendResult> {

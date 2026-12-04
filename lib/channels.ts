@@ -155,7 +155,9 @@ export function vendorNotifyGap(contact: VendorNotifyContact): string | null {
   if (contact.preferredChannel === "email") {
     const address = (contact.email ?? "").trim();
     if (!address) return "Add the vendor email before sending a PO.";
-    // Keep channels free of mail imports; mirror mailStatus gap checks.
+    // Keep channels free of mail imports; mirror mailStatus missing-secret checks only.
+    // Resend onboarding From is a health/Owner warning (mail.gap), not a hard skip —
+    // soft-fail still attempts the send and Activity logs vendor_email_*.
     const fromSet = Boolean(process.env.MAIL_FROM?.trim() || process.env.EMAIL_FROM?.trim());
     const providerSet = Boolean(process.env.RESEND_API_KEY?.trim() || process.env.SENDGRID_API_KEY?.trim());
     if (!fromSet) return "Set MAIL_FROM (or EMAIL_FROM) on the server.";

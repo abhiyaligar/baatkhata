@@ -436,7 +436,9 @@ Owner-only routes (`/api/reorders`, `/api/suppliers`, `/api/products`, `/api/own
 
 `GET /api/health` does not call SIE or Postgres. It probes that `UPLOAD_DIR` (default `/var/data/uploads`) is writable.
 
-- **200** `{ "ok": true, "uploads": { "ok": true, "root": "…" } }` when the disk probe succeeds.
-- **503** `{ "ok": false, "uploads": { "ok": false, "root": "…", "error": "…" } }` when the mount is missing or not writable.
+- **200** `{ "ok": true, "uploads": { "ok": true, "root": "…" }, "mail": { "configured", "onboarding_from", "gap" } }` when the disk probe succeeds.
+- **503** `{ "ok": false, "uploads": { "ok": false, "root": "…", "error": "…" }, "mail": { … } }` when the mount is missing or not writable.
+
+`mail` is informational only (never secrets) and does **not** fail the check. When `MAIL_FROM` is still Resend’s onboarding sender, `configured` stays true, `onboarding_from` is true, and `gap` tells you to verify a domain then set `MAIL_FROM`.
 
 Render's health check uses this path. A 503 blocks the deploy from going live.
