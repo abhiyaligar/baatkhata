@@ -1654,7 +1654,7 @@ export function CatalogueAssistantPanel({
       <p className="hint">
         Chat to create or update SKUs, bulk-import brand lists, link vendors, retire QA junk, refresh staple brand
         aliases, set substitute groups for OOS alternatives, or say “undo” for the last change. Send a pack photo —
-        if price or stock is missing, the assistant asks before calling tools.
+        it drafts name, pack, MRP, and barcode, asks only for gaps, then creates via catalogue tools (Hinglish / Kannada OK).
       </p>
       <div className="od-assistant-thread" role="log" aria-live="polite">
         {turns.length === 0 ? (
