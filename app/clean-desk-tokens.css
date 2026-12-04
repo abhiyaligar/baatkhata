@@ -98,14 +98,17 @@
   /* Soft max-width for Catalogue / Counter conversational column */
   --bk-chat-column: 47.5rem;
 
-  /* Responsive chat type scale (~12% tighter than first pass; still clamps) */
-  --bk-chat-body: clamp(0.78rem, 0.74rem + 0.2vw, 0.88rem);
-  --bk-chat-label: clamp(0.62rem, 0.58rem + 0.12vw, 0.72rem);
-  --bk-chat-chip: clamp(0.72rem, 0.68rem + 0.14vw, 0.8rem);
-  --bk-chat-composer: clamp(0.8rem, 0.76rem + 0.18vw, 0.9rem);
-  --bk-chat-hint: clamp(0.65rem, 0.62rem + 0.1vw, 0.74rem);
-  --bk-chat-title: clamp(1.1rem, 0.95rem + 0.7vw, 1.7rem);
-  --bk-chat-meta: clamp(0.65rem, 0.62rem + 0.1vw, 0.74rem);
+  /* Client-only type scale multiplier (localStorage bk-font-scale → html font-size) */
+  --bk-font-scale: 1;
+
+  /* Responsive chat type scale — slightly smaller default than prior Counter chat */
+  --bk-chat-body: clamp(0.72rem, 0.68rem + 0.16vw, 0.82rem);
+  --bk-chat-label: clamp(0.58rem, 0.54rem + 0.1vw, 0.68rem);
+  --bk-chat-chip: clamp(0.66rem, 0.62rem + 0.12vw, 0.74rem);
+  --bk-chat-composer: clamp(0.74rem, 0.7rem + 0.14vw, 0.84rem);
+  --bk-chat-hint: clamp(0.6rem, 0.57rem + 0.08vw, 0.7rem);
+  --bk-chat-title: clamp(0.98rem, 0.88rem + 0.55vw, 1.4rem);
+  --bk-chat-meta: clamp(0.6rem, 0.57rem + 0.08vw, 0.7rem);
 
   /* Bridge legacy globals used by OrderCard / Thread / PayChoice markup */
   --ink: var(--bk-ink);

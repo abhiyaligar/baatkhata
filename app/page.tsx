@@ -7,7 +7,16 @@ import { PayChoice } from "./components/PayChoice";
 import { ChatThinking } from "./components/ChatThinking";
 import { SuggestionChips, Thread, type ThreadMessage } from "./components/Thread";
 import { READING_STATUS, readInboundStream } from "../lib/inbound-stream";
+import {
+  applyBkFontScale,
+  BK_FONT_SCALE_MAX,
+  BK_FONT_SCALE_MIN,
+  BK_FONT_SCALE_STEP,
+  bumpBkFontScale,
+  readBkFontScale,
+} from "../lib/font-scale";
 import { resolveInitialDark, writeBkTheme } from "../lib/theme";
+import { formatRupees } from "./components/OrderCard";
 import "./glass-theme.css";
 import "./counter-chat.css";
 
@@ -67,6 +76,7 @@ type Customer = {
 type ChatTab = {
   id: string;
   title: string;
+  updatedAt?: string;
 };
 
 type SkuOption = {
@@ -229,7 +239,21 @@ function mapChat(raw: Record<string, unknown>): ChatTab | null {
   const id = stringField(raw, "id");
   const title = stringField(raw, "title") ?? "Chat";
   if (!id) return null;
-  return { id, title };
+  const updatedAt = stringField(raw, "updated_at") ?? undefined;
+  return { id, title, updatedAt };
+}
+
+function formatChatTime(iso?: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const diffMs = Date.now() - date.getTime();
+  if (diffMs < 90_000) return "Now";
+  const sameDay = new Date().toDateString() === date.toDateString();
+  if (sameDay) {
+    return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  }
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 function mapSkuOptions(body: unknown): SkuOption[] {
@@ -256,6 +280,9 @@ function Header({
   onToggleDark,
   onLogout,
   loggingOut,
+  fontScale,
+  onFontSmaller,
+  onFontLarger,
 }: {
   shopName: string | null;
   customer: Customer | null;
@@ -263,6 +290,9 @@ function Header({
   onToggleDark: () => void;
   onLogout?: () => void;
   loggingOut?: boolean;
+  fontScale: number;
+  onFontSmaller: () => void;
+  onFontLarger: () => void;
 }) {
   return (
     <header className="bk-mast">
@@ -283,9 +313,30 @@ function Header({
             </button>
           ) : null}
         </nav>
-        {customer ? <p className="bk-meta-email muted">{customer.email}</p> : null}
       </div>
       <div className="bk-tools">
+        <div className="bk-font-scale" role="group" aria-label="Font size">
+          <button
+            type="button"
+            className="bk-icon-btn bk-font-scale-btn"
+            aria-label="Decrease font size"
+            title="Smaller text"
+            disabled={fontScale <= BK_FONT_SCALE_MIN + 0.001}
+            onClick={onFontSmaller}
+          >
+            A−
+          </button>
+          <button
+            type="button"
+            className="bk-icon-btn bk-font-scale-btn"
+            aria-label="Increase font size"
+            title="Larger text"
+            disabled={fontScale >= BK_FONT_SCALE_MAX - 0.001}
+            onClick={onFontLarger}
+          >
+            A+
+          </button>
+        </div>
         <button
           type="button"
           className="bk-icon-btn"
@@ -443,6 +494,7 @@ export default function CounterPage() {
   const [progressLines, setProgressLines] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
+  const [fontScale, setFontScale] = useState(1);
   // Default closed to avoid desktop "open" bleeding into the mobile drawer before hydrate.
   const [chatNavOpen, setChatNavOpen] = useState(false);
   const [skuOptions, setSkuOptions] = useState<SkuOption[]>([]);
@@ -452,6 +504,9 @@ export default function CounterPage() {
 
   useEffect(() => {
     setDark(resolveInitialDark());
+    const scale = readBkFontScale();
+    setFontScale(scale);
+    applyBkFontScale(scale);
     // Mobile drawer is ephemeral; only desktop open/closed is restored from storage.
     setChatNavOpen(isChatNavMobileViewport() ? false : readDesktopChatNavOpen());
   }, []);
@@ -494,6 +549,14 @@ export default function CounterPage() {
       writeBkTheme(next ? "dark" : "light");
       return next;
     });
+  }
+
+  function shrinkFont() {
+    setFontScale(bumpBkFontScale(-BK_FONT_SCALE_STEP));
+  }
+
+  function growFont() {
+    setFontScale(bumpBkFontScale(BK_FONT_SCALE_STEP));
   }
 
   const refreshThread = useCallback(
@@ -798,9 +861,12 @@ export default function CounterPage() {
   }
 
   const current = orderFields(order);
+  const activeChatTitle = chats.find((chat) => chat.id === activeChatId)?.title ?? "Chat";
+  const canPayActions = current?.status === "awaiting_payment_choice" && !sending && !paying;
+  const subtotalLabel = current ? formatRupees(current.totalPaise) : "₹0.00";
 
   return (
-    <div className={`bk-app${dark ? " dark" : ""}`}>
+    <div className={`bk-app${dark ? " dark" : ""}${customer ? " is-counter-desk" : ""}`}>
       <div className="bk-shell">
         <Header
           shopName={shopName}
@@ -809,30 +875,19 @@ export default function CounterPage() {
           onToggleDark={toggleDark}
           onLogout={() => void logout()}
           loggingOut={loggingOut}
+          fontScale={fontScale}
+          onFontSmaller={shrinkFont}
+          onFontLarger={growFont}
         />
         <main className="stack">
-          <div className="bk-hero">
-            <div>
-              <h1>{customer ? "Counter" : "Sign in"}</h1>
-              <p>
-                {customer
-                  ? "Text, voice, or a photo list. Quiet status lines show in the thread while the counter works."
-                  : "Log in or create an account. Reset with email + contact number — no OTP."}
-              </p>
-            </div>
-            {customer ? (
-              <div className="bk-hero-actions">
-                <button
-                  type="button"
-                  className="bk-btn bk-btn-primary"
-                  disabled={sending || paying || creatingChat}
-                  onClick={() => void createChat()}
-                >
-                  {creatingChat ? "Opening…" : "New chat"}
-                </button>
+          {!customer ? (
+            <div className="bk-hero">
+              <div>
+                <h1>Sign in</h1>
+                <p>Log in or create an account. Reset with email + contact number — no OTP.</p>
               </div>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
           {error ? (
             <p className="error" role="alert">
               {error}
@@ -867,51 +922,60 @@ export default function CounterPage() {
               >
                 <div className="bk-chat-nav-head">
                   <div className="bk-chat-nav-title">
-                    <p className="bk-chat-nav-kicker">Chats</p>
-                    <p className="hint">{chats.length ? `${chats.length} open` : "None yet"}</p>
+                    <p className="bk-chat-nav-kicker">
+                      Chats{chats.length ? ` (${chats.length})` : ""}
+                    </p>
                   </div>
                   <button
                     type="button"
                     className="bk-chat-nav-toggle"
                     aria-expanded={chatNavOpen}
                     aria-controls="bk-counter-chat-nav"
+                    aria-label="Collapse chats"
                     onClick={() => toggleChatNav(false)}
                   >
-                    Close
+                    «
                   </button>
                 </div>
                 <button
                   type="button"
-                  className="bk-btn bk-btn-primary bk-chat-nav-new"
+                  className="bk-btn bk-btn-primary bk-chat-nav-new bk-chat-new-chat"
                   disabled={sending || paying || creatingChat}
                   onClick={() => void createChat()}
                 >
-                  {creatingChat ? "Opening…" : "New chat"}
+                  {creatingChat ? "Opening…" : "+ New chat"}
                 </button>
                 <div className="bk-chat-nav-list" role="tablist" aria-label="Your chats" aria-orientation="vertical">
                   {chats.length ? (
-                    chats.map((chat) => (
-                      <button
-                        key={chat.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={chat.id === activeChatId}
-                        disabled={sending || paying}
-                        onClick={() => {
-                          setActiveChatId(chat.id);
-                          setProgressLines([]);
-                          if (isChatNavMobileViewport()) {
-                            toggleChatNav(false);
-                          }
-                        }}
-                      >
-                        <span className="bk-chat-nav-item-title">{chat.title}</span>
-                      </button>
-                    ))
+                    chats.map((chat) => {
+                      const timeLabel = formatChatTime(chat.updatedAt);
+                      return (
+                        <button
+                          key={chat.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={chat.id === activeChatId}
+                          disabled={sending || paying}
+                          onClick={() => {
+                            setActiveChatId(chat.id);
+                            setProgressLines([]);
+                            if (isChatNavMobileViewport()) {
+                              toggleChatNav(false);
+                            }
+                          }}
+                        >
+                          <span className="bk-chat-nav-item-title">{chat.title}</span>
+                          {timeLabel ? <span className="bk-chat-nav-item-time">{timeLabel}</span> : null}
+                        </button>
+                      );
+                    })
                   ) : (
                     <p className="bk-chat-nav-empty">No chats yet.</p>
                   )}
                 </div>
+                <p className="bk-chat-nav-email" title={customer.email}>
+                  {customer.email}
+                </p>
               </aside>
               <div className="bk-chat-stage">
                 <div className="bk-chat-stage-bar">
@@ -925,9 +989,7 @@ export default function CounterPage() {
                     Chats{chats.length ? ` (${chats.length})` : ""}
                   </button>
                   {activeChatId ? (
-                    <p className="bk-chat-stage-label">
-                      {chats.find((chat) => chat.id === activeChatId)?.title ?? "Chat"}
-                    </p>
+                    <p className="bk-chat-stage-label">{activeChatTitle}</p>
                   ) : (
                     <p className="bk-chat-stage-label">Pick or start a chat</p>
                   )}
@@ -946,14 +1008,7 @@ export default function CounterPage() {
                           <span className="bk-chat-context-label">Counter</span>
                           <span className="bk-chat-context-meta">· Text, voice, or photo list</span>
                         </div>
-                        <button
-                          type="button"
-                          className="bk-chat-new-chat"
-                          disabled={sending || paying || creatingChat}
-                          onClick={() => void createChat()}
-                        >
-                          <span aria-hidden="true">+</span> New chat
-                        </button>
+                        <p className="bk-chat-context-thread">{activeChatTitle}</p>
                       </div>
                       <div
                         className={`bk-chat-scroll${messages.length === 0 && !sending ? " is-catalogue-empty" : ""}`}
@@ -969,7 +1024,7 @@ export default function CounterPage() {
                           <Thread
                             messages={toThread(messages)}
                             emptyLabel="What would you like to order today?"
-                            emptyHint="Type, speak, or photo a list — tap a staple to start."
+                            emptyHint="Type, speak, or snap a customer list — or tap a staple below to start the bill."
                             skuOptions={sending ? [] : skuOptions}
                             hideEmpty={sending && progressLines.length > 0}
                             hideChips
@@ -1001,7 +1056,8 @@ export default function CounterPage() {
                               <div className="bk-catalogue-suggestions">
                                 <SuggestionChips
                                   options={skuOptions.slice(0, 8)}
-                                  label="Popular items"
+                                  label="Quick staples"
+                                  showLabel
                                   onPick={(option) => {
                                     setDraft((prev) => ({
                                       text: `1 ${option.name}`,
@@ -1009,9 +1065,6 @@ export default function CounterPage() {
                                     }));
                                   }}
                                 />
-                                <p className="hint bk-catalogue-suggestions-hint">
-                                  Tap any chip to start. One of text, voice, or photo per send.
-                                </p>
                               </div>
                             </>
                           ) : null}
@@ -1034,27 +1087,81 @@ export default function CounterPage() {
                     <aside className="bk-chat-side" aria-label="Order">
                       <div className="bk-plan-order">
                         <div className="bk-side-head">
-                          <h2>Order</h2>
-                          <p className="hint">Bill builds here as you chat.</p>
+                          <h2>
+                            <span className="bk-side-head-icon" aria-hidden="true">
+                              ⌗
+                            </span>
+                            Order
+                          </h2>
+                          <span className="bk-side-chat-badge">{activeChatTitle}</span>
                         </div>
-                        {current ? (
-                          <OrderCard
-                            id={current.id}
-                            status={current.status}
-                            payMethod={current.payMethod}
-                            lines={current.lines}
-                            totalPaise={current.totalPaise}
-                            upiLink={current.upiLink}
-                            disabled={sending || paying}
-                            onCartAction={(text) => {
-                              void send({ kind: "text", text });
-                            }}
-                          />
-                        ) : (
-                          <div className="bk-order-empty">
-                            <p className="empty">{sending ? "Building order…" : "No order yet."}</p>
+                        <div className="bk-order-body">
+                          {current ? (
+                            <OrderCard
+                              id={current.id}
+                              status={current.status}
+                              payMethod={current.payMethod}
+                              lines={current.lines}
+                              totalPaise={current.totalPaise}
+                              upiLink={current.upiLink}
+                              disabled={sending || paying}
+                              onCartAction={(text) => {
+                                void send({ kind: "text", text });
+                              }}
+                            />
+                          ) : (
+                            <div className="bk-order-empty">
+                              <div className="bk-order-empty-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" width="28" height="28" fill="none">
+                                  <path
+                                    d="M6.5 8.5h11l-.7 9.2a1.6 1.6 0 0 1-1.6 1.5H8.8a1.6 1.6 0 0 1-1.6-1.5L6.5 8.5Z"
+                                    stroke="currentColor"
+                                    strokeWidth="1.5"
+                                    strokeLinejoin="round"
+                                  />
+                                  <path
+                                    d="M9 8.5V7a3 3 0 0 1 6 0v1.5"
+                                    stroke="currentColor"
+                                    strokeWidth="1.5"
+                                    strokeLinecap="round"
+                                  />
+                                </svg>
+                              </div>
+                              <p className="bk-order-empty-title">
+                                {sending ? "Building order…" : "No items added yet"}
+                              </p>
+                              <p className="bk-order-empty-hint">
+                                Items you type, speak, or tap from quick staples will build the bill here.
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                        <div className="bk-order-footer">
+                          <div className="bk-order-subtotal">
+                            <span>Subtotal</span>
+                            <strong>{subtotalLabel === "—" ? "₹0.00" : subtotalLabel}</strong>
                           </div>
-                        )}
+                          <div className="bk-order-pay-actions" role="group" aria-label="Bill actions">
+                            <button
+                              type="button"
+                              className="bk-btn bk-order-pay-btn"
+                              disabled={!canPayActions}
+                              data-pay-method="counter"
+                              onClick={() => void choosePayment("counter")}
+                            >
+                              {paying ? "Saving…" : "Hold bill"}
+                            </button>
+                            <button
+                              type="button"
+                              className="bk-btn bk-order-pay-btn"
+                              disabled={!canPayActions}
+                              data-pay-method="upi"
+                              onClick={() => void choosePayment("upi")}
+                            >
+                              {paying ? "Saving…" : "Pay / UPI"}
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     </aside>
                   </div>
@@ -1067,11 +1174,11 @@ export default function CounterPage() {
                     <p className="empty">Pick Chats, then send your list — text, voice, or photo.</p>
                     <button
                       type="button"
-                      className="bk-btn bk-btn-primary"
+                      className="bk-btn bk-btn-primary bk-chat-new-chat"
                       disabled={sending || paying || creatingChat}
                       onClick={() => void createChat()}
                     >
-                      {creatingChat ? "Opening…" : "New chat"}
+                      {creatingChat ? "Opening…" : "+ New chat"}
                     </button>
                   </div>
                 )}

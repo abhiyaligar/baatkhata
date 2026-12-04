@@ -27,15 +27,19 @@ export function SuggestionChips({
   onPick,
   prefix = "",
   label = "Suggestions",
+  showLabel = false,
 }: {
   options: SkuOption[];
   onPick?: (option: SkuOption) => void;
   prefix?: string;
   label?: string;
+  /** Visible kicker above chips (e.g. Quick staples). */
+  showLabel?: boolean;
 }) {
   if (options.length === 0) return null;
   return (
     <div className="bk-sku-picks" role="group" aria-label={label}>
+      {showLabel ? <p className="bk-sku-picks-kicker">{label}</p> : null}
       <div className="bk-sku-picks-row">
         {options.map((option) => (
           <button
@@ -45,7 +49,9 @@ export function SuggestionChips({
             onClick={() => onPick?.(option)}
           >
             {prefix ? `${prefix}${option.name}` : option.name}
-            {!prefix && option.priceDisplay ? <span className="muted"> · {option.priceDisplay}</span> : null}
+            {!prefix && option.priceDisplay ? (
+              <span className="bk-sku-chip-price"> {option.priceDisplay}</span>
+            ) : null}
           </button>
         ))}
       </div>
@@ -56,7 +62,7 @@ export function SuggestionChips({
 export function Thread({
   messages,
   emptyLabel = "What would you like to order today?",
-  emptyHint = "Type, speak, or photo a list — or tap a staple below.",
+  emptyHint = "Type, speak, or snap a customer list — or tap a staple below to start the bill.",
   skuOptions = [],
   hideEmpty = false,
   hideChips = false,
@@ -76,14 +82,32 @@ export function Thread({
     return (
       <div className="bk-chat-empty">
         <div className="bk-empty-orb" aria-hidden="true">
-          ✦
+          <svg className="bk-empty-orb-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+            <path
+              d="M6.5 8.5h11l-.7 9.2a1.6 1.6 0 0 1-1.6 1.5H8.8a1.6 1.6 0 0 1-1.6-1.5L6.5 8.5Z"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M9 8.5V7a3 3 0 0 1 6 0v1.5"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
         </div>
         <div className="bk-empty-copy">
           <h2 className="bk-empty-title">{emptyLabel}</h2>
           <p className="hint bk-empty-hint">{emptyHint}</p>
         </div>
         {!hideChips && skuOptions.length > 0 ? (
-          <SuggestionChips options={skuOptions.slice(0, 8)} onPick={onPickSku} label="Popular items" />
+          <SuggestionChips
+            options={skuOptions.slice(0, 8)}
+            onPick={onPickSku}
+            label="Quick staples"
+            showLabel
+          />
         ) : null}
       </div>
     );

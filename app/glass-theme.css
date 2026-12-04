@@ -17,7 +17,26 @@
 .bk-app .bk-shell {
   max-width: 76rem;
   margin: 0 auto;
-  padding: 1rem 1.1rem 2.25rem;
+  padding: var(--bk-page-margin, 24px) var(--bk-page-margin, 24px) 2rem;
+}
+
+.bk-app.is-counter-desk .bk-shell {
+  max-width: 88rem;
+  padding: var(--bk-page-margin, 24px);
+}
+
+.bk-app .bk-font-scale {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.bk-app .bk-font-scale-btn {
+  font-family: var(--bk-font);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  min-width: 2rem;
 }
 
 /* Flat masthead — not a floating rounded nav bar */
@@ -105,9 +124,9 @@
 }
 
 .bk-app .bk-mode-nav a[aria-current="page"] {
-  background: var(--bk-surface-solid) !important;
-  color: var(--cd-primary) !important;
-  border-color: var(--bk-line) !important;
+  background: var(--cd-primary) !important;
+  color: var(--cd-on-primary) !important;
+  border-color: var(--cd-primary) !important;
 }
 
 .bk-app .bk-mode-nav a:focus-visible,
