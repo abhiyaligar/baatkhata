@@ -6,6 +6,9 @@
 
 :root {
   color-scheme: light;
+  /* Aliases for Clean Desk body font (set by next/font as --font-body). */
+  --font-sans: var(--font-body);
+  --font-owner: var(--font-body);
   --ink: #1c1915;
   --quiet: #5e584e;
   --muted: oklch(0.97 0 0);
@@ -36,13 +39,12 @@
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.5rem;
-  /* Shared BaatKhata radius scale — smooth near-rect curves globally
-     (Counter, Owner, login, sidebars, tables, modals, Cmd+K). Not pointed, not pill. */
-  --bk-radius-xs: 0.25rem;
-  --bk-radius-sm: 0.375rem;
-  --bk-radius: 0.5rem;
-  --bk-radius-lg: 0.625rem;
-  --bk-radius-composer: 0.75rem;
+  /* Shared BaatKhata / Clean Desk radius scale (Counter + Owner). */
+  --bk-radius-xs: 6px;
+  --bk-radius-sm: 6px;
+  --bk-radius: 8px;
+  --bk-radius-lg: 12px;
+  --bk-radius-composer: 12px;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -61,7 +63,7 @@ body {
   margin: 0;
   color: var(--ink);
   background: var(--paper);
-  font-family: system-ui, "Segoe UI", "Noto Sans Devanagari", "Nirmala UI", sans-serif;
+  font-family: var(--font-body), "Noto Sans Devanagari", "Nirmala UI", system-ui, sans-serif;
   font-size: 16px;
   line-height: 1.45;
 }

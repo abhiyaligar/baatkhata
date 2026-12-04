@@ -7,6 +7,7 @@ import { PayChoice } from "./components/PayChoice";
 import { ChatThinking } from "./components/ChatThinking";
 import { Thread, type ThreadMessage } from "./components/Thread";
 import { READING_STATUS, readInboundStream } from "../lib/inbound-stream";
+import { resolveInitialDark, writeBkTheme } from "../lib/theme";
 import "./glass-theme.css";
 import "./counter-chat.css";
 
@@ -271,32 +272,29 @@ function Header({
           BaatKhata
           {shopName ? <span className="muted"> · {shopName}</span> : null}
         </p>
-        <div className="bk-meta" aria-label="Sections">
+        <nav className="bk-mode-nav" aria-label="Workspace mode">
           <a href="/" aria-current="page">
             Counter
           </a>
-          <span aria-hidden="true">·</span>
           <a href="/owner">Owner</a>
           {customer ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{customer.email}</span>
-              <span aria-hidden="true">·</span>
-              <button type="button" className="linkish" disabled={loggingOut} onClick={onLogout}>
-                {loggingOut ? "Signing out…" : "Log out"}
-              </button>
-            </>
+            <button type="button" className="linkish" disabled={loggingOut} onClick={onLogout}>
+              {loggingOut ? "Signing out…" : "Log out"}
+            </button>
           ) : null}
-        </div>
+        </nav>
+        {customer ? <p className="bk-meta-email muted">{customer.email}</p> : null}
       </div>
       <div className="bk-tools">
         <button
           type="button"
           className="bk-icon-btn"
           aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+          aria-pressed={dark}
           onClick={onToggleDark}
+          title={dark ? "Light mode" : "Dark mode"}
         >
-          {dark ? "☀" : "☾"}
+          <span aria-hidden="true">{dark ? "☀" : "☾"}</span>
         </button>
       </div>
     </header>
@@ -453,14 +451,7 @@ export default function CounterPage() {
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem("baatkhata-theme");
-      if (stored === "dark") setDark(true);
-      else if (stored === "light") setDark(false);
-      else if (window.matchMedia("(prefers-color-scheme: dark)").matches) setDark(true);
-    } catch {
-      /* ignore */
-    }
+    setDark(resolveInitialDark());
     // Mobile drawer is ephemeral; only desktop open/closed is restored from storage.
     setChatNavOpen(isChatNavMobileViewport() ? false : readDesktopChatNavOpen());
   }, []);
@@ -500,11 +491,7 @@ export default function CounterPage() {
   function toggleDark() {
     setDark((prev) => {
       const next = !prev;
-      try {
-        window.localStorage.setItem("baatkhata-theme", next ? "dark" : "light");
-      } catch {
-        /* ignore */
-      }
+      writeBkTheme(next ? "dark" : "light");
       return next;
     });
   }
@@ -551,21 +538,31 @@ export default function CounterPage() {
         fetch("/api/shop", { cache: "no-store", signal }),
         fetch("/api/auth/session", { cache: "no-store", signal }),
       ]);
-      const shopBody = await readBody(shopRes);
-      if (!shopRes.ok) throw new Error(errorFrom(shopBody, shopRes.status));
-      const id = shopIdFrom(shopBody);
-      if (!id) throw new Error("The shop response did not include a shop id.");
       if (signal.aborted) return;
-      setShopId(id);
-      setShopName(shopNameFrom(shopBody));
-      setSkuOptions(mapSkuOptions(shopBody));
 
       const sessionBody = await readBody(sessionRes);
       if (!sessionRes.ok) throw new Error(errorFrom(sessionBody, sessionRes.status));
       const session = asRecord(sessionBody);
       setAuthConfigured(session?.configured !== false);
       const nextCustomer = mapCustomer(session?.customer);
-      if (!nextCustomer || session?.authenticated !== true) {
+      const authenticated = Boolean(nextCustomer && session?.authenticated === true);
+
+      const shopBody = await readBody(shopRes);
+      const id = shopRes.ok ? shopIdFrom(shopBody) : null;
+      if (shopRes.ok && id) {
+        setShopId(id);
+        setShopName(shopNameFrom(shopBody));
+        setSkuOptions(mapSkuOptions(shopBody));
+      } else if (authenticated) {
+        throw new Error(errorFrom(shopBody, shopRes.status));
+      } else {
+        // Auth screen can render without shop data; avoid orphan error banners on login.
+        setShopId(null);
+        setShopName(null);
+        setSkuOptions([]);
+      }
+
+      if (!authenticated) {
         setCustomer(null);
         setChats([]);
         setActiveChatId(null);
@@ -574,6 +571,7 @@ export default function CounterPage() {
         return;
       }
       setCustomer(nextCustomer);
+      if (!id) throw new Error("The shop response did not include a shop id.");
       const nextChats = await loadChats(signal);
       const first = nextChats[0]?.id ?? null;
       if (signal.aborted) return;
