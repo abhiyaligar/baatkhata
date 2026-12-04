@@ -1961,7 +1961,6 @@ export function CatalogueAssistantPanel({
                 Update SKUs, draft vendor POs, compare daily sales, or add items from a pack photo.
               </p>
             </div>
-            {composer}
             {suggestionChips("hero")}
           </div>
         ) : (
@@ -2079,12 +2078,12 @@ export function CatalogueAssistantPanel({
               {lastAssistantIndex < 0 && !busy ? suggestionChips("thread") : null}
               <div ref={bottomRef} />
             </div>
-            <div className="od-assistant-composer-dock">
-              {composer}
-              <p className="hint od-assistant-follow-hint">{followUpHint}</p>
-            </div>
           </div>
         )}
+        <div className={`od-assistant-composer-dock${empty ? " is-empty-dock" : ""}`}>
+          {composer}
+          {!empty ? <p className="hint od-assistant-follow-hint">{followUpHint}</p> : null}
+        </div>
       </div>
     </section>
   );

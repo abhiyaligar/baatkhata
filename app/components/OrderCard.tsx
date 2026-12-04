@@ -90,7 +90,7 @@ function decisionLabel(line: LineView): string {
   if (line.decision === "hold") return "Out of stock";
   if (line.decision === "part_fill") {
     if (line.qty !== "—" && line.fulfilledQty !== "—") {
-      return `Part fill · ${line.fulfilledQty} of ${line.qty}`;
+      return `Part · ${line.fulfilledQty}/${line.qty}`;
     }
     return "Part fill";
   }
@@ -98,6 +98,13 @@ function decisionLabel(line: LineView): string {
   if (line.decision === "ask") return "Need qty";
   if (line.decision === "no_match") return "No match";
   return line.decision;
+}
+
+function qtyLabel(line: LineView): string {
+  if (line.decision === "part_fill" && line.fulfilledQty !== "—") {
+    return `${line.fulfilledQty} of ${line.qty}`;
+  }
+  return line.qty === "—" ? "—" : `× ${line.qty}`;
 }
 
 function UpiDraft({ link, totalPaise }: { link: string; totalPaise: unknown }) {
@@ -178,6 +185,8 @@ export function OrderCard({
   const statusLabel = orderStatusLabel(status);
   const methodLabel = payMethodLabel(payMethod);
   const settled = status === "held_for_counter" || status === "upi_draft";
+  const held = status === "held_for_counter";
+  const upiReady = status === "upi_draft";
   const canEditCart = status === "awaiting_payment_choice" && typeof onCartAction === "function";
   const holdLines = views.filter((line) => line.decision === "hold");
   const partLines = views.filter((line) => line.decision === "part_fill");
@@ -190,16 +199,20 @@ export function OrderCard({
   );
 
   return (
-    <article className={`order-card${settled ? " order-card-settled" : ""}`} data-status={status || undefined}>
+    <article
+      className={`order-card${settled ? " order-card-settled" : ""}${held ? " order-card-held" : ""}${upiReady ? " order-card-upi" : ""}`}
+      data-status={status || undefined}
+    >
       <h2>Order</h2>
-      <p>
-        Status: <strong>{statusLabel}</strong>
-      </p>
-      {methodLabel ? (
-        <p>
-          Pay method: <strong>{methodLabel}</strong>
-        </p>
-      ) : null}
+      <div
+        className={`bk-order-status${held ? " is-held" : ""}${upiReady ? " is-upi" : ""}${status === "awaiting_payment_choice" ? " is-pay" : ""}`}
+        role="status"
+      >
+        <strong>{statusLabel}</strong>
+        {methodLabel ? <span className="bk-order-status-method">{methodLabel}</span> : null}
+        {held ? <span className="bk-order-status-hint">Bag ready at the counter</span> : null}
+        {upiReady ? <span className="bk-order-status-hint">Draft link only — not charged</span> : null}
+      </div>
 
       {(holdLines.length > 0 || partLines.length > 0) && (
         <div className="bk-oos-panel" role="region" aria-label="Stock issues">
@@ -262,33 +275,27 @@ export function OrderCard({
         <ol className="lines">
           {views.map((line, index) => {
             const tone = decisionTone(line.decision);
+            const title = line.name || line.phrase;
             return (
               <li key={`${line.sku}-${index}`} className={`bk-line bk-line-${tone}`} data-decision={line.decision}>
                 <div className="bk-line-head">
-                  <p className="phrase">{line.phrase}</p>
+                  <div className="bk-line-main">
+                    <p className="phrase">{title}</p>
+                    {line.name && line.phrase !== "—" && line.name !== line.phrase ? (
+                      <p className="bk-line-name">{line.phrase}</p>
+                    ) : null}
+                  </div>
                   <span className={`bk-chip bk-chip-${tone}`}>{decisionLabel(line)}</span>
                 </div>
-                {line.name && line.name !== line.phrase ? (
-                  <p className="bk-line-name">{line.name}</p>
-                ) : null}
-                <dl className="facts">
-                  <dt>SKU</dt>
-                  <dd>{line.sku}</dd>
-                  <dt>Confidence</dt>
-                  <dd>{line.confidence}</dd>
-                  <dt>Decision</dt>
-                  <dd>{line.decision}</dd>
-                  <dt>Qty</dt>
-                  <dd>{line.qty}</dd>
-                  <dt>Fulfilled qty</dt>
-                  <dd>{line.fulfilledQty}</dd>
-                  <dt>Price</dt>
-                  <dd>{line.price}</dd>
-                  <dt>Line total</dt>
-                  <dd>{line.lineTotal}</dd>
-                </dl>
+                <div className="bk-line-meta">
+                  <span className="bk-line-qty" title={`SKU ${line.sku} · confidence ${line.confidence}`}>
+                    {qtyLabel(line)}
+                    {line.price !== "—" ? ` · ${line.price}` : ""}
+                  </span>
+                  <strong className="bk-line-total">{line.lineTotal}</strong>
+                </div>
                 {canEditCart && line.decision === "hold" && line.substitutes.length > 0 ? (
-                  <div className="bk-line-subs" role="group" aria-label={`Substitutes for ${line.name || line.phrase}`}>
+                  <div className="bk-line-subs" role="group" aria-label={`Substitutes for ${title}`}>
                     {line.substitutes.map((name) => (
                       <button
                         key={name}

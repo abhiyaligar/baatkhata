@@ -260,8 +260,11 @@
 
 @media (max-width: 900px) {
   .bk-app .bk-chat-layout {
-    grid-template-columns: 1fr;
-    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    grid-template-columns: none;
+    overflow: visible;
+    gap: 0;
   }
 }
 
@@ -336,7 +339,10 @@
   .bk-app .bk-chat-main {
     border-right: 0;
     border-bottom: 1px solid var(--bk-line);
-    max-height: min(62dvh, 34rem);
+    /* Stack canvas above Order — avoid clipping Quick staples. */
+    max-height: none;
+    min-height: min(52dvh, 28rem);
+    flex: 1 1 auto;
   }
 }
 
@@ -427,6 +433,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  /* Keep empty hero from claiming the full pane so the docked composer stays put. */
+  padding-block: 1.25rem;
 }
 
 .bk-app .bk-catalogue-canvas {
@@ -435,7 +443,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1rem;
+  gap: 0.85rem;
   padding: 0;
   box-sizing: border-box;
 }
@@ -464,6 +472,13 @@
   background: var(--bk-surface-solid);
   display: flex;
   justify-content: center;
+  /* Stable dock for empty → active — same slot either way. */
+  min-height: 5.75rem;
+}
+
+.bk-app .bk-composer-dock.is-empty-dock {
+  border-top-color: transparent;
+  background: color-mix(in oklab, var(--bk-surface-solid) 92%, var(--bk-surface-low));
 }
 
 .bk-app .bk-composer-dock .bk-composer-floating {
@@ -612,8 +627,9 @@
 }
 
 .bk-app button.bk-sku-chip:focus-visible {
-  outline: none;
-  border-color: color-mix(in oklab, var(--bk-blue) 55%, var(--bk-line));
+  outline: 2px solid var(--cd-primary);
+  outline-offset: 2px;
+  border-color: color-mix(in oklab, var(--cd-primary) 55%, var(--bk-line));
   box-shadow: 0 0 0 3px var(--bk-blue-soft);
 }
 
@@ -919,7 +935,26 @@
 
 @media (max-width: 900px) {
   .bk-app .bk-chat-side {
-    max-height: min(52dvh, 28rem);
+    max-height: none;
+    min-height: 14rem;
+    border-left: 0;
+    border-top: 1px solid var(--bk-line);
+    flex: 0 0 auto;
+  }
+
+  .bk-app .bk-chat-side .bk-plan-order {
+    min-height: 14rem;
+  }
+
+  .bk-app .bk-order-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    box-shadow: 0 -8px 18px color-mix(in oklab, var(--bk-ink) 6%, transparent);
+  }
+
+  .bk-app .bk-catalogue-suggestions {
+    padding-bottom: 0.35rem;
   }
 }
 
@@ -1049,6 +1084,43 @@
   padding: 0.75rem 0.95rem 0.9rem;
   border-top: 1px solid var(--bk-line);
   background: var(--bk-surface-solid);
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+}
+
+.bk-app .bk-order-footer[data-pay-state="held"] {
+  border-top-color: color-mix(in oklab, var(--cd-success) 35%, var(--bk-line));
+  background: color-mix(in oklab, var(--cd-success-container) 42%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-order-footer[data-pay-state="upi"] {
+  border-top-color: color-mix(in oklab, var(--cd-primary) 32%, var(--bk-line));
+  background: color-mix(in oklab, var(--bk-primary-container) 55%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-order-footer[data-pay-state="ready"] {
+  border-top-color: color-mix(in oklab, var(--cd-warning) 30%, var(--bk-line));
+}
+
+.bk-app .bk-order-state {
+  margin: 0;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--bk-radius-sm);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-align: center;
+}
+
+.bk-app .bk-order-state.is-held {
+  color: var(--cd-on-success-container, var(--bk-green));
+  background: color-mix(in oklab, var(--cd-success-container) 70%, transparent);
+}
+
+.bk-app .bk-order-state.is-upi {
+  color: var(--bk-on-primary-container);
+  background: color-mix(in oklab, var(--bk-primary-container) 80%, transparent);
 }
 
 .bk-app .bk-order-subtotal {
@@ -1076,6 +1148,7 @@
 .bk-app .bk-order-pay-btn {
   width: 100%;
   justify-content: center;
+  min-height: 2.75rem;
   background: var(--bk-surface-low) !important;
   color: var(--bk-ink) !important;
   border-color: var(--bk-line) !important;
@@ -1083,9 +1156,28 @@
   font-weight: 650 !important;
 }
 
-.bk-app .bk-order-pay-btn:disabled {
+.bk-app .bk-order-pay-btn.is-accent {
+  background: var(--cd-primary) !important;
+  color: var(--cd-on-primary) !important;
+  border-color: color-mix(in oklab, var(--cd-primary) 70%, var(--bk-line)) !important;
+}
+
+.bk-app .bk-order-pay-btn.is-done {
+  background: color-mix(in oklab, var(--cd-success-container) 65%, var(--bk-surface-solid)) !important;
+  color: var(--cd-on-success-container, var(--bk-green)) !important;
+  border-color: color-mix(in oklab, var(--cd-success) 35%, var(--bk-line)) !important;
+  opacity: 1 !important;
+}
+
+.bk-app .bk-order-pay-btn:disabled:not(.is-done) {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.bk-app .bk-order-pay-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--bk-blue-soft);
+  border-color: color-mix(in oklab, var(--bk-blue) 55%, var(--bk-line)) !important;
 }
 
 /* Avoid duplicate Order heading / total from OrderCard inside the side pane. */
@@ -1153,11 +1245,12 @@
   }
 
   .bk-app .bk-chat-main {
-    max-height: min(68dvh, 36rem);
+    max-height: none;
+    min-height: min(48dvh, 26rem);
   }
 
   .bk-app .bk-chat-side {
-    max-height: min(48dvh, 26rem);
+    max-height: none;
   }
 }
 
@@ -1412,4 +1505,259 @@
   border: 1px solid var(--bk-line);
   border-radius: var(--bk-radius-lg);
   font-family: var(--bk-font-mono);
+}
+
+/* Dense Order pane lines + Hold/UPI status (Clean Desk). */
+.bk-app .bk-order-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.55rem;
+  margin: 0 0 0.55rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--bk-radius);
+  border: 1px solid var(--bk-line);
+  background: var(--bk-surface-low);
+  font-size: 0.78rem;
+}
+
+.bk-app .bk-order-status strong {
+  font-weight: 750;
+  color: var(--bk-ink);
+}
+
+.bk-app .bk-order-status-method {
+  color: var(--bk-quiet);
+  font-weight: 650;
+}
+
+.bk-app .bk-order-status-hint {
+  flex: 1 1 100%;
+  color: var(--bk-quiet);
+  font-size: 0.72rem;
+  font-weight: 550;
+}
+
+.bk-app .bk-order-status.is-held {
+  border-color: color-mix(in oklab, var(--cd-success) 35%, var(--bk-line));
+  background: color-mix(in oklab, var(--cd-success-container) 55%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-order-status.is-upi {
+  border-color: color-mix(in oklab, var(--cd-primary) 30%, var(--bk-line));
+  background: color-mix(in oklab, var(--bk-primary-container) 60%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-order-status.is-pay {
+  border-color: color-mix(in oklab, var(--cd-warning) 28%, var(--bk-line));
+  background: color-mix(in oklab, var(--cd-warning-container) 50%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-plan-order .order-card > .bk-order-status + .bk-oos-panel,
+.bk-app .bk-plan-order .order-card > .bk-order-status + .lines,
+.bk-app .bk-plan-order .order-card > .bk-order-status + .empty {
+  margin-top: 0.15rem;
+}
+
+.bk-app .bk-oos-panel {
+  margin: 0.45rem 0 0.35rem;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid color-mix(in oklab, var(--cd-error) 28%, var(--bk-line));
+  border-radius: var(--bk-radius);
+  background: color-mix(in oklab, var(--cd-error-container) 45%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-oos-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.bk-app .bk-oos-list {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.28rem;
+}
+
+.bk-app .bk-oos-list li {
+  display: grid;
+  gap: 0.05rem;
+}
+
+.bk-app .bk-oos-item-name {
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+
+.bk-app .bk-oos-item-hint {
+  color: var(--bk-quiet);
+  font-size: 0.72rem;
+}
+
+.bk-app .bk-oos-actions,
+.bk-app .bk-line-subs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.4rem;
+}
+
+.bk-app .bk-chip-oos,
+.bk-app .bk-chip-hold {
+  background: var(--cd-error-container);
+  color: var(--cd-on-error-container);
+  border: 1px solid color-mix(in oklab, var(--cd-error) 32%, transparent);
+}
+
+.bk-app .bk-chip-part {
+  background: var(--cd-warning-container);
+  color: var(--cd-on-warning-container);
+  border: 1px solid color-mix(in oklab, var(--cd-warning) 35%, transparent);
+}
+
+.bk-app .bk-chip-ok {
+  background: var(--cd-success-container);
+  color: var(--cd-on-success-container, var(--bk-green));
+  border: 1px solid color-mix(in oklab, var(--cd-success) 30%, transparent);
+}
+
+.bk-app .bk-chip-ask,
+.bk-app .bk-chip-other {
+  background: var(--bk-surface-low);
+  color: var(--bk-ink);
+  border: 1px solid var(--bk-line);
+}
+
+.bk-app .bk-btn-oos {
+  border-color: color-mix(in oklab, var(--cd-error) 40%, var(--bk-line));
+  background: color-mix(in oklab, var(--cd-error-container) 55%, var(--bk-surface-solid));
+  color: var(--cd-on-error-container);
+  font-weight: 700;
+  min-height: 2.4rem;
+}
+
+.bk-app .bk-btn-oos:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--cd-error-container) 75%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-btn-sub {
+  border-color: color-mix(in oklab, var(--cd-primary) 35%, var(--bk-line));
+  background: color-mix(in oklab, var(--bk-primary-container) 55%, var(--bk-surface-solid));
+  color: var(--bk-on-primary-container);
+  font-size: 0.78rem;
+  font-weight: 650;
+  padding: 0.4rem 0.65rem;
+  min-height: 2.4rem;
+}
+
+.bk-app .bk-btn-sub:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--bk-primary-container) 80%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-plan-order .lines {
+  list-style: none;
+  padding: 0;
+  gap: 0.28rem;
+  margin-top: 0.3rem;
+}
+
+.bk-app .bk-line {
+  padding: 0.32rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: var(--bk-radius);
+  background: transparent;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.bk-app .bk-line-hold {
+  border-color: color-mix(in oklab, var(--cd-error) 28%, var(--bk-line));
+  background: color-mix(in oklab, var(--cd-error-container) 35%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-line-part {
+  border-color: color-mix(in oklab, var(--cd-warning) 30%, var(--bk-line));
+  background: color-mix(in oklab, var(--cd-warning-container) 40%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-line-ok {
+  border-color: color-mix(in oklab, var(--cd-success) 18%, var(--bk-line));
+  background: color-mix(in oklab, var(--bk-surface-low) 70%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-line-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.25rem 0.45rem;
+}
+
+.bk-app .bk-line-main {
+  flex: 1 1 7rem;
+  min-width: 0;
+}
+
+.bk-app .bk-line-head .phrase {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.bk-app .bk-line-name {
+  margin: 0.1rem 0 0;
+  color: var(--bk-quiet);
+  font-size: 0.72rem;
+  line-height: 1.3;
+}
+
+.bk-app .bk-line-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.55rem;
+  margin-top: 0.12rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bk-app .bk-line-qty {
+  color: var(--bk-quiet);
+  font-size: 0.74rem;
+  font-weight: 550;
+}
+
+.bk-app .bk-line-total {
+  font-size: 0.86rem;
+  font-weight: 750;
+  color: var(--bk-ink);
+  letter-spacing: -0.02em;
+}
+
+.bk-app .bk-plan-order .order-card.order-card-held {
+  border-color: color-mix(in oklab, var(--cd-success) 35%, var(--bk-line));
+}
+
+.bk-app .bk-plan-order .order-card.order-card-upi {
+  border-color: color-mix(in oklab, var(--cd-primary) 32%, var(--bk-line));
+  background: color-mix(in oklab, var(--bk-primary-container) 28%, var(--bk-surface-solid));
+}
+
+/* Chip contrast + focus for Quick staples / bill chips */
+.bk-app button.bk-sku-chip {
+  color: var(--bk-ink);
+  background: var(--bk-surface-solid);
+  border-color: color-mix(in oklab, var(--cd-primary) 22%, var(--bk-line));
+  min-height: 2.5rem;
+}
+
+.bk-app .bk-sku-chip-price {
+  color: var(--cd-primary);
+  font-weight: 750;
+}
+
+.bk-app .bk-chip {
+  font-weight: 750;
+  letter-spacing: 0.01em;
 }
