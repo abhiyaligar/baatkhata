@@ -1328,9 +1328,6 @@ export default function OwnerPage() {
                   <div key={area.id} className="od-nav-area" data-area={area.id} data-active={activeArea === area.id ? "true" : "false"}>
                     {area.tabs.length > 1 ? (
                       <p className="od-nav-area-label" title={area.label}>
-                        <span className="od-nav-mark" aria-hidden="true">
-                          {area.mark}
-                        </span>
                         <span className="od-nav-label">{area.label}</span>
                       </p>
                     ) : null}

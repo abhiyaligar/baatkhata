@@ -881,7 +881,8 @@
   white-space: nowrap;
 }
 
-.owner-desk .od-sidenav[data-collapsed="true"] .od-nav-label {
+.owner-desk .od-sidenav[data-collapsed="true"] .od-nav-label,
+.owner-desk .od-sidenav[data-collapsed="true"] .od-nav-area-label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -891,6 +892,12 @@
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+.owner-desk .od-sidenav[data-collapsed="true"] .od-nav-area {
+  border-bottom: 0;
+  margin-bottom: 0.15rem;
+  padding-bottom: 0.15rem;
 }
 
 .owner-desk .od-sidenav[data-collapsed="true"] .od-sidenav-list [data-slot="tabs-trigger"] {
@@ -1367,9 +1374,62 @@
   margin: 0.35rem 0 0;
 }
 
+/*
+ * Dialogs portal to <body>, outside .owner-desk — style .od-sheet globally so
+ * mobile bottom sheets + sharp glass inputs still apply.
+ */
+[data-slot="dialog-content"].od-sheet {
+  border-radius: 0 !important;
+  background: #f7f8fc !important;
+  color: #12141a !important;
+  border: 1px solid rgba(18, 20, 26, 0.12) !important;
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+.owner-desk.dark ~ * [data-slot="dialog-content"].od-sheet,
+html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet {
+  background: #161922 !important;
+  color: #e8eaf2 !important;
+  border-color: rgba(232, 234, 242, 0.14) !important;
+}
+
+[data-slot="dialog-content"].od-sheet input,
+[data-slot="dialog-content"].od-sheet select,
+[data-slot="dialog-content"].od-sheet textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 0.28rem;
+  border: 1px solid rgba(18, 20, 26, 0.16);
+  border-radius: 0;
+  padding: 0.65rem 0.8rem;
+  background: #fff;
+  color: #12141a;
+  font: inherit;
+}
+
+html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet input,
+html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet select,
+html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
+  background: #0f1117;
+  color: #e8eaf2;
+  border-color: rgba(232, 234, 242, 0.18);
+}
+
+[data-slot="dialog-content"].od-sheet label {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+[data-slot="dialog-content"].od-sheet button {
+  border-radius: 0 !important;
+}
+
 /* Mobile bottom sheet for restock / vendor / adjust dialogs */
 @media (max-width: 640px) {
-  .owner-desk [data-slot="dialog-content"].od-sheet {
+  [data-slot="dialog-content"].od-sheet {
     top: auto !important;
     bottom: 0 !important;
     left: 0 !important;
@@ -1507,6 +1567,31 @@
 
   .owner-desk .od-desk-layout.od-nav-open .od-nav-backdrop {
     display: block;
+  }
+
+  .owner-desk .od-main {
+    min-width: 0;
+    overflow-x: hidden;
+  }
+
+  .owner-desk .table-wrap,
+  .owner-desk .od-dense-table,
+  .owner-desk [data-slot="card"] {
+    max-width: 100%;
+  }
+
+  .owner-desk .table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .owner-desk .od-sticky-filters {
+    position: sticky;
+    top: 0.2rem;
+  }
+
+  .owner-desk .od-row-actions {
+    max-width: 11rem;
   }
 }
 
