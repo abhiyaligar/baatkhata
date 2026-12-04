@@ -36,8 +36,8 @@ export function CommandPalette({
   open,
   onOpenChange,
   items,
-  placeholder = "Search chats, catalogue, actions…",
-  title = "Command",
+  placeholder = "Search tabs, SKUs, restock…",
+  title = "Owner command",
   enabled = true,
   shortcutLabel,
 }: CommandPaletteProps) {
