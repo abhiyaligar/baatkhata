@@ -10,8 +10,10 @@ import {
   emptySessionMemory,
   looksLikeCancellation,
   looksLikeConfirmation,
+  looksLikeRestockIt,
   mergeSessionMemory,
   normalizeSessionMemory,
+  parseMakeItOnHand,
   parsePendingAction,
   sessionPromptBlock,
 } from "../lib/owner-assistant-ops";
@@ -54,6 +56,17 @@ describe("owner AI ops tools", () => {
     expect(looksLikeCancellation("cancel")).toBe(true);
     expect(looksLikeCancellation("no")).toBe(true);
     expect(looksLikeCancellation("restock milk")).toBe(false);
+  });
+
+  it("parses make-it-N as absolute on-hand for session follow-ups", () => {
+    expect(parseMakeItOnHand("make it 50")).toBe(50);
+    expect(parseMakeItOnHand("Make it 11")).toBe(11);
+    expect(parseMakeItOnHand("set it to 12")).toBe(12);
+    expect(parseMakeItOnHand("on hand 8")).toBe(8);
+    expect(parseMakeItOnHand("make it +12")).toBeNull();
+    expect(parseMakeItOnHand("adjust MILK-1L to 50")).toBeNull();
+    expect(looksLikeRestockIt("restock it")).toBe(true);
+    expect(looksLikeRestockIt("restock MILK-1L")).toBe(false);
   });
 
   it("keeps scoped session memory for last SKU/vendor", () => {

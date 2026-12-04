@@ -106,6 +106,26 @@ export function looksLikeCancellation(text: string): boolean {
   );
 }
 
+/**
+ * Short follow-ups that mean absolute on-hand for the session last SKU,
+ * e.g. "make it 50", "set it to 12", "on hand 8".
+ */
+export function parseMakeItOnHand(text: string): number | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const match = trimmed.match(
+    /^(?:make it|set(?: it)?(?: to)?|on hand|stock)\s+(\d+(?:\.\d+)?)\s*(?:on hand|units?|pcs?)?\.?$/i,
+  );
+  if (!match) return null;
+  const value = Number(match[1]);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return value;
+}
+
+export function looksLikeRestockIt(text: string): boolean {
+  return /^(restock(?: it)?|reorder(?: it)?)\.?$/i.test(text.trim());
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
   if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
   return {};

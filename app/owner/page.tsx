@@ -1321,7 +1321,7 @@ export default function OwnerPage() {
           onToggleDark={toggleDark}
           onAlerts={deskReady ? () => jumpTab("stock") : undefined}
           onLogout={() => void logout()}
-          loggingOut={busy && unlocked}
+          loggingOut={false}
         />
         {error ? (
           <p className="error" role="alert">

@@ -25,8 +25,10 @@ import {
   listStockAlertsTool,
   looksLikeCancellation,
   looksLikeConfirmation,
+  looksLikeRestockIt,
   mergeSessionMemory,
   normalizeSessionMemory,
+  parseMakeItOnHand,
   parsePendingAction,
   proposeAdjustStock,
   proposePriceUpdate,
@@ -1032,6 +1034,41 @@ export async function runOwnerAssistant(
       activity_lines: activityLines,
       session,
     };
+  }
+
+  // Deterministic session follow-ups — do not rely on the model when last_sku is set.
+  if (!imageDataUrl && session.last_sku) {
+    const makeIt = parseMakeItOnHand(userText);
+    if (makeIt != null) {
+      const proposed = await proposeAdjustStock(shopId, { sku: session.last_sku, on_hand: makeIt }, session);
+      toolTrace.push({ name: "adjust_stock", ok: proposed.ok, summary: proposed.summary });
+      session = mergeSessionMemory(session, proposed.session_patch);
+      pendingAction = proposed.pending ?? null;
+      return {
+        message: proposed.ok
+          ? `${proposed.pending?.summary ?? proposed.summary}. Confirm in the UI or reply yes to apply it.`
+          : proposed.summary,
+        tool_trace: toolTrace,
+        pending_action: pendingAction,
+        activity_lines: activityLines,
+        session,
+      };
+    }
+    if (looksLikeRestockIt(userText)) {
+      const proposed = await proposeRestockSku(shopId, { sku: session.last_sku }, session);
+      toolTrace.push({ name: "restock_sku", ok: proposed.ok, summary: proposed.summary });
+      session = mergeSessionMemory(session, proposed.session_patch);
+      pendingAction = proposed.pending ?? null;
+      return {
+        message: proposed.ok
+          ? `${proposed.pending?.summary ?? proposed.summary}. Confirm in the UI or reply yes to apply it.`
+          : proposed.summary,
+        tool_trace: toolTrace,
+        pending_action: pendingAction,
+        activity_lines: activityLines,
+        session,
+      };
+    }
   }
 
   if (imageDataUrl) {
