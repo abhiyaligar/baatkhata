@@ -1,8 +1,43 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = join(process.cwd());
+
+const BANNED_UI_COPY = [
+  "Owner collapsed",
+  "main 100% width",
+  ">> only",
+  "Main fills 100%",
+  "leftover rail strip",
+  "Settings stays in chats sidebar",
+  "chrome-sidebar-fixture",
+] as const;
+
+function walkFiles(dir: string, out: string[] = []): string[] {
+  let entries: string[] = [];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return out;
+  }
+  for (const name of entries) {
+    const path = join(dir, name);
+    let st;
+    try {
+      st = statSync(path);
+    } catch {
+      continue;
+    }
+    if (st.isDirectory()) {
+      if (name === "node_modules" || name === ".next" || name === ".git") continue;
+      walkFiles(path, out);
+      continue;
+    }
+    if (/\.(tsx|ts|jsx|js|css|mjs|html|mdx)$/.test(name)) out.push(path);
+  }
+  return out;
+}
 
 describe("Shell routes + settings nav", () => {
   it("landing is home and Counter lives at /counter", () => {
@@ -30,7 +65,7 @@ describe("Shell routes + settings nav", () => {
     expect(css).toMatch(/od-sidenav-title[\s\S]*?font-size:\s*11px/);
   });
 
-  it("Desk reopen is >> only; Search and Settings live in the sidebar", () => {
+  it("Desk reopen uses icon toggle; Search and Settings live in the sidebar", () => {
     const owner = readFileSync(join(root, "app/owner/page.tsx"), "utf8");
     const panels = readFileSync(join(root, "app/owner/panels.tsx"), "utf8");
     const counter = readFileSync(join(root, "app/counter/page.tsx"), "utf8");
@@ -48,7 +83,7 @@ describe("Shell routes + settings nav", () => {
     expect(counter).not.toMatch(/CommandPalette/);
   });
 
-  it("Closed sidebar gives main content full width with no leftover rail", () => {
+  it("Closed sidebar gives main content full width without a reserved rail column", () => {
     const ownerCss = readFileSync(join(root, "app/owner/owner.css"), "utf8");
     const counterCss = readFileSync(join(root, "app/counter-chat.css"), "utf8");
     expect(ownerCss).toMatch(
@@ -72,5 +107,21 @@ describe("Shell routes + settings nav", () => {
     expect(settings).toMatch(/\/api\/owner\/logout/);
     expect(settings).toMatch(/writeBkTheme/);
     expect(settings).toMatch(/bumpBkFontScale/);
+  });
+
+  it("app source has no chrome fixture/debug banner copy", () => {
+    const files = [
+      ...walkFiles(join(root, "app")),
+      ...walkFiles(join(root, "components")),
+      ...walkFiles(join(root, "lib")),
+      ...walkFiles(join(root, "public")),
+    ];
+    expect(files.length).toBeGreaterThan(10);
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      for (const phrase of BANNED_UI_COPY) {
+        expect(text.includes(phrase), `${file} must not contain "${phrase}"`).toBe(false);
+      }
+    }
   });
 });
