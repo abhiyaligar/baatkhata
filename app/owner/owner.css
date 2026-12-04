@@ -717,7 +717,7 @@
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   padding: 1rem 1.1rem;
-  transition: transform 0.25s var(--od-ease), box-shadow 0.25s ease;
+  transition: transform 0.25s var(--od-ease);
 }
 
 .owner-desk .od-card:hover {
@@ -858,7 +858,7 @@
   background: var(--od-glass);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: none;
 }
 
 .owner-desk .od-glass-input input {
