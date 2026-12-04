@@ -491,10 +491,13 @@
 
 .owner-desk .od-assistant-plan-steps {
   margin: 0;
-  padding-left: 1.15rem;
-  display: grid;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
   gap: 0.25rem;
   font-size: 0.9rem;
+  list-style: decimal;
+  list-style-position: outside;
 }
 
 .owner-desk .od-assistant-favorites {

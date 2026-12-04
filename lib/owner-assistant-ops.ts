@@ -1046,8 +1046,11 @@ async function executeSingleStep(
           recovery: {
             kind: "tool_failure",
             tool: "send_vendor_email",
-            message: "Incomplete vendor email",
-            can_retry: false,
+            message: email
+              ? "Incomplete vendor email"
+              : "Vendor has no email on file — copy the draft or add an email on Vendors",
+            // Allow Retry when the draft body exists (mail may become configured / email added).
+            can_retry: Boolean(subject && body),
             draft: draftPayload,
           },
         };
