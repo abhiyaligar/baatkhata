@@ -1,20 +1,138 @@
-/** Map a free-text payment answer to counter or upi. */
-export function paymentMethodFromText(text: string): "counter" | "upi" | null {
+/**
+ * Pay-step intent helpers.
+ *
+ * Source of truth for Counter checkout: PayChoice UI buttons → payMethodFromChoice.
+ * Free text is a backup parsed by resolvePayStepTextIntent with clear precedence so
+ * edit / remove / OOS / reopen never misread as payment.
+ */
+
+export type PayMethod = "counter" | "upi";
+
+/** Structured selection from PayChoice buttons (or POST /payment). Never parse free text. */
+export function payMethodFromChoice(method: unknown): PayMethod | null {
+  if (method === "counter" || method === "upi") return method;
+  return null;
+}
+
+export type PayStepTextIntent =
+  | { kind: "pay"; method: PayMethod }
+  | { kind: "cart_edit" }
+  | { kind: "reopen" }
+  | { kind: "unclear" };
+
+const UPI_TOKEN =
+  String.raw`upi|gpay|google\s*pay|phonepe|paytm|online|contactless|scan`;
+const COUNTER_TOKEN = String.raw`counter|cash|dukaan|shop|store|नकद|कैश|काउंटर`;
+
+/** Qty / add-shaped follow-ups that should not be treated as a pay-app brand alone. */
+export function looksLikeCartAddText(text: string): boolean {
+  const normalized = text.trim().toLowerCase();
+  if (!normalized) return false;
+  if (hasAdditiveCue(normalized)) return true;
+  if (/^\s*\d+(\.\d+)?\s+\S+/.test(normalized)) return true;
+  if (/\b(?:add|aur\s+\d|also\s+\d)\b/i.test(normalized)) return true;
+  return /\b\d+\s*(?:pack|pkt|kg|g|ml|l|ltr|litre|packet|pcs?|piece)s?\b/i.test(normalized);
+}
+
+function isPayMethodSwitch(text: string): boolean {
+  return new RegExp(
+    String.raw`\b(?:change|switch|use)\s+to\s+(?:${UPI_TOKEN}|${COUNTER_TOKEN})\b`,
+    "i",
+  ).test(text);
+}
+
+/** Map a free-text payment answer to counter or upi (backup when buttons unused). */
+export function paymentMethodFromText(text: string): PayMethod | null {
   const normalized = text.trim().toLowerCase();
   if (!normalized) return null;
+
+  const hasPayFrame =
+    /\b(?:pay|paying|payment)\b/i.test(normalized) ||
+    isPayMethodSwitch(normalized) ||
+    /\b(?:at\s+(?:the\s+)?(?:shop|counter)|pay\s+at\s+(?:the\s+)?shop)\b/i.test(normalized) ||
+    new RegExp(String.raw`^(?:${UPI_TOKEN}|${COUNTER_TOKEN})(?:\s+please)?$`, "i").test(
+      normalized,
+    );
+
+  // "also 1 phonepe" / "add phonepe recharge" — cart add, not UPI.
+  if (looksLikeCartAddText(normalized) && !hasPayFrame) {
+    return null;
+  }
+
   if (
-    /^(upi|gpay|google\s*pay|phonepe|paytm|online|contactless|scan)$/i.test(normalized) ||
-    /\b(upi|gpay|phonepe|paytm)\b/i.test(normalized)
+    new RegExp(
+      String.raw`^(?:pay\s+(?:via\s+|with\s+|using\s+|by\s+)?)?(?:${UPI_TOKEN})(?:\s+please)?$`,
+      "i",
+    ).test(normalized) ||
+    new RegExp(String.raw`\b(?:change|switch|use)\s+to\s+(?:${UPI_TOKEN})\b`, "i").test(
+      normalized,
+    ) ||
+    new RegExp(
+      String.raw`\bpay(?:ing)?\s+(?:via\s+|with\s+|using\s+|by\s+)?(?:${UPI_TOKEN})\b`,
+      "i",
+    ).test(normalized) ||
+    (new RegExp(String.raw`\b(?:upi|gpay|google\s*pay|phonepe|paytm)\b`, "i").test(normalized) &&
+      !looksLikeCartAddText(normalized))
   ) {
     return "upi";
   }
+
   if (
-    /^(counter|cash|dukaan|shop|store|नकद|कैश|काउंटर)$/i.test(normalized) ||
-    /\b(counter|cash|dukaan|at\s+shop|at\s+the\s+shop)\b/i.test(normalized)
+    new RegExp(
+      String.raw`^(?:pay\s+(?:via\s+|with\s+|using\s+|by\s+|at\s+)?)?(?:${COUNTER_TOKEN})(?:\s+please)?$`,
+      "i",
+    ).test(normalized) ||
+    new RegExp(String.raw`\b(?:change|switch|use)\s+to\s+(?:${COUNTER_TOKEN})\b`, "i").test(
+      normalized,
+    ) ||
+    new RegExp(
+      String.raw`\bpay(?:ing)?\s+(?:via\s+|with\s+|using\s+|by\s+|at\s+)?(?:counter|cash|dukaan)\b`,
+      "i",
+    ).test(normalized) ||
+    /\b(?:at\s+(?:the\s+)?(?:shop|counter)|pay\s+at\s+(?:the\s+)?shop)\b/i.test(normalized) ||
+    (/\b(?:counter|cash|dukaan)\b/i.test(normalized) && !looksLikeCartAddText(normalized))
   ) {
     return "counter";
   }
+
   return null;
+}
+
+/**
+ * Free-text backup at awaiting_payment_choice.
+ * Buttons use payMethodFromChoice and skip this.
+ *
+ * Precedence:
+ * 1. Structural cart edits (remove / OOS / substitute) — never pay
+ * 2. Reopen / mind-change — never pay
+ * 3. Other cart-edit cues (qty / wait mixed with edits)
+ * 4. Clear payment method keywords
+ * 5. Unclear (extract may add lines)
+ */
+export function resolvePayStepTextIntent(text: string): PayStepTextIntent {
+  const normalized = text.trim();
+  if (!normalized) return { kind: "unclear" };
+
+  if (
+    isRemoveLineText(normalized) ||
+    isClearOosText(normalized) ||
+    isSubstituteText(normalized)
+  ) {
+    return { kind: "cart_edit" };
+  }
+
+  if (isReopenCartText(normalized)) {
+    return { kind: "reopen" };
+  }
+
+  if (hasCartEditIntent(normalized)) {
+    return { kind: "cart_edit" };
+  }
+
+  const method = paymentMethodFromText(normalized);
+  if (method) return { kind: "pay", method };
+
+  return { kind: "unclear" };
 }
 
 /** Customer wants to tweak the bill instead of paying yet. */
@@ -22,13 +140,23 @@ export function isReopenCartText(text: string): boolean {
   const normalized = text.trim().toLowerCase();
   if (!normalized) return false;
   if (hasMindChangeCue(normalized)) return true;
+
+  // "change to cash/upi" is a pay-method switch — not reopen.
+  if (isPayMethodSwitch(normalized)) return false;
+
   // Pure Counter/UPI answers are not reopen — but "wait … counter" is.
-  if (paymentMethodFromText(normalized) && !/\b(wait|ruko|edit|change|cancel|remove|hatao|skip|add more|not yet|mind|बाद में|रुको)\b/i.test(normalized)) {
+  if (
+    paymentMethodFromText(normalized) &&
+    !/\b(wait|ruko|edit|change|cancel|remove|hatao|skip|add more|not yet|mind|बाद में|रुको)\b/i.test(
+      normalized,
+    )
+  ) {
     return false;
   }
   if (
     /^(cancel|back|edit|change|wait|hold|रद्द|बदलो|बदल|रुको|बाद में)(?:\s|$)/i.test(normalized)
   ) {
+    // Bare "change" / "edit" reopen; "change order" too. Pay switches already returned above.
     return true;
   }
   return /\b(change order|edit order|add more|more items|not yet|pay later|cancel pay|cancel payment|reopen|go back|wait|ruko)\b/i.test(
