@@ -980,6 +980,10 @@ export default function CounterPage() {
                             lines={current.lines}
                             totalPaise={current.totalPaise}
                             upiLink={current.upiLink}
+                            disabled={sending || paying}
+                            onCartAction={(text) => {
+                              void send({ kind: "text", text });
+                            }}
                           />
                         ) : (
                           <div className="bk-order-empty">

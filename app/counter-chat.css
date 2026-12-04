@@ -851,3 +851,148 @@
   border-color: color-mix(in srgb, var(--bk-green) 35%, var(--bk-line));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--bk-green) 18%, transparent);
 }
+
+/* OOS / part-fill clarity on the bill pane — sharp glass chips, no pills. */
+.bk-app .bk-oos-panel {
+  margin: 0.65rem 0 0.35rem;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--bk-danger) 28%, var(--bk-line));
+  background: color-mix(
+    in oklab,
+    color-mix(in srgb, var(--bk-danger) 10%, transparent) 55%,
+    var(--bk-glass)
+  );
+  backdrop-filter: blur(10px);
+  animation: bk-rise 0.32s var(--bk-ease) both;
+}
+
+.bk-app .bk-oos-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.bk-app .bk-oos-list {
+  list-style: none;
+  margin: 0.55rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.bk-app .bk-oos-list li {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.bk-app .bk-oos-item-name {
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+
+.bk-app .bk-oos-item-hint {
+  color: var(--bk-quiet);
+  font-size: 0.78rem;
+}
+
+.bk-app .bk-oos-actions,
+.bk-app .bk-line-subs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+
+.bk-app .bk-chip-oos,
+.bk-app .bk-chip-hold {
+  background: color-mix(in srgb, var(--bk-danger) 16%, transparent);
+  color: var(--bk-danger);
+  border: 1px solid color-mix(in srgb, var(--bk-danger) 32%, transparent);
+}
+
+.bk-app .bk-chip-part {
+  background: var(--bk-amber-soft);
+  color: #b45309;
+  border: 1px solid color-mix(in srgb, var(--bk-amber) 35%, transparent);
+}
+
+.bk-app.dark .bk-chip-part {
+  color: #fbbf24;
+}
+
+.bk-app .bk-chip-ok {
+  background: var(--bk-green-soft);
+  color: var(--bk-green);
+  border: 1px solid color-mix(in srgb, var(--bk-green) 30%, transparent);
+}
+
+.bk-app .bk-chip-ask,
+.bk-app .bk-chip-other {
+  background: color-mix(in srgb, var(--bk-quiet) 14%, transparent);
+  color: var(--bk-quiet);
+  border: 1px solid var(--bk-line);
+}
+
+.bk-app .bk-btn-oos {
+  border-color: color-mix(in srgb, var(--bk-danger) 40%, var(--bk-line));
+  background: color-mix(in srgb, var(--bk-danger) 10%, var(--bk-surface-solid));
+  color: var(--bk-danger);
+  font-weight: 700;
+}
+
+.bk-app .bk-btn-oos:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bk-danger) 18%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-btn-sub {
+  border-color: color-mix(in srgb, var(--bk-blue) 35%, var(--bk-line));
+  background: color-mix(in srgb, var(--bk-blue) 8%, var(--bk-surface-solid));
+  color: var(--bk-ink);
+  font-size: 0.8rem;
+  font-weight: 650;
+  padding: 0.35rem 0.55rem;
+}
+
+.bk-app .bk-btn-sub:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bk-blue) 16%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-line {
+  padding: 0.55rem 0.6rem;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.bk-app .bk-line-hold {
+  border-color: color-mix(in srgb, var(--bk-danger) 28%, var(--bk-line));
+  background: color-mix(in srgb, var(--bk-danger) 6%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-line-part {
+  border-color: color-mix(in srgb, var(--bk-amber) 30%, var(--bk-line));
+  background: color-mix(in oklab, var(--bk-amber-soft) 45%, var(--bk-surface-solid));
+}
+
+.bk-app .bk-line-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.35rem 0.55rem;
+}
+
+.bk-app .bk-line-head .phrase {
+  margin: 0;
+  flex: 1 1 8rem;
+}
+
+.bk-app .bk-line-name {
+  margin: 0.2rem 0 0;
+  color: var(--bk-quiet);
+  font-size: 0.82rem;
+}
+
+.bk-app .bk-plan-order .lines {
+  gap: 0.55rem;
+}

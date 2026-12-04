@@ -37,8 +37,16 @@ function formatPaise(paise: number): string {
   return `${negative ? "-" : ""}₹${whole}.${frac}`;
 }
 
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => (typeof item === "string" ? item.trim() : ""))
+    .filter(Boolean);
+}
+
 type LineView = {
   phrase: string;
+  name: string;
   sku: string;
   confidence: string;
   decision: string;
@@ -46,6 +54,7 @@ type LineView = {
   fulfilledQty: string;
   price: string;
   lineTotal: string;
+  substitutes: string[];
 };
 
 function lineView(line: unknown): LineView | null {
@@ -53,8 +62,11 @@ function lineView(line: unknown): LineView | null {
   if (!record) return null;
   const sku =
     typeof record.sku === "string" && record.sku.trim() ? record.sku : "no match";
+  const name =
+    typeof record.name === "string" && record.name.trim() ? record.name.trim() : "";
   return {
     phrase: showValue(record.raw_phrase),
+    name,
     sku,
     confidence: showValue(record.match_confidence),
     decision: showValue(record.decision),
@@ -62,7 +74,30 @@ function lineView(line: unknown): LineView | null {
     fulfilledQty: showValue(record.fulfilled_qty),
     price: formatRupees(record.price_paise),
     lineTotal: formatRupees(record.line_total_paise),
+    substitutes: stringList(record.substitutes),
   };
+}
+
+function decisionTone(decision: string): "hold" | "part" | "ok" | "ask" | "other" {
+  if (decision === "hold") return "hold";
+  if (decision === "part_fill") return "part";
+  if (decision === "accept") return "ok";
+  if (decision === "ask" || decision === "no_match") return "ask";
+  return "other";
+}
+
+function decisionLabel(line: LineView): string {
+  if (line.decision === "hold") return "Out of stock";
+  if (line.decision === "part_fill") {
+    if (line.qty !== "—" && line.fulfilledQty !== "—") {
+      return `Part fill · ${line.fulfilledQty} of ${line.qty}`;
+    }
+    return "Part fill";
+  }
+  if (line.decision === "accept") return "In stock";
+  if (line.decision === "ask") return "Need qty";
+  if (line.decision === "no_match") return "No match";
+  return line.decision;
 }
 
 function UpiDraft({ link, totalPaise }: { link: string; totalPaise: unknown }) {
@@ -126,6 +161,8 @@ export function OrderCard({
   lines,
   totalPaise,
   upiLink,
+  disabled = false,
+  onCartAction,
 }: {
   id: string;
   status: string;
@@ -133,11 +170,24 @@ export function OrderCard({
   lines: unknown[];
   totalPaise: unknown;
   upiLink: string | null;
+  disabled?: boolean;
+  /** Sends mid-order chat text (skip OOS / pick substitute) through the existing inbound path. */
+  onCartAction?: (text: string) => void;
 }) {
   const views = lines.map(lineView).filter((line): line is LineView => line !== null);
   const statusLabel = orderStatusLabel(status);
   const methodLabel = payMethodLabel(payMethod);
   const settled = status === "held_for_counter" || status === "upi_draft";
+  const canEditCart = status === "awaiting_payment_choice" && typeof onCartAction === "function";
+  const holdLines = views.filter((line) => line.decision === "hold");
+  const partLines = views.filter((line) => line.decision === "part_fill");
+  const substituteChips = holdLines.flatMap((line) =>
+    line.substitutes.map((name) => ({
+      key: `${line.sku}-${name}`,
+      label: name,
+      text: `uske jagah ${name}`,
+    })),
+  );
 
   return (
     <article className={`order-card${settled ? " order-card-settled" : ""}`} data-status={status || undefined}>
@@ -150,31 +200,111 @@ export function OrderCard({
           Pay method: <strong>{methodLabel}</strong>
         </p>
       ) : null}
+
+      {(holdLines.length > 0 || partLines.length > 0) && (
+        <div className="bk-oos-panel" role="region" aria-label="Stock issues">
+          <div className="bk-oos-summary">
+            {holdLines.length > 0 ? (
+              <span className="bk-chip bk-chip-oos">
+                {holdLines.length} OOS hold{holdLines.length === 1 ? "" : "s"}
+              </span>
+            ) : null}
+            {partLines.length > 0 ? (
+              <span className="bk-chip bk-chip-part">
+                {partLines.length} part-fill{partLines.length === 1 ? "" : "s"}
+              </span>
+            ) : null}
+          </div>
+          {holdLines.length > 0 ? (
+            <ul className="bk-oos-list">
+              {holdLines.map((line, index) => (
+                <li key={`oos-${line.sku}-${index}`}>
+                  <span className="bk-oos-item-name">{line.name || line.phrase}</span>
+                  {line.substitutes.length > 0 ? (
+                    <span className="bk-oos-item-hint">Try {line.substitutes.join(" / ")}</span>
+                  ) : (
+                    <span className="bk-oos-item-hint">No substitute in stock</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {canEditCart && holdLines.length > 0 ? (
+            <div className="bk-oos-actions" role="group" aria-label="Out of stock actions">
+              <button
+                type="button"
+                className="bk-btn bk-btn-oos"
+                disabled={disabled}
+                onClick={() => onCartAction("skip oos")}
+              >
+                Skip all OOS
+              </button>
+              {substituteChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  className="bk-btn bk-btn-sub"
+                  disabled={disabled}
+                  title={chip.text}
+                  onClick={() => onCartAction(chip.text)}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      )}
+
       {views.length === 0 ? (
         <p className="empty">No lines.</p>
       ) : (
         <ol className="lines">
-          {views.map((line, index) => (
-            <li key={`${line.sku}-${index}`}>
-              <p className="phrase">{line.phrase}</p>
-              <dl className="facts">
-                <dt>SKU</dt>
-                <dd>{line.sku}</dd>
-                <dt>Confidence</dt>
-                <dd>{line.confidence}</dd>
-                <dt>Decision</dt>
-                <dd>{line.decision}</dd>
-                <dt>Qty</dt>
-                <dd>{line.qty}</dd>
-                <dt>Fulfilled qty</dt>
-                <dd>{line.fulfilledQty}</dd>
-                <dt>Price</dt>
-                <dd>{line.price}</dd>
-                <dt>Line total</dt>
-                <dd>{line.lineTotal}</dd>
-              </dl>
-            </li>
-          ))}
+          {views.map((line, index) => {
+            const tone = decisionTone(line.decision);
+            return (
+              <li key={`${line.sku}-${index}`} className={`bk-line bk-line-${tone}`} data-decision={line.decision}>
+                <div className="bk-line-head">
+                  <p className="phrase">{line.phrase}</p>
+                  <span className={`bk-chip bk-chip-${tone}`}>{decisionLabel(line)}</span>
+                </div>
+                {line.name && line.name !== line.phrase ? (
+                  <p className="bk-line-name">{line.name}</p>
+                ) : null}
+                <dl className="facts">
+                  <dt>SKU</dt>
+                  <dd>{line.sku}</dd>
+                  <dt>Confidence</dt>
+                  <dd>{line.confidence}</dd>
+                  <dt>Decision</dt>
+                  <dd>{line.decision}</dd>
+                  <dt>Qty</dt>
+                  <dd>{line.qty}</dd>
+                  <dt>Fulfilled qty</dt>
+                  <dd>{line.fulfilledQty}</dd>
+                  <dt>Price</dt>
+                  <dd>{line.price}</dd>
+                  <dt>Line total</dt>
+                  <dd>{line.lineTotal}</dd>
+                </dl>
+                {canEditCart && line.decision === "hold" && line.substitutes.length > 0 ? (
+                  <div className="bk-line-subs" role="group" aria-label={`Substitutes for ${line.name || line.phrase}`}>
+                    {line.substitutes.map((name) => (
+                      <button
+                        key={name}
+                        type="button"
+                        className="bk-btn bk-btn-sub"
+                        disabled={disabled}
+                        onClick={() => onCartAction(`uske jagah ${name}`)}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
         </ol>
       )}
       <div className="total">
