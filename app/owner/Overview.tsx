@@ -71,8 +71,8 @@ export function Overview({
   return (
     <div className="od-grid" aria-label="Owner overview">
       <article className="od-card" aria-labelledby="daily-snapshot-heading">
-        <header style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", alignItems: "baseline" }}>
-          <div>
+        <header className="od-card-head">
+          <div className="od-card-head-copy">
             <h2 id="daily-snapshot-heading" style={{ margin: 0, fontSize: "1.15rem", letterSpacing: "-0.03em" }}>
               Daily sales snapshot
             </h2>
@@ -137,8 +137,8 @@ export function Overview({
 
       <div className="od-overview">
         <article className="od-card">
-          <header style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", alignItems: "baseline" }}>
-            <div>
+          <header className="od-card-head">
+            <div className="od-card-head-copy">
               <h2 style={{ margin: 0, fontSize: "1.15rem", letterSpacing: "-0.03em" }}>Order funnel</h2>
               <p className="hint" style={{ margin: "0.25rem 0 0" }}>
                 Live counter pipeline for {shopName ?? "this shop"}.
@@ -222,8 +222,8 @@ export function Overview({
 
       <div className="od-overview">
         <article className="od-card">
-          <header style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem" }}>
-            <div>
+          <header className="od-card-head">
+            <div className="od-card-head-copy">
               <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Movement</h2>
               <p className="hint" style={{ margin: "0.25rem 0 0" }}>
                 Week qty on SKUs that already need reorder attention.
