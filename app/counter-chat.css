@@ -1503,11 +1503,13 @@
   flex-direction: column;
   align-items: stretch;
   gap: 0.55rem;
-  margin: 0.85rem 0 0.35rem;
+  /* Extra bottom margin so buttons clear the floating composer after scroll. */
+  margin: 0.85rem 0 4.5rem;
   padding: 0.85rem 0.9rem;
   border: 1px solid var(--bk-line);
   background: color-mix(in oklab, var(--bk-amber-soft) 40%, var(--bk-surface-solid));
   animation: bk-rise 0.35s var(--bk-ease) both;
+  scroll-margin-bottom: 5.5rem;
 }
 
 .bk-app .bk-pay-title {

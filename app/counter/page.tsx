@@ -594,6 +594,14 @@ export default function CounterPage() {
     pane.scrollTo({ top: pane.scrollHeight, behavior: "smooth" });
   }, [sending, progressLines]);
 
+  useEffect(() => {
+    const status = orderFields(order)?.status;
+    if (status !== "awaiting_payment_choice" && status !== "confirming_done") return;
+    const pane = chatScrollRef.current;
+    if (!pane) return;
+    pane.scrollTo({ top: pane.scrollHeight, behavior: "smooth" });
+  }, [order, messages.length]);
+
   async function submitAuth(fields: { email: string; password: string; name: string; phone: string }) {
     setAuthBusy(true);
     setError(null);

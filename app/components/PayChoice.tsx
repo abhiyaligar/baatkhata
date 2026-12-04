@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { formatRupees } from "./OrderCard";
 import type { PayMethod } from "../../lib/payment-choice";
 
@@ -19,12 +20,25 @@ export function PayChoice({
   totalPaise?: unknown;
   onChoose: (method: PayMethod) => void;
 }) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (status !== "awaiting_payment_choice") return;
+    const node = rootRef.current;
+    if (!node) return;
+    // Keep PayChoice above the floating composer after the bill closes.
+    const id = window.requestAnimationFrame(() => {
+      node.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [status, totalPaise]);
+
   if (status !== "awaiting_payment_choice") return null;
   const total = formatRupees(totalPaise);
   const showTotal = total !== "—";
 
   return (
-    <div className="bk-quick pay-choice bk-pay-choice" role="group" aria-label="Payment">
+    <div ref={rootRef} className="bk-quick pay-choice bk-pay-choice" role="group" aria-label="Payment">
       <div className="bk-pay-copy">
         <p className="bk-pay-title">How will you pay?</p>
         <p className="bk-pay-prompt">
