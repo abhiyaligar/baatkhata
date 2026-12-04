@@ -9,7 +9,7 @@ import { HttpError } from "./http-error";
 import { mailEnv, sendVendorEmail } from "./mail";
 import { listOrders, restockSku } from "./orders";
 import { getOwnerAnalytics, listVendors, notifyVendorForReorder } from "./owner-ops";
-import { getProductBySku, updateProduct } from "./products";
+import { getProductBySku, listProducts, updateProduct } from "./products";
 
 export type OwnerSessionMemory = {
   last_sku: string | null;
@@ -17,11 +17,37 @@ export type OwnerSessionMemory = {
   last_vendor_name: string | null;
 };
 
-export type PendingOwnerAction = {
-  id: string;
-  tool: "adjust_stock" | "restock_sku" | "update_sku_price" | "send_vendor_email";
+export type PendingOwnerStepTool =
+  | "adjust_stock"
+  | "restock_sku"
+  | "update_sku_price"
+  | "send_vendor_email"
+  | "bulk_price_change";
+
+export type PendingOwnerStep = {
+  tool: PendingOwnerStepTool;
   summary: string;
   args: Record<string, unknown>;
+};
+
+export type PendingOwnerAction = {
+  id: string;
+  /** Single-step tool name, or multi_step_plan when steps.length > 1. */
+  tool: PendingOwnerStepTool | "multi_step_plan";
+  summary: string;
+  args: Record<string, unknown>;
+  /** One Confirm runs every step in order. */
+  steps: PendingOwnerStep[];
+};
+
+export type OpsRecovery = {
+  kind: "tool_failure";
+  tool: string;
+  message: string;
+  can_retry: boolean;
+  draft?: { to: string | null; subject: string; body: string };
+  /** Remaining plan (failed step + later steps) for Retry. */
+  retry_action?: PendingOwnerAction | null;
 };
 
 export type OpsToolResult = {
@@ -30,8 +56,18 @@ export type OpsToolResult = {
   summary: string;
   pending?: PendingOwnerAction | null;
   activity_line?: string | null;
+  activity_lines?: string[];
   session_patch?: Partial<OwnerSessionMemory>;
+  recovery?: OpsRecovery | null;
 };
+
+const STEP_TOOLS = new Set<string>([
+  "adjust_stock",
+  "restock_sku",
+  "update_sku_price",
+  "send_vendor_email",
+  "bulk_price_change",
+]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -69,25 +105,105 @@ export function mergeSessionMemory(
   };
 }
 
-export function parsePendingAction(value: unknown): PendingOwnerAction | null {
+function parsePendingStep(value: unknown): PendingOwnerStep | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
   const tool = row.tool;
-  if (
-    tool !== "adjust_stock" &&
-    tool !== "restock_sku" &&
-    tool !== "update_sku_price" &&
-    tool !== "send_vendor_email"
-  ) {
-    return null;
-  }
-  const id = typeof row.id === "string" && row.id.trim() ? row.id.trim() : randomUUID();
+  if (typeof tool !== "string" || !STEP_TOOLS.has(tool)) return null;
   const summary = typeof row.summary === "string" ? row.summary : "Confirm this change";
   const args =
     row.args && typeof row.args === "object" && !Array.isArray(row.args)
       ? (row.args as Record<string, unknown>)
       : {};
-  return { id, tool, summary, args };
+  return { tool: tool as PendingOwnerStepTool, summary, args };
+}
+
+export function parsePendingAction(value: unknown): PendingOwnerAction | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  const id = typeof row.id === "string" && row.id.trim() ? row.id.trim() : randomUUID();
+  const rawSteps = Array.isArray(row.steps) ? row.steps : null;
+  const parsedSteps = rawSteps
+    ? rawSteps.map(parsePendingStep).filter((step): step is PendingOwnerStep => step != null)
+    : [];
+
+  if (parsedSteps.length > 0) {
+    const summary =
+      typeof row.summary === "string" && row.summary.trim()
+        ? row.summary
+        : parsedSteps.map((step) => step.summary).join(" · ");
+    const tool =
+      parsedSteps.length > 1
+        ? ("multi_step_plan" as const)
+        : parsedSteps[0]!.tool;
+    const args =
+      row.args && typeof row.args === "object" && !Array.isArray(row.args)
+        ? (row.args as Record<string, unknown>)
+        : parsedSteps.length === 1
+          ? parsedSteps[0]!.args
+          : { step_count: parsedSteps.length };
+    return { id, tool, summary, args, steps: parsedSteps };
+  }
+
+  const tool = row.tool;
+  if (typeof tool !== "string" || !STEP_TOOLS.has(tool)) return null;
+  const summary = typeof row.summary === "string" ? row.summary : "Confirm this change";
+  const args =
+    row.args && typeof row.args === "object" && !Array.isArray(row.args)
+      ? (row.args as Record<string, unknown>)
+      : {};
+  const step: PendingOwnerStep = {
+    tool: tool as PendingOwnerStepTool,
+    summary,
+    args,
+  };
+  return { id, tool: step.tool, summary, args, steps: [step] };
+}
+
+export function mergePendingActions(
+  current: PendingOwnerAction | null,
+  next: PendingOwnerAction | null,
+): PendingOwnerAction | null {
+  if (!current) return next;
+  if (!next) return current;
+  const steps = [...current.steps, ...next.steps];
+  const summary = steps.map((step) => step.summary).join(" · ");
+  return {
+    id: current.id || next.id || randomUUID(),
+    tool: steps.length > 1 ? "multi_step_plan" : steps[0]!.tool,
+    summary,
+    args: steps.length === 1 ? steps[0]!.args : { step_count: steps.length },
+    steps,
+  };
+}
+
+export function planFromSteps(steps: PendingOwnerStep[], summary?: string): PendingOwnerAction {
+  if (steps.length === 0) {
+    throw new HttpError(400, "Plan needs at least one step");
+  }
+  const combined = summary?.trim() || steps.map((step) => step.summary).join(" · ");
+  return {
+    id: randomUUID(),
+    tool: steps.length > 1 ? "multi_step_plan" : steps[0]!.tool,
+    summary: combined,
+    args: steps.length === 1 ? steps[0]!.args : { step_count: steps.length },
+    steps,
+  };
+}
+
+function productMatchesQuery(product: Record<string, unknown>, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return false;
+  const sku = String(product.sku ?? "").toLowerCase();
+  const name = String(product.name ?? "").toLowerCase();
+  const group = String(product.substitute_group ?? "").toLowerCase();
+  const aliases = Array.isArray(product.aliases)
+    ? product.aliases.map((alias) => String(alias).toLowerCase())
+    : [];
+  if (sku.includes(needle) || name.includes(needle) || group === needle || group.includes(needle)) {
+    return true;
+  }
+  return aliases.some((alias) => alias.includes(needle) || needle.includes(alias));
 }
 
 export function looksLikeConfirmation(text: string): boolean {
@@ -132,11 +248,11 @@ function asRecord(value: unknown): Record<string, unknown> {
 }
 
 function makePending(
-  tool: PendingOwnerAction["tool"],
+  tool: PendingOwnerStepTool,
   summary: string,
   args: Record<string, unknown>,
 ): PendingOwnerAction {
-  return { id: randomUUID(), tool, summary, args };
+  return planFromSteps([{ tool, summary, args }], summary);
 }
 
 async function resolveSku(
@@ -328,6 +444,235 @@ export async function proposePriceUpdate(
   };
 }
 
+/**
+ * Propose raising/lowering prices for every active SKU matching a query
+ * (name / sku / alias / substitute_group), e.g. "raise all oils +5%".
+ */
+export async function proposeBulkPriceChange(
+  shopId: string,
+  args: Record<string, unknown>,
+): Promise<OpsToolResult> {
+  const query = typeof args.query === "string" ? args.query.trim() : "";
+  if (!query) {
+    return {
+      ok: false,
+      content: JSON.stringify({ error: "query is required (e.g. oil, Maggi)" }),
+      summary: "Missing query",
+    };
+  }
+  const percent = typeof args.percent === "number" && Number.isFinite(args.percent) ? args.percent : null;
+  const amountRupees =
+    typeof args.amount_rupees === "number" && Number.isFinite(args.amount_rupees)
+      ? args.amount_rupees
+      : null;
+  if (percent == null && amountRupees == null) {
+    return {
+      ok: false,
+      content: JSON.stringify({ error: "Pass percent (e.g. 5 or -5) or amount_rupees" }),
+      summary: "Missing percent or amount",
+    };
+  }
+  if (percent === 0 || amountRupees === 0) {
+    return {
+      ok: false,
+      content: JSON.stringify({ error: "Change amount is zero" }),
+      summary: "No price change",
+    };
+  }
+
+  const products = (await listProducts(shopId)).filter(
+    (row) => row.active !== false && row.active !== "f" && productMatchesQuery(row, query),
+  );
+  if (products.length === 0) {
+    return {
+      ok: false,
+      content: JSON.stringify({ error: `No active SKUs match “${query}”` }),
+      summary: `No SKUs match ${query}`,
+    };
+  }
+  if (products.length > 40) {
+    return {
+      ok: false,
+      content: JSON.stringify({ error: "Too many matches; narrow the query (max 40)" }),
+      summary: "Too many matches",
+    };
+  }
+
+  const updates = products.map((product) => {
+    const currentPaise = Math.round(Number(product.price_paise ?? 0));
+    const nextPaise =
+      percent != null
+        ? Math.max(0, Math.round(currentPaise * (1 + percent / 100)))
+        : Math.max(0, currentPaise + Math.round(Number(amountRupees) * 100));
+    return {
+      sku: String(product.sku),
+      name: String(product.name),
+      current_paise: currentPaise,
+      next_paise: nextPaise,
+      current_display: formatPaise(currentPaise),
+      next_display: formatPaise(nextPaise),
+    };
+  });
+  const changed = updates.filter((row) => row.next_paise !== row.current_paise);
+  if (changed.length === 0) {
+    return {
+      ok: false,
+      content: JSON.stringify({ error: "All matched prices already at that value", updates }),
+      summary: "No price changes needed",
+    };
+  }
+
+  const changeLabel =
+    percent != null
+      ? `${percent > 0 ? "+" : ""}${percent}%`
+      : `${Number(amountRupees) > 0 ? "+" : ""}₹${Number(amountRupees)}`;
+  const verb =
+    (percent != null && percent < 0) || (amountRupees != null && amountRupees < 0) ? "Cut" : "Raise";
+  const summary = `${verb} ${changed.length} “${query}” SKU${changed.length === 1 ? "" : "s"} ${changeLabel}`;
+  const pending = makePending("bulk_price_change", summary, {
+    query,
+    percent,
+    amount_rupees: amountRupees,
+    updates: changed.map((row) => ({
+      sku: row.sku,
+      price_paise: row.next_paise,
+      previous_paise: row.current_paise,
+    })),
+  });
+  return {
+    ok: true,
+    content: JSON.stringify({
+      needs_confirmation: true,
+      plan: pending,
+      matched: updates.length,
+      changing: changed.length,
+      samples: changed.slice(0, 8),
+    }),
+    summary: `Awaiting confirm: ${summary}`,
+    pending,
+    session_patch: { last_sku: changed[0]?.sku ?? null },
+  };
+}
+
+/**
+ * Restock every low-stock alert matching a query, optionally + draft/send vendor email.
+ * Returns one multi-step plan so the owner confirms once.
+ */
+export async function proposeRestockMatchingPlan(
+  shopId: string,
+  args: Record<string, unknown>,
+  session: OwnerSessionMemory,
+): Promise<OpsToolResult> {
+  const query = typeof args.query === "string" ? args.query.trim() : "";
+  if (!query) {
+    return {
+      ok: false,
+      content: JSON.stringify({ error: "query is required (e.g. Maggi)" }),
+      summary: "Missing query",
+    };
+  }
+  const includeVendorEmail = args.include_vendor_email === true || args.include_vendor_email === "true";
+  const sendEmail = args.send_email === true || args.send_email === "true";
+
+  const analytics = await getOwnerAnalytics(shopId);
+  const alerts = Array.isArray(analytics.stock_alerts) ? analytics.stock_alerts : [];
+  const matched = alerts.filter((row) => productMatchesQuery(asRecord(row), query));
+  if (matched.length === 0) {
+    return {
+      ok: false,
+      content: JSON.stringify({ error: `No low-stock alerts match “${query}”`, query }),
+      summary: `No low ${query} alerts`,
+    };
+  }
+
+  const steps: PendingOwnerStep[] = [];
+  for (const row of matched) {
+    const item = asRecord(row);
+    const sku = typeof item.sku === "string" ? item.sku : "";
+    if (!sku) continue;
+    const suggested =
+      typeof item.suggested_qty === "number" && Number.isFinite(item.suggested_qty)
+        ? Number(item.suggested_qty)
+        : null;
+    steps.push({
+      tool: "restock_sku",
+      summary:
+        suggested != null && suggested > 0
+          ? `Restock ${sku} (suggested +${suggested})`
+          : `Restock ${sku}`,
+      args: { sku, suggested_qty: suggested },
+    });
+  }
+
+  if (steps.length === 0) {
+    return {
+      ok: false,
+      content: JSON.stringify({ error: `No restockable SKUs for “${query}”` }),
+      summary: `No restockable ${query}`,
+    };
+  }
+
+  let sessionPatch: Partial<OwnerSessionMemory> = {
+    last_sku: typeof steps[0]?.args.sku === "string" ? String(steps[0].args.sku) : null,
+  };
+
+  if (includeVendorEmail || sendEmail) {
+    const firstSku = String(steps[0]!.args.sku);
+    const draft = await draftVendorEmailTool(
+      shopId,
+      {
+        sku: firstSku,
+        qty: typeof steps[0]!.args.suggested_qty === "number" ? steps[0]!.args.suggested_qty : undefined,
+        send: sendEmail,
+      },
+      session,
+    );
+    sessionPatch = {
+      ...sessionPatch,
+      ...(draft.session_patch ?? {}),
+    };
+    if (draft.pending) {
+      steps.push(...draft.pending.steps);
+    } else if (includeVendorEmail && !sendEmail) {
+      // Preview-only draft is not a confirm step; surface it in content.
+      const pending = planFromSteps(steps, `Restock ${steps.length} low “${query}” SKU(s)`);
+      return {
+        ok: true,
+        content: JSON.stringify({
+          needs_confirmation: true,
+          plan: pending,
+          vendor_email_preview: JSON.parse(draft.content),
+          tip: "Confirm restocks first. Ask to send the vendor email if you want mail to go out.",
+        }),
+        summary: `Awaiting confirm: ${pending.summary}`,
+        pending,
+        session_patch: sessionPatch,
+      };
+    }
+  }
+
+  const pending = planFromSteps(
+    steps,
+    steps.length === 1
+      ? steps[0]!.summary
+      : `Restock ${matched.length} low “${query}” SKU(s)${
+          sendEmail ? " + send vendor email" : includeVendorEmail ? " + vendor email draft" : ""
+        }`,
+  );
+  return {
+    ok: true,
+    content: JSON.stringify({
+      needs_confirmation: true,
+      plan: pending,
+      matched_skus: steps.filter((step) => step.tool === "restock_sku").map((step) => step.args.sku),
+      step_count: steps.length,
+    }),
+    summary: `Awaiting confirm: ${pending.summary}`,
+    pending,
+    session_patch: sessionPatch,
+  };
+}
+
 export async function listStockAlertsTool(shopId: string): Promise<OpsToolResult> {
   const analytics = await getOwnerAnalytics(shopId);
   const alerts = Array.isArray(analytics.stock_alerts) ? analytics.stock_alerts : [];
@@ -499,14 +844,14 @@ export async function draftVendorEmailTool(
   };
 }
 
-export async function executeConfirmedAction(
+async function executeSingleStep(
   shopId: string,
-  action: PendingOwnerAction,
+  step: PendingOwnerStep,
 ): Promise<OpsToolResult> {
-  switch (action.tool) {
+  switch (step.tool) {
     case "adjust_stock": {
-      const sku = typeof action.args.sku === "string" ? action.args.sku : "";
-      const onHand = typeof action.args.on_hand === "number" ? action.args.on_hand : NaN;
+      const sku = typeof step.args.sku === "string" ? step.args.sku : "";
+      const onHand = typeof step.args.on_hand === "number" ? step.args.on_hand : NaN;
       if (!sku || !Number.isFinite(onHand) || onHand < 0) {
         return {
           ok: false,
@@ -537,7 +882,7 @@ export async function executeConfirmedAction(
       };
     }
     case "restock_sku": {
-      const sku = typeof action.args.sku === "string" ? action.args.sku : "";
+      const sku = typeof step.args.sku === "string" ? step.args.sku : "";
       if (!sku) {
         return {
           ok: false,
@@ -550,8 +895,8 @@ export async function executeConfirmedAction(
       const qty =
         typeof reorder.suggested_qty === "number"
           ? Number(reorder.suggested_qty)
-          : typeof action.args.suggested_qty === "number"
-            ? Number(action.args.suggested_qty)
+          : typeof step.args.suggested_qty === "number"
+            ? Number(step.args.suggested_qty)
             : null;
       const reorderId = typeof reorder.id === "string" ? reorder.id : null;
       const vendor_notify = reorderId
@@ -568,9 +913,9 @@ export async function executeConfirmedAction(
       };
     }
     case "update_sku_price": {
-      const sku = typeof action.args.sku === "string" ? action.args.sku : "";
+      const sku = typeof step.args.sku === "string" ? step.args.sku : "";
       const pricePaise =
-        typeof action.args.price_paise === "number" ? Number(action.args.price_paise) : NaN;
+        typeof step.args.price_paise === "number" ? Number(step.args.price_paise) : NaN;
       if (!sku || !Number.isFinite(pricePaise) || pricePaise < 0) {
         return {
           ok: false,
@@ -593,29 +938,103 @@ export async function executeConfirmedAction(
         session_patch: { last_sku: String(product.sku) },
       };
     }
+    case "bulk_price_change": {
+      const raw = Array.isArray(step.args.updates) ? step.args.updates : [];
+      if (raw.length === 0) {
+        return {
+          ok: false,
+          content: JSON.stringify({ error: "Invalid bulk price plan" }),
+          summary: "Invalid bulk price plan",
+        };
+      }
+      const updated: string[] = [];
+      const errors: Array<{ sku: string; error: string }> = [];
+      for (const row of raw) {
+        const item = asRecord(row);
+        const sku = typeof item.sku === "string" ? item.sku : "";
+        const pricePaise =
+          typeof item.price_paise === "number" ? Number(item.price_paise) : NaN;
+        if (!sku || !Number.isFinite(pricePaise) || pricePaise < 0) {
+          errors.push({ sku: sku || "(missing)", error: "invalid row" });
+          continue;
+        }
+        try {
+          await updateProduct(
+            shopId,
+            sku,
+            { price_paise: Math.round(pricePaise) },
+            { source: "owner_ai_ops" },
+          );
+          updated.push(sku);
+        } catch (err) {
+          errors.push({ sku, error: err instanceof Error ? err.message : "failed" });
+        }
+      }
+      const query = typeof step.args.query === "string" ? step.args.query : "SKUs";
+      const line =
+        updated.length > 0
+          ? `Priced ${updated.length} “${query}” SKU${updated.length === 1 ? "" : "s"}`
+          : errors[0]?.error || "Bulk price failed";
+      return {
+        ok: updated.length > 0,
+        content: JSON.stringify({ updated, errors }),
+        summary: line,
+        activity_line: updated.length > 0 ? line : null,
+        session_patch: { last_sku: updated[0] ?? null },
+      };
+    }
     case "send_vendor_email": {
-      const sku = typeof action.args.sku === "string" ? action.args.sku : "";
-      const subject = typeof action.args.subject === "string" ? action.args.subject : "";
-      const body = typeof action.args.body === "string" ? action.args.body : "";
-      const email = typeof action.args.email === "string" ? action.args.email : "";
+      const sku = typeof step.args.sku === "string" ? step.args.sku : "";
+      const subject = typeof step.args.subject === "string" ? step.args.subject : "";
+      const body = typeof step.args.body === "string" ? step.args.body : "";
+      const email = typeof step.args.email === "string" ? step.args.email : "";
       const reorderId =
-        typeof action.args.reorder_id === "string" && UUID_RE.test(action.args.reorder_id)
-          ? action.args.reorder_id
+        typeof step.args.reorder_id === "string" && UUID_RE.test(step.args.reorder_id)
+          ? step.args.reorder_id
           : null;
+      const sessionPatch: Partial<OwnerSessionMemory> = {
+        last_sku: sku || null,
+        last_vendor_id:
+          typeof step.args.supplier_id === "string" ? step.args.supplier_id : null,
+        last_vendor_name:
+          typeof step.args.vendor_name === "string" ? step.args.vendor_name : null,
+      };
+      const draftPayload = {
+        to: email || null,
+        subject,
+        body,
+      };
       if (reorderId) {
         const notified = await notifyVendorForReorder(reorderId, { requireSend: true });
         const line = `Sent vendor PO for ${sku || "SKU"}`;
+        if (notified.sent === true) {
+          return {
+            ok: true,
+            content: JSON.stringify({ vendor_notify: notified }),
+            summary: line,
+            activity_line: line,
+            session_patch: sessionPatch,
+          };
+        }
+        const message = notified.error || "Vendor email failed";
         return {
-          ok: notified.sent === true,
-          content: JSON.stringify({ vendor_notify: notified }),
-          summary: notified.sent ? line : notified.error || "Vendor send failed",
-          activity_line: notified.sent ? line : null,
-          session_patch: {
-            last_sku: sku || null,
-            last_vendor_id:
-              typeof action.args.supplier_id === "string" ? action.args.supplier_id : null,
-            last_vendor_name:
-              typeof action.args.vendor_name === "string" ? action.args.vendor_name : null,
+          ok: false,
+          content: JSON.stringify({ vendor_notify: notified, error: message }),
+          summary: message,
+          session_patch: sessionPatch,
+          recovery: {
+            kind: "tool_failure",
+            tool: "send_vendor_email",
+            message,
+            can_retry: true,
+            draft: {
+              to: email || null,
+              subject: subject || `PO ${sku || ""}`.trim(),
+              body:
+                typeof notified.message === "string" && notified.message
+                  ? notified.message
+                  : body,
+            },
           },
         };
       }
@@ -624,6 +1043,13 @@ export async function executeConfirmedAction(
           ok: false,
           content: JSON.stringify({ error: "Vendor email draft is incomplete" }),
           summary: "Incomplete vendor email",
+          recovery: {
+            kind: "tool_failure",
+            tool: "send_vendor_email",
+            message: "Incomplete vendor email",
+            can_retry: false,
+            draft: draftPayload,
+          },
         };
       }
       try {
@@ -650,13 +1076,7 @@ export async function executeConfirmedAction(
           content: JSON.stringify({ sent: true, message_id: sent.id, to: email, subject }),
           summary: line,
           activity_line: line,
-          session_patch: {
-            last_sku: sku || null,
-            last_vendor_id:
-              typeof action.args.supplier_id === "string" ? action.args.supplier_id : null,
-            last_vendor_name:
-              typeof action.args.vendor_name === "string" ? action.args.vendor_name : null,
-          },
+          session_patch: sessionPatch,
         };
       } catch (err) {
         const message = err instanceof Error ? err.message : "Vendor email failed";
@@ -681,12 +1101,13 @@ export async function executeConfirmedAction(
           ok: false,
           content: JSON.stringify({ error: message, skipped: soft }),
           summary: message,
-          session_patch: {
-            last_sku: sku || null,
-            last_vendor_id:
-              typeof action.args.supplier_id === "string" ? action.args.supplier_id : null,
-            last_vendor_name:
-              typeof action.args.vendor_name === "string" ? action.args.vendor_name : null,
+          session_patch: sessionPatch,
+          recovery: {
+            kind: "tool_failure",
+            tool: "send_vendor_email",
+            message: soft ? `Email failed — ${message}` : message,
+            can_retry: true,
+            draft: draftPayload,
           },
         };
       }
@@ -700,12 +1121,85 @@ export async function executeConfirmedAction(
   }
 }
 
+export async function executeConfirmedAction(
+  shopId: string,
+  action: PendingOwnerAction,
+): Promise<OpsToolResult> {
+  const steps =
+    action.steps.length > 0
+      ? action.steps
+      : action.tool !== "multi_step_plan"
+        ? [{ tool: action.tool, summary: action.summary, args: action.args }]
+        : [];
+  if (steps.length === 0) {
+    return {
+      ok: false,
+      content: JSON.stringify({ error: "Empty plan" }),
+      summary: "Empty plan",
+    };
+  }
+
+  const activityLines: string[] = [];
+  let session: OwnerSessionMemory = emptySessionMemory();
+  const results: Array<{ tool: string; ok: boolean; summary: string }> = [];
+
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index]!;
+    const executed = await executeSingleStep(shopId, step);
+    results.push({ tool: step.tool, ok: executed.ok, summary: executed.summary });
+    session = mergeSessionMemory(session, executed.session_patch);
+    if (executed.activity_line) activityLines.push(executed.activity_line);
+    if (!executed.ok) {
+      const remaining = steps.slice(index);
+      const retryAction = planFromSteps(remaining);
+      const recovery: OpsRecovery = {
+        kind: "tool_failure",
+        tool: step.tool,
+        message: executed.recovery?.message || executed.summary || "Step failed",
+        can_retry: executed.recovery?.can_retry !== false,
+        draft: executed.recovery?.draft,
+        retry_action: retryAction,
+      };
+      const doneLabel =
+        activityLines.length > 0
+          ? `${activityLines.join(" · ")}. Then failed: ${recovery.message}`
+          : recovery.message;
+      return {
+        ok: false,
+        content: JSON.stringify({
+          results,
+          failed_at: index,
+          recovery,
+        }),
+        summary: doneLabel,
+        activity_lines: activityLines,
+        activity_line: activityLines[activityLines.length - 1] ?? null,
+        session_patch: session,
+        recovery,
+      };
+    }
+  }
+
+  const summary =
+    activityLines.length > 0 ? activityLines.join(" · ") : `Completed ${steps.length} step plan`;
+  return {
+    ok: true,
+    content: JSON.stringify({ results, step_count: steps.length }),
+    summary,
+    activity_line: activityLines[0] ?? summary,
+    activity_lines: activityLines,
+    session_patch: session,
+  };
+}
+
 export function activityLineForTool(name: string, ok: boolean, summary: string): string | null {
   if (!ok || !summary.trim()) return null;
   if (summary.startsWith("Awaiting confirm:")) return null;
   if (
     name === "adjust_stock" ||
     name === "restock_sku" ||
+    name === "restock_matching" ||
+    name === "bulk_price_change" ||
     name === "update_sku" ||
     name === "create_sku" ||
     name === "draft_vendor_email" ||

@@ -200,7 +200,7 @@ Owner session required. JSON or `multipart/form-data`.
 | image | Optional product photo (`multipart`). |
 | audio | Optional voice note (`multipart`). Uses the same Whisper path as Counter talk (`readInbound`). Send alone — not with text or image. |
 
-Runs Qwen chat with tool calling for catalogue + ops (`list_skus`, `get_sku`, `create_sku`, `update_sku`, `list_vendors`, `bulk_import_skus`, `bulk_retire_skus`, `bulk_update_aliases`, `bulk_set_substitute_groups`, `link_vendor_sku`, `undo_last_change`, `adjust_stock`, `restock_sku`, `list_stock_alerts`, `daily_sales`, `list_recent_orders`, `draft_vendor_email`, plus sales Q&A `compare_sales_days` and `explain_sku_sales`). Response: `{ "message": string, "tool_trace": [ { "name", "ok", "summary" } ], "pending_action": object|null, "activity_lines": string[], "session": { last_sku, last_vendor_id, last_vendor_name }, "transcript"? }`.
+Runs Qwen chat with tool calling for catalogue + ops (`list_skus`, `get_sku`, `create_sku`, `update_sku`, `list_vendors`, `bulk_import_skus`, `bulk_retire_skus`, `bulk_update_aliases`, `bulk_set_substitute_groups`, `link_vendor_sku`, `undo_last_change`, `adjust_stock`, `restock_sku`, `list_stock_alerts`, `daily_sales`, `list_recent_orders`, `draft_vendor_email`, `restock_matching`, `bulk_price_change`, plus sales Q&A `compare_sales_days` and `explain_sku_sales`). Response: `{ "message": string, "tool_trace": [ { "name", "ok", "summary" } ], "pending_action": object|null, "activity_lines": string[], "session": { last_sku, last_vendor_id, last_vendor_name }, "transcript"? }`.
 
 - Pack photos are pre-read into a draft SKU (`name`, `pack`, `mrp_rupees`, `barcode`) via `lib/owner-vision-sku.ts`. The assistant asks only for fields still missing, then maps barcode→sku (or a name slug), pack→name/unit, MRP→`price_rupees`, and calls `create_sku`.
 - Replies follow Counter language detection for Hinglish / Hindi / Kannada / Kanglish (`lib/owner-assistant-language.ts`).
@@ -212,7 +212,8 @@ Runs Qwen chat with tool calling for catalogue + ops (`list_skus`, `get_sku`, `c
 - `compare_sales_days` compares two shop days from `sales_daily` (honest when coverage is thin).
 - `explain_sku_sales` explains a SKU pattern/spike from `sales_daily` plus nearby Activity; says when shop logs do not explain the cause.
 - Create/update/import accept optional `substitute_group`.
-- Ops writes (`adjust_stock`, `restock_sku`, price via `update_sku`, `draft_vendor_email` with `send=true`) are confirm-then-act: the tool returns `needs_confirmation` / `pending_action`; the owner confirms in the UI or chat before mutate.
+- Ops writes (`adjust_stock`, `restock_sku`, `restock_matching`, `bulk_price_change`, price via `update_sku`, `draft_vendor_email` with `send=true`) are confirm-then-act: tools return `needs_confirmation` / `pending_action` (with `steps[]` for multi-step plans). Multiple pending tools in one turn merge into one plan; the owner confirms once in the UI or chat before mutate.
+- Failed sends (e.g. vendor email) return `recovery` with `can_retry`, optional `draft`, and `retry_action` for Retry / Copy draft.
 - Successful tools return short `activity_lines` (for example `Restocked MILK-1L +12`) for the chat and Activity refresh.
 - `list_stock_alerts` / `daily_sales` / `list_recent_orders` are live reads for stock-aware answers.
 - Voice notes return `transcript` (Whisper) alongside the assistant reply.

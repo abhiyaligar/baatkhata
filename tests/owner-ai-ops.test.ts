@@ -11,20 +11,23 @@ import {
   looksLikeCancellation,
   looksLikeConfirmation,
   looksLikeRestockIt,
+  mergePendingActions,
   mergeSessionMemory,
   normalizeSessionMemory,
   parseMakeItOnHand,
   parsePendingAction,
+  planFromSteps,
   sessionPromptBlock,
 } from "../lib/owner-assistant-ops";
 
 describe("owner AI ops tools", () => {
-  it("exposes catalogue and ops tools", () => {
+  it("exposes catalogue and ops tools including plans + bulk price", () => {
     const names = OWNER_SKU_TOOLS.map((tool) => tool.function.name).sort();
     expect(names).toEqual(
       [
         "adjust_stock",
         "bulk_import_skus",
+        "bulk_price_change",
         "bulk_retire_skus",
         "bulk_set_substitute_groups",
         "bulk_update_aliases",
@@ -37,6 +40,7 @@ describe("owner AI ops tools", () => {
         "list_skus",
         "list_stock_alerts",
         "list_vendors",
+        "restock_matching",
         "restock_sku",
         "undo_last_change",
         "update_sku",
@@ -46,6 +50,10 @@ describe("owner AI ops tools", () => {
     expect(JSON.stringify(adjust?.function.parameters)).toContain("delta");
     const draft = OWNER_SKU_TOOLS.find((tool) => tool.function.name === "draft_vendor_email");
     expect(JSON.stringify(draft?.function.parameters)).toContain("send");
+    const matching = OWNER_SKU_TOOLS.find((tool) => tool.function.name === "restock_matching");
+    expect(JSON.stringify(matching?.function.parameters)).toContain("include_vendor_email");
+    const bulkPrice = OWNER_SKU_TOOLS.find((tool) => tool.function.name === "bulk_price_change");
+    expect(JSON.stringify(bulkPrice?.function.parameters)).toContain("percent");
   });
 
   it("parses confirm / cancel chat phrases", () => {
@@ -83,7 +91,7 @@ describe("owner AI ops tools", () => {
     );
   });
 
-  it("parses pending confirm-then-act plans", () => {
+  it("parses pending confirm-then-act plans with steps", () => {
     const pending = parsePendingAction({
       id: "p1",
       tool: "adjust_stock",
@@ -92,7 +100,44 @@ describe("owner AI ops tools", () => {
     });
     expect(pending?.tool).toBe("adjust_stock");
     expect(pending?.args.on_hand).toBe(50);
+    expect(pending?.steps).toHaveLength(1);
     expect(parsePendingAction({ tool: "nope" })).toBeNull();
+
+    const multi = parsePendingAction({
+      id: "p2",
+      tool: "multi_step_plan",
+      summary: "Restock Maggi · Send vendor email",
+      args: { step_count: 2 },
+      steps: [
+        { tool: "restock_sku", summary: "Restock MAGGI-70G", args: { sku: "MAGGI-70G" } },
+        {
+          tool: "send_vendor_email",
+          summary: "Send vendor email for MAGGI-70G",
+          args: { sku: "MAGGI-70G", subject: "PO", body: "Please send", email: "a@b.c" },
+        },
+      ],
+    });
+    expect(multi?.tool).toBe("multi_step_plan");
+    expect(multi?.steps).toHaveLength(2);
+    expect(multi?.steps[1]?.tool).toBe("send_vendor_email");
+  });
+
+  it("merges multiple pending actions into one Confirm plan", () => {
+    const first = planFromSteps([
+      { tool: "restock_sku", summary: "Restock MAGGI-70G", args: { sku: "MAGGI-70G" } },
+    ]);
+    const second = planFromSteps([
+      {
+        tool: "send_vendor_email",
+        summary: "Send vendor email for MAGGI-70G",
+        args: { sku: "MAGGI-70G", subject: "PO", body: "hi", email: "v@shop.test" },
+      },
+    ]);
+    const merged = mergePendingActions(first, second);
+    expect(merged?.tool).toBe("multi_step_plan");
+    expect(merged?.steps).toHaveLength(2);
+    expect(merged?.summary).toContain("Restock MAGGI-70G");
+    expect(merged?.summary).toContain("Send vendor email");
   });
 
   it("builds activity lines for successful ops and ignores pending proposals", () => {
@@ -101,6 +146,9 @@ describe("owner AI ops tools", () => {
     );
     expect(activityLineForTool("adjust_stock", true, "Awaiting confirm: Set MILK-1L")).toBeNull();
     expect(activityLineForTool("list_stock_alerts", true, "3 stock alerts")).toBeNull();
+    expect(activityLineForTool("bulk_price_change", true, "Priced 3 “oil” SKUs")).toBe(
+      "Priced 3 “oil” SKUs",
+    );
   });
 
   it("does not treat pending proposals as successful writes", () => {
