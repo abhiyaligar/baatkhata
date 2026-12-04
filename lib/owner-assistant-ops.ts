@@ -1105,7 +1105,7 @@ async function executeSingleStep(
           recovery: {
             kind: "tool_failure",
             tool: "send_vendor_email",
-            message: soft ? `Email failed — ${message}` : message,
+            message,
             can_retry: true,
             draft: draftPayload,
           },

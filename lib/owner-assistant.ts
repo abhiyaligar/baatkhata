@@ -1085,7 +1085,11 @@ export async function runOwnerAssistant(
     }
     recovery = executed.recovery ?? null;
     const failMessage = recovery
-      ? `${recovery.tool === "send_vendor_email" ? "Email failed" : "Step failed"} — ${recovery.message}. Retry or copy the draft.`
+      ? (() => {
+          const raw = recovery.message.replace(/^(Email failed|Step failed)\s*[—-]\s*/i, "").trim();
+          const lead = recovery.tool === "send_vendor_email" ? "Email failed" : "Step failed";
+          return `${lead} — ${raw}. Retry or copy the draft.`;
+        })()
       : executed.summary || "That change could not be applied.";
     return {
       message: executed.ok ? executed.summary : failMessage,
