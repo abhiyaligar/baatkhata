@@ -23,7 +23,7 @@ export const OWNER_AREAS: readonly OwnerArea[] = [
     tabs: [
       {
         value: "overview",
-        label: "Home",
+        label: "Overview",
         mark: "Ov",
         blurb: "Pulse for sales, shelf, and channel health — jump to the job that needs you.",
       },
