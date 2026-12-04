@@ -6,9 +6,12 @@
 
 :root {
   color-scheme: light;
-  /* Aliases for Clean Desk body font (set by next/font as --font-body). */
+  /* Aliases for Clean Desk fonts (set by next/font as --font-body/display/mono). */
   --font-sans: var(--font-body);
   --font-owner: var(--font-body);
+  --font-desk-body: var(--font-body);
+  --font-desk-display: var(--font-display);
+  --font-desk-mono: var(--font-mono);
   --ink: #1c1915;
   --quiet: #5e584e;
   --muted: oklch(0.97 0 0);
