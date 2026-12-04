@@ -1181,13 +1181,14 @@ export function buildUpiLink(vpa: string, totalPaise: number, orderId: string): 
 export async function getOrder(orderId: string): Promise<OrderDto | null> {
   if (!UUID_RE.test(orderId)) return null;
   const rows = await query(
-    `SELECT id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link
+    `SELECT id, shop_id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link
      FROM orders WHERE id = $1`,
     [orderId],
   );
   if (rows.length === 0) return null;
   const lines = await orderedLines(orderId);
-  return dtoFromRow(rows[0], lines);
+  const withSubs = await attachOosSubstitutes(String(rows[0].shop_id), lines);
+  return dtoFromRow(rows[0], withSubs);
 }
 
 export async function listMessages(
@@ -2101,7 +2102,7 @@ function orderDtoFrom(
 async function orderDtoIn(client: Querier, orderId: string): Promise<OrderDto | null> {
   const rows = await rowsOf(
     client,
-    `SELECT id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link FROM orders WHERE id = $1`,
+    `SELECT id, shop_id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link FROM orders WHERE id = $1`,
     [orderId],
   );
   if (rows.length === 0) return null;
@@ -2112,7 +2113,8 @@ async function orderDtoIn(client: Querier, orderId: string): Promise<OrderDto | 
      FROM order_lines l LEFT JOIN products p ON p.id = l.product_id WHERE l.order_id = $1`,
     [orderId],
   );
-  return dtoFromRow(rows[0], lineRows.map(draftFromRow));
+  const withSubs = await attachOosSubstitutes(String(rows[0].shop_id), lineRows.map(draftFromRow));
+  return dtoFromRow(rows[0], withSubs);
 }
 
 function dtoFromRow(row: Row, lines: DraftLine[]): OrderDto {
@@ -2138,6 +2140,7 @@ function lineJson(line: DraftLine): Record<string, unknown> {
   return {
     raw_phrase: line.rawPhrase,
     sku: line.sku,
+    name: line.productName,
     qty: line.qty,
     fulfilled_qty: line.fulfilledQty,
     price_paise: line.pricePaise,
@@ -2147,6 +2150,7 @@ function lineJson(line: DraftLine): Record<string, unknown> {
     match_confidence: line.matchConfidence,
     match_reason: line.matchReason,
     decision: line.decision,
+    substitutes: Array.isArray(line.substitutes) ? line.substitutes.filter(Boolean) : [],
   };
 }
 
