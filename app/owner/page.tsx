@@ -1448,7 +1448,7 @@ export default function OwnerPage() {
             <div className="bk-hero od-hero">
               <div>
                 <h1>Overview</h1>
-                <p>Stock, shelf drafts, vendors, and live counter orders — same glass theme, soft curves, dark mode.</p>
+                <p>Stock, shelf drafts, vendors, and live counter orders — same glass theme, smooth curves, dark mode.</p>
               </div>
             </div>
             <form className="bk-card bk-auth od-card od-lock" onSubmit={(event) => void submitPin(event)}>

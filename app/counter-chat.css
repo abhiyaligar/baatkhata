@@ -37,6 +37,7 @@
   min-height: 0;
   overflow: hidden;
   border-right: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-lg) 0 0 var(--bk-radius-lg);
   background: color-mix(in oklab, var(--bk-surface-solid) 92%, transparent);
   padding: 0.75rem 0.7rem 0.85rem;
 }
@@ -717,13 +718,17 @@
   }
 }
 
-/* Kill legacy rounded globals inside the Counter chat shell. */
-.bk-app .bubble,
+/* Smooth curves across Counter chat chrome (override legacy globals). */
 .bk-app .bk-counter-workspace {
   border-radius: var(--bk-radius-lg) !important;
 }
 
+.bk-app .bk-chat-side {
+  border-radius: 0 var(--bk-radius-lg) var(--bk-radius-lg) 0;
+}
+
 .bk-app .bk-bubble,
+.bk-app .bubble,
 .bk-app .bk-orb,
 .bk-app .order-card,
 .bk-app .reorder-card,

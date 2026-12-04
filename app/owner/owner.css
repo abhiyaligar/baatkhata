@@ -927,6 +927,7 @@
   min-width: 1.7rem;
   height: 1.7rem;
   border: 1px solid color-mix(in oklab, var(--od-line) 80%, transparent);
+  border-radius: var(--od-radius-sm);
   background: color-mix(in oklab, var(--od-surface-solid) 70%, transparent);
   font-size: 0.68rem;
   font-weight: 760;
@@ -1257,6 +1258,12 @@
 
 .owner-desk .od-alert-clear {
   margin: 0.2rem 0 0;
+}
+
+/* Soften shadcn pills inside Owner — near-rect, not rounded-full */
+.owner-desk [data-slot="badge"],
+.owner-desk .badge {
+  border-radius: var(--od-radius-sm) !important;
 }
 
 /* Dialogs portal outside .owner-desk — keep smooth curves, no drop shadow */
