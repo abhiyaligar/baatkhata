@@ -309,7 +309,7 @@
   flex: 1 1 auto;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 1.05rem 1.1rem 1.15rem;
+  padding: var(--bk-page-margin, 24px);
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
@@ -323,7 +323,7 @@
   justify-content: flex-start;
   gap: 0.65rem;
   flex-shrink: 0;
-  padding: 0.55rem 0.85rem 0.35rem;
+  padding: var(--bk-page-margin, 24px) var(--bk-page-margin, 24px) 0.5rem;
 }
 
 .bk-app .bk-chat-context-pill {
@@ -368,7 +368,8 @@
   flex-direction: column;
   align-items: center;
   gap: 1rem;
-  padding: 0.5rem 0.35rem 1rem;
+  padding: 0;
+  box-sizing: border-box;
 }
 
 .bk-app .bk-catalogue-thread {
@@ -595,8 +596,22 @@
 
 .bk-app .bk-chat-main > .bk-composer-floating {
   border-top: 1px solid var(--bk-line);
-  padding: 0.7rem 0.85rem 0.8rem;
+  padding: 0.75rem var(--bk-page-margin, 24px) var(--bk-page-margin, 24px);
   background: var(--bk-surface-solid);
+}
+
+@media (min-width: 900px) {
+  .bk-app .bk-chat-scroll {
+    padding: var(--bk-page-margin-lg, 32px);
+  }
+
+  .bk-app .bk-chat-context {
+    padding: var(--bk-page-margin-lg, 32px) var(--bk-page-margin-lg, 32px) 0.65rem;
+  }
+
+  .bk-app .bk-chat-main > .bk-composer-floating {
+    padding: 0.85rem var(--bk-page-margin-lg, 32px) var(--bk-page-margin-lg, 32px);
+  }
 }
 
 .bk-app .bk-composer-attach {
