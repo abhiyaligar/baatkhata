@@ -1174,6 +1174,7 @@ export async function runOwnerAssistant(
       pending_action: null,
       activity_lines: activityLines,
       session,
+      recovery: null,
     };
   }
 
