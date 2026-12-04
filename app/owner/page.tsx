@@ -1534,11 +1534,12 @@ export default function OwnerPage() {
         ) : null}
         {deskReady ? (
           <Tabs
-            className={`od-tabs od-desk-layout${navCollapsed ? " od-nav-collapsed" : ""}${navMobileOpen ? " od-nav-open" : ""}`}
+            className={`od-tabs od-desk-layout${navCollapsed || tab === "catalogue" ? " od-nav-collapsed" : ""}${navMobileOpen ? " od-nav-open" : ""}${tab === "catalogue" ? " od-catalogue-focus" : ""}`}
             orientation="vertical"
             value={tab}
             onValueChange={jumpTab}
             data-area={activeArea}
+            data-catalogue-open={tab === "catalogue" ? "true" : "false"}
           >
             {navMobileOpen ? (
               <button
@@ -1551,8 +1552,9 @@ export default function OwnerPage() {
             <aside
               id="owner-desk-nav"
               className="od-sidenav"
-              data-collapsed={navCollapsed ? "true" : "false"}
+              data-collapsed={navCollapsed || tab === "catalogue" ? "true" : "false"}
               data-open={navMobileOpen ? "true" : "false"}
+              data-catalogue-focus={tab === "catalogue" ? "true" : "false"}
               aria-label="Owner desk areas"
             >
               <div className="od-sidenav-head">

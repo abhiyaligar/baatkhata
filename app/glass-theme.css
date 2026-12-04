@@ -28,15 +28,18 @@
 .bk-app .bk-font-scale {
   display: inline-flex;
   align-items: center;
-  gap: 0.2rem;
+  gap: 0.35rem;
 }
 
 .bk-app .bk-font-scale-btn {
   font-family: var(--bk-font);
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   font-weight: 700;
   letter-spacing: -0.02em;
-  min-width: 2rem;
+  /* Larger tap targets for A± (≥44px). */
+  min-width: 2.75rem;
+  width: 2.75rem;
+  height: 2.75rem;
 }
 
 /* Flat masthead — not a floating rounded nav bar */
@@ -238,9 +241,15 @@
 }
 
 .bk-app .bk-icon-btn:focus-visible {
-  outline: none;
-  border-color: color-mix(in oklab, var(--bk-blue) 55%, var(--bk-line));
+  outline: 2px solid var(--cd-primary);
+  outline-offset: 2px;
+  border-color: color-mix(in oklab, var(--cd-primary) 55%, var(--bk-line));
   box-shadow: 0 0 0 3px var(--bk-blue-soft);
+}
+
+.bk-app .bk-font-scale-btn:focus-visible {
+  outline: 2px solid var(--cd-primary);
+  outline-offset: 2px;
 }
 
 .bk-app .bk-icon-btn:disabled {
@@ -344,8 +353,9 @@
 
 .bk-app .bk-btn:focus-visible,
 .bk-app button.bk-btn:focus-visible {
-  outline: none;
-  border-color: color-mix(in oklab, var(--bk-blue) 55%, var(--bk-line));
+  outline: 2px solid var(--cd-primary);
+  outline-offset: 2px;
+  border-color: color-mix(in oklab, var(--cd-primary) 55%, var(--bk-line));
   box-shadow: 0 0 0 3px var(--bk-blue-soft);
 }
 
@@ -521,12 +531,14 @@
 .bk-app .bk-chip {
   display: inline-flex;
   align-items: center;
-  border-radius: 9999px;
-  padding: 0.15rem 0.45rem;
+  border-radius: var(--bk-radius-sm);
+  padding: 0.2rem 0.5rem;
   background: var(--cd-warning-container);
   color: var(--cd-on-warning-container);
-  font-size: 0.76rem;
-  font-weight: 700;
+  border: 1px solid color-mix(in oklab, var(--cd-warning) 28%, transparent);
+  font-size: 0.72rem;
+  font-weight: 750;
+  line-height: 1.2;
 }
 
 .bk-app.dark .bk-chip {

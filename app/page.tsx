@@ -863,7 +863,16 @@ export default function CounterPage() {
   const current = orderFields(order);
   const activeChatTitle = chats.find((chat) => chat.id === activeChatId)?.title ?? "Chat";
   const canPayActions = current?.status === "awaiting_payment_choice" && !sending && !paying;
+  const payState =
+    current?.status === "held_for_counter"
+      ? "held"
+      : current?.status === "upi_draft"
+        ? "upi"
+        : current?.status === "awaiting_payment_choice"
+          ? "ready"
+          : "idle";
   const subtotalLabel = current ? formatRupees(current.totalPaise) : "₹0.00";
+  const chatActive = messages.length > 0 || sending;
 
   return (
     <div className={`bk-app${dark ? " dark" : ""}${customer ? " is-counter-desk" : ""}`}>
@@ -997,7 +1006,7 @@ export default function CounterPage() {
                 {activeChatId ? (
                   <div className="bk-chat-layout">
                     <section
-                      className={`bk-chat-main${messages.length > 0 || sending ? " is-active" : " is-empty"}`}
+                      className={`bk-chat-main${chatActive ? " is-active" : " is-empty"}`}
                       aria-label="Chat"
                     >
                       <div className="bk-chat-context">
@@ -1011,16 +1020,10 @@ export default function CounterPage() {
                         <p className="bk-chat-context-thread">{activeChatTitle}</p>
                       </div>
                       <div
-                        className={`bk-chat-scroll${messages.length === 0 && !sending ? " is-catalogue-empty" : ""}`}
+                        className={`bk-chat-scroll${!chatActive ? " is-catalogue-empty" : ""}`}
                         ref={chatScrollRef}
                       >
-                        <div
-                          className={
-                            messages.length === 0 && !sending
-                              ? "bk-catalogue-canvas"
-                              : "bk-catalogue-column"
-                          }
-                        >
+                        <div className={!chatActive ? "bk-catalogue-canvas" : "bk-catalogue-column"}>
                           <Thread
                             messages={toThread(messages)}
                             emptyLabel="What would you like to order today?"
@@ -1042,47 +1045,43 @@ export default function CounterPage() {
                             totalPaise={current?.totalPaise}
                             onChoose={(method) => void choosePayment(method)}
                           />
-                          {messages.length === 0 && !sending ? (
-                            <>
-                              <Composer
-                                floating
-                                hideHint
-                                disabled={sending || paying || !shopId || !activeChatId}
-                                onSend={send}
-                                draftText={draft?.text}
-                                draftKey={draft?.key}
-                                placeholder="Ask for items, or send a voice note / photo list…"
+                          {!chatActive ? (
+                            <div className="bk-catalogue-suggestions">
+                              <SuggestionChips
+                                options={skuOptions.slice(0, 8)}
+                                label="Quick staples"
+                                showLabel
+                                onPick={(option) => {
+                                  setDraft((prev) => ({
+                                    text: `1 ${option.name}`,
+                                    key: (prev?.key ?? 0) + 1,
+                                  }));
+                                }}
                               />
-                              <div className="bk-catalogue-suggestions">
-                                <SuggestionChips
-                                  options={skuOptions.slice(0, 8)}
-                                  label="Quick staples"
-                                  showLabel
-                                  onPick={(option) => {
-                                    setDraft((prev) => ({
-                                      text: `1 ${option.name}`,
-                                      key: (prev?.key ?? 0) + 1,
-                                    }));
-                                  }}
-                                />
-                              </div>
-                            </>
+                            </div>
                           ) : null}
                         </div>
                       </div>
-                      {messages.length > 0 || sending ? (
-                        <div className="bk-composer-dock">
-                          <Composer
-                            floating
-                            disabled={sending || paying || !shopId || !activeChatId}
-                            onSend={send}
-                            draftText={draft?.text}
-                            draftKey={draft?.key}
-                            placeholder="Reply… (press / to focus)"
-                            hint="Short follow-ups like “make it 50” apply to the last SKU."
-                          />
-                        </div>
-                      ) : null}
+                      <div className={`bk-composer-dock${!chatActive ? " is-empty-dock" : ""}`}>
+                        <Composer
+                          floating
+                          hideHint={!chatActive}
+                          disabled={sending || paying || !shopId || !activeChatId}
+                          onSend={send}
+                          draftText={draft?.text}
+                          draftKey={draft?.key}
+                          placeholder={
+                            chatActive
+                              ? "Reply… (press / to focus)"
+                              : "Ask for items, or send a voice note / photo list…"
+                          }
+                          hint={
+                            chatActive
+                              ? "Short follow-ups like “make it 50” apply to the last SKU."
+                              : undefined
+                          }
+                        />
+                      </div>
                     </section>
                     <aside className="bk-chat-side" aria-label="Order">
                       <div className="bk-plan-order">
@@ -1136,29 +1135,44 @@ export default function CounterPage() {
                             </div>
                           )}
                         </div>
-                        <div className="bk-order-footer">
+                        <div
+                          className="bk-order-footer"
+                          data-pay-state={payState}
+                        >
                           <div className="bk-order-subtotal">
                             <span>Subtotal</span>
                             <strong>{subtotalLabel === "—" ? "₹0.00" : subtotalLabel}</strong>
                           </div>
+                          {payState === "held" ? (
+                            <p className="bk-order-state is-held" role="status">
+                              Held at counter — bag ready
+                            </p>
+                          ) : null}
+                          {payState === "upi" ? (
+                            <p className="bk-order-state is-upi" role="status">
+                              UPI draft ready — not collected
+                            </p>
+                          ) : null}
                           <div className="bk-order-pay-actions" role="group" aria-label="Bill actions">
                             <button
                               type="button"
-                              className="bk-btn bk-order-pay-btn"
+                              className={`bk-btn bk-order-pay-btn${payState === "held" ? " is-done" : ""}`}
                               disabled={!canPayActions}
                               data-pay-method="counter"
+                              aria-pressed={payState === "held"}
                               onClick={() => void choosePayment("counter")}
                             >
-                              {paying ? "Saving…" : "Hold bill"}
+                              {paying ? "Saving…" : payState === "held" ? "Held" : "Hold bill"}
                             </button>
                             <button
                               type="button"
-                              className="bk-btn bk-order-pay-btn"
+                              className={`bk-btn bk-order-pay-btn${payState === "upi" ? " is-done" : ""}${payState === "ready" ? " is-accent" : ""}`}
                               disabled={!canPayActions}
                               data-pay-method="upi"
+                              aria-pressed={payState === "upi"}
                               onClick={() => void choosePayment("upi")}
                             >
-                              {paying ? "Saving…" : "Pay / UPI"}
+                              {paying ? "Saving…" : payState === "upi" ? "UPI ready" : "Pay / UPI"}
                             </button>
                           </div>
                         </div>
