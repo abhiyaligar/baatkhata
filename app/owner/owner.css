@@ -492,6 +492,15 @@
   }
 }
 
+/* Owner desk is outside .bk-app; keep native file inputs visually hidden like Counter. */
+.owner-desk .bk-file-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .owner-desk .od-pill,
 .owner-desk button.od-pill {
   appearance: none;

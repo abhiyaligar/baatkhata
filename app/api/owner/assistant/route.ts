@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ReadInputError, MediaReadError, type MediaFile } from "../../../../lib/agent/read";
 import {
   runOwnerAssistant,
   type OwnerChatTurn,
@@ -9,6 +10,7 @@ import {
   normalizeSessionMemory,
   parsePendingAction,
 } from "../../../../lib/owner-assistant-ops";
+import { transcribeOwnerVoiceNote } from "../../../../lib/owner-assistant-voice";
 import { httpFailure } from "../../../../lib/orders";
 import { SieAuthError, SieConfigError } from "../../../../lib/sie";
 
@@ -46,6 +48,16 @@ async function imageDataUrlFrom(form: FormData): Promise<string | null> {
   return `data:${mime};base64,${buffer.toString("base64")}`;
 }
 
+async function audioField(value: FormDataEntryValue | null): Promise<MediaFile | null> {
+  if (!value || typeof value === "string") return null;
+  if (typeof value.arrayBuffer !== "function" || value.size <= 0) return null;
+  return {
+    bytes: Buffer.from(await value.arrayBuffer()),
+    filename: value.name || "voice.webm",
+    mime: value.type || "audio/webm",
+  };
+}
+
 export async function POST(request: Request) {
   try {
     const contentType = request.headers.get("content-type") ?? "";
@@ -56,6 +68,8 @@ export async function POST(request: Request) {
     let session: OwnerSessionMemory = normalizeSessionMemory(null);
     let confirmAction: PendingOwnerAction | null = null;
     let cancelPending = false;
+    let audio: MediaFile | null = null;
+    let transcript: string | null = null;
 
     if (contentType.includes("multipart/form-data")) {
       const form = await request.formData();
@@ -87,6 +101,7 @@ export async function POST(request: Request) {
       }
       cancelPending = String(form.get("cancel_pending") ?? "") === "true";
       imageDataUrl = await imageDataUrlFrom(form);
+      audio = await audioField(form.get("audio"));
     } else {
       const body = await request.json().catch(() => null);
       if (!body || typeof body !== "object") {
@@ -103,8 +118,29 @@ export async function POST(request: Request) {
     }
 
     if (!shopId) return NextResponse.json({ error: "shop_id is required" }, { status: 400 });
+
+    // Voice notes reuse Counter talk/whisper. Keep audio exclusive of image (text caption ok only for photos).
+    if (audio && imageDataUrl) {
+      return NextResponse.json({ error: "Send a voice note or a photo, not both." }, { status: 400 });
+    }
+    if (audio && text) {
+      return NextResponse.json(
+        { error: "Send a voice note alone (like Counter talk), or type text without audio." },
+        { status: 400 },
+      );
+    }
+
+    if (audio) {
+      const voiced = await transcribeOwnerVoiceNote(audio);
+      transcript = voiced.transcript;
+      text = voiced.transcript;
+    }
+
     if (!text && !imageDataUrl && !confirmAction && !cancelPending) {
-      return NextResponse.json({ error: "Send text, a product image, or a confirm/cancel action." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Send text, a voice note, a product image, or a confirm/cancel action." },
+        { status: 400 },
+      );
     }
 
     const result = await runOwnerAssistant(shopId, history, text, imageDataUrl, {
@@ -112,8 +148,14 @@ export async function POST(request: Request) {
       confirm_action: confirmAction,
       cancel_pending: cancelPending,
     });
-    return NextResponse.json(result);
+    return NextResponse.json(transcript ? { ...result, transcript } : result);
   } catch (err) {
+    if (err instanceof ReadInputError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
+    if (err instanceof MediaReadError) {
+      return NextResponse.json({ error: err.message }, { status: 502 });
+    }
     if (err instanceof SieConfigError || err instanceof SieAuthError) {
       return NextResponse.json({ error: err.message }, { status: 503 });
     }
