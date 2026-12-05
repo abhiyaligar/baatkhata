@@ -16,7 +16,7 @@ import { isLanguageId, toAsciiDigits, type LanguageId } from "./languages";
 import { resolveReplyLanguage } from "./reply-language";
 import { templatesFor } from "./reply-templates";
 import { isMatchStopword, normalizeMatchPhrase } from "./agent/alias-match";
-import { CatalogueError, matchPhrase, matchPhraseInputs, type MatchCandidate, type PhraseMatch } from "./agent/match";
+import { CatalogueError, matchPhrase, matchPhraseInputs, rulesMatchConfidently, type MatchCandidate, type PhraseMatch } from "./agent/match";
 import { demandAdjustment } from "./rules/demand";
 import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
 import { suggestOosSubstitutes } from "./agent/substitutes";
@@ -401,6 +401,7 @@ async function startOrder(
     extraction = await extractOrder(text, {
       onStatus: options.onStatus,
       preferredLanguage: sessionProfile?.language,
+      rulesAreConfident: (lines) => rulesMatchConfidently(shop.id, lines.map((line) => line.phrase), query),
     });
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
@@ -442,6 +443,7 @@ async function continueName(
       allowBareName: true,
       onStatus: options.onStatus,
       preferredLanguage: sessionProfile?.language ?? language,
+      rulesAreConfident: (lines) => rulesMatchConfidently(shop.id, lines.map((line) => line.phrase), query),
     });
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
@@ -631,6 +633,7 @@ async function continueConfirmingDone(
     extraction = await extractOrder(text, {
       onStatus: options.onStatus,
       preferredLanguage: sessionProfile?.language ?? language,
+      rulesAreConfident: (lines) => rulesMatchConfidently(shop.id, lines.map((line) => line.phrase), query),
     });
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
@@ -817,6 +820,7 @@ async function continuePaymentChoice(
     extraction = await extractOrder(text, {
       onStatus: options.onStatus,
       preferredLanguage: sessionProfile?.language ?? language,
+      rulesAreConfident: (lines) => rulesMatchConfidently(shop.id, lines.map((line) => line.phrase), query),
     });
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
