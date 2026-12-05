@@ -135,7 +135,7 @@ describe("extraction model logging", () => {
     const result = await chatWithFallback({ messages: [] }, { log });
     expect(result.servedBy).toBe("Qwen/Qwen3.5-4B");
     const lines = log.mock.calls.map((call) => String(call[0]));
-    expect(lines.some((line) => line.includes("google/gemma-4-31B-it failed") && line.includes("status 503"))).toBe(true);
+    expect(lines.some((line) => line.includes("google/gemma-4-31B-it:h100-96k-hires-out8k-no-spec failed") && line.includes("status 503"))).toBe(true);
     expect(lines.some((line) => line.includes("served by Qwen/Qwen3.5-4B"))).toBe(true);
   });
 });

@@ -26,7 +26,7 @@ describe("chat fallback chain", () => {
   });
 
   it("uses Gemma first and Qwen3.5-4B as the final fallback", () => {
-    expect(chatModel).toBe("google/gemma-4-31B-it");
+    expect(chatModel).toBe("google/gemma-4-31B-it:h100-96k-hires-out8k-no-spec");
     expect(chatFallbacks).toEqual(["Qwen/Qwen3.5-4B"]);
   });
 
@@ -36,7 +36,7 @@ describe("chat fallback chain", () => {
       .mockResolvedValueOnce(ok([]));
     const onFallback = vi.fn();
     await chatWithFallback({ messages: [{ role: "user", content: "x" }] }, { onFallback });
-    expect(chat.mock.calls.map((call) => call[0].model)).toEqual(["google/gemma-4-31B-it", "Qwen/Qwen3.5-4B"]);
+    expect(chat.mock.calls.map((call) => call[0].model)).toEqual(["google/gemma-4-31B-it:h100-96k-hires-out8k-no-spec", "Qwen/Qwen3.5-4B"]);
     expect(onFallback).toHaveBeenCalledTimes(1);
   });
 

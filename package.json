@@ -9,7 +9,7 @@
     "test": "vitest run --passWithNoTests",
     "migrate": "node scripts/migrate.mjs",
     "seed": "tsx scripts/seed.ts",
-    "build:backfill": "esbuild scripts/backfill-script-variants.ts --bundle --platform=node --format=esm --target=node22 --external:pg --outfile=dist/backfill-script-variants.mjs",
+    "build:backfill": "node scripts/gen-seed-aliases.mjs && esbuild scripts/backfill-script-variants.ts --bundle --platform=node --format=esm --target=node22 --external:pg --outfile=dist/backfill-script-variants.mjs",
     "backfill:variants": "node scripts/backfill-variants.mjs",
     "cases": "tsx scripts/run-cases.ts",
     "doctor:channels": "tsx scripts/channel-doctor.ts",

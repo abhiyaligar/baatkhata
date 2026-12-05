@@ -32,11 +32,11 @@ flowchart TD
 | Photo | `zai-org/GLM-OCR` | `POST /v1/extract/{model}` | Clean OCR markdown into a comma list, then store that text on the order for extract. |
 | Text | none | | The raw text is the transcript. |
 
-If a handwritten Kannada / Tamil / Devanagari / Latin-mix chit comes back empty, the photo step uses the chat model (`google/gemma-4-31B-it`) as image input. Leave the rest of the pipeline.
+If a handwritten Kannada / Tamil / Devanagari / Latin-mix chit comes back empty, the photo step uses the chat model (`google/gemma-4-31B-it:h100-96k-hires-out8k-no-spec`) as image input. Leave the rest of the pipeline.
 
 ## 2. Structured lines
 
-Model: `google/gemma-4-31B-it` (SIE Serverless, strict `json_schema`), with `Qwen/Qwen3.5-4B` as the fallback on MODEL_NOT_FOUND, 5xx or timeout (`lib/agent/chat-fallback.ts`). Sarvam and AI4Bharat models are not on SIE. The system prompt stays short; the schema is only in `response_format`. The primary gets 20 seconds, the fallback 9 seconds, and the whole chain stops at 45 seconds, after which the rules answer.
+Model: `google/gemma-4-31B-it:h100-96k-hires-out8k-no-spec` (non-thinking profile; the bare `google/gemma-4-31B-it` returns `model_not_found` on SIE, and the thinking profiles are too slow for the counter; strict `json_schema`), with `Qwen/Qwen3.5-4B` as the fallback on MODEL_NOT_FOUND, 5xx or timeout (`lib/agent/chat-fallback.ts`). Sarvam and AI4Bharat models are not on SIE. The system prompt stays short; the schema is only in `response_format`. The primary gets 20 seconds, the fallback 9 seconds, and the whole chain stops at 45 seconds, after which the rules answer.
 
 Each line also carries `normalized`, the Latin brand form (`ಪಾರ್ಲೆ-ಜಿ` gives `Parle-G`). Matching runs both the customer's phrase and `normalized` through alias, embed and rerank and keeps the better result. A rule-parsed line still in a non-Latin, non-Devanagari script (Kannada, Tamil, Telugu, Malayalam, ...) goes to the model instead of straight to matching, so the shop asks for another name only after the model pipeline also finds nothing. Bare digits such as `2` never call the model.
 
@@ -90,13 +90,15 @@ When a product is created (`createProduct`, `bulkCreateProducts`) or seeded (`sc
 - Provenance: `products.aliases` is a plain `text[]` with no provenance. Owner-added aliases are recovered from `action_log`: every owner write goes through `updateProduct`, which logs a `sku_updated` row with `patch.aliases` and `undo.before.aliases`; an alias in the first and not the second was added by an owner and is protected (`protected:` lines). Generated variants are written by direct SQL and never logged, so they are never protected. Limitations: aliases saved before action logging existed, or whose log rows were pruned, are not protected, and an owner-added alias that is itself wrong is kept (remove it in the product editor). `match_accept` rows are not used: they show an alias was used, not that anyone confirmed it.
 - Render shell, in order: `npm run backfill:variants -- --revalidate --dry-run`, review, then `npm run backfill:variants -- --revalidate`, then repeat the dry run (expect `removed: 0`). Both `npm run backfill:variants` and `npx tsx scripts/backfill-script-variants.ts` accept `--revalidate`, `--dry-run`, `--shop <id>`.
 
-## Serverless model options
+## Model options
+
+SIE ids may need a serving-profile suffix after ":" (Gemma does). Unverified for the other ids: whisper, GLM-OCR, bge-m3, Qwen3-Reranker-0.6B, madlad400, Qwen3Guard, Qwen3.5-4B.
 
 Checked against the SIE model list (serverless flag). No Sarvam or AI4Bharat model is served on SIE.
 
 | Role | Model | Decision |
 | --- | --- | --- |
-| Chat | `google/gemma-4-31B-it` | Chosen. Strict `json_schema`, strongest multilingual extraction among serverless chat models. |
+| Chat | `google/gemma-4-31B-it:h100-96k-hires-out8k-no-spec` | Chosen (profile-suffixed id; the bare id is `model_not_found`). Strict `json_schema`, strongest multilingual extraction among serverless chat models. |
 | Chat | `Qwen/Qwen3.5-4B` | Final fallback. Small, weaker on Indic scripts. |
 | Chat | `Qwen/Qwen3.8-27B-FP8` | Rejected. Thinking is on by default, too slow for chat. |
 | Chat | `deepseek-ai/DeepSeek-V4.1-Flash-1017`, `zai-org/GLM-5.3-Flash` | Rejected. Strict `json_schema` and Indic extraction unverified. |
@@ -111,7 +113,7 @@ Checked against the SIE model list (serverless flag). No Sarvam or AI4Bharat mod
 | Rerank | `tencent/R3-rerank-0.6b`, `BAAI/bge-m3` (score) | Not chosen. Less tested here. |
 | Rerank | `bge-reranker-v2-m3`, `jina-reranker-v2-base-multilingual` | Rejected. Not serverless. |
 
-Not verified live (no SIE key in the build environment): that `google/gemma-4-31B-it`, `google/madlad400-3b-mt` (generate route, `<2xx>` prefix) and `tencent/Hy-MT2-1.8B` (generate route and prompt format) exist and respond on Serverless, and that Gemma passes strict `json_schema`. If a model is missing, extraction falls back automatically and variants are skipped.
+Not verified live (no SIE key in the build environment): that `google/gemma-4-31B-it:h100-96k-hires-out8k-no-spec` (confirmed by SIE's own did-you-mean list; its serverless status is not confirmed), `google/madlad400-3b-mt` (generate route, `<2xx>` prefix) and `tencent/Hy-MT2-1.8B` (generate route and prompt format) exist and respond on Serverless, and that Gemma passes strict `json_schema`. If a model is missing, extraction falls back automatically and variants are skipped.
 
 ## 5. Stock, in code
 

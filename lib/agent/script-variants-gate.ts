@@ -27,6 +27,7 @@ export const SIMILARITY_THRESHOLD = 0.8;
 const CATEGORY_WORDS = new Set([
   "milk", "oil", "rice", "sugar", "tea", "chai", "soap", "salt", "dal", "atta", "flour", "ghee", "curd",
   "butter", "coffee", "water", "juice", "biscuit", "biscuits", "noodles", "powder", "paneer", "bread",
+  "toothbrush", "brush", "brushes", "paste", "toothpaste", "flour",
 ]);
 
 const SIZE_RE = /\b\d+(?:\.\d+)?\s*-?\s*(?:kg|kgs|g|gm|gms|gram|grams|l|ltr|litre|liter|litres|liters|ml|pack|packs|pcs|pc|pieces)\b/gi;
@@ -45,11 +46,13 @@ export function stripOutputSizes(text: string): string {
 }
 
 /** `isSource`: English spelling, where a single g before e/i/y is soft ("engine"). Indic text spells sounds. */
-function skeleton(latin: string, isSource = false): string {
+function skeleton(latin: string, isSource = false, tuneAsCh = false): string {
   const s = latin
     .toLowerCase()
     .replace(/[^a-z]/g, "")
     .replace(isSource ? /(?<!g)g(?=[eiy])/g : /$^/g, "j")
+    // English "-tune/-ture" is spoken with ch (fortune, nature), which Indic text spells with ch.
+    .replace(isSource && tuneAsCh ? /t(?=u(?:ne|re)\b)/g : /$^/g, "ch")
     .replace(/chy/g, "t")
     .replace(/sh|ch/g, "s")
     .replace(/([bcdfgkpt])h/g, "$1")
@@ -109,15 +112,25 @@ const NATIVE_LOOKALIKES: Record<string, string> = { tata: "taattaa" };
 function similarity(source: string, candidate: string): number {
   if (NATIVE_LOOKALIKES[source] === candidate) return 0;
   const cand = candidate.toLowerCase().replace(/rr/g, "t");
+  // A single Latin letter ("G" in Parle-G) is spoken by its letter name: ji/jee/je/ಜಿ/ಜೆ. Compare the
+  // consonant skeleton so vowel spelling does not matter. Vowel letters fall back to the spoken form.
+  if (source.length === 1 && LETTER_NAMES[source]) {
+    const name = LETTER_NAMES[source]!;
+    const sk = skeleton(name);
+    return sk ? skeletonSimilarity(sk, skeleton(cand)) : skeletonSimilarity(spoken(name), spoken(cand));
+  }
   // A source token without vowels is an acronym (MTR) and is spelled by letter names in Indic text.
   if (source.length >= 2 && !/[aeiou]/.test(source)) {
     const spelled = [...source].map((c) => LETTER_NAMES[c] ?? c).join("");
     return skeletonSimilarity(spoken(spelled), spoken(cand));
   }
-  const x = skeleton(source, true);
   const plural = cand.endsWith("s") ? skeleton(cand.slice(0, -1)) : "";
-  const direct = skeletonSimilarity(x, skeleton(cand));
-  return Math.max(direct, plural ? skeletonSimilarity(x, plural) : 0);
+  let best = 0;
+  for (const tune of [false, true]) {
+    const x = skeleton(source, true, tune);
+    best = Math.max(best, skeletonSimilarity(x, skeleton(cand)), plural ? skeletonSimilarity(x, plural) : 0);
+  }
+  return best;
 }
 
 function tokensOf(text: string): string[] {
@@ -163,11 +176,24 @@ export function gateVariant(raw: string, name: string): GateResult {
   const required = needed.length > 0 ? needed : source;
   const used = new Set<number>();
   let weakest = 1;
+  const scores = new Map<string, number>();
   for (const token of required) {
     const match = bestMatch(token, out);
-    weakest = Math.min(weakest, match.score);
+    scores.set(token, match.score);
     if (match.score >= SIMILARITY_THRESHOLD) match.used.forEach((i) => used.add(i));
   }
+  // "Parle-G" may be written as one word ("parlej"): try a name token joined with a following single letter.
+  source.forEach((token, i) => {
+    const prev = source[i - 1];
+    if (i === 0 || !prev || token.length !== 1 || !LETTER_NAMES[token]) return;
+    if (!required.includes(token) || !required.includes(prev)) return;
+    const joined = bestMatch(prev + LETTER_NAMES[token], out);
+    if (joined.score < SIMILARITY_THRESHOLD) return;
+    scores.set(token, Math.max(scores.get(token) ?? 0, joined.score));
+    scores.set(prev, Math.max(scores.get(prev) ?? 0, joined.score));
+    joined.used.forEach((k) => used.add(k));
+  });
+  for (const token of required) weakest = Math.min(weakest, scores.get(token) ?? 0);
   // Category words may match too, which keeps them from counting as added words.
   for (const token of source.filter((t) => CATEGORY_WORDS.has(t))) {
     const match = bestMatch(token, out);
@@ -177,4 +203,177 @@ export function gateVariant(raw: string, name: string): GateResult {
   if (weakest < SIMILARITY_THRESHOLD) return fail("too different from the name", rounded);
   if (out.length - used.size > 1) return fail("extra words", rounded);
   return { ok: true, similarity: rounded, text };
+}
+
+/*
+ * Gate for aliases that are already saved on a product (backfill --revalidate).
+ *
+ * The direction differs from gateVariant. A generated variant must cover the whole name (name subset of
+ * variant). A saved alias may be shorter than the name: brand only ("ಕಾಲ್ಗೇಟ್", "गुड डे") or brand plus
+ * category ("कोलगेट ब्रश"). So here every alias token must be explained, and a brand must be present:
+ *  - each alias token sounds like a name token, or is a category word (milk, atta, toothbrush, ...) in
+ *    any of the six scripts, or is a short descriptor that shopkeepers translate (red, soft, fresh);
+ *  - at least one alias token sounds like a non-category name token (the brand or product word).
+ * Any unexplained token ("fragrant", "tooth powder", "G-speech", "toner", "British India") rejects it.
+ * An alias with category words only ("ब्रश", "ಆಟಾ") is kept only if the caller says the category is unique
+ * to this product (`isUniqueConcept`); aliases from the seed data are protected before this gate runs.
+ */
+type Concept = { latin: string[]; native: string[] };
+
+const CONCEPTS: Record<string, Concept> = {
+  brush: {
+    latin: ["toothbrush", "brush", "brushes"],
+    native: [
+      "टूथब्रश", "ब्रश", "ಟೂತ್ಬ್ರಶ್", "ಟೂತ್ಬ್ರಷ್", "ಬ್ರಶ್", "ಬ್ರಷ್", "பிரஷ்", "பல் துலக்கு", "பல்துலக்கு", "டூத்பிரஷ்",
+      "టూత్బ్రష్", "బ్రష్", "ടൂത്ത്ബ്രഷ്", "ബ്രഷ്", "പല്ലുതേപ്പ്", "പല്ല് തേപ്പ്",
+    ],
+  },
+  paste: {
+    latin: ["paste", "toothpaste"],
+    native: [
+      "टूथपेस्ट", "पेस्ट", "ಟೂತ್ಪೇಸ್ಟ್", "ಪೇಸ್ಟ್", "பற்பசை", "டூத்பேஸ்ட்", "பேஸ்ட்", "టూత్పేస్ట్", "పేస్ట్",
+      "ടൂത്ത്പേസ്റ്റ്", "പേസ്റ്റ്",
+    ],
+  },
+  biscuit: {
+    latin: ["biscuit", "biscuits"],
+    native: [
+      "बिस्किट", "बिस्कुट", "ಬಿಸ್ಕೆಟ್", "ಬಿಸ್ಕತ್ತು", "ಬಿಸ್ಕಿಟ್", "பிஸ்கட்", "பிஸ்கெட்", "బిస్కెట్", "బిస్కట్", "ബിസ്കറ്റ്",
+      "ബിസ്ക്കറ്റ്", "ബിസ്കെറ്റ്",
+    ],
+  },
+  atta: {
+    latin: ["atta", "aata", "flour"],
+    native: [
+      "आटा", "आटे", "ಆಟಾ", "ಆಟ್ಟಾ", "ಅಟ್ಟಾ", "ಹಿಟ್ಟು", "அட்டா", "ஆட்டா", "மாவு", "అట్టా", "ఆటా", "పిండి", "అటా",
+      "അട്ട", "ആട്ട", "ഗോതമ്പ് പൊടി",
+    ],
+  },
+  noodles: {
+    latin: ["noodles"],
+    native: ["नूडल्स", "नूडल", "ನೂಡಲ್ಸ್", "நூடுல்ஸ்", "నూడిల్స్", "నూడుల్స్", "നൂഡിൽസ്", "നൂഡിൽസ്"],
+  },
+  oil: { latin: ["oil"], native: ["तेल", "ಎಣ್ಣೆ", "எண்ணெய்", "నూనె", "എണ്ണ"] },
+  milk: { latin: ["milk"], native: ["दूध", "ಹಾಲು", "பால்", "పాలు", "పాల", "പാൽ", "പാല്"] },
+  rice: { latin: ["rice"], native: ["चावल", "ಅಕ್ಕಿ", "அரிசி", "బియ్యం", "അരി"] },
+  dal: {
+    latin: ["dal"],
+    native: ["दाल", "ದಾಲ್", "ಬೇಳೆ", "தால்", "பருப்பு", "దాల్", "పప్పు", "ദാൽ", "പരിപ്പ്"],
+  },
+  soap: {
+    latin: ["soap"],
+    native: ["साबुन", "सोप", "ಸೋಪ್", "ಸೋಪು", "ಸಾಬೂನು", "சோப்", "சோப்பு", "సోప్", "సబ్బు", "സോപ്പ്"],
+  },
+  tea: {
+    latin: ["tea", "chai"],
+    native: ["चाय", "ಚಹಾ", "ಟೀ", "தேநீர்", "டீ", "టీ", "ఛాయ్", "చాయ్", "ചായ", "ടീ"],
+  },
+  sugar: {
+    latin: ["sugar"],
+    native: ["चीनी", "शक्कर", "ಸಕ್ಕರೆ", "சர்க்கரை", "சீனி", "చక్కెర", "పంచదార", "പഞ്ചസാര"],
+  },
+};
+
+/** Words a shopkeeper translates but that do not change which product it is: red, soft, fresh. */
+const DESCRIPTORS = [
+  "लाल", "ಕೆಂಪು", "சிவப்பு", "ఎరుపు", "ചുവപ്പ്",
+  "मुलायम", "ಮೃದು", "மென்", "மென்மை", "మృదువైన", "మృదు", "മൃദു",
+  "ताज़ा", "ताजा", "ತಾಜಾ", "புதிய", "తాజా", "പുതിയ",
+];
+
+/** Native words that translate a brand ("Tata" read as the Tamil words for grandfather). The transliteration cannot tell them from the brand. */
+const TRANSLATED_BRAND_WORDS = new Set(["தாதா", "தாத்தா"]);
+
+/** Drops zero-width joiners (they split Kannada/Malayalam words), composes nukta, lowercases. */
+function normNative(text: string): string {
+  return text.replace(/[\u200b-\u200d\u2060\ufeff]/g, "").replace(/\u093c/g, "").normalize("NFC").toLowerCase();
+}
+
+const NATIVE_CONCEPT = new Map<string, string>();
+for (const [concept, entry] of Object.entries(CONCEPTS)) {
+  for (const word of entry.native) NATIVE_CONCEPT.set(normNative(word), concept);
+}
+const NATIVE_DESCRIPTOR = new Set(DESCRIPTORS.map(normNative));
+const LATIN_CONCEPT = new Map<string, string>();
+for (const [concept, entry] of Object.entries(CONCEPTS)) {
+  for (const word of entry.latin) LATIN_CONCEPT.set(word, concept);
+}
+
+/** Category concepts named by the Latin words of a product name ("Colgate Soft Toothbrush" -> brush). */
+export function conceptsOfName(name: string): Set<string> {
+  const found = new Set<string>();
+  for (const token of tokensOf(stripSizes(name))) {
+    const concept = LATIN_CONCEPT.get(token);
+    if (concept) found.add(concept);
+  }
+  return found;
+}
+
+export type AliasGateOptions = { isUniqueConcept?: (concept: string) => boolean };
+
+export function gateExistingAlias(raw: string, name: string, options: AliasGateOptions = {}): GateResult {
+  const trimmed = raw.trim();
+  const fail = (reason: string, score = 0): GateResult => ({ ok: false, similarity: score, text: trimmed, reason });
+  if (!trimmed) return fail("empty");
+  if (!/^\p{L}/u.test(trimmed)) return fail("leading punctuation or digit");
+  const text = stripOutputSizes(trimmed);
+  if (!text) return fail("only a size");
+  if (/[A-Za-z]/.test(text)) return fail("Latin letters mixed in");
+  if (!hasIndicScript(text)) return fail("no Indic script");
+
+  const nameTokens = tokensOf(stripSizes(name));
+  if (nameTokens.length === 0) return fail("no brand in source");
+  const brandTokens = nameTokens.filter((t) => !CATEGORY_WORDS.has(t));
+  // Name units: each token, and a token joined with a following single letter ("parle" + "g" -> "parleji").
+  const units = [...(brandTokens.length ? brandTokens : nameTokens)];
+  nameTokens.forEach((token, i) => {
+    const prev = nameTokens[i - 1];
+    if (prev && token.length === 1 && LETTER_NAMES[token] && !CATEGORY_WORDS.has(prev)) units.push(prev + LETTER_NAMES[token]);
+  });
+
+  const words = normNative(text).split(/[^\p{L}\p{M}]+/u).filter(Boolean);
+  const concepts = new Set<string>();
+  let brandCount = 0;
+  let weakestBrand = 1;
+  for (let i = 0; i < words.length; ) {
+    // Category phrases may span words ("பல் துலக்கு").
+    let hit = 0;
+    for (let len = Math.min(3, words.length - i); len >= 1 && !hit; len -= 1) {
+      const phrase = words.slice(i, i + len).join(" ");
+      const concept = NATIVE_CONCEPT.get(phrase);
+      if (concept) {
+        concepts.add(concept);
+        hit = len;
+      } else if (len === 1 && NATIVE_DESCRIPTOR.has(phrase)) {
+        hit = 1;
+      }
+    }
+    if (hit) {
+      i += hit;
+      continue;
+    }
+    const word = words[i]!;
+    if (TRANSLATED_BRAND_WORDS.has(word)) return fail(`word "${word}" is a translation, not the brand`);
+    const latin = tokensOf(transliterateIndic(word)).join("");
+    let best = 0;
+    for (const unit of units) best = Math.max(best, similarity(unit, latin));
+    if (best >= SIMILARITY_THRESHOLD) {
+      brandCount += 1;
+      weakestBrand = Math.min(weakestBrand, best);
+      i += 1;
+      continue;
+    }
+    // Name tokens that are category words in the name itself ("toothbrush") also match by sound.
+    const nameCategory = nameTokens.some((t) => CATEGORY_WORDS.has(t) && similarity(t, latin) >= SIMILARITY_THRESHOLD);
+    if (nameCategory) {
+      i += 1;
+      continue;
+    }
+    return fail(`word "${words[i]}" is not in the name`, Math.round(best * 100) / 100);
+  }
+  if (brandCount > 0) return { ok: true, similarity: Math.round(weakestBrand * 100) / 100, text };
+  if (concepts.size === 0) return fail("no brand word");
+  const unique = options.isUniqueConcept;
+  if (unique && [...concepts].every((c) => unique(c))) return { ok: true, similarity: 1, text };
+  return fail("category word only, shared with other products");
 }

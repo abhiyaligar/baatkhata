@@ -4,7 +4,8 @@
  */
 import { models } from "../config/models";
 import { encode } from "../sie";
-import { gateVariant } from "./script-variants-gate";
+import seedAliasList from "./seed-aliases.generated.json";
+import { conceptsOfName, gateExistingAlias } from "./script-variants-gate";
 import { variantLangOf, withScriptVariants, type GenerateFn } from "./script-variants";
 
 type Db = { query: (sql: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }> };
@@ -15,6 +16,8 @@ export type BackfillOptions = {
   /** Re-check every Indic-script alias against the gate, drop failures, then regenerate what is missing. */
   revalidate?: boolean;
   concurrency?: number;
+  /** Normalised seed aliases that are never removed. Defaults to the list generated from db/seed.sql and migrations. */
+  seedAliases?: ReadonlySet<string>;
   generate?: GenerateFn;
   encodeFn?: typeof encode;
   log?: (message: string) => void;
@@ -23,6 +26,9 @@ export type BackfillOptions = {
 export type BackfillResult = { scanned: number; updated: number; skipped: number; failed: number; rejected: number; removed: number; kept: number };
 
 const norm = (alias: string) => alias.replace(/\s+/g, " ").trim().toLowerCase();
+/** Same normalisation as scripts/gen-seed-aliases.mjs: no zero-width joiners or nukta, NFC. */
+const normSeed = (alias: string) => alias.replace(/[\u200b-\u200d\u2060\ufeff\u093c]/g, "").normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
+const SEED_ALIASES: ReadonlySet<string> = new Set(seedAliasList as string[]);
 
 /**
  * Aliases an owner added by hand. products.aliases is a plain text[] with no provenance column, but every
@@ -79,6 +85,16 @@ export async function backfillScriptVariants(db: Db, options: BackfillOptions = 
   const { rows } = await db.query(`SELECT id, shop_id, sku, name, aliases FROM products WHERE ${where} ORDER BY sku`, params);
   const result: BackfillResult = { scanned: rows.length, updated: 0, skipped: 0, failed: 0, rejected: 0, removed: 0, kept: 0 };
 
+  const seed = options.seedAliases ?? SEED_ALIASES;
+  // Active products per shop and category concept, for pure-category aliases ("ब्रश"): kept only if unique.
+  const conceptCount = new Map<string, number>();
+  for (const r of rows) {
+    for (const concept of conceptsOfName(String(r.name ?? ""))) {
+      const key = `${r.shop_id}:${concept}`;
+      conceptCount.set(key, (conceptCount.get(key) ?? 0) + 1);
+    }
+  }
+
   const owned = options.revalidate ? await loadOwnerAliases(db, options.shopId) : new Map<string, Set<string>>();
 
   let cursor = 0;
@@ -104,7 +120,16 @@ export async function backfillScriptVariants(db: Db, options: BackfillOptions = 
               keep.push(alias);
               continue;
             }
-            const verdict = gateVariant(alias, name);
+            if (seed.has(normSeed(alias))) {
+              result.kept += 1;
+              if (options.dryRun) log(`protected: ${row.sku} ${lang} "${alias}" (seed)`);
+              keep.push(alias);
+              continue;
+            }
+            const mineConcepts = conceptsOfName(name);
+            const verdict = gateExistingAlias(alias, name, {
+              isUniqueConcept: (concept) => mineConcepts.has(concept) && conceptCount.get(`${row.shop_id}:${concept}`) === 1,
+            });
             if (verdict.ok) {
               result.kept += 1;
               if (options.dryRun) log(`keep: ${row.sku} ${lang} "${alias}" (similarity ${verdict.similarity.toFixed(2)})`);
