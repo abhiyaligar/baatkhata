@@ -277,6 +277,8 @@ const FINISH_PHRASES = new Set([
   "kuch nahi", "ok bill", "okay bill", "ok bill banao", "bas bill", "nahi bas bill", "no bill",
   "बस", "नहीं बस", "नहीं", "बिल", "बिल बनाओ", "बिल बना दो", "बस इतना", "बस इतना ही",
   "हो गया", "और कुछ नहीं", "कुछ नहीं",
+  "saaku", "saku", "illa saaku", "illa saku", "bill madi", "bill maadi", "bill madu", "aytu", "ayitu", "illa",
+  "ಸಾಕು", "ಬಿಲ್ ಮಾಡಿ", "ಆಯ್ತು", "ಇಲ್ಲ", "ಇಲ್ಲ ಸಾಕು",
 ]);
 
 const ABANDON_PHRASES = new Set([
@@ -292,7 +294,7 @@ export function isFinishPhrase(text: string): boolean {
 
 /** Bare yes/no style rejection ("no", "nahi") that carries no "bas"/"bill" finish cue. */
 export function isBareNegation(text: string): boolean {
-  return ["no", "nope", "nah", "nahi", "nahin", "नहीं"].includes(normalizeCloseText(text));
+  return ["no", "nope", "nah", "nahi", "nahin", "नहीं", "illa", "ಇಲ್ಲ"].includes(normalizeCloseText(text));
 }
 
 /** Customer drops the line being asked about ("cancel", "skip", "rehne do"). */

@@ -47,6 +47,8 @@ const WORD_QTY: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
   ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, che: 6, saat: 7, aath: 8, nau: 9, das: 10,
   dozen: 12, darjan: 12,
+  onda: 1, ondu: 1, ondhu: 1, eradu: 2, yeradu: 2, mooru: 3, muru: 3, naalku: 4, nalku: 4, aidu: 5, ayidu: 5,
+  "ಒಂದು": 1, "ಎರಡು": 2, "ಮೂರು": 3, "ನಾಲ್ಕು": 4, "ಐದು": 5,
 };
 
 const PACK_UNIT = /^(?:kg|g|gm|gms|ml|l|ltr|kilo|kilos|किलो|लीटर|liter|litre|litres|liters)$/i;
