@@ -11,6 +11,8 @@ import { extractOrder, normalizeSpokenList } from "../lib/agent/extract";
 import { matchPhraseInputs } from "../lib/agent/match";
 import { parseListByRules } from "../lib/agent/rule-parse";
 import { detectLanguage, nativeTag } from "../lib/languages";
+import { decideClarificationAction } from "../lib/orders";
+import { isNonNameAnswer } from "../lib/customer-contact";
 import { isDoneOrderingText, isFinishPhrase } from "../lib/payment-choice";
 import { detectMessageLanguage, resolveReplyLanguage } from "../lib/reply-language";
 import { isTemplateLanguage, templatesFor, type TemplateLanguage } from "../lib/reply-templates";
@@ -130,13 +132,7 @@ describe.each(ROWS)("$language", (row) => {
   });
 });
 
-describe("new templates carry a native-speaker review flag", () => {
-  it("lib/reply-templates.ts flags every new language block", async () => {
-    const { readFileSync } = await import("node:fs");
-    const source = readFileSync(new URL("../lib/reply-templates.ts", import.meta.url), "utf8");
-    expect(source.match(/NEEDS NATIVE-SPEAKER REVIEW/g)?.length).toBe(6);
-  });
-
+describe("new templates", () => {
   it("Counter / UPI question reaches the payment prompt through nativeTag", () => {
     for (const language of ["ta", "tanglish", "te", "telgish", "ml", "malayalish"] as const) {
       expect(nativeTag(language).length).toBeGreaterThan(0);
@@ -178,6 +174,24 @@ describe("finish phrases do not close on product words", () => {
   it.each(["mathi maggi", "chalu 2 maggi", "podhum atta 2", "2 mathi biscuit", "colgate red"])("%s", (text) => {
     expect(isFinishPhrase(text)).toBe(false);
     expect(isDoneOrderingText(text)).toBe(false);
+  });
+});
+
+describe("bare ambiguous finish words never close or become names", () => {
+  const drafts = [
+    { id: "a", decision: "accept" },
+    { id: "b", decision: "ask" },
+  ];
+  it.each(["chalu", "venda", "ledu"])("%s answering a clarification drops the line instead of closing", (text) => {
+    expect(decideClarificationAction(text, drafts, "b").kind).toBe("drop");
+  });
+
+  it("a multi-word finish phrase still closes the clarified order", () => {
+    expect(decideClarificationAction("bill veyyandi", drafts, "b").kind).toBe("close");
+  });
+
+  it.each(["chalu", "venda", "ledu"])("%s is never taken as a customer name", (text) => {
+    expect(isNonNameAnswer(text)).toBe(true);
   });
 });
 

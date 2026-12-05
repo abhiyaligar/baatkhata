@@ -25,8 +25,16 @@ export async function chatWithFallback(
   );
   let lastError: unknown = null;
   for (let index = 0; index < chain.length; index += 1) {
+    const call = index === 0 ? extractPrimaryCall : textModelCall;
     try {
-      return await chat({ ...body, model: chain[index]! }, index === 0 ? extractPrimaryCall : textModelCall);
+      try {
+        return await chat({ ...body, model: chain[index]! }, call);
+      } catch (err) {
+        // One cold-start retry on the primary before dropping to the weaker fallback model.
+        if (index !== 0 || !(err instanceof SieRequestError) || err.status !== 504) throw err;
+        options.onFallback?.();
+        return await chat({ ...body, model: chain[index]! }, call);
+      }
     } catch (err) {
       lastError = err;
       if (index < chain.length - 1 && shouldTryNextModel(err)) {

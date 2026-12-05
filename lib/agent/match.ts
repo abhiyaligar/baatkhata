@@ -71,7 +71,7 @@ const KIND_RANK = { matched: 2, ask: 1, no_match: 0 } as const;
 /**
  * Match each customer phrase and, when the extractor gave one, its normalised Latin
  * form (ಪಾರ್ಲೆ-ಜಿ -> Parle-G). Both go through the same alias + embed + rerank pipeline in one
- * batch and the better result wins (matched over ask over no_match, then confidence).
+ * batch and the better result wins (matched over ask over no_match, then confidence); a raw match is never replaced.
  */
 export async function matchPhraseInputs(
   shopId: string,
@@ -90,6 +90,8 @@ export async function matchPhraseInputs(
     const first = matched[slot.raw]!;
     const second = slot.alt == null ? null : matched[slot.alt]!;
     if (!second) return first;
+    // The model's Latin form is not grounded in the customer's text, so it never overrides a clean raw match.
+    if (first.kind === "matched") return first;
     const a = KIND_RANK[first.kind];
     const b = KIND_RANK[second.kind];
     if (a !== b) return a > b ? first : second;

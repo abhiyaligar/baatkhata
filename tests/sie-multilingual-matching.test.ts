@@ -41,13 +41,25 @@ describe("chat fallback chain", () => {
   });
 
   it("moves to the next model on a primary timeout or 5xx", async () => {
-    chat.mockRejectedValueOnce(new SieRequestError("SIE request timed out.", 504)).mockResolvedValueOnce(ok([]));
+    chat
+      .mockRejectedValueOnce(new SieRequestError("SIE request timed out.", 504))
+      .mockRejectedValueOnce(new SieRequestError("SIE request timed out.", 504))
+      .mockResolvedValueOnce(ok([]));
     await chatWithFallback({ messages: [] });
-    expect(chat).toHaveBeenCalledTimes(2);
+    expect(chat).toHaveBeenCalledTimes(3);
+    expect(chat.mock.calls[1]![0].model).toBe(chat.mock.calls[0]![0].model);
+    expect(chat.mock.calls[2]![0].model).not.toBe(chat.mock.calls[0]![0].model);
     chat.mockReset();
     chat.mockRejectedValueOnce(new SieRequestError("boom", 503)).mockResolvedValueOnce(ok([]));
     await chatWithFallback({ messages: [] });
     expect(chat).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries the primary once on a cold-start 504 before falling back", async () => {
+    chat.mockRejectedValueOnce(new SieRequestError("SIE request timed out.", 504)).mockResolvedValueOnce(ok([]));
+    await chatWithFallback({ messages: [] });
+    expect(chat).toHaveBeenCalledTimes(2);
+    expect(chat.mock.calls[1]![0].model).toBe(chat.mock.calls[0]![0].model);
   });
 
   it("gives the primary a longer budget than the fallback", async () => {
@@ -128,6 +140,7 @@ describe("extraction falls through to the model for unread scripts", () => {
   });
 });
 
+// Plumbing only: encode/score are mocked, so this shows the wiring, not Indic recall.
 describe("matching uses the raw and normalised phrase", () => {
   const catalogue = [
     { id: "p1", sku: "PARLE-G", name: "Parle-G", aliases: ["parle g", "parle"], unit: "pack", price_paise: 1000, on_hand: 9, supplier_id: null },
@@ -156,6 +169,11 @@ describe("matching uses the raw and normalised phrase", () => {
       query as never,
     );
     expect(both.map((row) => row.product?.sku)).toEqual(["PARLE-G", "MAGGI-12"]);
+  });
+
+  it("a wrong normalised form never overrides a clean raw match", async () => {
+    const [row] = await matchPhraseInputs("s", [{ phrase: "maggi", normalized: "Parle-G" }], query as never);
+    expect(row!.product?.sku).toBe("MAGGI-12");
   });
 });
 
