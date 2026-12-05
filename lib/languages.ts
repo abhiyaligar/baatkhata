@@ -6,6 +6,7 @@
  */
 
 export type LanguageId =
+  | "en"
   | "hi"
   | "hinglish"
   | "kn"
@@ -43,6 +44,7 @@ export type LanguageId =
   | "brx";
 
 const IDS = [
+  "en",
   "hi",
   "hinglish",
   "kn",
@@ -81,6 +83,7 @@ const IDS = [
 ] as const satisfies readonly LanguageId[];
 
 const HTML_LANG: Record<LanguageId, string> = {
+  en: "en",
   hi: "hi",
   hinglish: "hi",
   kn: "kn",
@@ -119,6 +122,7 @@ const HTML_LANG: Record<LanguageId, string> = {
 };
 
 const LABEL: Record<LanguageId, string> = {
+  en: "English in Latin script",
   hi: "Hindi in Devanagari",
   hinglish: "Hinglish in Latin script",
   kn: "Kannada in Kannada script",
@@ -157,7 +161,7 @@ const LABEL: Record<LanguageId, string> = {
 };
 
 /** Appended to the factual English lines so the reply is the customer's language. */
-const NATIVE_TAG: Record<Exclude<LanguageId, "hi" | "hinglish">, string> = {
+const NATIVE_TAG: Record<Exclude<LanguageId, "en" | "hi" | "hinglish">, string> = {
   kn: "ಕೌಂಟರ್ ಅಲ್ಲಿ ಕೊಡುವಿರಾ ಅಥವಾ UPI?",
   kanglish: "Counter alli kodthira athava UPI? beku andre heli.",
   te: "కౌంటర్ దగ్గర ఇస్తారా లేక UPI?",
@@ -242,7 +246,7 @@ export function languageLabel(language: LanguageId): string {
 
 /** Sentence in the customer's language. Empty for Hindi and Hinglish, which have their own copy. */
 export function nativeTag(language: LanguageId): string {
-  if (language === "hi" || language === "hinglish") return "";
+  if (language === "en" || language === "hi" || language === "hinglish") return "";
   return NATIVE_TAG[language];
 }
 

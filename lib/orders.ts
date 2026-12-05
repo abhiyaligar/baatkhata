@@ -7,13 +7,14 @@ import {
   applyMidCheckoutEdits,
   extractOrder,
   fromDevanagariDigits,
-  languageOf as languageFromInboundText,
   mergeFollowUp,
   spokenName,
   type ExtractedLine,
   type Extraction,
 } from "./agent/extract";
 import { isLanguageId, toAsciiDigits, type LanguageId } from "./languages";
+import { resolveReplyLanguage } from "./reply-language";
+import { templatesFor } from "./reply-templates";
 import { isMatchStopword, normalizeMatchPhrase } from "./agent/alias-match";
 import { CatalogueError, matchPhrase, matchPhrases, type MatchCandidate, type PhraseMatch } from "./agent/match";
 import { demandAdjustment } from "./rules/demand";
@@ -405,6 +406,7 @@ async function startOrder(
     if (isSieOutage(err)) return saveUnreadable(shop, format, uploadPath, text);
     throw err;
   }
+  extraction = { ...extraction, language: replyLanguageFor(null, text, sessionProfile?.language) };
   const customerName = resolveOrderCustomerName(extraction.customer_name, sessionProfile?.name ?? null);
   if (!customerName) {
     return saveNeedsName(shop, format, text, uploadPath, extraction, options);
@@ -429,15 +431,16 @@ async function continueName(
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
   const sessionProfile = await scopedCustomerProfile(shop.id);
+  const language = await turnLanguage(order, text, sessionProfile?.language);
   let extraction: Extraction;
   if (isNonNameAnswer(text) && !sessionProfile?.name) {
     // "bill" / "nahi bas" is not a name: skip the model and ask again.
-    extraction = { customer_name: null, language: languageOf(order), lines: [] };
+    extraction = { customer_name: null, language: language, lines: [] };
   } else try {
     extraction = await extractOrder(text, {
       allowBareName: true,
       onStatus: options.onStatus,
-      preferredLanguage: sessionProfile?.language ?? languageOf(order),
+      preferredLanguage: sessionProfile?.language ?? language,
     });
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
@@ -451,7 +454,7 @@ async function continueName(
     sessionProfile?.name ?? null,
   );
   if (!customerName) {
-    const facts = await factsWithCatalogue(shop.id, languageOf(order), "needs_name", [], 0);
+    const facts = await factsWithCatalogue(shop.id, language, "needs_name", [], 0);
     const reply = await composeReplyWithStatus(facts, options);
     await withTransaction(async (client) => {
       await insertThreadOn(client, String(order.id), shop.id, text, extraction, reply, {
@@ -465,7 +468,6 @@ async function continueName(
     return inboundBody(dto, reply);
   }
   const lines = mergeFollowUp(storedLines, extraction.lines, text);
-  const language = languageOf(order);
   if (lines.length === 0) {
     const facts = await factsWithCatalogue(shop.id, language, "ask_list", [], 0);
     const reply = await composeReplyWithStatus(facts, options);
@@ -505,6 +507,7 @@ async function continueClarification(
   text: string,
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
+  const language = await turnLanguage(order, text);
   const drafts = await loadDrafts(String(order.id));
   const pending = drafts.find((line) => line.decision === "ask" || line.decision === "no_match");
   if (!pending) {
@@ -515,9 +518,9 @@ async function continueClarification(
         format: "text",
         text,
         uploadPath: null,
-        language: languageOf(order),
+        language: language,
         customerName: null,
-        extraction: { customer_name: null, language: languageOf(order), lines: [] },
+        extraction: { customer_name: null, language: language, lines: [] },
         drafts,
         keepRaw: true,
       },
@@ -538,9 +541,9 @@ async function continueClarification(
         format: "text",
         text,
         uploadPath: null,
-        language: languageOf(order),
+        language: language,
         customerName: null,
-        extraction: { customer_name: null, language: languageOf(order), lines: [] },
+        extraction: { customer_name: null, language: language, lines: [] },
         drafts: await applyStockToDrafts(shop.id, drafts.filter((line) => line.id !== pending.id)),
         keepRaw: true,
       },
@@ -557,9 +560,9 @@ async function continueClarification(
       format: "text",
       text,
       uploadPath: null,
-      language: languageOf(order),
+      language: language,
       customerName: null,
-      extraction: { customer_name: null, language: languageOf(order), lines: [] },
+      extraction: { customer_name: null, language: language, lines: [] },
       drafts: restocked,
       keepRaw: true,
     },
@@ -588,7 +591,7 @@ async function continueConfirmingDone(
     return closed;
   }
 
-  const language = languageOf(order);
+  const language = await turnLanguage(order, text);
   const drafts = await loadDrafts(String(order.id));
   const structuralEdit =
     isClearOosText(text) || isRemoveLineText(text) || isSubstituteText(text);
@@ -617,10 +620,7 @@ async function continueConfirmingDone(
       totals.total,
     );
     const reply = await composeReplyWithStatus(facts, options);
-    const body =
-      language === "hi"
-        ? `${reply.sent.body} और सामान जोड़ें, या “नहीं / बिल बनाओ” कहें।`
-        : `${reply.sent.body} Add more items, or say “no / make the bill”.`;
+    const body = `${reply.sent.body} ${templatesFor(language).addMore}`;
     const patched = { ...reply, sent: { ...reply.sent, body } };
     await withTransaction(async (client) => {
       await insertThreadOn(
@@ -657,7 +657,7 @@ async function continueConfirmingDone(
       format: "text",
       text,
       uploadPath: null,
-      language: extraction.language || language,
+      language,
       customerName: null,
       extraction,
       drafts: nextDrafts,
@@ -674,7 +674,7 @@ async function closeBillToPayment(
   text: string,
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
-  const language = languageOf(order);
+  const language = await turnLanguage(order, text);
   const drafts = await loadDrafts(String(order.id));
   const totals = totalsOf(drafts);
   const facts = baseFacts(
@@ -724,7 +724,7 @@ async function continuePaymentChoice(
   const intent = resolvePayStepTextIntent(text);
   if (intent.kind === "pay") return payOrder(String(order.id), intent.method);
 
-  const language = languageOf(order);
+  const language = await turnLanguage(order, text);
   const drafts = await loadDrafts(String(order.id));
   const totals = totalsOf(drafts);
   const structuralEdit =
@@ -738,10 +738,7 @@ async function continuePaymentChoice(
       totals.total,
     );
     const reply = await composeReplyWithStatus(facts, options);
-    const body =
-      language === "hi"
-        ? `${reply.sent.body} ठीक है — बिल अभी खुला है। सामान हटाएँ, मात्रा बदलें, आउट-ऑफ़-स्टॉक छोड़ें, या काउंटर/UPI चुनें।`
-        : `${reply.sent.body} Got it — bill is still open. Remove an item, change qty, skip OOS, or choose Counter / UPI.`;
+    const body = `${reply.sent.body} ${templatesFor(language).billStillOpen}`;
     const patched = { ...reply, sent: { ...reply.sent, body } };
     await withTransaction(async (client) => {
       await insertThreadOn(
@@ -786,10 +783,7 @@ async function continuePaymentChoice(
       totals.total,
     );
     const reply = await composeReplyWithStatus(facts, options);
-    const body =
-      language === "hi"
-        ? `${reply.sent.body} सामान जोड़ें/हटाएँ, मात्रा बदलें, या काउंटर/UPI बताएँ।`
-        : `${reply.sent.body} Add/remove items, change qty, or reply Counter / UPI.`;
+    const body = `${reply.sent.body} ${templatesFor(language).payAddRemove}`;
     const patched = { ...reply, sent: { ...reply.sent, body } };
     await withTransaction(async (client) => {
       await insertThreadOn(
@@ -826,7 +820,7 @@ async function continuePaymentChoice(
       format: "text",
       text,
       uploadPath: null,
-      language: extraction.language || language,
+      language,
       customerName: null,
       extraction,
       drafts: nextDrafts,
@@ -1247,7 +1241,7 @@ async function saveUnreadable(
   // Match Counter extract: detect the inbound text first, then customer Settings.
   // Never use shops.owner_language here — that is Owner AI only (default Hindi).
   const sessionProfile = await scopedCustomerProfile(shop.id);
-  const language = languageFromInboundText(text, sessionProfile?.language);
+  const language = resolveReplyLanguage({ latest: text, saved: sessionProfile?.language });
   const body = fallbackBody(baseFacts(language, "unreadable", [], 0));
   const verdict = {
     label: "unavailable",
@@ -2605,6 +2599,26 @@ function reorderDto(row: Row): Record<string, unknown> {
     created_at: iso(row.created_at),
     resolved_at: row.resolved_at ? iso(row.resolved_at) : null,
   };
+}
+
+/** Reply language for this turn: latest message, then the order's first message, then saved defaults. */
+function replyLanguageFor(order: Row | null, text: string, profileLanguage?: string | null): LanguageId {
+  const orderLanguage = order && typeof order.language === "string" && isLanguageId(order.language) ? order.language : null;
+  return resolveReplyLanguage({
+    latest: text,
+    recent: order ? [String(order.raw_text ?? "")] : [],
+    saved: orderLanguage ?? profileLanguage,
+  });
+}
+
+/** Reply language for this turn, saved on the order so bot-side canned replies follow the customer's current language. */
+async function turnLanguage(order: Row, text: string, profileLanguage?: string | null): Promise<LanguageId> {
+  const language = replyLanguageFor(order, text, profileLanguage);
+  if (order.language !== language && order.id) {
+    await query(`UPDATE orders SET language = $2 WHERE id = $1`, [order.id, language]);
+    order.language = language;
+  }
+  return language;
 }
 
 function languageOf(order: Row): LanguageId {

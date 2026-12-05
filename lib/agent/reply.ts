@@ -4,6 +4,7 @@ import { ownerReorderMessage } from "../owner-messages";
 import { guardTimeoutMs } from "../config/timeouts";
 import { chat, SieAuthError, SieConfigError } from "../sie";
 import { fromDevanagariDigits } from "./extract";
+import { isTemplateLanguage, templatesFor, type Templates } from "../reply-templates";
 
 export type ReplyLine = {
   rawPhrase: string;
@@ -92,12 +93,14 @@ export function detectLanguage(text: string): LanguageId | "unknown" {
 
 export function languageMatches(text: string, expected: LanguageId): boolean {
   const detected = detectLanguage(text);
-  return detected === "unknown" || detected === expected;
+  if (detected === "unknown" || detected === expected) return true;
+  // English has no script or marker of its own: it reads as Hinglish to the script detector.
+  return expected === "en" && detected === "hinglish";
 }
 
 export function proseAgrees(body: string, facts: ReplyFacts): { ok: boolean; reason: string } {
   const text = fromDevanagariDigits(toAsciiDigits(body));
-  if (facts.purpose === "needs_name" && !/(naam|name|नाम|call you|बुलाना|कहें)/i.test(text)) {
+  if (facts.purpose === "needs_name" && !/(naam|name|नाम|call you|बुलाना|कहें|ಹೆಸರ|hesru|hesar)/i.test(text)) {
     return { ok: false, reason: "The name question does not ask for a name." };
   }
   if (facts.purpose === "owner_reorder" && facts.owner) {
@@ -183,7 +186,7 @@ function questionAgrees(text: string, facts: ReplyFacts): { ok: boolean; reason:
       }
     }
   }
-  if (facts.purpose === "ask_qty" && !/(कितन|kitn|how many|quantity)/i.test(text)) {
+  if (facts.purpose === "ask_qty" && !/(कितन|kitn|how many|quantity|ಎಷ್ಟು|eshtu)/i.test(text)) {
     return { ok: false, reason: "The quantity question does not ask how many." };
   }
   return unexpectedMoney(text, facts);
@@ -191,7 +194,7 @@ function questionAgrees(text: string, facts: ReplyFacts): { ok: boolean; reason:
 
 /** Soft cart confirm + close question — no rupee totals until the bill step. */
 function anythingElseAgrees(text: string, facts: ReplyFacts): { ok: boolean; reason: string } {
-  if (!/(anything else|aur kuch|और कुछ|bill|बिल|bas|बस|\?)/i.test(text)) {
+  if (!/(anything else|aur kuch|और कुछ|innu enadru|ಇನ್ನೇನಾದರೂ|bill|बिल|ಬಿಲ್|bas|बस|\?)/i.test(text)) {
     return { ok: false, reason: "The close-bill prompt does not ask if anything else is needed." };
   }
   for (const line of facts.lines) {
@@ -270,7 +273,7 @@ function labeledTotals(text: string): number[] {
 }
 
 function outOfStock(text: string): boolean {
-  return /out of stock|out hai|stock mein nahi|स्टॉक में नहीं|उपलब्ध नहीं|खत्म|khatam/i.test(text);
+  return /out of stock|out hai|stock mein nahi|stock illa|ಸ್ಟಾಕ್ ಇಲ್ಲ|स्टॉक में नहीं|उपलब्ध नहीं|खत्म|khatam/i.test(text);
 }
 
 function roundCover(value: number): number {
@@ -280,16 +283,16 @@ function roundCover(value: number): number {
 export function fallbackBody(facts: ReplyFacts): string {
   // Owner reorder drafts use fixed templates and never get a payment tag or machine translation.
   if (facts.purpose === "owner_reorder") return ownerSentence(facts);
-  if (facts.language === "hi") return hindiFallback(facts);
-  if (facts.language === "hinglish") return hinglishFallback(facts);
-  // Kannada / Kanglish get native unreadables (and other templates when purpose needs them).
-  // Do not fall through to Hindi — shop Owner language must never leak into Counter copy.
-  if (facts.language === "kn" || facts.language === "kanglish") {
-    if (facts.purpose === "unreadable") return unreadableFallback(facts.language);
-    if (facts.purpose === "needs_name") return needsNameFallback(facts.language);
+  const templateLanguage: LanguageId = isTemplateLanguage(facts.language) ? facts.language : "hinglish";
+  const base = templateBody({ ...facts, language: templateLanguage }, templatesFor(templateLanguage));
+  if (isTemplateLanguage(facts.language)) {
+    // Kannada / Kanglish need the native Counter-or-UPI question on the payment prompt only.
+    if ((facts.language === "kn" || facts.language === "kanglish") && facts.purpose === "payment_choice") {
+      return `${base} ${nativeTag(facts.language)}`;
+    }
+    return base;
   }
-  const base = hinglishFallback({ ...facts, language: "hinglish" });
-  // Payment / stock tags only — never append "Counter or UPI?" onto ask_list / name / clarify prompts.
+  // Other scripts: Hinglish facts plus a native payment / stock tag. Never on ask_list, name or clarify prompts.
   if (!MONEY_PURPOSES.has(facts.purpose) && facts.purpose !== "rejected_stock") return base;
   const tag = nativeTag(facts.language);
   return tag ? `${base} ${tag}` : base;
@@ -297,162 +300,81 @@ export function fallbackBody(facts: ReplyFacts): string {
 
 /** Failure / name prompts that must stay in the customer's script family. */
 export function unreadableFallback(language: LanguageId): string {
-  switch (language) {
-    case "hi":
-      return "दुकान यह संदेश पढ़ नहीं पाई। कृपया फिर से भेजें।";
-    case "kn":
-      return "ದುಕಾನ ಈ ಸಂದೇಶ ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಕಳುಹಿಸಿ.";
-    case "kanglish":
-      return "Dukaan ee message oodakke agilla. Dayavittu matte kalisi.";
-    default:
-      return "Dukaan yeh message padh nahi payi. Kripya phir se bhejein.";
-  }
+  return templatesFor(language).unreadable;
 }
 
-function needsNameFallback(language: "kn" | "kanglish"): string {
-  if (language === "kn") {
-    return "ನಮಸ್ಕಾರ! ಆರ್ಡರ್‌ಗಾಗಿ ನಿಮ್ಮನ್ನು ಯಾವ ಹೆಸರಿನಿಂದ ಕರೆಯೋಣ?";
-  }
-  return "Namaskara! Order ge nimmannu yaava hesru inda kareyali?";
-}
-
-function hinglishFallback(facts: ReplyFacts): string {
+function templateBody(facts: ReplyFacts, t: Templates): string {
+  const phrase = facts.ask?.phrase ?? t.itemFallback;
+  const money = formatPaise(facts.totalPaise);
   switch (facts.purpose) {
     case "needs_name":
-      return "Namaste! Order ke liye aapko kya naam se bulaun?";
+      return t.needsName;
     case "ask_list":
-      return askListSentence(facts, "hinglish");
+      return askListSentence(facts, t);
     case "ask_qty":
-      return `"${facts.ask?.phrase ?? "item"}" kitne chahiye?`;
+      return t.askQty(phrase);
     case "ask_rename":
-      return `"${facts.ask?.phrase ?? "item"}" ka doosra naam kya hai?`;
-    case "ask_which": {
-      const options = facts.ask?.options ?? [];
-      return `"${facts.ask?.phrase ?? "item"}" ke liye ${options.join(" ya ")}? Kaunsa chahiye?`;
-    }
+      return t.askRename(phrase);
+    case "ask_which":
+      return t.askWhich(phrase, facts.ask?.options ?? []);
     case "unreadable":
-      return unreadableFallback("hinglish");
+      return t.unreadable;
     case "owner_reorder":
       return ownerSentence(facts);
     case "rejected_stock":
-      return `${lineSentences(facts, "hinglish")} Catalogue mein mil gaya, lekin abhi stock mein nahi hai — order hold pe hai.`;
+      return `${lineSentences(facts, t)} ${t.rejectedStockTail}`;
     case "confirm_upi":
-      return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. UPI draft ready (payment not collected yet): ${facts.upiLink ?? ""}`;
+      return `${lineSentences(facts, t)} ${t.total} ${money}. ${t.confirmUpiNote} ${facts.upiLink ?? ""}`;
     case "confirm_counter":
-      return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Order counter pe hold hai — pay when you pick up.`;
+      return `${lineSentences(facts, t)} ${t.total} ${money}. ${t.confirmCounterNote}`;
     case "ask_anything_else":
-      return `${softCartSentence(facts, "hinglish")} Aur kuch chahiye, ya bill banaun?`;
+      return `${softCartSentence(facts, t)} ${t.anythingElse}`;
     case "payment_choice":
-      return `${lineSentences(facts, "hinglish")} Total ${formatPaise(facts.totalPaise)}. Counter pe doge ya UPI? Add/remove, qty change, OOS skip, ya "uske jagah …" substitute likh do.`;
+      return `${lineSentences(facts, t)} ${t.total} ${money}. ${t.paymentChoiceNote}`;
     default:
-      return askListSentence(facts, "hinglish");
+      return askListSentence(facts, t);
   }
 }
 
-function hindiFallback(facts: ReplyFacts): string {
-  switch (facts.purpose) {
-    case "needs_name":
-      return "नमस्ते! ऑर्डर के लिए आपको किस नाम से बुलाएँ?";
-    case "ask_list":
-      return askListSentence(facts, "hi");
-    case "ask_qty":
-      return `"${facts.ask?.phrase ?? "सामान"}" कितने चाहिए?`;
-    case "ask_rename":
-      return `"${facts.ask?.phrase ?? "सामान"}" का दूसरा नाम क्या है?`;
-    case "ask_which": {
-      const options = facts.ask?.options ?? [];
-      return `"${facts.ask?.phrase ?? "सामान"}" के लिए ${options.join(" या ")}? कौन सा चाहिए?`;
-    }
-    case "unreadable":
-      return unreadableFallback("hi");
-    case "owner_reorder":
-      return ownerSentence(facts);
-    case "rejected_stock":
-      return `${lineSentences(facts, "hi")} कैटलॉग में मिल गया, लेकिन अभी स्टॉक में नहीं है — ऑर्डर होल्ड पर है।`;
-    case "confirm_upi":
-      return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। यह UPI लिंक भुगतान का वादा नहीं है: ${facts.upiLink ?? ""}`;
-    case "confirm_counter":
-      return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। ऑर्डर काउंटर पर रखा है।`;
-    case "ask_anything_else":
-      return `${softCartSentence(facts, "hi")} और कुछ चाहिए, या बिल बनाऊँ?`;
-    case "payment_choice":
-      return `${lineSentences(facts, "hi")} कुल ${formatPaise(facts.totalPaise)}। काउंटर पर देंगे या UPI? जोड़ें/हटाएँ, मात्रा बदलें, आउट-ऑफ़-स्टॉक छोड़ें, या “उसके जगह …” लिख दें।`;
-    default:
-      return askListSentence(facts, "hi");
-  }
-}
-
-function askListSentence(facts: ReplyFacts, language: "hi" | "hinglish"): string {
+function askListSentence(facts: ReplyFacts, t: Templates): string {
   const hints = (facts.catalogueHints ?? []).map((name) => name.trim()).filter(Boolean).slice(0, 4);
-  if (language === "hi") {
-    if (hints.length === 0) {
-      return "आज क्या ऑर्डर करना चाहेंगे? सूची लिखिए, आवाज़ भेजिए, या चिट की फोटो लगाइए।";
-    }
-    return `आज क्या ऑर्डर करना चाहेंगे? जैसे ${hints.join(", ")} — मात्रा के साथ भेज दीजिए।`;
-  }
-  if (hints.length === 0) {
-    return "What would you like to order today? Type a list, send a voice note, or a photo of the chit.";
-  }
-  return `What would you like to order today? We have ${hints.join(", ")} — just say how many.`;
+  return hints.length === 0 ? t.askListEmpty : t.askListHints(hints);
 }
 
-function lineSentences(facts: ReplyFacts, language: "hi" | "hinglish"): string {
+function lineSentences(facts: ReplyFacts, t: Templates): string {
   return facts.lines
     .filter((line) => line.decision === "accept" || line.decision === "part_fill" || line.decision === "hold")
-    .map((line) => lineSentence(line, language))
+    .map((line) => lineSentence(line, t))
     .join(" ");
 }
 
-/** Item list without rupees — used before the bill / PayChoice step. */
-function softCartSentence(facts: ReplyFacts, language: "hi" | "hinglish"): string {
+/** Item list without rupees, used before the bill / PayChoice step. */
+function softCartSentence(facts: ReplyFacts, t: Templates): string {
   const bits = facts.lines
     .filter((line) => line.decision === "accept" || line.decision === "part_fill" || line.decision === "hold")
-    .map((line) => softLineBit(line, language));
-  if (bits.length === 0) {
-    return language === "hi" ? "ठीक है।" : "Theek hai.";
-  }
-  const list = bits.join(", ");
-  return language === "hi" ? `ठीक है — ${list}.` : `Theek hai — ${list}.`;
+    .map((line) => softLineBit(line, t));
+  return bits.length === 0 ? t.softEmpty : t.softPrefix(bits.join(", "));
 }
 
-function softLineBit(line: ReplyLine, language: "hi" | "hinglish"): string {
+function softLineBit(line: ReplyLine, t: Templates): string {
   const name = line.name || line.rawPhrase;
-  if (line.decision === "hold") {
-    return language === "hi"
-      ? `${formatQty(line.qty)} ${name} (स्टॉक में नहीं)`
-      : `${formatQty(line.qty)} ${name} (out of stock)`;
-  }
-  if (line.decision === "part_fill") {
-    return language === "hi"
-      ? `${formatQty(line.fulfilledQty)} ${name} (माँगे ${formatQty(line.qty)})`
-      : `${formatQty(line.fulfilledQty)} ${name} (asked ${formatQty(line.qty)})`;
-  }
+  if (line.decision === "hold") return t.softHold(formatQty(line.qty), name);
+  if (line.decision === "part_fill") return t.softPart(formatQty(line.fulfilledQty), name, formatQty(line.qty));
   return `${formatQty(line.qty)} ${name}`;
 }
 
-function lineSentence(line: ReplyLine, language: "hi" | "hinglish"): string {
+function lineSentence(line: ReplyLine, t: Templates): string {
   const name = line.name || line.rawPhrase;
   if (line.decision === "hold") {
     const alts = (line.substitutes ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 3);
-    if (language === "hi") {
-      const hint =
-        alts.length > 0 ? ` विकल्प: ${alts.join(" / ")} — “उसके जगह …” लिख सकते हैं।` : "";
-      return `${formatQty(line.qty)} ${name} मैच हो गया, लेकिन स्टॉक में नहीं / out of stock है।${hint}`;
-    }
-    const hint =
-      alts.length > 0 ? ` Try ${alts.join(" / ")} instead — bolo "uske jagah …".` : "";
-    return `${formatQty(line.qty)} ${name} matched, lekin out of stock hai.${hint}`;
+    return t.lineHold(formatQty(line.qty), name, alts);
   }
   const price = line.pricePaise == null ? "" : formatPaise(line.pricePaise);
   const total = line.lineTotalPaise == null ? "" : formatPaise(line.lineTotalPaise);
   if (line.decision === "part_fill") {
-    return language === "hi"
-      ? `${formatQty(line.qty)} ${name} माँगे, ${formatQty(line.fulfilledQty)} मिलेंगे। ${price} प्रति, लाइन ${total}।`
-      : `Aapne ${formatQty(line.qty)} ${name} maange, ${formatQty(line.fulfilledQty)} denge. ${price} each, line ${total}.`;
+    return t.linePart(formatQty(line.qty), name, formatQty(line.fulfilledQty), price, total);
   }
-  return language === "hi"
-    ? `${formatQty(line.qty)} ${name} ${price} प्रति, लाइन ${total}।`
-    : `${formatQty(line.qty)} ${name} ${price} each, line ${total}.`;
+  return t.lineAccept(formatQty(line.qty), name, price, total);
 }
 
 function ownerSentence(facts: ReplyFacts): string {
