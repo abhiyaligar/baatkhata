@@ -53,6 +53,8 @@ async function freshDb(): Promise<PGlite> {
   // nothing. Production applies them to a seeded shop. Re-apply the expansion (idempotent) to match production.
   await db.exec(readFileSync(path.join(dir, "022_catalogue_expansion_150.sql"), "utf8"));
   await db.exec(readFileSync(path.join(dir, "023_rebase_catalogue_sales_history.sql"), "utf8"));
+  // Same for the udhaar demo balances (they join the demo customers from 022).
+  await db.exec(readFileSync(path.join(dir, "024_customer_udhaar.sql"), "utf8"));
   await db.query(`UPDATE products SET embedding = $1::vector`, [ZERO_VECTOR]);
   // The ledger is append-only and checked against on_hand at commit. Tests reset and set stock directly.
   await db.exec(`ALTER TABLE stock_ledger DISABLE TRIGGER ALL`);
@@ -74,6 +76,9 @@ export async function resetOrders(): Promise<void> {
   await db.exec(`
     DELETE FROM stock_ledger WHERE reason <> 'seed';
     DELETE FROM messages;
+    ALTER TABLE customer_ledger DISABLE TRIGGER customer_ledger_append_only;
+    DELETE FROM customer_ledger;
+    ALTER TABLE customer_ledger ENABLE TRIGGER customer_ledger_append_only;
     DELETE FROM order_lines;
     DELETE FROM orders;
     DELETE FROM chat_threads;

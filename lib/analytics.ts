@@ -247,7 +247,9 @@ export function buildDailySalesSnapshot(input: {
 /** Statuses counted as sales value. Only "paid" has money in hand; the rest are still held. */
 export const PAID_ORDER_STATUSES = ["paid"] as const;
 export const HELD_ORDER_STATUSES = ["held_for_counter", "upi_draft", "confirmed"] as const;
-export const COUNTED_ORDER_STATUSES = [...HELD_ORDER_STATUSES, ...PAID_ORDER_STATUSES] as const;
+/** Udhaar: goods handed over, money still owed. Counted as sales, never as paid. */
+export const CREDIT_ORDER_STATUSES = ["on_credit"] as const;
+export const COUNTED_ORDER_STATUSES = [...HELD_ORDER_STATUSES, ...CREDIT_ORDER_STATUSES, ...PAID_ORDER_STATUSES] as const;
 
 export type ValuedOrder = { status: string; totalPaise: number };
 
@@ -256,17 +258,22 @@ export type PaidHeldSplit = {
   paidCount: number;
   heldPaise: number;
   heldCount: number;
+  creditPaise: number;
+  creditCount: number;
   totalPaise: number;
   paidDisplay: string;
   heldDisplay: string;
+  creditDisplay: string;
 };
 
-/** Split order value into money received (paid) and value still held (counter or UPI not yet paid). */
+/** Split order value into money received (paid), value still held (counter or UPI not yet paid) and value on credit (udhaar). */
 export function splitPaidHeld(orders: ValuedOrder[]): PaidHeldSplit {
   let paidPaise = 0;
   let paidCount = 0;
   let heldPaise = 0;
   let heldCount = 0;
+  let creditPaise = 0;
+  let creditCount = 0;
   for (const order of orders) {
     const paise = Number.isFinite(order.totalPaise) ? order.totalPaise : 0;
     if ((PAID_ORDER_STATUSES as readonly string[]).includes(order.status)) {
@@ -275,6 +282,9 @@ export function splitPaidHeld(orders: ValuedOrder[]): PaidHeldSplit {
     } else if ((HELD_ORDER_STATUSES as readonly string[]).includes(order.status)) {
       heldPaise += paise;
       heldCount += 1;
+    } else if ((CREDIT_ORDER_STATUSES as readonly string[]).includes(order.status)) {
+      creditPaise += paise;
+      creditCount += 1;
     }
   }
   return {
@@ -282,9 +292,12 @@ export function splitPaidHeld(orders: ValuedOrder[]): PaidHeldSplit {
     paidCount,
     heldPaise,
     heldCount,
-    totalPaise: paidPaise + heldPaise,
+    creditPaise,
+    creditCount,
+    totalPaise: paidPaise + heldPaise + creditPaise,
     paidDisplay: formatPaiseDisplay(paidPaise),
     heldDisplay: formatPaiseDisplay(heldPaise),
+    creditDisplay: formatPaiseDisplay(creditPaise),
   };
 }
 

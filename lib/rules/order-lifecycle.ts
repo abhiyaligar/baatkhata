@@ -1,10 +1,11 @@
 /** Owner order actions and the payment-choice expiry rule. Pure, no database. */
 
-export type OwnerOrderAction = "confirm" | "mark_paid" | "cancel";
+export type OwnerOrderAction = "confirm" | "mark_paid" | "cancel" | "put_on_credit";
 
 const FROM: Record<OwnerOrderAction, readonly string[]> = {
   confirm: ["held_for_counter", "upi_draft"],
-  mark_paid: ["held_for_counter", "upi_draft", "confirmed"],
+  mark_paid: ["held_for_counter", "upi_draft", "confirmed", "on_credit"],
+  put_on_credit: ["awaiting_payment_choice", "held_for_counter", "upi_draft", "confirmed"],
   cancel: [
     "needs_name",
     "needs_clarification",
@@ -13,16 +14,18 @@ const FROM: Record<OwnerOrderAction, readonly string[]> = {
     "held_for_counter",
     "upi_draft",
     "confirmed",
+    "on_credit",
   ],
 };
 
 /** Statuses that already took stock off the shelf (see payOrder). */
-const STOCK_HELD = new Set(["held_for_counter", "upi_draft", "confirmed"]);
+const STOCK_HELD = new Set(["held_for_counter", "upi_draft", "confirmed", "on_credit"]);
 
 const TARGET: Record<OwnerOrderAction, string> = {
   confirm: "confirmed",
   mark_paid: "paid",
   cancel: "cancelled",
+  put_on_credit: "on_credit",
 };
 
 export function canOwnerAct(status: string, action: OwnerOrderAction): boolean {
@@ -42,7 +45,7 @@ export function availableOwnerActions(status: string): OwnerOrderAction[] {
 }
 
 export function parseOwnerAction(value: unknown): OwnerOrderAction | null {
-  return value === "confirm" || value === "mark_paid" || value === "cancel" ? value : null;
+  return value === "confirm" || value === "mark_paid" || value === "cancel" || value === "put_on_credit" ? value : null;
 }
 
 export type PaymentWait = "fresh" | "remind" | "expired";

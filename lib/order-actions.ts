@@ -9,6 +9,7 @@ import {
   type OwnerOrderAction,
 } from "./rules/order-lifecycle";
 import { sqlShopToday } from "./shop-time";
+import { addCredit, recordPayment, reverseOrderCredit } from "./udhaar";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MESSAGE_MAX = 500;
@@ -24,6 +25,7 @@ type OrderRow = {
   language: string | null;
   customer_id: string | null;
   chat_thread_id: string | null;
+  total_paise: number;
 };
 
 async function inTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -47,7 +49,7 @@ async function inTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise
 
 async function lockOrder(client: PoolClient, orderId: string): Promise<OrderRow> {
   const found = await client.query(
-    `SELECT id, shop_id, status, language, customer_id, chat_thread_id FROM orders WHERE id = $1 FOR UPDATE`,
+    `SELECT id, shop_id, status, language, customer_id, chat_thread_id, total_paise FROM orders WHERE id = $1 FOR UPDATE`,
     [orderId],
   );
   if (found.rows.length === 0) throw new HttpError(404, "Order not found");
@@ -99,8 +101,38 @@ async function releaseStock(client: PoolClient, order: OrderRow): Promise<number
   return lines.rows.length;
 }
 
+/** Take stock for an order that has not taken it yet (same writes as payment at the counter). */
+async function takeStock(client: PoolClient, order: OrderRow): Promise<void> {
+  const lines = await client.query(
+    `SELECT product_id, sum(fulfilled_qty) AS qty
+     FROM order_lines WHERE order_id = $1 AND product_id IS NOT NULL AND fulfilled_qty > 0
+     GROUP BY product_id ORDER BY product_id`,
+    [order.id],
+  );
+  for (const line of lines.rows) {
+    const qty = Number(line.qty);
+    await client.query(`SELECT id FROM products WHERE id = $1 FOR UPDATE`, [line.product_id]);
+    const updated = await client.query(
+      `UPDATE products SET on_hand = on_hand - $1::numeric WHERE id = $2 AND on_hand >= $1::numeric RETURNING id`,
+      [qty, line.product_id],
+    );
+    if (updated.rows.length === 0) throw new HttpError(409, "Not enough stock to put this order on udhaar");
+    await client.query(
+      `INSERT INTO stock_ledger (product_id, delta, reason, order_id) VALUES ($1, $2::numeric, 'order_hold', $3)`,
+      [line.product_id, -qty, order.id],
+    );
+    await client.query(
+      `INSERT INTO sales_daily (shop_id, product_id, day, qty, is_observed)
+       VALUES ($1, $2, ${sqlShopToday()}, $3::numeric, true)
+       ON CONFLICT (shop_id, product_id, day) DO UPDATE SET qty = sales_daily.qty + EXCLUDED.qty, is_observed = true`,
+      [order.shop_id, line.product_id, qty],
+    );
+  }
+}
+
 async function cancelLocked(client: PoolClient, order: OrderRow, reason: string, actor: "owner" | "agent"): Promise<void> {
   const released = holdsStock(order.status) ? await releaseStock(client, order) : 0;
+  if (order.status === "on_credit") await reverseOrderCredit(order.shop_id, order.id, { client, createdBy: actor });
   await client.query(
     `UPDATE orders SET status = 'cancelled', cancelled_at = clock_timestamp(), cancel_reason = $2 WHERE id = $1`,
     [order.id, reason],
@@ -112,7 +144,7 @@ async function cancelLocked(client: PoolClient, order: OrderRow, reason: string,
 export async function applyOwnerOrderAction(
   orderId: string,
   action: OwnerOrderAction,
-  options: { reason?: string } = {},
+  options: { reason?: string; method?: "cash" | "upi" } = {},
 ): Promise<{ id: string; status: string; message_sent: boolean }> {
   assertUuid(orderId, "order id");
   return inTransaction(async (client) => {
@@ -125,7 +157,31 @@ export async function applyOwnerOrderAction(
       const reason = (options.reason ?? "").trim().slice(0, 200) || "owner_cancelled";
       await cancelLocked(client, order, reason, "owner");
       notice = "Your order was cancelled by the shop. Send a new list any time.";
+    } else if (action === "put_on_credit") {
+      if (!order.customer_id) throw new HttpError(409, "Udhaar needs a customer on the order");
+      const total = Number(order.total_paise);
+      if (!(total > 0)) throw new HttpError(409, "This order has no amount to put on udhaar");
+      if (order.status === "awaiting_payment_choice") await takeStock(client, order);
+      // upi_link is only allowed on a UPI draft.
+      await client.query(`UPDATE orders SET status = 'on_credit', upi_link = NULL WHERE id = $1`, [order.id]);
+      await addCredit(order.shop_id, order.customer_id, total, {
+        client,
+        orderId: order.id,
+        note: "Order on udhaar",
+        createdBy: "owner",
+      });
+      await logAction(client, order.shop_id, "order_put_on_credit", { order_id: order.id, from: order.status, amount_paise: total }, "owner");
+      notice = "Your order is on udhaar (credit). Please pay the shop when you can.";
     } else if (action === "mark_paid") {
+      if (order.status === "on_credit") {
+        await recordPayment(order.shop_id, order.customer_id as string, Number(order.total_paise), options.method ?? "cash", {
+          client,
+          orderId: order.id,
+          note: "Order paid",
+          createdBy: "owner",
+          allowOverpay: true,
+        });
+      }
       await client.query(`UPDATE orders SET status = 'paid', paid_at = clock_timestamp() WHERE id = $1`, [order.id]);
       await logAction(client, order.shop_id, "order_marked_paid", { order_id: order.id, from: order.status }, "owner");
       notice = "Payment received. Thank you!";

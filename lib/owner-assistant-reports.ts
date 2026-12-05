@@ -149,7 +149,7 @@ export const OWNER_REPORT_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "list_orders",
       description:
-        "Orders in a period with counts per status label, optionally filtered by status. Status filter accepts the label or key: needs name, needs answer, anything else, choose payment, held at counter, UPI draft, paid, cancelled, rejected. Say each status_label as given.",
+        "Orders in a period with counts per status label, optionally filtered by status. Status filter accepts the label or key: needs name, needs answer, anything else, choose payment, held at counter, UPI draft, paid, on credit (udhaar), cancelled, rejected. Also waiting_for_payment / unpaid (choose payment and UPI draft together). Say each status_label as given.",
       parameters: {
         type: "object",
         properties: {
@@ -299,10 +299,25 @@ export function resolveOrderStatus(input: string): string | null {
     cancelled: "cancelled",
     canceled: "cancelled",
     rejected: "rejected",
+    "on credit": "on_credit",
+    udhaar: "on_credit",
+    credit: "on_credit",
   };
   if (aliases[text]) return aliases[text]!;
   const key = text.replaceAll(" ", "_");
   return Object.values(aliases).includes(key) ? key : null;
+}
+
+/** Phrases for orders where the customer has not paid yet: both choose-payment and UPI draft. */
+const WAITING_FOR_PAYMENT = new Set(["waiting for payment", "payment pending", "pending payment", "unpaid", "awaiting payment"]);
+const WAITING_FOR_PAYMENT_STATUSES = ["awaiting_payment_choice", "upi_draft"];
+
+/** Status keys a list_orders filter matches. Empty list means all orders, null means unknown text. */
+export function resolveOrderStatusKeys(input: string): string[] | null {
+  if (WAITING_FOR_PAYMENT.has(norm(input))) return [...WAITING_FOR_PAYMENT_STATUSES];
+  const single = resolveOrderStatus(input);
+  if (single == null) return null;
+  return single === "all" ? [] : [single];
 }
 
 export function buildMarginReport(period: ReportPeriod, lines: MarginSkuLine[]) {
@@ -547,7 +562,7 @@ export async function customerHistoryTool(shopId: string, args: Record<string, u
   const sentence =
     orders.length === 0
       ? `${customer.name} has no orders yet.`
-      : `${customer.name} has ${orders.length} order${orders.length === 1 ? "" : "s"}, ${counted.length} counted worth ${formatPaiseDisplay(countedPaise)} (paid ${split.paidDisplay}, held ${split.heldDisplay}). Last order on ${String(last!.day)}.`;
+      : `${customer.name} has ${orders.length} order${orders.length === 1 ? "" : "s"}, ${counted.length} counted worth ${formatPaiseDisplay(countedPaise)} (paid ${split.paidDisplay}, held ${split.heldDisplay}, on credit ${split.creditDisplay}). Last order on ${String(last!.day)}.`;
   return result({
     customer: { name: customer.name, phone: customer.phone, language: customer.language },
     order_count: orders.length,
@@ -556,6 +571,7 @@ export async function customerHistoryTool(shopId: string, args: Record<string, u
     counted_value_display: formatPaiseDisplay(countedPaise),
     paid_display: split.paidDisplay,
     held_display: split.heldDisplay,
+    credit_display: split.creditDisplay,
     status_counts: [...byStatus.entries()].map(([status, count]) => ({ status_label: orderStatusLabel(status), count })),
     recent_orders: orders.slice(0, 10).map((o) => ({
       day: String(o.day),
@@ -777,8 +793,9 @@ export async function listOrdersTool(shopId: string, args: Record<string, unknow
   const p = await periodFrom(args);
   if ("error" in p) return fail(p.error);
   const statusRaw = typeof args.status === "string" ? args.status : "";
-  const status = resolveOrderStatus(statusRaw);
-  if (status == null) return fail(`Unknown status "${statusRaw.trim()}". Use a label like paid, held at counter, choose payment, UPI draft, cancelled.`);
+  const statusKeys = resolveOrderStatusKeys(statusRaw);
+  if (statusKeys == null) return fail(`Unknown status "${statusRaw.trim()}". Use a label like paid, held at counter, choose payment, UPI draft, waiting for payment, on credit, cancelled.`);
+  const status = statusKeys.length === 0 ? "all" : statusKeys.length === 1 ? statusKeys[0]! : "waiting_for_payment";
   const limit = clampInt(args.limit, 15, 1, 30);
   const counts = await query(
     `SELECT status, count(*)::int AS n, coalesce(sum(total_paise), 0)::bigint AS value
@@ -788,9 +805,9 @@ export async function listOrdersTool(shopId: string, args: Record<string, unknow
   );
   const filterArgs: unknown[] = [shopId, p.period.from, p.period.to];
   let statusSql = "";
-  if (status !== "all") {
-    filterArgs.push(status);
-    statusSql = ` AND o.status = $4`;
+  if (statusKeys.length > 0) {
+    filterArgs.push(statusKeys);
+    statusSql = ` AND o.status = ANY($4::text[])`;
   }
   filterArgs.push(limit);
   const orders = await query(
@@ -808,13 +825,17 @@ export async function listOrdersTool(shopId: string, args: Record<string, unknow
     value_display: formatPaiseDisplay(Number(r.value ?? 0)),
   }));
   const total = counts.reduce((sum, r) => sum + Number(r.n ?? 0), 0);
-  const matching = status === "all" ? total : Number(counts.find((r) => r.status === status)?.n ?? 0);
+  const matching =
+    statusKeys.length === 0
+      ? total
+      : counts.filter((r) => statusKeys.includes(String(r.status))).reduce((sum, r) => sum + Number(r.n ?? 0), 0);
   const paidKey = PAID_ORDER_STATUSES[0];
   const paidCount = Number(counts.find((r) => r.status === paidKey)?.n ?? 0);
-  const filterText = status === "all" ? "orders" : `${orderStatusLabel(status)} orders`;
+  const filterLabel = status === "waiting_for_payment" ? "Waiting for payment" : status === "all" ? "all" : orderStatusLabel(status);
+  const filterText = status === "all" ? "orders" : `${filterLabel} orders`;
   return result({
     period: p.period,
-    filter: status === "all" ? "all" : orderStatusLabel(status),
+    filter: filterLabel,
     total_orders: total,
     matching_count: matching,
     status_counts: statusCounts,
