@@ -70,6 +70,32 @@ describe("bug 2: ambiguity reply is not duplicated", () => {
   }
 });
 
+describe("ambiguity result never reaches the reply text or the activity list", () => {
+  const paraphrase = 'Do customers match "Ramesh". Aap kiski baat kar rahe hain: Ramesh (phone ending 4604) ya Ramesh (phone ending 7035)?';
+  for (const tool of ["record_udhaar_payment", "add_udhaar", "send_udhaar_reminder"] as const) {
+    it(`${tool}: paraphrased question keeps the sentence out of the reply and activity`, async () => {
+      await sql(`INSERT INTO customers (shop_id, name, phone, language) VALUES ($1, 'Ramesh Kumar', '9876504604', 'hinglish'), ($1, 'Ramesh Gupta', '9876507035', 'hinglish')`, [SHOP_ID]);
+      script = [
+        () => ({ content: "", tool: { name: tool, args: { name: "Ramesh", amount_rupees: 100, method: "cash" } } }),
+        () => ({ content: paraphrase }),
+      ];
+      const result = await runOwnerAssistant(SHOP_ID, [], "Ramesh ne 100 rupaye udhaar chukaye cash mein", null, { preferred_language: "hinglish" });
+      expect(occurrences(result.message, "2 customers match")).toBe(0);
+      expect(result.activity_lines).toEqual([]);
+      expect(result.message).toContain("phone ending 4604");
+      expect(result.tool_trace[0]?.name).toBe(tool);
+    });
+  }
+
+  it("isAmbiguousToolContent reads the structured flag only", async () => {
+    const { isAmbiguousToolContent } = await import("../lib/owner-assistant-ops");
+    expect(isAmbiguousToolContent(JSON.stringify({ ambiguous: true, summary_sentence: "x" }))).toBe(true);
+    expect(isAmbiguousToolContent(JSON.stringify({ ambiguous: false }))).toBe(false);
+    expect(isAmbiguousToolContent("not json ambiguous")).toBe(false);
+    expect(isAmbiguousToolContent(JSON.stringify({ note: "ambiguous" }))).toBe(false);
+  });
+});
+
 describe("migration 027 placeholder costs", () => {
   const sqlText = readFileSync(path.join(__dirname, "..", "db", "migrations", "027_placeholder_costs.sql"), "utf8");
 

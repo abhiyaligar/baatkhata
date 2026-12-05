@@ -23,6 +23,7 @@ import {
 } from "./owner-assistant-language";
 import {
   activityLineForTool,
+  isAmbiguousToolContent,
   dailySalesTool,
   draftVendorEmailTool,
   emptySessionMemory,
@@ -1411,10 +1412,10 @@ export async function runOwnerAssistant(
       if (call.function.name === "list_skus" && result.ok && typeof result.count === "number") listedSkuCount = result.count;
       if (result.cards) cards = result.cards;
       if (result.pending) pendingAction = mergePendingActions(pendingAction, result.pending);
-      if (result.activity_line) activityLines.push(result.activity_line);
-      else if (call.function.name === "search_products" && (result.ambiguous_skus?.length ?? 0) > 0) {
+      if (isAmbiguousToolContent(result.content)) {
         /* a "which one?" question is not something that was done, so it is not an activity line */
-      } else {
+      } else if (result.activity_line) activityLines.push(result.activity_line);
+      else {
         const line = activityLineForTool(call.function.name, result.ok, result.summary);
         if (line) activityLines.push(line);
       }
