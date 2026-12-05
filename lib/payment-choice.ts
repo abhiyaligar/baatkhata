@@ -255,6 +255,46 @@ export function hasAdditiveCue(text: string): boolean {
   return /\b(also|aur|and|plus|saath|साथ|और)\b/i.test(text.trim());
 }
 
+/** Lowercase, drop punctuation (incl. danda), collapse spaces, strip polite tails. */
+export function normalizeCloseText(text: string): string {
+  let out = text
+    .toLowerCase()
+    .replace(/[\u2018\u2019`]/g, "'")
+    .replace(/[^\p{L}\p{N}\p{M}']+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  for (;;) {
+    const next = out.replace(/\s+(?:please|pls|plz|ji|yaar|bhai|bhaiya)$/u, "").trim();
+    if (next === out) return out;
+    out = next;
+  }
+}
+
+const FINISH_PHRASES = new Set([
+  "nahi bas", "nahin bas", "nahi", "nahin", "bas", "bas itna hi", "bas itna", "bas itna hi chahiye",
+  "bill", "bill banao", "bill bana do", "bill bana dijiye", "bill bana de", "bill banado", "bill banaiye",
+  "ho gaya", "hogaya", "that's all", "thats all", "that is all", "no", "nope", "nah", "done", "ok done",
+  "kuch nahi", "ok bill", "okay bill", "ok bill banao", "bas bill", "nahi bas bill", "no bill",
+  "बस", "नहीं बस", "नहीं", "बिल", "बिल बनाओ", "बिल बना दो", "बस इतना", "बस इतना ही",
+  "हो गया", "और कुछ नहीं", "कुछ नहीं",
+]);
+
+const ABANDON_PHRASES = new Set([
+  "cancel", "skip", "skip it", "chhodo", "chodo", "chhod do", "chod do", "chhoddo", "rehne do", "rahne do",
+  "koi nahi", "koi nahi chhodo", "leave it", "ignore", "ignore it", "forget it", "never mind", "nevermind",
+  "छोड़ो", "छोड़ दो", "रहने दो", "कोई नहीं",
+]);
+
+/** Customer says they are finished ("Nahi Bas.", "bill", "ho gaya", ...). Exact phrase only. */
+export function isFinishPhrase(text: string): boolean {
+  return FINISH_PHRASES.has(normalizeCloseText(text));
+}
+
+/** Customer drops the line being asked about ("cancel", "skip", "rehne do"). */
+export function isAbandonPhrase(text: string): boolean {
+  return ABANDON_PHRASES.has(normalizeCloseText(text));
+}
+
 /**
  * Customer is finished adding items at the "Anything else?" prompt.
  * Clear yes-to-bill / no-more answers — not payment method (those use paymentMethodFromText).
@@ -262,6 +302,7 @@ export function hasAdditiveCue(text: string): boolean {
 export function isDoneOrderingText(text: string): boolean {
   const normalized = text.trim().toLowerCase();
   if (!normalized) return false;
+  if (isFinishPhrase(text)) return true;
 
   // More items / edits win over a bare "no" buried in an add.
   if (looksLikeCartAddText(normalized) || hasAdditiveCue(normalized)) return false;

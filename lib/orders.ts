@@ -14,7 +14,7 @@ import {
   type Extraction,
 } from "./agent/extract";
 import { isLanguageId, toAsciiDigits, type LanguageId } from "./languages";
-import { normalizeMatchPhrase } from "./agent/alias-match";
+import { isMatchStopword, normalizeMatchPhrase } from "./agent/alias-match";
 import { CatalogueError, matchPhrase, matchPhrases, type MatchCandidate, type PhraseMatch } from "./agent/match";
 import { demandAdjustment } from "./rules/demand";
 import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
@@ -43,9 +43,12 @@ import { loadCustomerProfile } from "./customers";
 import { HttpError } from "./http-error";
 import {
   isClearOosText,
+  isAbandonPhrase,
   isDoneOrderingText,
+  isFinishPhrase,
   isRemoveLineText,
   isSubstituteText,
+  normalizeCloseText,
   payMethodFromChoice,
   paymentMethodFromText,
   resolvePayStepTextIntent,
@@ -516,6 +519,32 @@ async function continueClarification(
       options,
     );
   }
+  // Finish / abandon / stop-word-only answers never become a product name.
+  const finish = isFinishPhrase(text);
+  if (finish || isAbandonPhrase(text) || isFillerOnly(text)) {
+    const remaining = drafts.filter((line) => line.id !== pending.id);
+    const stillPending = remaining.some((line) => line.decision === "ask" || line.decision === "no_match");
+    const hasItems = remaining.some((line) => line.decision === "accept" || line.decision === "part_fill");
+    if (finish && hasItems && !stillPending) {
+      await withTransaction((client) => rowsOf(client, `DELETE FROM order_lines WHERE id = $1`, [pending.id]));
+      return closeBillToPayment(shop, order, text, options);
+    }
+    return saveSettled(
+      shop,
+      {
+        orderId: String(order.id),
+        format: "text",
+        text,
+        uploadPath: null,
+        language: languageOf(order),
+        customerName: null,
+        extraction: { customer_name: null, language: languageOf(order), lines: [] },
+        drafts: await applyStockToDrafts(shop.id, remaining),
+        keepRaw: true,
+      },
+      options,
+    );
+  }
   const resolved = await resolvePending(shop.id, pending, text);
   const next = drafts.map((line) => (line.id === pending.id ? { ...resolved, id: line.id } : line));
   const restocked = await applyStockToDrafts(shop.id, next);
@@ -823,11 +852,20 @@ async function draftsFromExtraction(
   return draftsFromLines(shopId, extraction.lines, options);
 }
 
+/** Phrase is a finish/abandon phrase or only qty/unit stop words, so it cannot name a product. */
+export function isFillerOnly(phrase: string): boolean {
+  if (isFinishPhrase(phrase) || isAbandonPhrase(phrase)) return true;
+  const tokens = normalizeCloseText(phrase).split(" ").filter(Boolean);
+  return tokens.length > 0 && tokens.every((token) => /^\d+$/.test(token) || isMatchStopword(token));
+}
+
 async function draftsFromLines(
   shopId: string,
   lines: ExtractedLine[],
   options: InboundOptions = {},
 ): Promise<DraftLine[]> {
+  // Finish words / pure qty-unit filler are never product names.
+  lines = lines.filter((line) => !isFillerOnly(line.phrase));
   options.onStatus?.(MATCHING_STATUS);
   const pending: Array<{ index: number; line: ExtractedLine; phrase: string }> = [];
   const drafts: Array<DraftLine | null> = lines.map((line, index) => {
