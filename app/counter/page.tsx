@@ -19,6 +19,7 @@ import {
   type ChatLanguagePreference,
 } from "../../lib/chat-language-preference";
 import { applyBkFontScale, readBkFontScale } from "../../lib/font-scale";
+import { orderQuickStaples } from "../../lib/quick-staples";
 import { resolveInitialDark } from "../../lib/theme";
 import { formatRupees } from "../components/OrderCard";
 import "../glass-theme.css";
@@ -283,20 +284,18 @@ function formatChatTime(iso?: string): string {
 }
 
 function mapSkuOptions(body: unknown): SkuOption[] {
-  return listFrom(body, ["products"]).flatMap((row) => {
+  const rows = listFrom(body, ["products"]).flatMap((row) => {
     const sku = stringField(row, "sku");
     const name = stringField(row, "name");
     if (!sku || !name) return [];
     const onHand = Number(row.on_hand ?? 0);
     if (!Number.isFinite(onHand) || onHand <= 0) return [];
-    return [
-      {
-        sku,
-        name,
-        priceDisplay: stringField(row, "price_display") ?? undefined,
-      },
-    ];
+    const aliases = Array.isArray(row.aliases) ? row.aliases.filter((alias): alias is string => typeof alias === "string") : [];
+    const option: SkuOption = { sku, name, priceDisplay: stringField(row, "price_display") ?? undefined };
+    return [{ option, sku, aliases, substituteGroup: stringField(row, "substitute_group"), onHand }];
   });
+  // Quick staples show the first eight: lead with one everyday staple per group, not the first SKUs A to Z.
+  return orderQuickStaples(rows).map((row) => row.option);
 }
 
 function AuthPanel({

@@ -166,10 +166,15 @@ describe("owner AI issue 11d: list_skus lists active SKUs only", () => {
       () => ({ content: "done" }),
     ];
     const result = await runOwnerAssistant(SHOP_ID, [], "list all skus", null, { preferred_language: "hinglish" });
-    const products = lastTool(seen[1]!).products as Array<{ sku: string }>;
-    expect(products).toHaveLength(before - 1);
+    const tool = lastTool(seen[1]!);
+    const products = tool.products as Array<{ sku: string }>;
+    // The catalogue is larger than one page (50): count is the full active total, the page is the first 50.
+    expect(tool.count).toBe(before - 1);
+    expect(products).toHaveLength(Math.min(50, before - 1));
     expect(products.some((p) => p.sku === retired)).toBe(false);
-    expect(result.tool_trace[0]!.summary).toBe(`Listed ${before - 1} active SKUs`);
+    expect(result.tool_trace[0]!.summary).toBe(
+      before - 1 > 50 ? `Listed 50 of ${before - 1} active SKUs` : `Listed ${before - 1} active SKUs`,
+    );
   });
 });
 
@@ -183,7 +188,7 @@ describe("owner AI quotes the SKU count from list_skus", () => {
     const result = await runOwnerAssistant(SHOP_ID, [], "How many SKUs do I have?", null, { preferred_language: "en" });
     const tool = lastTool(seen[1]!);
     expect(tool.count).toBe(n);
-    expect(tool.summary_sentence).toBe(`You have ${n} active SKUs in your catalogue.`);
+    expect(String(tool.summary_sentence).startsWith(`You have ${n} active SKUs in your catalogue.`)).toBe(true);
     expect(systemOf(seen[0]!)).toMatch(/quote its count field/);
     expect(result.message).toContain(`You have ${n} active SKUs in your catalogue.`);
     expect(result.message).not.toContain(`${n + 1} active`);

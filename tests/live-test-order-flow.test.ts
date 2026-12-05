@@ -292,27 +292,28 @@ describe("issue 8: generic words and rename answers", () => {
     expect(names(turn)).toEqual(["1 x Aashirvaad Atta 5kg", "2 x Maggi 12-pack", "1 x MTR Toor Dal 1kg", "1 x Fortune Sunflower Oil 1L"]);
   });
 
-  it("1 bread aur 1 atta: aashirvaad wala answers the atta question, never adds a second Aashirvaad", async () => {
+  // Bread is stocked since migration 022, so kulfi stands in for an item the shop does not sell.
+  it("1 kulfi aur 1 atta: aashirvaad wala answers the atta question, never adds a second Aashirvaad", async () => {
     const { handleInbound } = await orders();
     const chat = await startChat(handleInbound);
-    const first = await chat.say("1 bread aur 1 atta");
+    const first = await chat.say("1 kulfi aur 1 atta");
     expect(first.status).toBe("needs_clarification");
-    expect(first.cart).toEqual(["1 x bread (no_match)", "1 x atta (ask)"]);
+    expect(first.cart).toEqual(["1 x kulfi (no_match)", "1 x atta (ask)"]);
     const second = await chat.say("aashirvaad wala");
     expect(second.cart.filter((line) => line.includes("Aashirvaad"))).toHaveLength(1);
-    expect(second.cart).toContain("1 x bread (no_match)");
-    expect(second.reply).toMatch(/bread/);
+    expect(second.cart).toContain("1 x kulfi (no_match)");
+    expect(second.reply).toMatch(/kulfi/);
     expect(second.total).toBe(250);
   });
 
   it("a rename answer naming a product already in the cart does not duplicate it", async () => {
     const { handleInbound } = await orders();
     const chat = await startChat(handleInbound);
-    const first = await chat.say("1 aashirvaad atta aur 1 bread");
-    expect(first.cart).toEqual(["1 x Aashirvaad Atta 5kg (accept)", "1 x bread (no_match)"]);
+    const first = await chat.say("1 aashirvaad atta aur 1 kulfi");
+    expect(first.cart).toEqual(["1 x Aashirvaad Atta 5kg (accept)", "1 x kulfi (no_match)"]);
     const second = await chat.say("aashirvaad wala");
     expect(second.cart.filter((line) => line.includes("Aashirvaad"))).toHaveLength(1);
-    expect(second.cart).toContain("1 x bread (no_match)");
+    expect(second.cart).toContain("1 x kulfi (no_match)");
     expect(second.total).toBe(250);
   });
 });

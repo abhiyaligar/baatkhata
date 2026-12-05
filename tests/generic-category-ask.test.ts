@@ -27,13 +27,13 @@ const asks = (turn: { status: string; reply: string }, ...names: RegExp[]) => {
 };
 
 describe("generic category words ask which one", () => {
-  it("1 bread aur 1 atta", async () => {
+  it("1 kulfi aur 1 atta", async () => {
     const { handleInbound } = await orders();
     const chat = await startChat(handleInbound);
-    const turn = await chat.say("1 bread aur 1 atta");
-    // The unknown bread is asked first; the atta line is held as a which-one question, not auto-added.
+    const turn = await chat.say("1 kulfi aur 1 atta");
+    // The unknown kulfi is asked first; the atta line is held as a which-one question, not auto-added.
     expect(turn.status).toBe("needs_clarification");
-    expect(turn.cart).toEqual(["1 x bread (no_match)", "1 x atta (ask)"]);
+    expect(turn.cart).toEqual(["1 x kulfi (no_match)", "1 x atta (ask)"]);
     const next = await chat.say("skip");
     asks(next, /Aashirvaad Atta 5kg/, /Fortune Chakki Fresh Atta 5kg/);
   });
@@ -48,8 +48,9 @@ describe("generic category words ask which one", () => {
     ["1 dal", /Tata Sampann/, /MTR/],
     ["1 soap", /Dove/, /Lux/],
     ["2 biscuit", /Parle-G/, /Good Day/],
-    ["oil", /Engine Mustard Oil/, /Fortune Sunflower Oil/],
-    ["1 oil", /Engine Mustard Oil/, /Fortune Sunflower Oil/],
+    // A tie across the oil group lists the options by name: Dhara, Engine, Fortune Groundnut, Fortune Rice Bran.
+    ["oil", /Dhara Kachi Ghani Mustard Oil/, /Engine Mustard Oil/],
+    ["1 oil", /Dhara Kachi Ghani Mustard Oil/, /Engine Mustard Oil/],
   ])("%s", async (text, a, b) => {
     const { handleInbound } = await orders();
     const chat = await startChat(handleInbound);
@@ -68,7 +69,7 @@ describe("generic category words ask which one", () => {
     }
     const text = seen.join("\n");
     expect(text).toMatch(/Engine Mustard Oil/);
-    expect(text).toMatch(/Fortune Sunflower Oil/);
+    expect(text).toMatch(/Dhara Kachi Ghani Mustard Oil/);
   });
 
   it("thoda atta bhi inside the long list", async () => {
@@ -102,9 +103,11 @@ describe("generic category words ask which one", () => {
     }
   });
 
-  it("does not ask when the other SKU is out of stock", async () => {
+  it("does not ask when the other SKUs are out of stock", async () => {
     const { handleInbound } = await orders();
-    await setStock("ATTA-FORTUNE", 0);
+    for (const row of await sql(`SELECT sku FROM products WHERE substitute_group = 'atta' AND sku <> 'ATTA-5'`)) {
+      await setStock(String(row.sku), 0);
+    }
     const chat = await startChat(handleInbound);
     const turn = await chat.say("1 atta");
     expect(turn.cart).toEqual(["1 x Aashirvaad Atta 5kg (accept)"]);

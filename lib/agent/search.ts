@@ -17,6 +17,7 @@ import {
   softNorm,
 } from "./alias-match";
 import { DeadlineError, withDeadline } from "./deadline";
+import { canonicalGenericPhrase } from "./generic-words";
 import { MATCH_CALL, readProduct, type CatalogProduct, type QueryRows } from "./match";
 import { hasIndicScript, transliterateIndic } from "./translit";
 
@@ -215,6 +216,14 @@ export async function searchProducts(shopId: string, query: string, opts: Search
   // Stage 2: native script goes through the deterministic transliteration and sound-alike passes.
   let latin = "";
   if (hasIndicScript(text)) {
+    // A generic word in any script ("பால்" -> "milk") ranks by its English word before any sound-alike guess.
+    const generic = canonicalGenericPhrase(text);
+    if (generic !== text && !hasIndicScript(generic)) {
+      for (const row of rankAliasCandidates(generic, products)) {
+        const product = byId.get(row.product.id);
+        if (product) addHit(hits, product, row.score, "translit", `means ${generic}`);
+      }
+    }
     latin = transliterateIndic(text);
     if (latin && !hasIndicScript(latin)) {
       for (const row of rankAliasCandidates(latin, products)) {

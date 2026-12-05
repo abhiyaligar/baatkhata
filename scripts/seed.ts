@@ -98,7 +98,15 @@ async function ensureSqlSeed(pool: Pool): Promise<void> {
   const sql = await readFile(path.join(ROOT, "db/seed.sql"), "utf8");
   console.log("seed: applying db/seed.sql");
   await pool.query(sql);
+  // Catalogue migrations insert into the seeded shop, so on a fresh database they ran as no-ops before
+  // the seed existed. They are idempotent: apply them again now that the shop is there.
+  for (const file of CATALOGUE_AFTER_SEED) {
+    console.log(`seed: applying db/migrations/${file}`);
+    await pool.query(await readFile(path.join(ROOT, "db/migrations", file), "utf8"));
+  }
 }
+
+const CATALOGUE_AFTER_SEED = ["022_catalogue_expansion_150.sql"];
 
 async function embedProducts(pool: Pool, force: boolean): Promise<number> {
   const { rows } = await pool.query<ProductRow>(

@@ -94,4 +94,42 @@ describe("backfill", () => {
     expect(again).toMatchObject({ updated: 0, skipped: 1 });
     expect(encodeFn).toHaveBeenCalledTimes(1);
   });
+
+  it("generates variants and encodes the embedding for a new product with none (migration 022)", async () => {
+    const products = [{ id: "1", shop_id: "s", sku: "SOAP-LUX-NEW", name: "Lux soap 100g", aliases: ["lux", "लक्स सोप"], has_embedding: false }];
+    const updates: unknown[][] = [];
+    const db = {
+      query: vi.fn(async (sql: string, params?: unknown[]) => {
+        if (sql.startsWith("SELECT")) return { rows: products.map((p) => ({ ...p })) };
+        updates.push(params!);
+        products[0]!.aliases = params![1] as string[];
+        products[0]!.has_embedding = true;
+        return { rows: [] };
+      }),
+    };
+    const encodeFn = vi.fn(async (_m: string, phrases: string[]) => phrases.map(() => [1, 0]));
+    const res = await backfillScriptVariants(db, { generate: gen, encodeFn, log: () => {}, revalidate: true });
+    expect(res.updated).toBe(1);
+    expect(updates).toHaveLength(1);
+    expect(String(updates[0]![2])).toMatch(/^\[/);
+    // The hand-written Hindi alias stays; Kannada, Tamil, Telugu and Malayalam are added.
+    expect(products[0]!.aliases).toContain("लक्स सोप");
+    expect(products[0]!.aliases).toEqual(expect.arrayContaining([OUT.kn, OUT.ta, OUT.te, OUT.ml]));
+  });
+
+  it("still encodes a product with no embedding when no variant can be added", async () => {
+    const products = [{ id: "1", shop_id: "s", sku: "NEW", name: "Lux soap", aliases: Object.values(OUT), has_embedding: false }];
+    const db = {
+      query: vi.fn(async (sql: string, params?: unknown[]) => {
+        if (sql.startsWith("SELECT")) return { rows: products.map((p) => ({ ...p })) };
+        products[0]!.has_embedding = params != null;
+        return { rows: [] };
+      }),
+    };
+    const encodeFn = vi.fn(async (_m: string, phrases: string[]) => phrases.map(() => [1, 0]));
+    const res = await backfillScriptVariants(db, { generate: gen, encodeFn, log: () => {} });
+    expect(res).toMatchObject({ updated: 1, skipped: 0 });
+    expect(encodeFn).toHaveBeenCalledTimes(1);
+    expect(await backfillScriptVariants(db, { generate: gen, encodeFn, log: () => {} })).toMatchObject({ updated: 0, skipped: 1 });
+  });
 });

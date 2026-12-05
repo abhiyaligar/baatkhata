@@ -127,9 +127,14 @@ describe("searchProducts", () => {
 
   it("degrades to alias and lexical hits when the embedding model is down", async () => {
     sieDown = true;
-    const r = await searchProducts(SHOP_ID, "atta");
-    expect(skus(r)).toEqual(expect.arrayContaining(["ATTA-5", "ATTA-FORTUNE"]));
+    // Few lexical hits: the vector stage runs, fails, and the answer is flagged degraded.
+    const r = await searchProducts(SHOP_ID, "aashirvaad");
+    expect(skus(r)).toEqual(expect.arrayContaining(["ATTA-5"]));
     expect(r.degraded).toBe(true);
+    // A full page of confident lexical hits never needs the models, so it is not degraded.
+    const atta = await searchProducts(SHOP_ID, "atta");
+    expect(skus(atta)).toEqual(expect.arrayContaining(["ATTA-5", "ATTA-FORTUNE"]));
+    expect(atta.degraded).toBe(false);
   });
 
   it("rankLexical needs every word on the SKU", () => {
@@ -159,10 +164,11 @@ describe("Owner AI search_products", () => {
     ];
     await runOwnerAssistant(SHOP_ID, [], "atta ka stock kitna hai?", null, { preferred_language: "hinglish" });
     const result = lastTool(seen[1]!) as { count: number; returned: number; ambiguous: boolean; summary_sentence: string; results: Row[] };
-    expect(result.count).toBe(2);
-    expect(result.returned).toBe(2);
+    // Six atta SKUs plus Ragi Flour ("ragi atta") since migration 022; the default page is 5.
+    expect(result.count).toBe(7);
+    expect(result.returned).toBe(5);
     expect(result.ambiguous).toBe(true);
-    expect(result.summary_sentence).toBe('Found 2 SKUs matching "atta".');
+    expect(result.summary_sentence).toBe('Found 7 SKUs matching "atta".');
   });
 
   it("an empty result is ok with count 0 and a note, and sets no last_sku", async () => {
@@ -236,10 +242,10 @@ describe("Owner AI search_products", () => {
   it("with the embedding model down the tool still answers and flags degraded", async () => {
     sieDown = true;
     script = [
-      () => ({ content: "", tool: { name: "search_products", args: { query: "dal" } } }),
+      () => ({ content: "", tool: { name: "search_products", args: { query: "toor" } } }),
       () => ({ content: "done" }),
     ];
-    await runOwnerAssistant(SHOP_ID, [], "dal kaun kaun se hain", null, { preferred_language: "hinglish" });
+    await runOwnerAssistant(SHOP_ID, [], "toor kaun kaun se hain", null, { preferred_language: "hinglish" });
     const tool = lastTool(seen[1]!) as { degraded: boolean; results: Row[]; note: string };
     expect(tool.degraded).toBe(true);
     expect(tool.results.map((row) => row.sku)).toEqual(expect.arrayContaining(["DAL-1", "DAL-MTR"]));
@@ -260,7 +266,13 @@ describe("Owner AI list_skus cap", () => {
   };
 
   it("keeps the original sentence and total count under the cap", async () => {
+    // Retire all but 30 SKUs so the catalogue fits one page.
+    await sql(
+      `UPDATE products SET active = false WHERE shop_id = $1 AND sku NOT IN (SELECT sku FROM products WHERE shop_id = $1 ORDER BY sku LIMIT 30)`,
+      [SHOP_ID],
+    );
     const total = Number((await sql(`SELECT count(*)::int AS n FROM products WHERE shop_id = $1 AND active`, [SHOP_ID]))[0]!.n);
+    expect(total).toBe(30);
     const out = await run({});
     expect(out.count).toBe(total);
     expect(out.returned).toBe(total);

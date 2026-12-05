@@ -61,6 +61,12 @@ Bot tokens are not stored on this table. They live in `TELEGRAM_BOT_TOKEN`, `WHA
 
 Unique `(shop_id, sku)`.
 
+### Demo catalogue (migration 022)
+
+`db/migrations/022_catalogue_expansion_150.sql` adds 202 kirana SKUs (ids `66666666-…`), 100 vendors (`77777777-…`, no phone, email or channel) and 100 demo customers (`88888888-…`, `@baatkhata.invalid` emails, a password hash that never verifies) to the seeded shop. The 21 seed SKUs and Sharma Wholesale are not touched. Opening stock is written as `seed` ledger rows, and each SKU gets the same seven days of `sales_daily` as the seed. Every insert is idempotent. `npm run seed` applies it again after `db/seed.sql`, because on a fresh database the migration runs before the shop exists.
+
+Prices are approximate late-2026 MRPs and `cost_paise` is 85% of price. The owner must check both before trusting margin numbers. New SKUs have a null `embedding` and only Latin, Hindi and Kannada aliases. Run `npm run backfill:variants -- --revalidate` on Render to add Tamil, Telugu and Malayalam aliases and encode the embeddings. Until then these SKUs match through their aliases only.
+
 ## customers
 
 Web accounts are created at signup (email + password_hash). Bot peers are created when Telegram/WhatsApp first messages (channel id set, email null). A spoken name in a list updates `name` on the scoped customer; it does not invent a second web account.
