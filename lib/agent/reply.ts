@@ -286,8 +286,8 @@ export function fallbackBody(facts: ReplyFacts): string {
   const templateLanguage: LanguageId = isTemplateLanguage(facts.language) ? facts.language : "hinglish";
   const base = templateBody({ ...facts, language: templateLanguage }, templatesFor(templateLanguage));
   if (isTemplateLanguage(facts.language)) {
-    // Kannada / Kanglish need the native Counter-or-UPI question on the payment prompt only.
-    if ((facts.language === "kn" || facts.language === "kanglish") && facts.purpose === "payment_choice") {
+    // Kannada, Tamil, Telugu, Malayalam and their Latin mixes need the native Counter-or-UPI question on the payment prompt only.
+    if (nativeTag(facts.language) && facts.purpose === "payment_choice") {
       return `${base} ${nativeTag(facts.language)}`;
     }
     return base;

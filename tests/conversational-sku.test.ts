@@ -55,7 +55,15 @@ describe("natural counter prompts", () => {
         totalPaise: 0,
         catalogueHints: ["Atta 5kg", "Colgate Red 200g"],
       });
-      expect(body).toContain("What would you like to order today?");
+      const orderQuestion: Record<string, string> = {
+        gujlish: "What would you like to order today?",
+        ta: "இன்று என்ன வேண்டும்?",
+        tanglish: "Inniku enna venum?",
+        malayalish: "Innu enthaanu venam?",
+        telgish: "Ee roju em kavali?",
+      };
+      expect(body).toContain(orderQuestion[language]);
+      expect(body).toContain("Atta 5kg");
       expect(body.toLowerCase()).not.toMatch(/upi/);
       expect(body).not.toContain("கவுண்டர்");
       expect(body.toLowerCase()).not.toMatch(/counteril|counterla|counter alli|counter daggara|counter par/);

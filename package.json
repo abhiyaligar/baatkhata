@@ -9,6 +9,7 @@
     "test": "vitest run --passWithNoTests",
     "migrate": "node scripts/migrate.mjs",
     "seed": "tsx scripts/seed.ts",
+    "backfill:variants": "tsx scripts/backfill-script-variants.ts",
     "cases": "tsx scripts/run-cases.ts",
     "doctor:channels": "tsx scripts/channel-doctor.ts",
     "e2e:telegram": "tsx scripts/telegram-order-e2e.ts"

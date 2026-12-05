@@ -32,11 +32,13 @@ flowchart TD
 | Photo | `zai-org/GLM-OCR` | `POST /v1/extract/{model}` | Clean OCR markdown into a comma list, then store that text on the order for extract. |
 | Text | none | | The raw text is the transcript. |
 
-If a handwritten Kannada / Tamil / Devanagari / Latin-mix chit comes back empty, swap only the photo step to `Qwen/Qwen3.5-4B` image input. Leave the rest of the pipeline.
+If a handwritten Kannada / Tamil / Devanagari / Latin-mix chit comes back empty, the photo step uses the chat model (`google/gemma-4-31B-it`) as image input. Leave the rest of the pipeline.
 
 ## 2. Structured lines
 
-Model: `Qwen/Qwen3.5-4B`, chat with a JSON schema. The system prompt stays short; the schema is only in `response_format`. The call waits at most 45 seconds and is not retried.
+Model: `google/gemma-4-31B-it` (SIE Serverless, strict `json_schema`), with `Qwen/Qwen3.5-4B` as the fallback on MODEL_NOT_FOUND, 5xx or timeout (`lib/agent/chat-fallback.ts`). Sarvam and AI4Bharat models are not on SIE. The system prompt stays short; the schema is only in `response_format`. The primary gets 20 seconds, the fallback 9 seconds, and the whole chain stops at 45 seconds, after which the rules answer.
+
+Each line also carries `normalized`, the Latin brand form (`ಪಾರ್ಲೆ-ಜಿ` gives `Parle-G`). Matching runs both the customer's phrase and `normalized` through alias, embed and rerank and keeps the better result. A rule-parsed line still in a non-Latin, non-Devanagari script (Kannada, Tamil, Telugu, Malayalam, ...) goes to the model instead of straight to matching, so the shop asks for another name only after the model pipeline also finds nothing. Bare digits such as `2` never call the model.
 
 ```json
 {
@@ -64,7 +66,8 @@ Model: `BAAI/bge-m3` via `POST /v1/encode/{model}` with `output_types: ["dense"]
 
 Model: `Qwen/Qwen3-Reranker-0.6B` via `POST /v1/score/{model}` on those 8.
 
-- Swap model: `Qwen/Qwen3-Reranker-4B`.
+- Decision: keep the 0.6B reranker for latency. `Qwen/Qwen3-Reranker-4B` is the serverless upgrade if ranking quality matters more than speed.
+- `BAAI/bge-reranker-v2-m3` and `jina-reranker-v2-base-multilingual` are NOT serverless on SIE, so they are not options.
 - Do not pick a reranker that the SIE model list marks as unavailable on Serverless.
 
 Thresholds, from [product-decisions.md](product-decisions.md):
@@ -74,6 +77,38 @@ Thresholds, from [product-decisions.md](product-decisions.md):
 - Top score < 0.55 → no match. Ask for another name.
 
 One question at a time. If several lines need a question, ask about the first and keep the others pending.
+
+## 4b. Script variants
+
+When a product is created (`createProduct`, `bulkCreateProducts`) or seeded (`scripts/seed.ts`), `lib/agent/script-variants.ts` writes its name once in Hindi, Kannada, Tamil, Telugu and Malayalam. It calls `google/madlad400-3b-mt` through `generate` with the prompt `<2kn> Sugar`. If that fails it tries `tencent/Hy-MT2-1.8B` with a plain instruction. Brand names are transliterated.
+
+- Output is kept only if it is non-empty, differs from the Latin name, is in the target script and is not a duplicate.
+- Variants are stored as plain entries in `products.aliases` and embedded with bge-m3 together with the name, so alias match and pgvector read them with no schema change. Owner-learned aliases and slang stay Latin and separate. A variant is recognised by its script.
+- Generation is best effort. If SIE fails, the product is created without variants and a warning is logged.
+- Existing products: `npm run backfill:variants -- --dry-run`, then without the flag. Options: `--shop <id>`, `--concurrency <n>`. Products that already have a variant for a script are skipped, so re-runs are safe. Variants are not refreshed when a product is renamed; run the backfill after clearing stale aliases if needed.
+
+## Serverless model options
+
+Checked against the SIE model list (serverless flag). No Sarvam or AI4Bharat model is served on SIE.
+
+| Role | Model | Decision |
+| --- | --- | --- |
+| Chat | `google/gemma-4-31B-it` | Chosen. Strict `json_schema`, strongest multilingual extraction among serverless chat models. |
+| Chat | `Qwen/Qwen3.5-4B` | Final fallback. Small, weaker on Indic scripts. |
+| Chat | `Qwen/Qwen3.8-27B-FP8` | Rejected. Thinking is on by default, too slow for chat. |
+| Chat | `deepseek-ai/DeepSeek-V4.1-Flash-1017`, `zai-org/GLM-5.3-Flash` | Rejected. Strict `json_schema` and Indic extraction unverified. |
+| Chat | gemma-4-26B-A4B/E4B/E2B, Qwen3.6-27B/35B, Qwen3-4B-Instruct-2507 | Rejected. Not serverless. |
+| Translate | `google/madlad400-3b-mt` | Chosen for script variants. |
+| Translate | `tencent/Hy-MT2-1.8B` | Fallback translator. |
+| Embed | `BAAI/bge-m3` | Chosen. |
+| Embed | `Qwen/Qwen3-Embedding-4B` | Swap if Hindi ranks poorly. |
+| Embed | `snowflake-arctic-embed-l-v2.0` | Not needed. |
+| Rerank | `Qwen/Qwen3-Reranker-0.6B` | Chosen, for latency. |
+| Rerank | `Qwen/Qwen3-Reranker-4B` | Serverless upgrade. |
+| Rerank | `tencent/R3-rerank-0.6b`, `BAAI/bge-m3` (score) | Not chosen. Less tested here. |
+| Rerank | `bge-reranker-v2-m3`, `jina-reranker-v2-base-multilingual` | Rejected. Not serverless. |
+
+Not verified live (no SIE key in the build environment): that `google/gemma-4-31B-it`, `google/madlad400-3b-mt` (generate route, `<2xx>` prefix) and `tencent/Hy-MT2-1.8B` (generate route and prompt format) exist and respond on Serverless, and that Gemma passes strict `json_schema`. If a model is missing, extraction falls back automatically and variants are skipped.
 
 ## 5. Stock, in code
 

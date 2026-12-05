@@ -16,6 +16,7 @@ import path from "node:path";
 import { Pool } from "pg";
 import { embed as embedModel } from "../lib/config/models";
 import { poolConfig } from "../lib/db";
+import { withScriptVariants } from "../lib/agent/script-variants";
 import { encode, sieBaseUrl } from "../lib/sie";
 import { applyMigrations } from "./migrate.mjs";
 
@@ -116,7 +117,14 @@ async function embedProducts(pool: Pool, force: boolean): Promise<number> {
     if (product.embedding != null && !force) {
       continue;
     }
-    const phrases = uniquePhrases([product.name, ...(product.aliases ?? [])]);
+    let aliases = product.aliases ?? [];
+    const withVariants = await withScriptVariants(product.name, aliases);
+    if (withVariants.added.length > 0) {
+      aliases = withVariants.aliases;
+      await pool.query(`UPDATE products SET aliases = $2::text[] WHERE id = $1`, [product.id, aliases]);
+      console.log(`variants: ${product.sku} +${withVariants.added.length}`);
+    }
+    const phrases = uniquePhrases([product.name, ...aliases]);
     if (phrases.length === 0) {
       throw new Error(`Product ${product.sku} has no name or aliases to encode.`);
     }

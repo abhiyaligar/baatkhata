@@ -12,7 +12,7 @@ import { matchPhrases, type CatalogProduct } from "../lib/agent/match";
 import { parseListByRules } from "../lib/agent/rule-parse";
 import { isPaymentDoneText, paymentMethodFromText, resolvePayStepTextIntent } from "../lib/payment-choice";
 import { SieRequestError } from "../lib/sie";
-import { textModelTimeoutMs } from "../lib/config/timeouts";
+import { extractDeadlineMs } from "../lib/config/timeouts";
 import { unreadableFallback } from "../lib/agent/reply";
 
 const EXAMPLES: Array<[string, Array<[string, number]>]> = [
@@ -51,7 +51,7 @@ describe("rule-based order parsing (no model)", () => {
     vi.useFakeTimers();
     try {
       const pending = extractOrder("2 maggi aur 1 milk kya hai");
-      await vi.advanceTimersByTimeAsync(textModelTimeoutMs * 2 + 1);
+      await vi.advanceTimersByTimeAsync(extractDeadlineMs + 1);
       const result = await pending;
       expect(result.lines.map((line) => line.qty)).toEqual([2, 1]);
     } finally {

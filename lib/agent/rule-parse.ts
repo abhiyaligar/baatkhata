@@ -29,7 +29,7 @@ export type RuleParse = {
 
 const FILLER = new Set([
   "bhaiya", "bhai", "bhaisahab", "yaar", "dost", "bro", "sir", "madam", "ji", "uncle", "aunty",
-  "please", "pls", "plz", "kindly", "hello", "hi", "hey", "namaste", "namaskar", "hlo",
+  "please", "pls", "plz", "kindly", "hello", "hi", "hey", "namaste", "namaskar", "hlo", "vanakkam", "namaskaram", "namaskkaram", "namaskara", "വണക്കം", "வணக்கம்",
   "de", "dena", "dedo", "dijiye", "dijie", "diji", "bhejo", "bhej", "bhejna", "bhijwa", "dalo", "daal",
   "chahiye", "chahie", "chaiye", "chahiyen", "chahiyee", "chahta", "chahti", "chahiyega",
   "bhi", "hai", "hain", "mujhe", "mereko", "mere", "mera", "meri", "liye", "hume", "humko", "hamko",
@@ -48,12 +48,14 @@ const WORD_QTY: Record<string, number> = {
   ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, che: 6, saat: 7, aath: 8, nau: 9, das: 10,
   dozen: 12, darjan: 12,
   onda: 1, ondu: 1, ondhu: 1, eradu: 2, yeradu: 2, mooru: 3, muru: 3, naalku: 4, nalku: 4, aidu: 5, ayidu: 5,
+  ondru: 1, onnu: 1, irandu: 2, randu: 2, moonu: 3, moonnu: 3, moodu: 3, naalu: 4, nalugu: 4, anju: 5, anchu: 5,
+  okati: 1, aaru: 6, ezhu: 7, ettu: 8, pathu: 10, padi: 10,
   "ಒಂದು": 1, "ಎರಡು": 2, "ಮೂರು": 3, "ನಾಲ್ಕು": 4, "ಐದು": 5,
 };
 
 const PACK_UNIT = /^(?:kg|g|gm|gms|ml|l|ltr|kilo|kilos|किलो|लीटर|liter|litre|litres|liters)$/i;
 
-const SPLIT = /\s+(?:aur|and|और|plus|tatha|aani|matte|mattu|maata|ಮತ್ತು)\s+|[,;\n+।]|\.(?=\s|$)|\s&\s/i;
+const SPLIT = /\s+(?:aur|and|और|plus|tatha|aani|matte|mattu|maata|ಮತ್ತು|pinne|appuram|mariyu|inko)\s+|[,;\n+।]|\.(?=\s|$)|\s&\s/i;
 
 /** `text` should already be through normalizeSpokenList. */
 export function parseListByRules(text: string): RuleParse {
