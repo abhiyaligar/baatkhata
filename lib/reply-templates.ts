@@ -68,6 +68,10 @@ export type Templates = {
   qNoOrder: string;
   qHours: (hours: string) => string;
   qHoursUnknown: string;
+  /** Customer's own udhaar balance (read-only). NEEDS NATIVE-SPEAKER REVIEW for non-English copy. */
+  qUdhaar: (amount: string) => string;
+  qUdhaarClear: string;
+  qUdhaarLogin: string;
 };
 
 const hinglish: Templates = {
@@ -131,6 +135,9 @@ const hinglish: Templates = {
   qNoOrder: "Abhi aapka koi order nahi dikh raha. List bhejo, order shuru kar dete hain.",
   qHours: (hours) => `Dukaan ka time: ${hours}.`,
   qHoursUnknown: "Dukaan ne abhi timing nahi batayi. Counter pe puchh lo.",
+  qUdhaar: (amount) => `Aapka udhaar abhi ${amount} baaki hai.`,
+  qUdhaarClear: "Aapka koi udhaar baaki nahi hai.",
+  qUdhaarLogin: "Udhaar dekhne ke liye pehle login karo.",
 };
 
 const hindi: Templates = {
@@ -194,6 +201,9 @@ const hindi: Templates = {
   qNoOrder: "अभी आपका कोई ऑर्डर नहीं दिख रहा। सूची भेजिए, ऑर्डर शुरू करते हैं।",
   qHours: (hours) => `दुकान का समय: ${hours}।`,
   qHoursUnknown: "दुकान ने अभी समय नहीं बताया। काउंटर पर पूछ लीजिए।",
+  qUdhaar: (amount) => `आपका उधार अभी ${amount} बाकी है।`,
+  qUdhaarClear: "आपका कोई उधार बाकी नहीं है।",
+  qUdhaarLogin: "उधार देखने के लिए पहले लॉगिन कीजिए।",
 };
 
 const english: Templates = {
@@ -256,6 +266,9 @@ const english: Templates = {
   qNoOrder: "I do not see an order of yours yet. Send your list to start one.",
   qHours: (hours) => `The shop hours: ${hours}.`,
   qHoursUnknown: "The shop has not shared its hours yet. Please ask at the counter.",
+  qUdhaar: (amount) => `Your udhaar balance is ${amount}.`,
+  qUdhaarClear: "You have no udhaar due.",
+  qUdhaarLogin: "Please log in to see your udhaar balance.",
 };
 
 const kannada: Templates = {
@@ -319,6 +332,9 @@ const kannada: Templates = {
   qNoOrder: "ಈಗ ನಿಮ್ಮ ಯಾವುದೇ ಆರ್ಡರ್ ಕಾಣಿಸುತ್ತಿಲ್ಲ. ಪಟ್ಟಿ ಕಳುಹಿಸಿ.",
   qHours: (hours) => `ಅಂಗಡಿಯ ಸಮಯ: ${hours}.`,
   qHoursUnknown: "ಅಂಗಡಿ ಇನ್ನೂ ಸಮಯ ತಿಳಿಸಿಲ್ಲ. ಕೌಂಟರ್‌ನಲ್ಲಿ ಕೇಳಿ.",
+  qUdhaar: (amount) => `ನಿಮ್ಮ ಉದ್ದಾರ್ ಬಾಕಿ ${amount}.`,
+  qUdhaarClear: "ನಿಮ್ಮ ಉದ್ದಾರ್ ಬಾಕಿ ಇಲ್ಲ.",
+  qUdhaarLogin: "ಉದ್ದಾರ್ ನೋಡಲು ಮೊದಲು ಲಾಗಿನ್ ಮಾಡಿ.",
 };
 
 const kanglish: Templates = {
@@ -382,6 +398,9 @@ const kanglish: Templates = {
   qNoOrder: "Ivaga nimma yaavude order kaanuttilla. List kalisi.",
   qHours: (hours) => `Angadi samaya: ${hours}.`,
   qHoursUnknown: "Angadi innu samaya heliilla. Counter alli keli.",
+  qUdhaar: (amount) => `Nimma udhaar baaki ${amount} ide.`,
+  qUdhaarClear: "Nimma udhaar baaki illa.",
+  qUdhaarLogin: "Udhaar nodoke modalu login madi.",
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Tamil copy below was drafted without a native-speaker check.
@@ -445,6 +464,9 @@ const tamil: Templates = {
   qNoOrder: "இப்போது உங்கள் ஆர்டர் எதுவும் தெரியவில்லை. பட்டியலை அனுப்புங்கள்.",
   qHours: (hours) => `கடை நேரம்: ${hours}.`,
   qHoursUnknown: "கடை இன்னும் நேரத்தை சொல்லவில்லை. கவுண்டரில் கேளுங்கள்.",
+  qUdhaar: (amount) => `உங்கள் உதார் பாக்கி ${amount}.`,
+  qUdhaarClear: "உங்களுக்கு உதார் பாக்கி இல்லை.",
+  qUdhaarLogin: "உதாரை பார்க்க முதலில் உள்நுழையுங்கள்.",
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Tanglish copy below was drafted without a native-speaker check.
@@ -508,6 +530,9 @@ const tanglish: Templates = {
   qNoOrder: "Ippo ungal order edhuvum theriyala. List anuppunga.",
   qHours: (hours) => `Kadai neram: ${hours}.`,
   qHoursUnknown: "Kadai innum neram sollala. Counter la kelunga.",
+  qUdhaar: (amount) => `Ungal udhaar baaki ${amount}.`,
+  qUdhaarClear: "Ungalukku udhaar baaki illa.",
+  qUdhaarLogin: "Udhaar paarka mudhalil login pannunga.",
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Telugu copy below was drafted without a native-speaker check.
@@ -571,6 +596,9 @@ const telugu: Templates = {
   qNoOrder: "ప్రస్తుతం మీ ఆర్డర్ ఏదీ కనిపించడం లేదు. జాబితా పంపండి.",
   qHours: (hours) => `దుకాణం సమయం: ${hours}.`,
   qHoursUnknown: "దుకాణం ఇంకా సమయం చెప్పలేదు. కౌంటర్‌లో అడగండి.",
+  qUdhaar: (amount) => `మీ ఉద్దారు బాకీ ${amount}.`,
+  qUdhaarClear: "మీకు ఉద్దారు బాకీ లేదు.",
+  qUdhaarLogin: "ఉద్దారు చూడటానికి ముందు లాగిన్ అవ్వండి.",
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Telgish copy below was drafted without a native-speaker check.
@@ -634,6 +662,9 @@ const telgish: Templates = {
   qNoOrder: "Ippudu mee order edi kanipinchaledu. List pampandi.",
   qHours: (hours) => `Dukanam samayam: ${hours}.`,
   qHoursUnknown: "Dukanam inka samayam cheppaledu. Counter lo adagandi.",
+  qUdhaar: (amount) => `Mee udhaar baaki ${amount} undi.`,
+  qUdhaarClear: "Meeku udhaar baaki ledu.",
+  qUdhaarLogin: "Udhaar chudataniki mundu login avvandi.",
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Malayalam copy below was drafted without a native-speaker check.
@@ -697,6 +728,9 @@ const malayalam: Templates = {
   qNoOrder: "ഇപ്പോൾ നിങ്ങളുടെ ഓർഡർ ഒന്നും കാണുന്നില്ല. ലിസ്റ്റ് അയക്കൂ.",
   qHours: (hours) => `കടയുടെ സമയം: ${hours}.`,
   qHoursUnknown: "കട ഇതുവരെ സമയം പറഞ്ഞിട്ടില്ല. കൗണ്ടറിൽ ചോദിക്കൂ.",
+  qUdhaar: (amount) => `നിങ്ങളുടെ ഉധാർ ബാക്കി ${amount} ആണ്.`,
+  qUdhaarClear: "നിങ്ങൾക്ക് ഉധാർ ബാക്കി ഇല്ല.",
+  qUdhaarLogin: "ഉധാർ കാണാൻ ആദ്യം ലോഗിൻ ചെയ്യൂ.",
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Malayalam in Latin script (Manglish) copy below was drafted without a native-speaker check.
@@ -760,6 +794,9 @@ const malayalish: Templates = {
   qNoOrder: "Ippol ningalude order onnum kaanunnilla. List ayakku.",
   qHours: (hours) => `Kadayude samayam: ${hours}.`,
   qHoursUnknown: "Kada ithuvare samayam paranjittilla. Counter il chodikku.",
+  qUdhaar: (amount) => `Ningalude udhaar baaki ${amount} aanu.`,
+  qUdhaarClear: "Ningalkku udhaar baaki illa.",
+  qUdhaarLogin: "Udhaar kaanan aadyam login cheyyu.",
 };
 
 const TABLE: Record<TemplateLanguage, Templates> = {

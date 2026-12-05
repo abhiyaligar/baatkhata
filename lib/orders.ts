@@ -453,7 +453,9 @@ async function questionAnswers(
   for (const question of questions) {
     // Order status is this chat's order when there is one, else the customer's latest order. Without a signed-in scope only the checked order id is read.
     const orderScope =
-      question.intent === "order_status"
+      question.intent === "udhaar_balance"
+        ? { customerId: scope?.customerId ?? null, orderId: null }
+        : question.intent === "order_status"
         ? order
           ? { customerId: scope?.customerId ?? null, orderId: String(order.id) }
           : scope
