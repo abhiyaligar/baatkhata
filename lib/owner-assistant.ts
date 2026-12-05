@@ -53,6 +53,7 @@ import {
   SALES_SYSTEM_ADDON,
   tryRunSalesTool,
 } from "./owner-assistant-sales";
+import { OWNER_REPORT_TOOLS, REPORT_SYSTEM_ADDON, tryRunReportTool } from "./owner-assistant-reports";
 import { searchProducts } from "./agent/search";
 import { assignSku, listVendors } from "./owner-ops";
 import {
@@ -502,7 +503,8 @@ Use session memory for short follow-ups like "make it 50" (last SKU) without re-
 Keep replies short and practical. Plain text only — no markdown.
 Confirm create/update/import/link/retire/alias/substitute/undo only after a successful matching tool result in this turn.
 Never claim a SKU was created, updated, imported, linked, retired, or undone from earlier chat history alone.
-${SALES_SYSTEM_ADDON}`;
+${SALES_SYSTEM_ADDON}
+${REPORT_SYSTEM_ADDON}`;
 
 /** Tools that actually mutate after a successful (non-pending) result. */
 const WRITE_TOOLS = new Set([
@@ -1084,6 +1086,8 @@ async function runTool(
       default: {
         const sales = await tryRunSalesTool(shopId, call);
         if (sales) return sales;
+        const report = await tryRunReportTool(shopId, call);
+        if (report) return report;
         return {
           ok: false,
           content: JSON.stringify({ error: `Unknown tool ${call.function.name}` }),
@@ -1330,7 +1334,7 @@ export async function runOwnerAssistant(
         temperature: 0.2,
         max_tokens: 700,
         messages,
-        tools: [...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS],
+        tools: [...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS, ...OWNER_REPORT_TOOLS],
         tool_choice: "auto",
       },
       { timeoutMs: 90_000, retry: true },
