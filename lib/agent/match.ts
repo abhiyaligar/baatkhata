@@ -1,6 +1,8 @@
 import { models } from "../config/models";
+import { textModelCall, textModelTimeoutMs } from "../config/timeouts";
 import { thresholds } from "../config/thresholds";
-import { encode, score } from "../sie";
+import { encode, isSieOutage, score } from "../sie";
+import { DeadlineError, withDeadline } from "./deadline";
 import {
   aliasHitScore,
   contentTokens,
@@ -36,7 +38,7 @@ export type PhraseMatch = {
 type QueryRows = (sql: string, params?: unknown[]) => Promise<Array<Record<string, unknown>>>;
 
 /** Matching calls should fail fast instead of sitting on the 150s default. */
-export const MATCH_CALL = { timeoutMs: 25_000, retry: false } as const;
+export const MATCH_CALL = textModelCall;
 
 export class CatalogueError extends Error {
   status = 503;
@@ -81,12 +83,19 @@ export async function matchPhrases(shopId: string, phrases: string[], query: Que
 
   let vectors: number[][];
   try {
-    vectors = await encode(
-      models.embed,
-      pending.map((row) => row.phrase),
-      MATCH_CALL,
+    vectors = await withDeadline(
+      encode(
+        models.embed,
+        pending.map((row) => row.phrase),
+        MATCH_CALL,
+      ),
+      textModelTimeoutMs,
+      "embedding",
     );
   } catch (err) {
+    // Slow or down embedding model: the lexical pass already ran, leave these as no_match
+    // so the order asks about them instead of failing the whole message.
+    if (isSieOutage(err) || err instanceof DeadlineError) return results.map((row, index) => row ?? noMatch(phrases[index]!));
     throw err;
   }
   if (vectors.length !== pending.length) {
@@ -99,7 +108,12 @@ export async function matchPhrases(shopId: string, phrases: string[], query: Que
       if (vector.length === 0) {
         throw new CatalogueError("The embedding model returned an empty vector.");
       }
-      results[row.index] = await matchFromVector(shopId, row.phrase, vector, query);
+      try {
+        results[row.index] = await matchFromVector(shopId, row.phrase, vector, query);
+      } catch (err) {
+        if (isSieOutage(err) || err instanceof DeadlineError) return;
+        throw err;
+      }
     }),
   );
   return results.map((row, index) => row ?? noMatch(phrases[index]!));
@@ -192,14 +206,18 @@ async function matchFromVector(
     };
   }
 
-  const scored = await score(
-    models.rerank,
-    phrase,
-    shortlist.map((product) => ({
-      id: product.id,
-      text: `${product.name}. Aliases: ${product.aliases.join(", ")}. Unit ${product.unit}. SKU ${product.sku}.`,
-    })),
-    MATCH_CALL,
+  const scored = await withDeadline(
+    score(
+      models.rerank,
+      phrase,
+      shortlist.map((product) => ({
+        id: product.id,
+        text: `${product.name}. Aliases: ${product.aliases.join(", ")}. Unit ${product.unit}. SKU ${product.sku}.`,
+      })),
+      MATCH_CALL,
+    ),
+    textModelTimeoutMs,
+    "rerank",
   );
   const byId = new Map(shortlist.map((product) => [product.id, product]));
   const candidates = scored

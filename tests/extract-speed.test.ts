@@ -34,7 +34,7 @@ describe("extractOrder latency guards", () => {
       raw: {},
     });
     const statuses: string[] = [];
-    const result = await extractOrder("chotu mere liye 2 biscuits", {
+    const result = await extractOrder("chotu mere liye 2 biscuits kya hai", {
       onStatus: (text) => statuses.push(text),
     });
     expect(result.customer_name).toBe("chotu");
@@ -49,7 +49,7 @@ describe("extractOrder latency guards", () => {
     expect(body.max_tokens).toBe(500);
     expect(body.response_format.json_schema.schema).toBeTruthy();
     expect(options).toEqual(EXTRACT_CALL);
-    expect(EXTRACT_CALL.timeoutMs).toBeLessThanOrEqual(45_000);
+    expect(EXTRACT_CALL.timeoutMs).toBeLessThanOrEqual(10_000);
     expect(EXTRACT_CALL.retry).toBe(false);
   });
 
@@ -65,7 +65,7 @@ describe("extractOrder latency guards", () => {
         raw: {},
       });
     const statuses: string[] = [];
-    const result = await extractOrder("1 colgate", { onStatus: (text) => statuses.push(text) });
+    const result = await extractOrder("kya 1 colgate hai", { onStatus: (text) => statuses.push(text) });
     expect(result.lines[0]?.gloss).toBe("colgate");
     expect(chat).toHaveBeenCalledTimes(2);
     expect(statuses).toContain(ITEMS_STATUS);

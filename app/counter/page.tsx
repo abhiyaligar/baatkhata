@@ -470,6 +470,10 @@ export default function CounterPage() {
   const [orderRailOpen, setOrderRailOpen] = useState(false);
   const [skuOptions, setSkuOptions] = useState<SkuOption[]>([]);
   const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  /** The message that failed or could not be read, so the owner can tap Retry. */
+  const [failedPart, setFailedPart] = useState<ComposerPart | null>(null);
+  const inflight = useRef<AbortController | null>(null);
   const busy = useRef(false);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -635,6 +639,16 @@ export default function CounterPage() {
   }, [shopId, activeChatId, customer, refreshThread]);
 
   useEffect(() => {
+    if (!sending) {
+      setElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = setInterval(() => setElapsedSec(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [sending]);
+
+  useEffect(() => {
     if (!sending || progressLines.length === 0) return;
     const pane = chatScrollRef.current;
     if (!pane) return;
@@ -769,6 +783,9 @@ export default function CounterPage() {
     setSending(true);
     setProgressLines([READING_STATUS]);
     setError(null);
+    setFailedPart(null);
+    const controller = new AbortController();
+    inflight.current = controller;
     let accepted = false;
     try {
       const body = new FormData();
@@ -786,6 +803,7 @@ export default function CounterPage() {
         body,
         cache: "no-store",
         headers: { Accept: "text/event-stream" },
+        signal: controller.signal,
       });
       const data = res.headers.get("content-type")?.includes("text/event-stream")
         ? await readInboundStream(res, (text) => {
@@ -796,6 +814,7 @@ export default function CounterPage() {
       accepted = true;
 
       const record = asRecord(data);
+      if (record?.retry === true) setFailedPart(part);
       const returnedId =
         record && typeof record.order_id === "string" && record.order_id ? record.order_id : undefined;
       try {
@@ -807,18 +826,41 @@ export default function CounterPage() {
         setError(`Sent, but the thread did not reload. ${detail}`);
       }
     } catch (err) {
+      if (isAbort(err) || controller.signal.aborted) {
+        // The owner cancelled. Nothing was saved from this attempt that they need to see.
+        setError("Cancelled. You can send it again.");
+        setFailedPart(part);
+        try {
+          await refreshThread(shopId, activeChatId);
+        } catch {
+          // The next load will catch up.
+        }
+        throw new Error("Cancelled.");
+      }
       const raw = err instanceof Error ? err.message : "Send failed.";
       const message =
         /\(502\)|\(503\)|Bad Gateway|Service Unavailable/i.test(raw)
           ? "Shop is waking up — wait a moment and send again."
           : raw;
       setError(message);
+      setFailedPart(part);
       if (!accepted) throw err instanceof Error ? err : new Error(message);
     } finally {
+      inflight.current = null;
       busy.current = false;
       setSending(false);
       setProgressLines([]);
     }
+  }
+
+  function cancelSend() {
+    inflight.current?.abort();
+  }
+
+  /** Quick staples send straight away. They never wait on the composer or the AI path. */
+  function sendStaple(option: SkuOption) {
+    if (busy.current || sending || paying) return;
+    void send({ kind: "text", text: `1 ${option.name}` }).catch(() => undefined);
   }
 
   async function choosePayment(method: "counter" | "upi") {
@@ -1094,25 +1136,45 @@ export default function CounterPage() {
                               }));
                             }}
                           />
-                          <ChatThinking statuses={progressLines} running={sending} />
+                          <ChatThinking
+                            statuses={progressLines}
+                            running={sending}
+                            elapsedSec={elapsedSec}
+                            onCancel={cancelSend}
+                          />
+                          {failedPart && !sending ? (
+                            <div className="bk-chat-thinking" role="alert">
+                              <p className="bk-thinking-line bk-thinking-line-active">
+                                That message did not go through.
+                              </p>
+                              <button
+                                type="button"
+                                className="bk-chip"
+                                onClick={() => {
+                                  const part = failedPart;
+                                  void send(part).catch(() => undefined);
+                                }}
+                              >
+                                Retry
+                              </button>
+                              <button type="button" className="bk-chip" onClick={() => setFailedPart(null)}>
+                                Dismiss
+                              </button>
+                            </div>
+                          ) : null}
                           <PayChoice
                             status={current?.status ?? ""}
                             disabled={sending || paying}
                             totalPaise={current?.totalPaise}
                             onChoose={(method) => void choosePayment(method)}
                           />
-                          {!chatActive ? (
+                          {!sending && !paying && current?.status !== "awaiting_payment_choice" ? (
                             <div className="bk-catalogue-suggestions">
                               <SuggestionChips
                                 options={skuOptions.slice(0, 8)}
                                 label="Quick staples"
                                 showLabel
-                                onPick={(option) => {
-                                  setDraft((prev) => ({
-                                    text: `1 ${option.name}`,
-                                    key: (prev?.key ?? 0) + 1,
-                                  }));
-                                }}
+                                onPick={sendStaple}
                               />
                             </div>
                           ) : null}

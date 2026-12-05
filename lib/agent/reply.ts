@@ -1,5 +1,6 @@
 import { models } from "../config/models";
 import { nativeTag, toAsciiDigits, detectLanguage as detectCustomerLanguage, type LanguageId } from "../languages";
+import { guardTimeoutMs } from "../config/timeouts";
 import { chat, SieAuthError, SieConfigError } from "../sie";
 import { fromDevanagariDigits } from "./extract";
 
@@ -73,7 +74,7 @@ export type ComposedReply = {
 const MONEY_PURPOSES = new Set<ReplyPurpose>(["payment_choice", "confirm_counter", "confirm_upi"]);
 
 /** The guard checks the finished sentence. It must not sit on the 150s chat timeout. */
-const GUARD_CALL = { timeoutMs: 8_000, retry: false } as const;
+const GUARD_CALL = { timeoutMs: guardTimeoutMs, retry: false } as const;
 
 export function formatPaise(paise: number): string {
   return `₹${(paise / 100).toFixed(2)}`;

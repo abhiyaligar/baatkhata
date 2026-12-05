@@ -1,6 +1,7 @@
 import { mkdir, copyFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { models, whisperFallback } from "../config/models";
+import { mediaModelCall } from "../config/timeouts";
 import { chat, extract, isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "../sie";
 
 export type UploadKind = "text" | "voice" | "image";
@@ -225,7 +226,7 @@ async function transcribe(file: MediaFile): Promise<string> {
   let lastError: unknown = null;
   for (const model of modelsToTry) {
     try {
-      const result = await extract(model, [item], params);
+      const result = await extract(model, [item], params, mediaModelCall);
       const text = cleanTranscript(textFromExtract(result.items[0]));
       if (!text.trim()) {
         throw new SieRequestError("Whisper returned an empty transcript.", 502);
@@ -260,9 +261,12 @@ export function cleanTranscript(text: string): string {
 
 async function readPhoto(file: MediaFile): Promise<string> {
   const format = extension(file, IMAGE_FORMATS, "jpeg");
-  const result = await extract(models.ocr, [
-    { images: [{ data: file.bytes.toString("base64"), format }] },
-  ]);
+  const result = await extract(
+    models.ocr,
+    [{ images: [{ data: file.bytes.toString("base64"), format }] }],
+    undefined,
+    mediaModelCall,
+  );
   const raw = textFromExtract(result.items[0]);
   const cleaned = cleanOcrList(raw);
   if (!looksEmpty(cleaned)) return cleaned;
@@ -325,7 +329,7 @@ async function ocrFallback(file: MediaFile, format: string): Promise<string> {
           ],
         },
       ],
-    });
+    }, mediaModelCall);
     return looksEmpty(completion.content) ? "" : completion.content.trim();
   } catch (err) {
     if (isSieOutage(err)) throw err;

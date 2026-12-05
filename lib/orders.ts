@@ -1220,6 +1220,9 @@ async function saveUnreadable(
     message: body,
     blocked: false,
     order,
+    // The message could not be read. The Counter shows Retry instead of a dead end.
+    unreadable: true,
+    retry: true,
   };
 }
 
