@@ -458,6 +458,7 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
 const SYSTEM_PROMPT = `You are BaatKhata's owner desk assistant for the kirana catalogue and day-to-day ops.
 You help the owner add or update SKUs, bulk-import lists, link SKUs to vendors, clean up QA junk, refresh staple brand aliases, set substitute groups for OOS alternatives, undo the last catalogue change, check stock alerts and daily sales, restock or adjust stock, list recent orders, draft vendor emails, multi-step restock+email plans, and bulk price changes.
 Prefer calling tools instead of inventing catalogue rows or stock numbers.
+Never count rows yourself. For "how many SKUs", call list_skus and quote its count field or summary_sentence exactly.
 When details are missing (especially sku, name, or price), ask one clear question. Do not invent prices.
 Pack photos are pre-read into a draft SKU (name, pack, MRP, barcode). Ask only for fields still missing from that draft. Map barcode→sku (or a short slug from name), pack into name/unit, MRP→price_rupees, then call create_sku.
 When the owner sends a photo together with the missing fields, call create_sku (or update_sku) in that same turn.
@@ -638,11 +639,20 @@ type ToolRunResult = {
   ok: boolean;
   content: string;
   summary: string;
+  /** list_skus only: exact active SKU count. */
+  count?: number;
   pending?: PendingOwnerAction | null;
   activity_line?: string | null;
   session_patch?: Partial<OwnerSessionMemory>;
   cards?: OwnerReplyCard[];
 };
+
+/** The model must quote list_skus.count. If its reply states a different SKU total, the tool's number replaces it. */
+export function correctSkuCount(body: string, count: number): string {
+  return body.replace(/\b(\d+)(\s+(?:active\s+|total\s+)?SKUs?\b)/gi, (match, num: string, rest: string) =>
+    Number(num) === count ? match : `${count}${rest}`,
+  );
+}
 
 async function runTool(
   shopId: string,
@@ -665,8 +675,14 @@ async function runTool(
         }));
         return {
           ok: true,
-          content: JSON.stringify({ products: slim }),
+          content: JSON.stringify({
+            count: slim.length,
+            summary_sentence: `You have ${slim.length} active SKUs in your catalogue.`,
+            note: "count is the exact number of active SKUs. Quote it; never count the products array yourself.",
+            products: slim,
+          }),
           summary: `Listed ${slim.length} active SKUs`,
+          count: slim.length,
         };
       }
       case "get_sku": {
@@ -1205,6 +1221,7 @@ export async function runOwnerAssistant(
 
   let recoveredHallucination = false;
   let cards: OwnerReplyCard[] = [];
+  let listedSkuCount: number | null = null;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     const completion = await chat(
@@ -1221,6 +1238,7 @@ export async function runOwnerAssistant(
 
     if (completion.toolCalls.length === 0) {
       let body = stripAssistantMarkdown(completion.content.trim());
+      if (listedSkuCount !== null) body = correctSkuCount(body, listedSkuCount);
       if (claimsWriteSuccess(body) && !hasSuccessfulWrite(toolTrace) && !pendingAction) {
         if (!recoveredHallucination) {
           recoveredHallucination = true;
@@ -1260,6 +1278,7 @@ export async function runOwnerAssistant(
       const result = await runTool(shopId, call, session);
       toolTrace.push({ name: call.function.name, ok: result.ok, summary: result.summary });
       session = mergeSessionMemory(session, result.session_patch);
+      if (call.function.name === "list_skus" && result.ok && typeof result.count === "number") listedSkuCount = result.count;
       if (result.cards) cards = result.cards;
       if (result.pending) pendingAction = mergePendingActions(pendingAction, result.pending);
       if (result.activity_line) activityLines.push(result.activity_line);

@@ -30,7 +30,7 @@ vi.mock("../lib/sie", async (orig) => {
   };
 });
 
-import { runOwnerAssistant } from "../lib/owner-assistant";
+import { correctSkuCount, runOwnerAssistant } from "../lib/owner-assistant";
 import { SHOP_ID, database, resetOrders, sql } from "./helpers/transcript";
 
 const lastTool = (messages: Msg[]): Record<string, unknown> => {
@@ -170,6 +170,28 @@ describe("owner AI issue 11d: list_skus lists active SKUs only", () => {
     expect(products).toHaveLength(before - 1);
     expect(products.some((p) => p.sku === retired)).toBe(false);
     expect(result.tool_trace[0]!.summary).toBe(`Listed ${before - 1} active SKUs`);
+  });
+});
+
+describe("owner AI quotes the SKU count from list_skus", () => {
+  it("returns an explicit count and sentence, and replaces a wrong 22 with the tool's number", async () => {
+    const n = Number((await sql(`SELECT count(*)::int AS n FROM products WHERE shop_id = $1 AND active`, [SHOP_ID]))[0]!.n);
+    script = [
+      () => ({ content: "", tool: { name: "list_skus", args: {} } }),
+      () => ({ content: `You have ${n + 1} active SKUs in your catalogue.` }),
+    ];
+    const result = await runOwnerAssistant(SHOP_ID, [], "How many SKUs do I have?", null, { preferred_language: "en" });
+    const tool = lastTool(seen[1]!);
+    expect(tool.count).toBe(n);
+    expect(tool.summary_sentence).toBe(`You have ${n} active SKUs in your catalogue.`);
+    expect(systemOf(seen[0]!)).toMatch(/quote its count field/);
+    expect(result.message).toContain(`You have ${n} active SKUs in your catalogue.`);
+    expect(result.message).not.toContain(`${n + 1} active`);
+  });
+
+  it("leaves a correct count and replies without list_skus alone", () => {
+    expect(correctSkuCount("You have 21 active SKUs.", 21)).toBe("You have 21 active SKUs.");
+    expect(correctSkuCount("22 SKUs, 3 low items", 21)).toBe("21 SKUs, 3 low items");
   });
 });
 
