@@ -5,7 +5,8 @@ import { chat, SieRequestError } from "../sie";
 type ChatBody = Parameters<typeof chat>[0];
 type ChatResult = Awaited<ReturnType<typeof chat>> & { servedBy: string };
 
-/** Short, secret-free reason for a failed model call: status plus a clipped message. Never headers or keys. */
+/** Short, secret-free reason for a failed model call: status plus a clipped message. Never headers or keys.
+ * Only the SIE error text is logged, which describes the model or request failure, not customer input. */
 export function failureReason(err: unknown): string {
   if (err instanceof SieRequestError) {
     return `status ${err.status}: ${err.message.replace(/\s+/g, " ").slice(0, 160)}`;

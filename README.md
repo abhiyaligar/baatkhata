@@ -10,6 +10,8 @@ npm run typecheck   # tsc --noEmit
 npm test            # Vitest unit tests (no live DB / SIE)
 ```
 
+Set `NEXT_PUBLIC_SITE_URL` to the deployed origin so OG/Twitter image URLs are absolute (falls back to `RENDER_EXTERNAL_URL`, then localhost).
+
 GitHub Actions runs the same typecheck + unit tests on every PR and on `main`.
 
 ## Database

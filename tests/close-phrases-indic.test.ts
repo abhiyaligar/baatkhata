@@ -32,7 +32,7 @@ describe("bill + verb closers", () => {
     expect(decideClarificationAction("bill cheyyi", drafts, "p")).toEqual({ kind: "close" });
   });
 
-  it.each(["bill book", "rahul bill", "bill aur 1 milk", "bill cheyyi 2 maggi", "chalu bill book"])(
+  it.each(["bill book", "rahul bill", "bill aur 1 milk", "bill cheyyi 2 maggi", "chalu bill book", "bill de do kar maggi", "bill do kar parle", "bill the milk", "ab bill atta"])(
     "%s is not a closer",
     (text) => {
       expect(isFinishPhrase(text)).toBe(false);
@@ -108,13 +108,15 @@ describe("native-script brand names match without a model or backfill", () => {
     encode.mockRejectedValue(new SieRequestError("no embeddings in test", 503));
   });
 
+  it.each(["மேகி", "మాగి", "മാഗി", "ಮ್ಯಾಗಿ"])("%s has a short sound key, so it asks with Maggi as the candidate", async (phrase) => {
+    const [row] = await matchPhraseInputs("s", [{ phrase }], query as never);
+    expect(row!.kind).toBe("ask");
+    expect(row!.candidates[0]?.product.sku).toBe("MAGGI-12");
+  });
+
   it.each([
     ["ಪಾರ್ಲೆ ಜಿ", "PARLE-G"],
     ["ಪಾರ್ಲೆ-ಜಿ", "PARLE-G"],
-    ["மேகி", "MAGGI-12"],
-    ["మాగి", "MAGGI-12"],
-    ["മാഗി", "MAGGI-12"],
-    ["ಮ್ಯಾಗಿ", "MAGGI-12"],
     ["ಹಾಲು", "MILK"],
   ])("%s -> %s", async (phrase, sku) => {
     const [row] = await matchPhraseInputs("s", [{ phrase }], query as never);
@@ -139,6 +141,20 @@ describe("extraction model logging", () => {
 });
 
 describe("ambiguous sounds ask instead of guessing", () => {
+  it("a short sound key with one product asks instead of auto-matching", async () => {
+    const catalogue = [
+      { id: "p2", sku: "MAGGI-12", name: "Maggi", aliases: ["maggi"], unit: "pack", price_paise: 1, on_hand: 9, supplier_id: "s" },
+    ];
+    const query = async (sql: string) => {
+      if (/count\(\*\)/.test(sql)) return [{ products: 1, embedded: 1 }];
+      if (/embedding <=>/.test(sql)) return [];
+      return catalogue;
+    };
+    encode.mockRejectedValue(new SieRequestError("no embeddings in test", 503));
+    const [row] = await matchPhraseInputs("s", [{ phrase: "மேகி" }], query as never);
+    expect(row!.kind).toBe("ask");
+  });
+
   it("two products with the same sound key give an ask", async () => {
     const catalogue = [
       { id: "p2", sku: "MAGGI-12", name: "Maggi", aliases: ["maggi"], unit: "pack", price_paise: 1, on_hand: 9, supplier_id: "s" },

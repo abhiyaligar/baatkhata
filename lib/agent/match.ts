@@ -2,7 +2,7 @@ import { models } from "../config/models";
 import { textModelCall, textModelTimeoutMs } from "../config/timeouts";
 import { thresholds } from "../config/thresholds";
 import { encode, isSieOutage, score } from "../sie";
-import { hasIndicScript, transliterateIndic } from "./translit";
+import { hasIndicScript, phoneticKey, transliterateIndic } from "./translit";
 import { DeadlineError, withDeadline } from "./deadline";
 import {
   aliasHitScore,
@@ -211,6 +211,8 @@ function classifyAliasScores(phrase: string, catalogue: CatalogProduct[]): Phras
  * the lexical pass, then a sound-alike pass. Independent of the model's `normalized` field and of
  * backfilled script aliases.
  */
+const MIN_CONFIDENT_PHONETIC_KEY = 3;
+
 function classifyTransliterated(phrase: string, catalogue: CatalogProduct[]): PhraseMatch | null {
   if (!hasIndicScript(phrase)) return null;
   const latin = transliterateIndic(phrase);
@@ -224,7 +226,9 @@ function classifyTransliterated(phrase: string, catalogue: CatalogProduct[]): Ph
   if (!top) return null;
   const second = ranked[1];
   const close = second ? top.score - second.score + 1e-9 < thresholds.acceptGap : false;
-  if (!close) {
+  // A short skeleton ("mk", "pn") is too coarse to pick a product silently: confirm with the customer.
+  const shortKey = phoneticKey(latin).length < MIN_CONFIDENT_PHONETIC_KEY;
+  if (!close && !shortKey) {
     return {
       kind: "matched",
       product: top.product,
@@ -237,7 +241,7 @@ function classifyTransliterated(phrase: string, catalogue: CatalogProduct[]): Ph
     kind: "ask",
     product: null,
     confidence: top.score,
-    reason: `close: ${top.product.name} and ${second!.product.name}`,
+    reason: second ? `close: ${top.product.name} and ${second.product.name}` : `short sound key, confirm ${top.product.name}`,
     candidates: ranked,
   };
 }
