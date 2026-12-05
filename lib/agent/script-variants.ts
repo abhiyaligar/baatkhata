@@ -18,6 +18,7 @@
  */
 import { chatFallbacks, models } from "../config/models";
 import { chat } from "../sie";
+import { failureReason } from "./chat-fallback";
 import { gateVariant, stripSizes } from "./script-variants-gate";
 
 export const VARIANT_LANGS = ["hi", "kn", "ta", "te", "ml"] as const;
@@ -110,7 +111,7 @@ async function variantFor(
         rejected = { lang, text, similarity: verdict.similarity, reason: verdict.reason ?? "rejected" };
       }
     } catch (err) {
-      log(`script-variants: ${model} failed for ${lang}: ${err instanceof Error ? err.message : String(err)}`);
+      log(`script-variants: ${model} failed for ${lang}: ${failureReason(err)}`);
     }
   }
   return { value: null, rejected };

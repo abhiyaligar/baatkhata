@@ -7,8 +7,23 @@ type ChatResult = Awaited<ReturnType<typeof chat>> & { servedBy: string };
 
 /** Short, secret-free reason for a failed model call: status plus a clipped message. Never headers or keys.
  * Only the SIE error text is logged, which describes the model or request failure, not customer input. */
+const reportedMissing = new Set<string>();
+
+/** Test hook: forget which missing models were already reported. */
+export function resetMissingModelReports(): void {
+  reportedMissing.clear();
+}
+
 export function failureReason(err: unknown): string {
   if (err instanceof SieRequestError) {
+    // model_not_found lists every valid id (long). Print it once per model per process, then a short line.
+    // The listed ids are never used automatically: the configured id in lib/config/models.ts is the only source.
+    if (/MODEL_NOT_FOUND/i.test(err.message)) {
+      const model = /Model '([^']+)'/.exec(err.message)?.[1] ?? "unknown";
+      if (reportedMissing.has(model)) return `status ${err.status}: model_not_found for '${model}' (details logged earlier)`;
+      reportedMissing.add(model);
+      return `status ${err.status}: ${err.message.replace(/\s+/g, " ").slice(0, 800)}`;
+    }
     return `status ${err.status}: ${err.message.replace(/\s+/g, " ").slice(0, 160)}`;
   }
   return err instanceof Error ? err.name : "unknown error";

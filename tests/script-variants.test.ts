@@ -23,7 +23,7 @@ describe("script variants", () => {
     const out = await generateScriptVariants("Lux soap 100g", { generate: gen });
     expect(out).toEqual(OUT);
     const [model, prompt] = gen.mock.calls[0]!;
-    expect(model).toBe("google/gemma-4-31B-it");
+    expect(model).toBe("google/gemma-4-31B-it:h100-96k-hires-out8k-no-spec");
     expect(prompt).toContain('"Lux soap"');
     expect(prompt).not.toContain("100g");
   });
@@ -52,7 +52,7 @@ describe("script variants", () => {
     };
     const out = await generateScriptVariants("Lux soap", { generate: flaky, langs: ["hi"], log: () => {} });
     expect(out.hi).toBe("लक्स सोप");
-    expect(calls).toEqual(["google/gemma-4-31B-it", "Qwen/Qwen3.5-4B"]);
+    expect(calls).toEqual(["google/gemma-4-31B-it:h100-96k-hires-out8k-no-spec", "Qwen/Qwen3.5-4B"]);
     const down = async () => {
       throw new Error("down");
     };
