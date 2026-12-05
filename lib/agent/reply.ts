@@ -316,7 +316,9 @@ function templateBody(facts: ReplyFacts, t: Templates): string {
     case "ask_rename":
       return t.askRename(phrase);
     case "ask_which":
-      return t.askWhich(phrase, facts.ask?.options ?? []);
+      return facts.ask?.options?.length === 1
+        ? t.askConfirm(phrase, facts.ask.options[0]!)
+        : t.askWhich(phrase, facts.ask?.options ?? []);
     case "unreadable":
       return t.unreadable;
     case "owner_reorder":

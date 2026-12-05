@@ -528,6 +528,29 @@ async function continueClarification(
       options,
     );
   }
+  // "Did you mean Maggi 12-pack?" answered with a bare yes accepts that one suggestion.
+  const confirmed = confirmedSuggestion(text, pending);
+  if (confirmed) {
+    const accepted = await acceptCandidate(pending, confirmed);
+    if (accepted) {
+      const next = drafts.map((line) => (line.id === pending.id ? { ...accepted, id: line.id } : line));
+      return saveSettled(
+        shop,
+        {
+          orderId: String(order.id),
+          format: "text",
+          text,
+          uploadPath: null,
+          language: language,
+          customerName: null,
+          extraction: { customer_name: null, language: language, lines: [] },
+          drafts: await applyStockToDrafts(shop.id, next),
+          keepRaw: true,
+        },
+        options,
+      );
+    }
+  }
   // Finish / abandon / stop-word-only answers never become a product name.
   const action = decideClarificationAction(text, drafts, String(pending.id));
   if (action.kind !== "resolve") {
@@ -1068,6 +1091,36 @@ async function attachOosSubstitutes(shopId: string, lines: DraftLine[]): Promise
     const substitutes = suggestions.get(line.productId);
     return substitutes && substitutes.length > 0 ? { ...line, substitutes } : line;
   });
+}
+
+/**
+ * The one product a pending line suggested, when the customer saw a yes/no question and answered with
+ * a bare affirmative. Two or more suggested options stay a which-one question (null).
+ */
+export function confirmedSuggestion(
+  text: string,
+  line: { decision: string; matchReason: string; candidates: Candidate[] },
+): Candidate | null {
+  if (!isBareAffirmative(text) || line.decision !== "ask" || line.matchReason.includes("quantity unclear")) return null;
+  const options = askOptions(line as DraftLine);
+  if (options.length !== 1) return null;
+  return line.candidates.find((candidate) => candidate.name === options[0]) ?? null;
+}
+
+async function acceptCandidate(line: DraftLine, chosen: Candidate): Promise<DraftLine | null> {
+  const product = await loadProduct(chosen.productId);
+  if (!product) return null;
+  return {
+    ...line,
+    productId: product.id,
+    sku: product.sku,
+    productName: product.name,
+    pricePaise: product.pricePaise,
+    matchConfidence: chosen.score,
+    matchReason: `customer confirmed ${product.name}`,
+    decision: "accept",
+    candidates: line.candidates,
+  };
 }
 
 async function resolvePending(shopId: string, line: DraftLine, answer: string): Promise<DraftLine> {
