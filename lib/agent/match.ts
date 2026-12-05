@@ -2,11 +2,13 @@ import { models } from "../config/models";
 import { textModelCall, textModelTimeoutMs } from "../config/timeouts";
 import { thresholds } from "../config/thresholds";
 import { encode, isSieOutage, score } from "../sie";
+import { hasIndicScript, transliterateIndic } from "./translit";
 import { DeadlineError, withDeadline } from "./deadline";
 import {
   aliasHitScore,
   contentTokens,
   rankAliasCandidates,
+  rankPhoneticCandidates,
   sharesContentToken,
   softNorm,
 } from "./alias-match";
@@ -85,8 +87,9 @@ export async function matchPhraseInputs(
     const same = !alt || alt.toLowerCase() === input.phrase.trim().toLowerCase();
     return { raw, alt: same ? null : flat.push(alt!) - 1 };
   });
-  const matched = await matchPhrases(shopId, flat, query);
-  return slots.map((slot) => {
+  // Sound-alike transliteration is applied last, so the model's Latin form outranks it.
+  const matched = await matchPhrases(shopId, flat, query, { transliterate: false });
+  const chosen = slots.map((slot) => {
     const first = matched[slot.raw]!;
     const second = slot.alt == null ? null : matched[slot.alt]!;
     if (!second) return first;
@@ -97,18 +100,31 @@ export async function matchPhraseInputs(
     if (a !== b) return a > b ? first : second;
     return (second.confidence ?? 0) > (first.confidence ?? 0) ? second : first;
   });
+  if (!chosen.some((row, index) => row.kind !== "matched" && hasIndicScript(inputs[index]!.phrase))) return chosen;
+  const catalogue = await loadCatalogue(shopId, query);
+  return chosen.map((row, index) =>
+    row.kind === "matched" ? row : (classifyTransliterated(inputs[index]!.phrase, catalogue) ?? row),
+  );
 }
 
 /**
  * Lexical alias pass first, then batch-embed leftovers and rerank in parallel.
  * One encode round-trip for phrases that need the vector path.
  */
-export async function matchPhrases(shopId: string, phrases: string[], query: QueryRows): Promise<PhraseMatch[]> {
+export async function matchPhrases(
+  shopId: string,
+  phrases: string[],
+  query: QueryRows,
+  options: { transliterate?: boolean } = {},
+): Promise<PhraseMatch[]> {
   if (phrases.length === 0) return [];
+  const transliterate = options.transliterate !== false;
   await assertCatalogueReady(shopId, query);
 
   const catalogue = await loadCatalogue(shopId, query);
-  const results: Array<PhraseMatch | null> = phrases.map((phrase) => classifyAliasScores(phrase, catalogue));
+  const results: Array<PhraseMatch | null> = phrases.map(
+    (phrase) => classifyAliasScores(phrase, catalogue) ?? (transliterate ? classifyTransliterated(phrase, catalogue) : null),
+  );
   const pending = phrases
     .map((phrase, index) => ({ phrase, index }))
     .filter((row) => results[row.index] == null);
@@ -188,6 +204,42 @@ function classifyAliasScores(phrase: string, catalogue: CatalogProduct[]): Phras
   }).filter((row): row is MatchCandidate => row !== null);
   if (ranked.length === 0) return null;
   return classifyScores(phrase, ranked, { allowVectorFallback: true });
+}
+
+/**
+ * Native-script phrase with no alias hit: transliterate it deterministically to Latin and try
+ * the lexical pass, then a sound-alike pass. Independent of the model's `normalized` field and of
+ * backfilled script aliases.
+ */
+function classifyTransliterated(phrase: string, catalogue: CatalogProduct[]): PhraseMatch | null {
+  if (!hasIndicScript(phrase)) return null;
+  const latin = transliterateIndic(phrase);
+  if (!latin || hasIndicScript(latin)) return null;
+  const lexical = classifyAliasScores(latin, catalogue);
+  if (lexical && lexical.kind !== "no_match") return lexical;
+  const ranked = rankPhoneticCandidates(latin, catalogue)
+    .map((row) => ({ product: catalogue.find((item) => item.id === row.product.id)!, score: row.score }))
+    .filter((row) => row.product);
+  const top = ranked[0];
+  if (!top) return null;
+  const second = ranked[1];
+  const close = second ? top.score - second.score + 1e-9 < thresholds.acceptGap : false;
+  if (!close) {
+    return {
+      kind: "matched",
+      product: top.product,
+      confidence: top.score,
+      reason: `sounds like ${top.product.name}`,
+      candidates: ranked,
+    };
+  }
+  return {
+    kind: "ask",
+    product: null,
+    confidence: top.score,
+    reason: `close: ${top.product.name} and ${second!.product.name}`,
+    candidates: ranked,
+  };
 }
 
 function noMatch(phrase: string): PhraseMatch {
