@@ -2,6 +2,7 @@
 
 import { whatsappUiVisibility } from "../../lib/channels";
 import type { DeskOrder } from "./OrdersDesk";
+import { UnmatchedPhrases } from "./UnmatchedPhrases";
 import type { AnalyticsView, ChannelView, DraftView, StockAlertView, VendorView } from "./panels";
 
 type Props = {
@@ -14,6 +15,7 @@ type Props = {
   channel: ChannelView | null;
   autonomyEnabled: boolean;
   busy: boolean;
+  shopId?: string | null;
   onCheckShelf: () => void;
   onJump: (tab: string) => void;
 };
@@ -37,6 +39,7 @@ export function Overview({
   channel,
   autonomyEnabled,
   busy,
+  shopId = null,
   onCheckShelf,
   onJump,
 }: Props) {
@@ -335,6 +338,7 @@ export function Overview({
           </div>
         </article>
       </div>
+      <UnmatchedPhrases shopId={shopId} />
     </div>
   );
 }

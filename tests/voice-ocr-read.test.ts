@@ -65,3 +65,22 @@ describe("noisy Whisper + shopping-list OCR into extract", () => {
     expect(lines.map((line) => line.gloss || line.phrase)).toEqual(["lux soap", "sunflower oil"]);
   });
 });
+
+describe("voice/photo preview before building the bill", () => {
+  it("returns the trimmed transcript or OCR text for correction", async () => {
+    const { buildMediaPreview } = await import("../lib/agent/read");
+    expect(buildMediaPreview("voice", "  2 maggi, 1 atta \n")).toEqual({ format: "voice", text: "2 maggi, 1 atta" });
+    expect(buildMediaPreview("image", "oil, 2 biscuits").format).toBe("image");
+  });
+
+  it("refuses an empty read instead of showing a blank draft", async () => {
+    const { buildMediaPreview, ReadInputError } = await import("../lib/agent/read");
+    expect(() => buildMediaPreview("voice", "   ")).toThrow(ReadInputError);
+    expect(() => buildMediaPreview("image", "")).toThrow(/photo/);
+  });
+
+  it("rejects a preview with both or neither media", async () => {
+    const { previewMedia, ReadInputError } = await import("../lib/agent/read");
+    await expect(previewMedia({})).rejects.toBeInstanceOf(ReadInputError);
+  });
+});

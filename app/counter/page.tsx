@@ -831,10 +831,46 @@ export default function CounterPage() {
     }
   }
 
+  /** Voice and photo are read to text first. The shopper corrects it, then sends it as text. */
+  async function previewThenDraft(part: Extract<ComposerPart, { kind: "audio" | "image" }>): Promise<void> {
+    busy.current = true;
+    setSending(true);
+    setProgressLines([READING_STATUS]);
+    setError(null);
+    setNotice(null);
+    try {
+      const body = new FormData();
+      body.set("shop_id", shopId as string);
+      body.set("chat_id", activeChatId as string);
+      body.set("preview", "1");
+      if (part.kind === "audio") body.set("audio", part.file);
+      else body.set("image", part.file);
+      const res = await fetch("/api/inbound", { method: "POST", body, cache: "no-store" });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      const record = asRecord(data);
+      const text = record && typeof record.text === "string" ? record.text : "";
+      if (!text.trim()) throw new Error("Nothing could be read. Try again or type the list.");
+      setDraft({ text, key: Date.now() });
+      setNotice(
+        `${part.kind === "audio" ? "Here is what we heard" : "Here is what we read"}. Fix anything wrong, then press send to build your bill.`,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not read that.";
+      setError(message);
+      throw err instanceof Error ? err : new Error(message);
+    } finally {
+      busy.current = false;
+      setSending(false);
+      setProgressLines([]);
+    }
+  }
+
   async function send(part: ComposerPart): Promise<void> {
     if (busy.current) throw new Error("Please wait.");
     if (!shopId) throw new Error("Shop is not loaded yet.");
     if (!activeChatId) throw new Error("Open a chat tab first.");
+    if (part.kind !== "text") return previewThenDraft(part);
     busy.current = true;
     setSending(true);
     setProgressLines([READING_STATUS]);
@@ -848,8 +884,7 @@ export default function CounterPage() {
       body.set("shop_id", shopId);
       body.set("chat_id", activeChatId);
       if (part.kind === "text") body.set("text", part.text);
-      if (part.kind === "audio") body.set("audio", part.file);
-      if (part.kind === "image") body.set("image", part.file);
+      body.set("text", part.text);
       const orderId = followUpOrderId(order);
       if (orderId) body.set("order_id", orderId);
       body.set("stream", "1");

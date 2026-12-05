@@ -511,3 +511,19 @@ Owner-only routes (`/api/reorders`, `/api/suppliers`, `/api/products`, `/api/own
 `mail` is informational only (never secrets) and does **not** fail the check. When `MAIL_FROM` is still Resend’s onboarding sender, `configured` stays true, `onboarding_from` is true, and `gap` tells you to verify a domain then set `MAIL_FROM`.
 
 Render's health check uses this path. A 503 blocks the deploy from going live.
+
+## POST /api/owner/match-corrections
+
+Owner only. Body `{ "shop_id", "sku", "phrase" }`. Saves the phrase as an alias on the SKU. Returns 400 for an empty, over-long, numeric-only, or duplicate phrase, and 409 when another SKU already owns it.
+
+## GET /api/owner/unmatched?shop_id=
+
+Owner only. Phrases from the last 30 days that did not resolve to a SKU, grouped and sorted by count: `{ "phrases": [{ "phrase", "count", "last_seen", "kind" }] }`. Phrases that are now aliases are left out.
+
+## POST /api/cron/daily-summary
+
+Sends the owner daily summary to the shop channel. Auth: `Authorization: Bearer $CRON_SECRET` or an owner session. Optional body `{ "shop_id" }`. See docs/infrastructure.md for scheduling.
+
+## POST /api/inbound with `preview=1`
+
+Customer session. Send one `audio` or `image` file with `preview=1`. Returns `{ "format": "voice" | "image", "text" }` and builds nothing. The counter shows the text for correction and sends the edited text as a normal message.

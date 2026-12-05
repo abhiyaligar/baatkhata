@@ -19,6 +19,10 @@ export interface ReorderInput {
   safetyDays: number;
   /** Catalogue unit price. Integer paise. */
   unitPricePaise: number;
+  /** Optional multiplier on average daily sales for weekday/trend. Default 1. */
+  demandFactor?: number;
+  /** Optional note explaining demandFactor, shown in the confidence reason. */
+  demandNote?: string | null;
 }
 
 export interface ReorderPlan {
@@ -36,6 +40,10 @@ export interface ReorderPlan {
   confidence: number;
   /** Suggested quantity times unit price, rounded to integer paise. */
   lineCostPaise: number;
+  /** Confidence as a whole percent, 0 to 100. */
+  confidencePercent: number;
+  /** One line saying why confidence is what it is, including any weekday/trend note. */
+  confidenceReason: string;
   /** Plain sentence with days of cover and suggested quantity. */
   explanation: string;
 }

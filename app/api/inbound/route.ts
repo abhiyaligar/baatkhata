@@ -4,6 +4,7 @@ import {
   counterOwnerToolRefusalMessage,
   findOwnerScopedCounterFields,
 } from "../../../lib/counter-guardrails";
+import { MediaReadError, previewMedia, ReadInputError } from "../../../lib/agent/read";
 import { openInboundStream } from "../../../lib/inbound-stream";
 import { handleInbound, httpFailure, type MediaFile } from "../../../lib/orders";
 import { requireCustomerSession } from "../../../lib/customer-session";
@@ -37,6 +38,13 @@ export async function POST(request: Request) {
     const audio = await fileField(form.get("audio"));
     const image = await fileField(form.get("image"));
     const orderId = stringField(form.get("order_id"));
+    // Preview: read voice/photo to text only, so the shopper can correct it before a bill is built.
+    if (form.get("preview") === "1") {
+      if (text || (!audio && !image)) {
+        return NextResponse.json({ error: "Preview needs one voice note or one photo." }, { status: 400 });
+      }
+      return NextResponse.json(await previewMedia({ audio, image }));
+    }
     const present = [text, audio, image].filter(Boolean).length;
     if (present !== 1) {
       return NextResponse.json({ error: "Send exactly one of text, audio, or image." }, { status: 400 });
@@ -64,6 +72,10 @@ export async function POST(request: Request) {
       }
     });
   } catch (err) {
+    if (err instanceof ReadInputError) return NextResponse.json({ error: err.message }, { status: 400 });
+    if (err instanceof MediaReadError) {
+      return NextResponse.json({ error: "We could not read that. Try again or type the list." }, { status: 502 });
+    }
     const failure = httpFailure(err);
     return NextResponse.json(failure.body, { status: failure.status });
   }

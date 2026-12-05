@@ -1,3 +1,4 @@
+import { demandAdjustment } from "./rules/demand";
 import { planReorder, type DailyQty } from "./rules/reorder";
 
 export const ORDER_STATUS_FILTERS = [
@@ -33,6 +34,8 @@ export type SkuSalesRow = {
   safetyDays: number;
   unitPricePaise: number;
   dailyQty: DailyQty[];
+  /** Last day of the seven. When set, weekday and trend adjust the daily average. */
+  endDay?: string;
 };
 
 export type CoverRow = {
@@ -46,6 +49,8 @@ export type CoverRow = {
   confidence: number;
   weekQty: number;
   suggestedQty: number;
+  confidencePercent: number;
+  confidenceReason: string;
 };
 
 export type StockAlert = {
@@ -56,6 +61,8 @@ export type StockAlert = {
   horizonDays: number;
   reason: "out_of_stock" | "low_cover";
   suggestedQty: number;
+  confidencePercent: number;
+  confidenceReason: string;
 };
 
 export type SalesSummary = {
@@ -107,7 +114,16 @@ export function salesWindowDays(endDay: string, count = 7): string[] {
 }
 
 export function coverForSku(row: SkuSalesRow): CoverRow {
+  const adjust = row.endDay
+    ? demandAdjustment({
+        dailyQty: row.dailyQty,
+        endDay: row.endDay,
+        horizonDays: row.leadTimeDays + row.safetyDays,
+      })
+    : { factor: 1, note: null };
   const plan = planReorder({
+    demandFactor: adjust.factor,
+    demandNote: adjust.note,
     onHand: row.onHand,
     dailyQty: row.dailyQty,
     leadTimeDays: row.leadTimeDays,
@@ -126,6 +142,8 @@ export function coverForSku(row: SkuSalesRow): CoverRow {
     confidence: plan.confidence,
     weekQty,
     suggestedQty: plan.suggestedQty,
+    confidencePercent: plan.confidencePercent,
+    confidenceReason: plan.confidenceReason,
   };
 }
 
@@ -150,6 +168,8 @@ export function stockAlertsFromCover(rows: CoverRow[]): StockAlert[] {
         horizonDays: row.horizonDays,
         reason: "out_of_stock",
         suggestedQty: row.suggestedQty,
+        confidencePercent: row.confidencePercent,
+        confidenceReason: row.confidenceReason,
       });
       continue;
     }
@@ -162,6 +182,8 @@ export function stockAlertsFromCover(rows: CoverRow[]): StockAlert[] {
         horizonDays: row.horizonDays,
         reason: "low_cover",
         suggestedQty: row.suggestedQty,
+        confidencePercent: row.confidencePercent,
+        confidenceReason: row.confidenceReason,
       });
     }
   }

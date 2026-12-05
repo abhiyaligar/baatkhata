@@ -1829,6 +1829,31 @@ export type AssistantTurn = {
   content: string;
   tools?: string[];
   activity?: string[];
+  cards?: AssistantCard[];
+};
+
+export type AssistantCardAction = {
+  kind: string;
+  label: string;
+  action: AssistantPendingAction | null;
+  prompt: string | null;
+};
+
+export type AssistantCard = {
+  kind: "reorder_priorities";
+  title: string;
+  rows: Array<{
+    sku: string;
+    name: string;
+    on_hand: number;
+    reason: string;
+    suggested_qty: number;
+    state: string;
+    state_label: string;
+    confidence_percent: number | null;
+    confidence_reason: string | null;
+    actions: AssistantCardAction[];
+  }>;
 };
 
 export type AssistantPendingStep = {
@@ -1897,6 +1922,7 @@ export function CatalogueAssistantPanel({
   onConfirm,
   onCancelPending,
   onRetryRecovery,
+  onRunAction,
   onNewChat,
 }: {
   busy: boolean;
@@ -1912,6 +1938,8 @@ export function CatalogueAssistantPanel({
   onConfirm?: () => Promise<void>;
   onCancelPending?: () => Promise<void>;
   onRetryRecovery?: () => Promise<void>;
+  /** One-tap action from a reply card. Runs the confirmed plan straight away. */
+  onRunAction?: (action: AssistantPendingAction, label: string) => Promise<void>;
   onNewChat?: () => void;
 }) {
   const [text, setText] = useState("");
@@ -2307,6 +2335,43 @@ export function CatalogueAssistantPanel({
                         ))}
                       </ul>
                     ) : null}
+                    {turn.cards?.map((card, cardIndex) => (
+                      <div key={`${turn.id}-card-${cardIndex}`} className="od-assistant-card" role="group" aria-label={card.title}>
+                        <p className="od-assistant-card-title">{card.title}</p>
+                        <ul className="od-assistant-card-rows">
+                          {card.rows.map((row) => (
+                            <li key={row.sku} className="od-assistant-card-row">
+                              <div>
+                                <strong>{row.name}</strong> <span className="hint">{row.sku}</span>
+                                <span className={`bk-chip od-state-${row.state}`}>{row.state_label}</span>
+                              </div>
+                              <p className="hint">
+                                On hand {row.on_hand} · {row.reason === "out_of_stock" ? "out of stock" : "low cover"} · suggest {row.suggested_qty}
+                                {row.confidence_percent != null
+                                  ? ` · confidence ${row.confidence_percent}%${row.confidence_reason ? ` (${row.confidence_reason})` : ""}`
+                                  : ""}
+                              </p>
+                              <div className="od-assistant-card-actions">
+                                {row.actions.map((act) => (
+                                  <button
+                                    key={`${row.sku}-${act.kind}`}
+                                    type="button"
+                                    className="bk-btn"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      if (act.action && onRunAction) void onRunAction(act.action, act.label).catch(() => undefined);
+                                      else if (act.prompt) setText(act.prompt);
+                                    }}
+                                  >
+                                    {act.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
                     {turn.tools && turn.tools.length > 0 ? (
                       <p className="hint od-assistant-tools">{turn.tools.join(" · ")}</p>
                     ) : null}

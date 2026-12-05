@@ -20,6 +20,7 @@ import {
   type AnalyticsView,
   type AssistantPendingAction,
   type AssistantRecovery,
+  type AssistantCard,
   type AssistantTurn,
   type ChannelView,
   type CustomerRow,
@@ -1047,6 +1048,48 @@ export default function OwnerPage() {
     return { id, tool, summary, args, steps };
   }
 
+  function mapCards(raw: unknown): AssistantCard[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const cards = raw.flatMap((entry): AssistantCard[] => {
+      const card = asRecord(entry);
+      if (!card || card.kind !== "reorder_priorities" || !Array.isArray(card.rows)) return [];
+      const rows = card.rows.flatMap((rowRaw) => {
+        const row = asRecord(rowRaw);
+        if (!row || typeof row.sku !== "string") return [];
+        const actions = Array.isArray(row.actions)
+          ? row.actions.flatMap((actRaw) => {
+              const act = asRecord(actRaw);
+              if (!act || typeof act.label !== "string") return [];
+              return [
+                {
+                  kind: String(act.kind ?? ""),
+                  label: act.label,
+                  action: mapPendingAction(act.action),
+                  prompt: typeof act.prompt === "string" ? act.prompt : null,
+                },
+              ];
+            })
+          : [];
+        return [
+          {
+            sku: row.sku,
+            name: String(row.name ?? row.sku),
+            on_hand: Number(row.on_hand ?? 0),
+            reason: String(row.reason ?? ""),
+            suggested_qty: Number(row.suggested_qty ?? 0),
+            state: String(row.state ?? ""),
+            state_label: String(row.state_label ?? ""),
+            confidence_percent: typeof row.confidence_percent === "number" ? row.confidence_percent : null,
+            confidence_reason: typeof row.confidence_reason === "string" ? row.confidence_reason : null,
+            actions,
+          },
+        ];
+      });
+      return [{ kind: "reorder_priorities", title: String(card.title ?? ""), rows }];
+    });
+    return cards.length > 0 ? cards : undefined;
+  }
+
   function mapRecovery(raw: unknown): AssistantRecovery | null {
     const item = asRecord(raw);
     if (!item || item.kind !== "tool_failure") return null;
@@ -1158,6 +1201,7 @@ export default function OwnerPage() {
           content: message,
           tools: toolHints,
           activity: activity.length > 0 ? activity : undefined,
+          cards: mapCards(root?.cards),
         },
       ]);
       setAssistantPending(mapPendingAction(root?.pending_action));
@@ -1695,6 +1739,7 @@ export default function OwnerPage() {
                   channel={channel}
                   autonomyEnabled={enabled}
                   busy={busy}
+                  shopId={shopId}
                   onCheckShelf={() => void checkShelf()}
                   onJump={jumpTab}
                 />
@@ -1734,6 +1779,7 @@ export default function OwnerPage() {
                   onConfirm={confirmAssistantPending}
                   onCancelPending={cancelAssistantPending}
                   onRetryRecovery={retryAssistantRecovery}
+                  onRunAction={(action, label) => postAssistant({ confirmAction: action, historyText: label })}
                   onNewChat={() => {
                     setAssistantTurns([]);
                     setAssistantPending(null);

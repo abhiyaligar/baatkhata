@@ -139,6 +139,20 @@ Do not paste connection strings or keys into the repo. Set `DATABASE_URL` and `S
 
 Databases that already had `001_init.sql` applied before tracking existed are bootstrapped: `001_init.sql` is recorded without re-running when `products` already exists. Later files still apply normally.
 
+## Daily owner summary (scheduling)
+
+`POST /api/cron/daily-summary` builds the owner's summary (sales today, held bills, SKUs that need a reorder, drafts and purchase orders waiting, unmatched phrases) and sends it on the shop's saved channel (Telegram, or WhatsApp when configured). The numbers come from the database, with no model call.
+
+Auth is in the route, not the proxy. Send `Authorization: Bearer $CRON_SECRET`, or call it from a signed-in owner session. With `CRON_SECRET` unset, only the owner session works. Body is optional JSON `{"shop_id": "<uuid>"}`; it defaults to `NEXT_PUBLIC_SHOP_ID`.
+
+The app does not schedule itself. Add a Render Cron Job (or any scheduler) that runs once a day, for example at 20:30 IST (`0 15 * * *` UTC):
+
+```
+curl -fsS -X POST "$APP_URL/api/cron/daily-summary" -H "Authorization: Bearer $CRON_SECRET"
+```
+
+Set `CRON_SECRET` as a secret on both the web service and the cron job. The shop must have a Telegram chat id (or owner phone for WhatsApp) saved in Owner > Channels, otherwise the call returns 400.
+
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests:

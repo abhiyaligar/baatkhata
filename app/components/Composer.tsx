@@ -74,7 +74,8 @@ export function Composer({
     setInFlight(true);
     try {
       await onSend(part);
-      setText("");
+      // Voice and photo come back as a draft to correct; keep it instead of clearing the box.
+      if (part.kind === "text") setText("");
       setAudio(null);
       setImage(null);
       if (audioRef.current) audioRef.current.value = "";

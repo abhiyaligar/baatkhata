@@ -59,6 +59,9 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
+      # Bearer secret for the scheduler that calls POST /api/cron/daily-summary.
+      - key: CRON_SECRET
+        sync: false
       # Optional email (receipts, password-reset notice, vendor PO drafts). Soft-fail when unset.
       - key: MAIL_FROM
         sync: false

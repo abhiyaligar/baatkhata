@@ -7,8 +7,9 @@ import { formatVendorPoMessage, formatVendorPoSubject } from "./channels";
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
 import { mailEnv, sendVendorEmail } from "./mail";
-import { listOrders, restockSku } from "./orders";
+import { confirmReorder, listOrders, listReorders, restockSku } from "./orders";
 import { getOwnerAnalytics, listVendors, notifyVendorForReorder } from "./owner-ops";
+import { buildReorderPriorities, summarisePriorities, type PriorityAlert, type PriorityRow } from "./reorder-priority";
 import { getProductBySku, listProducts, updateProduct } from "./products";
 
 export type OwnerSessionMemory = {
@@ -22,7 +23,9 @@ export type PendingOwnerStepTool =
   | "restock_sku"
   | "update_sku_price"
   | "send_vendor_email"
-  | "bulk_price_change";
+  | "bulk_price_change"
+  | "approve_reorder"
+  | "send_po";
 
 export type PendingOwnerStep = {
   tool: PendingOwnerStepTool;
@@ -59,6 +62,18 @@ export type OpsToolResult = {
   activity_lines?: string[];
   session_patch?: Partial<OwnerSessionMemory>;
   recovery?: OpsRecovery | null;
+  /** Structured reply cards the panel renders with one-tap actions. */
+  cards?: OwnerReplyCard[];
+};
+
+export type OwnerReplyCard = {
+  kind: "reorder_priorities";
+  title: string;
+  rows: Array<
+    Omit<PriorityRow, "actions"> & {
+      actions: Array<{ kind: string; label: string; action: PendingOwnerAction | null; prompt: string | null }>;
+    }
+  >;
 };
 
 const STEP_TOOLS = new Set<string>([
@@ -67,6 +82,8 @@ const STEP_TOOLS = new Set<string>([
   "update_sku_price",
   "send_vendor_email",
   "bulk_price_change",
+  "approve_reorder",
+  "send_po",
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -676,28 +693,63 @@ export async function proposeRestockMatchingPlan(
 export async function listStockAlertsTool(shopId: string): Promise<OpsToolResult> {
   const analytics = await getOwnerAnalytics(shopId);
   const alerts = Array.isArray(analytics.stock_alerts) ? analytics.stock_alerts : [];
-  const slim = alerts.map((row) => {
+  const slim: PriorityAlert[] = alerts.map((row) => {
     const item = asRecord(row);
     return {
-      sku: item.sku,
-      name: item.name,
-      on_hand: item.on_hand,
-      days_cover_display: item.days_cover_display,
-      reason: item.reason,
-      suggested_qty: item.suggested_qty,
+      sku: String(item.sku ?? ""),
+      name: String(item.name ?? ""),
+      on_hand: Number(item.on_hand ?? 0),
+      days_cover_display: typeof item.days_cover_display === "string" ? item.days_cover_display : undefined,
+      reason: String(item.reason ?? ""),
+      suggested_qty: Number(item.suggested_qty ?? 0),
+      confidence_percent: typeof item.confidence_percent === "number" ? item.confidence_percent : undefined,
+      confidence_reason: typeof item.confidence_reason === "string" ? item.confidence_reason : undefined,
     };
   });
+  const reorders = await listReorders(shopId);
+  const rows = buildReorderPriorities(
+    slim,
+    reorders.map((row) => ({
+      id: String(row.id),
+      sku: String(row.sku),
+      status: String(row.status),
+      suggested_qty: Number(row.suggested_qty ?? 0),
+      supplier_name: typeof row.supplier_name === "string" ? row.supplier_name : null,
+    })),
+  );
+  const card: OwnerReplyCard = {
+    kind: "reorder_priorities",
+    title: summarisePriorities(rows),
+    rows: rows.map((row) => ({
+      ...row,
+      actions: row.actions.map((action) => ({
+        kind: action.kind,
+        label: action.label,
+        action: action.step ? planFromSteps([action.step]) : null,
+        prompt: action.prompt ?? null,
+      })),
+    })),
+  };
   return {
     ok: true,
     content: JSON.stringify({
-      stock_alerts: slim,
-      stock_alert_count: slim.length,
-      tip: "Use live on_hand and suggested_qty when answering what's low or reorder phrasing.",
+      reorder_priorities: rows.map((row) => ({
+        sku: row.sku,
+        name: row.name,
+        on_hand: row.on_hand,
+        reason: row.reason,
+        suggested_qty: row.suggested_qty,
+        state: row.state,
+        state_label: row.state_label,
+        confidence_percent: row.confidence_percent,
+        confidence_reason: row.confidence_reason,
+      })),
+      stock_alert_count: rows.length,
+      summary: card.title,
+      tip: "Only SKUs with state needs_draft still need a new reorder. draft_pending needs the owner to approve; po_open is already ordered. Say confidence as a percent with its reason. The panel shows one-tap buttons.",
     }),
-    summary:
-      slim.length === 0
-        ? "No stock alerts"
-        : `${slim.length} stock alert${slim.length === 1 ? "" : "s"}`,
+    summary: rows.length === 0 ? "No stock alerts" : `${rows.length} stock alert${rows.length === 1 ? "" : "s"}`,
+    cards: rows.length > 0 ? [card] : undefined,
   };
 }
 
@@ -880,6 +932,29 @@ async function executeSingleStep(
         activity_line: line,
         session_patch: { last_sku: String(product.sku) },
       };
+    }
+    case "approve_reorder":
+    case "send_po": {
+      const reorderId = typeof step.args.reorder_id === "string" ? step.args.reorder_id : "";
+      const sku = typeof step.args.sku === "string" ? step.args.sku : "";
+      const mine = reorderId
+        ? (await listReorders(shopId)).find((row) => String(row.id) === reorderId)
+        : undefined;
+      if (!mine) {
+        return {
+          ok: false,
+          content: JSON.stringify({ error: "Reorder not found for this shop" }),
+          summary: "Reorder not found",
+        };
+      }
+      if (step.tool === "approve_reorder") {
+        await confirmReorder(reorderId);
+        const line = `Approved reorder ${sku || String(mine.sku)}`;
+        return { ok: true, content: JSON.stringify({ approved: reorderId }), summary: line, activity_line: line };
+      }
+      const sent = await notifyVendorForReorder(reorderId, { requireSend: true });
+      const line = sent.sent ? `Sent PO for ${sku || String(mine.sku)}` : `PO for ${sku || String(mine.sku)} not sent`;
+      return { ok: sent.ok, content: JSON.stringify({ vendor_notify: sent }), summary: line, activity_line: line };
     }
     case "restock_sku": {
       const sku = typeof step.args.sku === "string" ? step.args.sku : "";

@@ -1,4 +1,5 @@
 import { formatPercent } from "../format";
+import { confidenceLine } from "./demand";
 import type { ReorderInput, ReorderPlan } from "./types";
 
 export type { DailyQty, ReorderInput, ReorderPlan } from "./types";
@@ -45,8 +46,11 @@ export function planReorder(input: ReorderInput): ReorderPlan {
     }
   }
 
-  const avgDaily = qtySum / WINDOW_DAYS;
+  const rawFactor = input.demandFactor;
+  const factor = rawFactor != null && Number.isFinite(rawFactor) && rawFactor > 0 ? rawFactor : 1;
+  const avgDaily = (qtySum / WINDOW_DAYS) * factor;
   const confidence = observedDays / WINDOW_DAYS;
+  const line = confidenceLine(confidence, observedDays, factor === 1 ? null : (input.demandNote ?? null));
   const horizonDays = reorderHorizonDays(leadTimeDays, safetyDays);
 
   if (avgDaily === 0) {
@@ -56,6 +60,8 @@ export function planReorder(input: ReorderInput): ReorderPlan {
       daysCover: null,
       suggestedQty: 0,
       confidence,
+      confidencePercent: line.percent,
+      confidenceReason: line.reason,
       lineCostPaise: 0,
       explanation: explainReorder({
         shouldReorder: false,
@@ -81,6 +87,8 @@ export function planReorder(input: ReorderInput): ReorderPlan {
     daysCover,
     suggestedQty,
     confidence,
+    confidencePercent: line.percent,
+    confidenceReason: line.reason,
     lineCostPaise,
     explanation: explainReorder({
       shouldReorder,

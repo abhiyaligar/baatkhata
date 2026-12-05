@@ -16,6 +16,7 @@ import {
 import { isLanguageId, toAsciiDigits, type LanguageId } from "./languages";
 import { normalizeMatchPhrase } from "./agent/alias-match";
 import { CatalogueError, matchPhrase, matchPhrases, type MatchCandidate, type PhraseMatch } from "./agent/match";
+import { demandAdjustment } from "./rules/demand";
 import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
 import { suggestOosSubstitutes } from "./agent/substitutes";
 import { MATCHING_STATUS, REPLY_STATUS, type StatusEmitter } from "./inbound-stream";
@@ -237,9 +238,13 @@ type ReorderPlan = {
   suggestedQty: number;
   confidence: number;
   explanation: string;
+  confidencePercent: number;
+  confidenceReason: string;
 };
 
 function planReorder(input: {
+  demandFactor?: number;
+  demandNote?: string | null;
   onHand: number;
   dailyQty: Array<{ qty: number; isObserved: boolean }>;
   leadTimeDays: number;
@@ -257,6 +262,8 @@ function planReorder(input: {
     suggestedQty: Number(result.suggestedQty ?? 0),
     confidence: Number(result.confidence ?? 0),
     explanation: typeof result.explanation === "string" ? result.explanation : "",
+    confidencePercent: Number(result.confidencePercent ?? Math.round(Number(result.confidence ?? 0) * 100)),
+    confidenceReason: typeof result.confidenceReason === "string" ? result.confidenceReason : "",
   };
 }
 
@@ -1763,7 +1770,14 @@ async function refreshReorders(shop: ShopRow, productIds: string[] | null): Prom
       const row = sales.find((item) => String(item.product_id) === String(product.id) && String(item.day) === day);
       return row ? { qty: Number(row.qty ?? 0), isObserved: bool(row.is_observed) } : { qty: 0, isObserved: false };
     });
+    const adjust = demandAdjustment({
+      dailyQty,
+      endDay: days[6],
+      horizonDays: Number(product.lead_time_days ?? 0) + Number(product.safety_days ?? 0),
+    });
     const plan = planReorder({
+      demandFactor: adjust.factor,
+      demandNote: adjust.note,
       onHand: Number(product.on_hand ?? 0),
       dailyQty,
       leadTimeDays: Number(product.lead_time_days ?? 0),
@@ -1909,8 +1923,9 @@ function explanationWithNumbers(plan: ReorderPlan): string {
   const cover = plan.daysCover == null ? "0" : String(Math.round(plan.daysCover * 100) / 100);
   const qty = String(plan.suggestedQty);
   const base = plan.explanation.trim();
-  if (base && base.includes(qty) && /cover|दिन/i.test(base)) return base;
-  return `${base} Days of cover ${cover}. Suggested qty ${qty}. Avg daily ${plan.avgDaily}. Confidence ${formatPercent(plan.confidence)}.`.trim();
+  const why = plan.confidenceReason ? ` Why: ${plan.confidenceReason}.` : "";
+  if (base && base.includes(qty) && /cover|दिन/i.test(base)) return `${base}${why}`;
+  return `${base} Days of cover ${cover}. Suggested qty ${qty}. Avg daily ${plan.avgDaily}. Confidence ${formatPercent(plan.confidence)}.${why}`.trim();
 }
 
 function blockedSentence(reason: string | null, confidence: number): string {
