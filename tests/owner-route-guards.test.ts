@@ -32,6 +32,10 @@ describe("owner routes refuse a request without an owner session, even if the pr
     expect((await detail.POST(post({ shop_id: "x", action: "send_reminder" }), customerCtx)).status).toBe(401);
     expect((await entry.POST(post({ shop_id: "x" }), entryCtx)).status).toBe(401);
   });
+  it("warm-up status", async () => {
+    const { GET } = await import("../app/api/owner/warmup-status/route");
+    expect((await GET()).status).toBe(401);
+  });
   it("vendor payables list, ledger, actions, reversal", async () => {
     const list = await import("../app/api/owner/vendor-payables/route");
     const detail = await import("../app/api/owner/vendor-payables/[vendorId]/route");

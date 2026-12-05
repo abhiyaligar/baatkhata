@@ -2798,6 +2798,79 @@ function healthTone(ok: boolean, warn = false): "ok" | "warn" | "off" {
   return "off";
 }
 
+type WarmupRunView = { at: string; models: { model: string; ok: boolean; ms: number }[]; error: boolean };
+type WarmupStatusView = {
+  enabled: boolean;
+  disabled_reason: "no_api_key" | "disabled_by_env" | "test" | null;
+  keep_warm: string;
+  boot: WarmupRunView | null;
+  last_keep_warm: WarmupRunView | null;
+  next_keep_warm_at: string | null;
+};
+
+function warmupRunText(run: WarmupRunView | null): string {
+  if (!run) return "Not run yet";
+  const when = new Date(run.at).toLocaleString();
+  if (run.error) return `${when}, failed`;
+  return `${when}: ${run.models.map((m) => `${m.model} ${m.ok ? "ok" : "fail"} ${m.ms}ms`).join(", ") || "no models"}`;
+}
+
+/** Read-only view of SIE boot and keep-warm status. */
+export function WarmupCard() {
+  const [status, setStatus] = useState<WarmupStatusView | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    fetch("/api/owner/warmup-status", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("status"))))
+      .then((body: WarmupStatusView) => live && setStatus(body))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const reasons = { no_api_key: "no AI key set on the host", disabled_by_env: "turned off with SIE_WARM_UP=0", test: "test mode" };
+  const keepOff = status?.keep_warm === "off";
+  return (
+    <section className="panel od-warmup-card" aria-labelledby="warmup-heading">
+      <div className="section-head od-section-head">
+        <div>
+          <h2 id="warmup-heading">AI warm-up</h2>
+          <p className="hint">Keeps the AI models ready so the first reply is not slow. Read-only.</p>
+        </div>
+      </div>
+      {failed ? <p className="hint">Could not load warm-up status.</p> : null}
+      {!status && !failed ? <p className="hint">Loading...</p> : null}
+      {status ? (
+        <ul className="od-health-board">
+          <li className={`od-health-row tone-${status.enabled ? "ok" : "off"}`}>
+            <div className="od-health-main">
+              <span className="od-health-label">Boot warm-up</span>
+              <span className={`od-badge ${status.enabled ? "ok" : "off"}`}>{status.enabled ? "On" : "Off"}</span>
+            </div>
+            <p className="hint od-health-detail">
+              {status.enabled ? warmupRunText(status.boot) : `Off: ${status.disabled_reason ? reasons[status.disabled_reason] : "unknown"}`}
+            </p>
+          </li>
+          <li className={`od-health-row tone-${keepOff ? "off" : "ok"}`}>
+            <div className="od-health-main">
+              <span className="od-health-label">Keep-warm</span>
+              <span className={`od-badge ${keepOff ? "off" : "ok"}`}>{keepOff ? "Off" : `Every ${status.keep_warm}`}</span>
+            </div>
+            <p className="hint od-health-detail">
+              {keepOff
+                ? "Set SIE_KEEP_WARM_MINUTES on the host to keep models warm."
+                : `Last run: ${warmupRunText(status.last_keep_warm)}${status.next_keep_warm_at ? `. Next: ${new Date(status.next_keep_warm_at).toLocaleString()}` : ""}`}
+            </p>
+          </li>
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
 export function ChannelsPanel({
   channel,
   busy,

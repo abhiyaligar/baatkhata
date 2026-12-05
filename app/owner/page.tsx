@@ -13,6 +13,7 @@ import {
   type AutonomySkuRule,
   CatalogueAssistantPanel,
   ChannelsPanel,
+  WarmupCard,
   CustomersPanel,
   MessagesPanel,
   ShelfPanel,
@@ -1892,6 +1893,7 @@ export default function OwnerPage() {
               </TabsContent>
               <TabsContent value="channels" data-owner-panel="channels">
                 <ChannelsPanel channel={channel} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />
+                <WarmupCard />
               </TabsContent>
             </main>
             {tab !== "catalogue" ? (
