@@ -1,6 +1,6 @@
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
-import { cleanAliasPhrase, type UnmatchedPhrase } from "./match-corrections";
+import { cleanAliasPhrase, groupUnmatchedPhrases, type UnmatchedPhrase } from "./match-corrections";
 import { getProductBySku, updateProduct } from "./products";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -52,51 +52,49 @@ export async function listUnmatchedPhrases(shopId: string, limit = 30): Promise<
   return (await listUnmatchedPage(shopId, { limit, offset: 0 })).items;
 }
 
+/** Upper bound on distinct folded phrases pulled from SQL before JS normalization. */
+const UNMATCHED_PHRASE_FETCH_CAP = 20000;
+
 /**
- * One page of unmatched phrases grouped in SQL (case and spacing folded), with the exact group total.
- * Phrases that already match a product name or alias are excluded.
+ * One page of unmatched phrases with the exact group total.
+ * SQL pre-aggregates by folded text (case and spacing) so the fetch is one row per distinct phrase,
+ * not one per order line. Grouping and known-alias exclusion then use `normalizeMatchPhrase`
+ * in JS, so "Parle -G" and "parle-g" merge and alias-equivalent phrases are excluded.
  */
 export async function listUnmatchedPage(
   shopId: string,
   page: { limit: number; offset: number },
 ): Promise<{ items: UnmatchedPhrase[]; total: number }> {
   assertShop(shopId);
-  const grouped = `
-    WITH g AS (
-      SELECT lower(btrim(regexp_replace(l.raw_phrase, '\\s+', ' ', 'g'))) AS phrase,
-             COUNT(*)::int AS count,
-             MAX(o.created_at) AS last_seen,
-             bool_or(l.decision = 'no_match') AS has_no_match
-      FROM order_lines l JOIN orders o ON o.id = l.order_id
-      WHERE o.shop_id = $1 AND l.decision IN ('ask', 'no_match')
-        AND o.created_at > now() - interval '30 days'
-        AND btrim(coalesce(l.raw_phrase, '')) <> ''
-      GROUP BY 1
-    ), f AS (
-      SELECT g.* FROM g
-      WHERE NOT EXISTS (
-        SELECT 1 FROM products p
-        WHERE p.shop_id = $1 AND p.active = true
-          AND (lower(p.name) = g.phrase OR EXISTS (SELECT 1 FROM unnest(p.aliases) a WHERE lower(a) = g.phrase))
-      )
-    )`;
   const pool = getPool();
   const rows = await pool.query(
-    `${grouped}
-     SELECT phrase, count, last_seen, has_no_match, (SELECT COUNT(*)::int FROM f) AS total
-     FROM f ORDER BY count DESC, last_seen DESC, phrase ASC LIMIT $2 OFFSET $3`,
-    [shopId, page.limit, page.offset],
+    `SELECT lower(btrim(regexp_replace(l.raw_phrase, '\\s+', ' ', 'g'))) AS phrase,
+            COUNT(*)::int AS count,
+            MAX(o.created_at) AS last_seen,
+            bool_or(l.decision = 'no_match') AS has_no_match
+     FROM order_lines l JOIN orders o ON o.id = l.order_id
+     WHERE o.shop_id = $1 AND l.decision IN ('ask', 'no_match')
+       AND o.created_at > now() - interval '30 days'
+       AND btrim(coalesce(l.raw_phrase, '')) <> ''
+     GROUP BY 1
+     ORDER BY count DESC, last_seen DESC
+     LIMIT $2`,
+    [shopId, UNMATCHED_PHRASE_FETCH_CAP],
   );
-  let total = rows.rows[0] ? Number(rows.rows[0].total) : 0;
-  if (!rows.rows[0] && page.offset > 0) {
-    const counted = await pool.query(`${grouped} SELECT COUNT(*)::int AS total FROM f`, [shopId]);
-    total = Number(counted.rows[0]?.total ?? 0);
-  }
-  const items: UnmatchedPhrase[] = rows.rows.map((row) => ({
-    phrase: String(row.phrase),
-    count: Number(row.count),
-    last_seen: (row.last_seen instanceof Date ? row.last_seen : new Date(String(row.last_seen))).toISOString(),
-    kind: row.has_no_match ? "no_match" : "ask",
-  }));
-  return { items, total };
+  const products = await pool.query(`SELECT name, aliases FROM products WHERE shop_id = $1 AND active = true`, [shopId]);
+  const known = products.rows.flatMap((row) => [
+    String(row.name),
+    ...(Array.isArray(row.aliases) ? row.aliases.map(String) : []),
+  ]);
+  const all = groupUnmatchedPhrases(
+    rows.rows.map((row) => ({
+      phrase: String(row.phrase ?? ""),
+      at: row.last_seen as Date,
+      decision: row.has_no_match ? "no_match" : "ask",
+      count: Number(row.count),
+    })),
+    known,
+    Number.POSITIVE_INFINITY,
+  );
+  return { items: all.slice(page.offset, page.offset + page.limit), total: all.length };
 }

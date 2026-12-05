@@ -9,7 +9,6 @@ import { approvableDraftIds, draftStatusLabel, draftTone, groupDraftsBySku } fro
 import { ReorderCard } from "../components/ReorderCard";
 import { formatRupees, showValue } from "../components/OrderCard";
 import { htmlLang } from "../../lib/languages";
-import { duplicatePhoneIds, phonesMatch } from "../../lib/customer-contact";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -286,6 +285,14 @@ export function mapCustomer(raw: Record<string, unknown>): CustomerRow {
     email: typeof raw.email === "string" ? raw.email : null,
     createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
     archived: raw.archived === true,
+    duplicatePhone: raw.duplicate_phone === true,
+    mergeInto:
+      raw.merge_into && typeof raw.merge_into === "object" && typeof (raw.merge_into as { id?: unknown }).id === "string"
+        ? {
+            id: (raw.merge_into as { id: string }).id,
+            name: typeof (raw.merge_into as { name?: unknown }).name === "string" ? (raw.merge_into as { name: string }).name : "",
+          }
+        : null,
   };
 }
 
@@ -1843,6 +1850,8 @@ export type CustomerRow = {
   email: string | null;
   createdAt: string;
   archived: boolean;
+  duplicatePhone: boolean;
+  mergeInto: { id: string; name: string } | null;
 };
 
 export function CustomersPanel({
@@ -1878,8 +1887,6 @@ export function CustomersPanel({
     refreshKey,
   });
   const visible = useMemo(() => list.rows.filter((customer) => customer.id), [list.rows]);
-  // Duplicate numbers and merge targets are found among the customers on this page only.
-  const duplicates = useMemo(() => duplicatePhoneIds(visible), [visible]);
   const view = { sort, toggleSort: (key: string) => setSort((current) => nextSort(current, key)) };
 
   async function post(body: Record<string, unknown>, done: string) {
@@ -1904,20 +1911,11 @@ export function CustomersPanel({
     }
   }
 
-  /** Newest duplicate merges into the oldest row that shares its number. */
-  function mergeTarget(customer: CustomerRow): CustomerRow | null {
-    const others = visible
-      .filter((other) => other.id !== customer.id && phonesMatch(other.phone, customer.phone))
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    return others[0] ?? null;
-  }
-
   return (
     <section className="panel" aria-labelledby="customers-heading">
       <h2 id="customers-heading">Customers</h2>
       <p className="hint">
-        Name, contact number, and email from Counter sign-up and chat peers. {list.total} in total. Duplicate numbers are
-        flagged within the page you are viewing.
+        Name, contact number, and email from Counter sign-up and chat peers. {list.total} in total.
       </p>
       {list.error ? (
         <p className="error" role="alert">
@@ -1968,13 +1966,13 @@ export function CustomersPanel({
             </thead>
             <tbody>
               {visible.map((customer) => {
-                const target = duplicates.has(customer.id) && !customer.archived ? mergeTarget(customer) : null;
+                const target = !customer.archived ? customer.mergeInto : null;
                 return (
                 <tr key={customer.id}>
                   <td data-label="Name">{customer.name || "—"}{customer.archived ? " (archived)" : ""}</td>
                   <td data-label="Contact number">
                     {customer.phone || "—"}
-                    {duplicates.has(customer.id) ? " (duplicate number)" : ""}
+                    {customer.duplicatePhone ? " (duplicate number)" : ""}
                   </td>
                   <td data-label="Email">{customer.email || "—"}</td>
                   <td data-label="Actions">

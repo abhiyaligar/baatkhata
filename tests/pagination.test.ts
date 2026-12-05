@@ -61,24 +61,36 @@ describe("DB list functions pass LIMIT/OFFSET and return totals", () => {
     expect(args).toEqual([SHOP, "%dal%", 25, 50]);
   });
 
-  it("listUnmatchedPage groups in SQL with LIMIT/OFFSET and exact total", async () => {
+  it("listUnmatchedPage merges punctuation variants, excludes known aliases, pages in JS", async () => {
     const at = new Date("2026-01-01T00:00:00Z");
-    queryMock.mockResolvedValueOnce({
-      rows: [{ phrase: "meetha soda", count: 3, last_seen: at, has_no_match: true, total: 4000 }],
-    });
-    const out = await listUnmatchedPage(SHOP, { limit: 10, offset: 20 });
-    expect(out.total).toBe(4000);
-    expect(out.items).toEqual([{ phrase: "meetha soda", count: 3, last_seen: at.toISOString(), kind: "no_match" }]);
+    const later = new Date("2026-01-02T00:00:00Z");
+    queryMock
+      .mockResolvedValueOnce({
+        rows: [
+          { phrase: "parle -g", count: 2, last_seen: at, has_no_match: false },
+          { phrase: "parle-g", count: 3, last_seen: later, has_no_match: true },
+          { phrase: "meetha soda", count: 1, last_seen: at, has_no_match: false },
+          { phrase: "Atta Pack", count: 9, last_seen: at, has_no_match: false },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [{ name: "Aashirvaad Atta", aliases: ["atta-pack"] }] });
+    const out = await listUnmatchedPage(SHOP, { limit: 1, offset: 0 });
+    expect(out.total).toBe(2);
+    expect(out.items).toHaveLength(1);
+    expect(out.items[0]!.count).toBe(5);
+    expect(out.items[0]!.kind).toBe("no_match");
+    expect(out.items[0]!.last_seen).toBe(later.toISOString());
     const [sql, args] = queryMock.mock.calls[0]!;
     expect(sql).toContain("GROUP BY 1");
-    expect(sql).toContain("LIMIT $2 OFFSET $3");
-    expect(sql).not.toContain("LIMIT 2000");
-    expect(args).toEqual([SHOP, 10, 20]);
+    expect(args[0]).toBe(SHOP);
   });
 
-  it("listUnmatchedPage counts separately when the offset is past the end", async () => {
-    queryMock.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ total: 12 }] });
-    expect(await listUnmatchedPage(SHOP, { limit: 10, offset: 50 })).toEqual({ items: [], total: 12 });
+  it("listUnmatchedPage returns exact total with an empty page past the end", async () => {
+    const at = new Date("2026-01-01T00:00:00Z");
+    queryMock
+      .mockResolvedValueOnce({ rows: [{ phrase: "a1x", count: 1, last_seen: at, has_no_match: false }] })
+      .mockResolvedValueOnce({ rows: [] });
+    expect(await listUnmatchedPage(SHOP, { limit: 10, offset: 50 })).toEqual({ items: [], total: 1 });
   });
 
   it("listCustomers and countCustomers", async () => {
@@ -87,6 +99,19 @@ describe("DB list functions pass LIMIT/OFFSET and return totals", () => {
     expect(queryMock.mock.calls[0]![0]).toContain("LIMIT $2 OFFSET $3");
     expect(queryMock.mock.calls[0]![1]).toEqual([SHOP, 10, 20]);
     expect(await countCustomers(SHOP)).toBe(7);
+  });
+
+  it("listCustomers flags duplicate numbers across pages in SQL", async () => {
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        { id: "c2", name: "Ram", phone: "9876543210", email: null, created_at: "2026-01-02", archived_at: null, duplicate_phone: true, merge_into_id: "c1", merge_into_name: "Ram S" },
+        { id: "c9", name: "Sita", phone: null, email: null, created_at: "2026-01-03", archived_at: null, duplicate_phone: false, merge_into_id: null, merge_into_name: null },
+      ],
+    });
+    const rows = await listCustomers(SHOP, false, { limit: 10, offset: 40 });
+    expect(queryMock.mock.calls[0]![0]).toContain("duplicate_phone");
+    expect(rows[0]).toMatchObject({ duplicate_phone: true, merge_into: { id: "c1", name: "Ram S" } });
+    expect(rows[1]).toMatchObject({ duplicate_phone: false, merge_into: null });
   });
 
   it("listActivity and countActivity", async () => {

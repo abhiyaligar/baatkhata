@@ -194,7 +194,7 @@ export function Overview({
             <div className="od-card-head-copy">
               <h2 style={{ margin: 0, fontSize: "1.15rem", letterSpacing: "-0.03em" }}>Order funnel</h2>
               <p className="hint" style={{ margin: "0.25rem 0 0" }}>
-                Live counter pipeline for {shopName ?? "this shop"}.
+                Counter pipeline for {shopName ?? "this shop"}, from the 25 most recent orders.
               </p>
             </div>
             <button type="button" className="bk-btn od-pill" onClick={() => onJump("orders")}>
@@ -217,7 +217,7 @@ export function Overview({
               solid
             />
             <FunnelRow label="Held / UPI" count={held + upi} width={pct(held + upi, pipelineMax)} />
-            <FunnelRow label="All orders" count={orders.length} width={pct(orders.length, pipelineMax)} />
+            <FunnelRow label="Recent orders" count={orders.length} width={pct(orders.length, pipelineMax)} />
           </div>
 
           <div className="od-glass-input" role="search">
