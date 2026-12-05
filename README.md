@@ -10,7 +10,7 @@ npm run typecheck   # tsc --noEmit
 npm test            # Vitest unit tests (no live DB / SIE)
 ```
 
-Set `NEXT_PUBLIC_SITE_URL` to the deployed origin so OG/Twitter image URLs are absolute (falls back to `RENDER_EXTERNAL_URL`, then localhost).
+Set `NEXT_PUBLIC_SITE_URL` to the deployed origin so OG/Twitter image URLs are absolute (falls back to `RENDER_EXTERNAL_URL`, then `https://baatkhata.onrender.com` in production builds, `http://localhost:3000` in dev). It is baked in at build time, so the Dockerfile declares it as a build arg.
 
 GitHub Actions runs the same typecheck + unit tests on every PR and on `main`.
 

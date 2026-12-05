@@ -22,7 +22,10 @@ const monoSans = Spline_Sans_Mono({
   weight: ["500"],
 });
 
-const FALLBACK_SITE_URL = "http://localhost:3000";
+const LOCAL_SITE_URL = "http://localhost:3000";
+const PRODUCTION_SITE_URL = "https://baatkhata.onrender.com";
+// Production builds never ship localhost in OG/Twitter URLs; local dev keeps it.
+const FALLBACK_SITE_URL = process.env.NODE_ENV === "production" ? PRODUCTION_SITE_URL : LOCAL_SITE_URL;
 
 /** Absolute site origin for OG/Twitter URLs. A malformed env value falls back instead of failing every page. */
 function resolveSiteUrl(): URL {

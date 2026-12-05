@@ -10,6 +10,12 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+# Render passes service env vars as build args only when declared here. The site URL is
+# baked into prerendered OG/Twitter tags at build time.
+ARG NEXT_PUBLIC_SITE_URL
+ARG RENDER_EXTERNAL_URL
+ENV NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL}
+ENV RENDER_EXTERNAL_URL=${RENDER_EXTERNAL_URL}
 # Keep these directories in the image even before the other slices add files.
 # fixtures are copied onto the disk at boot; public is served by Next.
 RUN mkdir -p fixtures public \
