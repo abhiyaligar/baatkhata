@@ -1,5 +1,6 @@
 "use client";
 
+import { whatsappUiVisibility } from "../../lib/channels";
 import type { DeskOrder } from "./OrdersDesk";
 import type { AnalyticsView, ChannelView, DraftView, StockAlertView, VendorView } from "./panels";
 
@@ -64,6 +65,11 @@ export function Overview({
     : [28, 40, 34, 58, 46, 72, 64, 80];
   const alertRate = orders.length ? Math.round(((held + upi) / orders.length) * 100) : 0;
   const channelOk = channel?.channel && channel.channel !== "none";
+  const waUi = whatsappUiVisibility({
+    outboundConfigured: channel?.whatsappConfigured === true,
+    inboundReady: channel?.whatsappInboundReady === true,
+    selectedChannel: channel?.channel,
+  });
   const exploreHint = alerts[0]
     ? `Why is ${alerts[0].sku} only ${alerts[0].daysCoverDisplay} days of cover?`
     : "Which SKUs need a shelf check today?";
@@ -266,6 +272,8 @@ export function Overview({
               <span>Owner notes channel</span>
               <span className={`od-badge ${channelOk ? "ok" : "off"}`}>{channelOk ? channel?.channel : "in-app only"}</span>
             </li>
+            {waUi.inbound ? (
+              <>
             <li>
               <span>WhatsApp outbound</span>
               <span className={`od-badge ${channel?.whatsappConfigured ? "ok" : "off"}`}>
@@ -278,6 +286,8 @@ export function Overview({
                 {channel?.whatsappInboundReady ? "ready" : "optional"}
               </span>
             </li>
+              </>
+            ) : null}
             <li>
               <span>Telegram</span>
               <span className={`od-badge ${channel?.telegramConfigured ? "ok" : "off"}`}>

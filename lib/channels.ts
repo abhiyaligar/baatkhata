@@ -207,3 +207,20 @@ export function formatVendorPoMessage(po: PurchaseOrderLines): string {
 export function formatVendorPoSubject(po: Pick<PurchaseOrderLines, "shopName" | "sku" | "reorderId">): string {
   return `PO ${po.sku} from ${po.shopName} (${po.reorderId.slice(0, 8)})`;
 }
+
+/**
+ * Whether WhatsApp links and inbound controls should show in the owner UI.
+ * Outbound-ready gates "Open in WhatsApp" links. The inbound rows and the channel option
+ * show once any WhatsApp env is set, or when the shop already chose WhatsApp.
+ */
+export function whatsappUiVisibility(input: {
+  outboundConfigured: boolean;
+  inboundReady: boolean;
+  selectedChannel?: string | null;
+}): { links: boolean; inbound: boolean } {
+  const chosen = input.selectedChannel === "whatsapp";
+  return {
+    links: input.outboundConfigured,
+    inbound: input.outboundConfigured || input.inboundReady || chosen,
+  };
+}

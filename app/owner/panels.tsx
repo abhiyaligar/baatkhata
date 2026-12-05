@@ -1,5 +1,6 @@
 "use client";
 
+import { whatsappUiVisibility } from "../../lib/channels";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ReorderCard } from "../components/ReorderCard";
 import { formatRupees, showValue } from "../components/OrderCard";
@@ -2459,6 +2460,11 @@ export function ChannelsPanel({
   }
 
   const shownChoice = choice || "none";
+  const waUi = whatsappUiVisibility({
+    outboundConfigured: channel?.whatsappConfigured === true,
+    inboundReady: channel?.whatsappInboundReady === true,
+    selectedChannel: channel?.channel,
+  });
   const emailReady = channel?.emailConfigured === true;
   const emailWarn = Boolean(channel?.emailOnboardingFrom || channel?.emailGap);
   const emailBadge = !emailReady
@@ -2475,17 +2481,21 @@ export function ChannelsPanel({
       value: channelLabel(channel?.channel),
       tone: channel?.channel && channel.channel !== "none" ? "ok" : "off",
     },
-    {
-      label: "WhatsApp outbound",
-      value: channel?.whatsappConfigured ? "ready" : "optional",
-      tone: healthTone(Boolean(channel?.whatsappConfigured)),
-    },
-    {
-      label: "WhatsApp inbound",
-      value: channel?.whatsappInboundReady ? "ready" : "not ready",
-      tone: healthTone(Boolean(channel?.whatsappInboundReady)),
-      detail: channel?.whatsappInboundGap,
-    },
+    ...(waUi.inbound
+      ? [
+          {
+            label: "WhatsApp outbound",
+            value: channel?.whatsappConfigured ? "ready" : "optional",
+            tone: healthTone(Boolean(channel?.whatsappConfigured)),
+          },
+          {
+            label: "WhatsApp inbound",
+            value: channel?.whatsappInboundReady ? "ready" : "not ready",
+            tone: healthTone(Boolean(channel?.whatsappInboundReady)),
+            detail: channel?.whatsappInboundGap,
+          },
+        ]
+      : []),
     {
       label: "Telegram",
       value: channel?.telegramConfigured
@@ -2572,7 +2582,7 @@ export function ChannelsPanel({
               Channel
               <select value={shownChoice} disabled={busy} onChange={(event) => setChoice(event.target.value)}>
                 <option value="none">In the app only</option>
-                <option value="whatsapp">WhatsApp</option>
+                {waUi.inbound ? <option value="whatsapp">WhatsApp</option> : null}
                 <option value="telegram">Telegram</option>
               </select>
             </label>
@@ -2581,11 +2591,16 @@ export function ChannelsPanel({
               <input type="text" value={chatId} onChange={(event) => setChatId(event.target.value)} placeholder="123456789" disabled={busy} />
             </label>
             <p className="hint">
-              WhatsApp outbound: {channel?.whatsappConfigured ? "ready" : "not set"}. WhatsApp inbound:{" "}
-              {channel?.whatsappInboundReady ? "ready" : "not ready"}. Telegram:{" "}
+              {waUi.inbound ? (
+                <>
+                  WhatsApp outbound: {channel?.whatsappConfigured ? "ready" : "not set"}. WhatsApp inbound:{" "}
+                  {channel?.whatsappInboundReady ? "ready" : "not ready"}.{" "}
+                </>
+              ) : null}
+              Telegram:{" "}
               {channel?.telegramConfigured ? "ready" : "not set"}. Email: {emailBadge}.
               {channel?.emailGap ? ` ${channel.emailGap}` : ""}
-              {channel?.whatsappInboundGap ? ` ${channel.whatsappInboundGap}` : ""}
+              {waUi.inbound && channel?.whatsappInboundGap ? ` ${channel.whatsappInboundGap}` : ""}
               {channel?.gap ? ` ${channel.gap}` : ""}
             </p>
             <DialogFooter>

@@ -1765,7 +1765,7 @@ export default function OwnerPage() {
                 />
               </TabsContent>
               <TabsContent value="messages" data-owner-panel="messages">
-                <MessagesPanel messages={messages} ownerPhone={ownerPhone} hrefFor={whatsAppHref} />
+                <MessagesPanel messages={messages} ownerPhone={ownerPhone} hrefFor={channel?.whatsappConfigured ? whatsAppHref : () => null} />
               </TabsContent>
               <TabsContent value="autonomy" data-owner-panel="autonomy">
                 <AutonomyPanel

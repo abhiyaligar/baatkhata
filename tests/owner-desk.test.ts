@@ -144,3 +144,25 @@ describe("owner channel and vendor input", () => {
     else process.env.MAIL_FROM = previousMailFrom;
   });
 });
+
+import { whatsappUiVisibility } from "../lib/channels";
+
+describe("whatsappUiVisibility", () => {
+  it("hides links and inbound controls until WhatsApp is configured", () => {
+    expect(whatsappUiVisibility({ outboundConfigured: false, inboundReady: false, selectedChannel: "none" })).toEqual({
+      links: false,
+      inbound: false,
+    });
+  });
+
+  it("shows links once outbound is configured", () => {
+    expect(whatsappUiVisibility({ outboundConfigured: true, inboundReady: false }).links).toBe(true);
+  });
+
+  it("keeps the channel option when the shop already chose WhatsApp", () => {
+    expect(whatsappUiVisibility({ outboundConfigured: false, inboundReady: false, selectedChannel: "whatsapp" })).toEqual({
+      links: false,
+      inbound: true,
+    });
+  });
+});

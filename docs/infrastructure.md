@@ -110,6 +110,8 @@ When the file is written, it should declare:
 - Env `OWNER_PIN` as a secret, `sync: false`. Unlocks `/owner` for the one seeded shop.
 - Env `SESSION_SECRET` with `generateValue: true` (or a dashboard secret). Signs customer cookies (`bk_customer`).
 - Optional email trust (`MAIL_FROM`, `RESEND_API_KEY` or `SENDGRID_API_KEY`) as secrets (`sync: false`). Soft-fail when unset — see [email-trust.md](email-trust.md).
+- Resend sender (config only, no code change): `onboarding@resend.dev` reaches only your Resend account inbox. To email real customers and vendors, add and verify a domain in Resend (add the SPF and DKIM DNS records it shows, wait for "Verified"), then set `MAIL_FROM` to an address on that domain, for example `BaatKhata <orders@mail.example.com>`, and keep `RESEND_API_KEY` as a secret. Until then the owner desk shows the Resend onboarding gap.
+- Owner PIN: `OWNER_PIN` stays the first PIN and the session signing secret. After the owner changes the PIN in Settings, only the hashed PIN stored on the shop (`shops.owner_pin_hash`) is accepted at login. To recover, clear that column in the database.
 - Database `previewPlan` and `previewDiskSizeGB` for short-lived experiment databases.
 
 ## Dockerfile notes
