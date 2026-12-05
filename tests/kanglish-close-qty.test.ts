@@ -10,6 +10,9 @@ describe("Kannada/Kanglish closers", () => {
     expect(isFinishPhrase(t)).toBe(true);
     expect(isDoneOrderingText(t)).toBe(true);
   });
+  it("bare illa closes the same way as no and nahi", () => {
+    for (const t of ["no", "nahi", "illa", "ಇಲ್ಲ"]) expect(isDoneOrderingText(t)).toBe(true);
+  });
   it("cart add still wins", () => {
     expect(isDoneOrderingText("2 maggi beku")).toBe(false);
   });

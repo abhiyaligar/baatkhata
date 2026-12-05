@@ -431,7 +431,7 @@ async function continueName(
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
   const sessionProfile = await scopedCustomerProfile(shop.id);
-  const language = replyLanguageFor(order, text, sessionProfile?.language);
+  const language = await turnLanguage(order, text, sessionProfile?.language);
   let extraction: Extraction;
   if (isNonNameAnswer(text) && !sessionProfile?.name) {
     // "bill" / "nahi bas" is not a name: skip the model and ask again.
@@ -507,7 +507,7 @@ async function continueClarification(
   text: string,
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
-  const language = replyLanguageFor(order, text);
+  const language = await turnLanguage(order, text);
   const drafts = await loadDrafts(String(order.id));
   const pending = drafts.find((line) => line.decision === "ask" || line.decision === "no_match");
   if (!pending) {
@@ -591,7 +591,7 @@ async function continueConfirmingDone(
     return closed;
   }
 
-  const language = replyLanguageFor(order, text);
+  const language = await turnLanguage(order, text);
   const drafts = await loadDrafts(String(order.id));
   const structuralEdit =
     isClearOosText(text) || isRemoveLineText(text) || isSubstituteText(text);
@@ -674,7 +674,7 @@ async function closeBillToPayment(
   text: string,
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
-  const language = replyLanguageFor(order, text);
+  const language = await turnLanguage(order, text);
   const drafts = await loadDrafts(String(order.id));
   const totals = totalsOf(drafts);
   const facts = baseFacts(
@@ -724,7 +724,7 @@ async function continuePaymentChoice(
   const intent = resolvePayStepTextIntent(text);
   if (intent.kind === "pay") return payOrder(String(order.id), intent.method);
 
-  const language = replyLanguageFor(order, text);
+  const language = await turnLanguage(order, text);
   const drafts = await loadDrafts(String(order.id));
   const totals = totalsOf(drafts);
   const structuralEdit =
@@ -2609,6 +2609,16 @@ function replyLanguageFor(order: Row | null, text: string, profileLanguage?: str
     recent: order ? [String(order.raw_text ?? "")] : [],
     saved: orderLanguage ?? profileLanguage,
   });
+}
+
+/** Reply language for this turn, saved on the order so bot-side canned replies follow the customer's current language. */
+async function turnLanguage(order: Row, text: string, profileLanguage?: string | null): Promise<LanguageId> {
+  const language = replyLanguageFor(order, text, profileLanguage);
+  if (order.language !== language && order.id) {
+    await query(`UPDATE orders SET language = $2 WHERE id = $1`, [order.id, language]);
+    order.language = language;
+  }
+  return language;
 }
 
 function languageOf(order: Row): LanguageId {

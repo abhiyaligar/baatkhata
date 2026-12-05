@@ -18,6 +18,9 @@ const KANGLISH_WORDS = [
   "innu", "enadru", "athava", "madi", "maadi", "madana", "matte", "mattu", "yaava", "hesru", "eshtu", "ide",
 ];
 
+/** Kanglish words that are also common names or product words: one alone never decides the language. */
+const KANGLISH_WEAK = new Set(["sari", "kodi", "madi", "ide", "matte", "madana", "innu"]);
+
 const HINGLISH_WORDS = [
   "hai", "hain", "chahiye", "chahie", "aur", "nahi", "nahin", "dena", "dedo", "kuch", "kitna", "kitne", "bhi",
   "bhej", "bhejo", "karo", "kar", "mujhe", "hame", "humein", "aapko", "theek", "haan", "bas", "banao", "banaun",
@@ -60,7 +63,9 @@ export function detectMessageLanguage(text: string): MessageLanguageResult {
   const tokens = words(source);
   if (tokens.length === 0) return { language: null, confident: false };
 
-  const kn = score(tokens, KANGLISH_WORDS, AMBIGUOUS);
+  const knAll = score(tokens, KANGLISH_WORDS, AMBIGUOUS);
+  const knStrong = score(tokens, KANGLISH_WORDS, new Set([...AMBIGUOUS, ...KANGLISH_WEAK]));
+  const kn = knStrong > 0 || knAll >= 2 ? knAll : 0;
   const hi = score(tokens, HINGLISH_WORDS, AMBIGUOUS);
   const en = score(tokens, ENGLISH_WORDS, NEUTRAL);
 

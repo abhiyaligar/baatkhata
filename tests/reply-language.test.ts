@@ -113,3 +113,26 @@ describe("fallbackBody per language", () => {
     expect(body).not.toMatch(/Aur kuch|Theek hai/);
   });
 });
+
+describe("weak Kanglish markers", () => {
+  it("one ambiguous word does not flip the language", () => {
+    expect(lang("add Sari silk please")).toBe("en");
+    expect(lang("kodi vada pav chahiye")).not.toBe("kanglish");
+  });
+  it("one strong or two weak words still detect Kanglish", () => {
+    expect(lang("onda parle-g")).toBe("kanglish");
+    expect(lang("sari madi")).toBe("kanglish");
+  });
+});
+
+describe("languageMatches prose guard", () => {
+  it("accepts English for en and rejects Kannada script", () => {
+    expect(languageMatches("Anything else?", "en")).toBe(true);
+    expect(languageMatches("ಇನ್ನೇನು ಬೇಕು?", "en")).toBe(false);
+    expect(languageMatches("ಇನ್ನೇನು ಬೇಕು?", "kn")).toBe(true);
+  });
+  it("accepts Hinglish-looking prose for en but not Hinglish for kn", () => {
+    expect(languageMatches("Aur kuch chahiye?", "en")).toBe(true);
+    expect(languageMatches("Aur kuch chahiye?", "kn")).toBe(false);
+  });
+});
