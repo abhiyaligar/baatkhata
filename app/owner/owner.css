@@ -3935,3 +3935,311 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   gap: 0.75rem;
   margin: 0.75rem 0;
 }
+
+/* ---- Normal | Chat mode (Mistral-style sidebar) ---- */
+.owner-desk .od-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--od-rail-line);
+  border-radius: 999px;
+  background: var(--od-surface-container);
+  flex-shrink: 0;
+}
+
+.owner-desk .od-mode-segment {
+  appearance: none;
+  min-height: 1.9rem;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--od-rail-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--od-dur) var(--od-ease-state), color var(--od-dur) var(--od-ease-state),
+    box-shadow var(--od-dur) var(--od-ease-state);
+}
+
+.owner-desk .od-mode-segment:hover {
+  color: var(--od-rail-ink);
+}
+
+.owner-desk .od-mode-segment[data-selected="true"] {
+  background: var(--od-surface-solid);
+  color: var(--od-rail-ink);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), 0 0 0 1px var(--od-rail-line);
+}
+
+.owner-desk .od-mode-segment:focus-visible,
+.owner-desk .od-chat-menu-item:focus-visible,
+.owner-desk .od-chat-recent-open:focus-visible,
+.owner-desk .od-chat-recent-delete:focus-visible,
+.owner-desk .od-chat-tool-example:focus-visible,
+.owner-desk .od-chat-link:focus-visible {
+  outline: 2px solid var(--od-primary);
+  outline-offset: 2px;
+}
+
+.owner-desk .od-chat-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
+.owner-desk .od-chat-menu-item {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 2.2rem;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--od-radius);
+  background: transparent;
+  color: var(--od-rail-ink);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.owner-desk .od-chat-menu-item:hover:not(:disabled) {
+  background: var(--od-rail-hover);
+}
+
+.owner-desk .od-chat-menu-item[data-active="true"] {
+  background: var(--od-rail-active);
+  font-weight: 600;
+}
+
+.owner-desk .od-chat-menu-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.owner-desk .od-chat-menu-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 1rem;
+  font-size: 1.05rem;
+  line-height: 1;
+  color: var(--od-rail-muted);
+}
+
+.owner-desk .od-chat-recent-label {
+  margin-top: 0.9rem;
+}
+
+.owner-desk .od-chat-recent {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.owner-desk .od-chat-recent-row {
+  display: flex;
+  align-items: center;
+  border-radius: var(--od-radius);
+}
+
+.owner-desk .od-chat-recent-row:hover,
+.owner-desk .od-chat-recent-row:focus-within,
+.owner-desk .od-chat-recent-row[data-active="true"] {
+  background: var(--od-rail-hover);
+}
+
+.owner-desk .od-chat-recent-open {
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 2rem;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--od-rail-ink);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.owner-desk .od-chat-recent-delete {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 1.7rem;
+  height: 1.7rem;
+  border: 0;
+  border-radius: var(--od-radius-sm);
+  background: transparent;
+  color: var(--od-rail-muted);
+  font-size: 0.7rem;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.owner-desk .od-chat-recent-row:hover .od-chat-recent-delete,
+.owner-desk .od-chat-recent-row:focus-within .od-chat-recent-delete {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .owner-desk .od-chat-recent-delete {
+    opacity: 1;
+  }
+}
+
+.owner-desk .od-chat-recent-empty {
+  margin: 0;
+  padding: 0 8px;
+}
+
+.owner-desk .od-chat-skeleton {
+  display: block;
+  height: 0.8rem;
+  margin: 0.55rem 8px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--od-surface-container) 25%, var(--od-rail-hover) 50%, var(--od-surface-container) 75%);
+  background-size: 200% 100%;
+  animation: od-chat-shimmer 1.4s ease-in-out infinite;
+}
+
+.owner-desk .od-chat-skeleton-block {
+  display: flex;
+  flex-direction: column;
+}
+
+@keyframes od-chat-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .owner-desk .od-chat-skeleton {
+    animation: none;
+  }
+}
+
+.owner-desk .od-chat-panel-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.owner-desk .od-desk-layout.od-chat-mode .od-main {
+  min-height: 0;
+}
+
+.owner-desk .od-chat-panel {
+  max-width: 52rem;
+  margin: 0 auto;
+}
+
+.owner-desk .od-chat-tool-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.75rem;
+}
+
+.owner-desk .od-chat-tool-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.85rem;
+  border: 1px solid var(--od-line);
+  border-radius: var(--od-radius);
+  background: var(--od-surface-solid);
+}
+
+.owner-desk .od-chat-tool-card h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.owner-desk .od-chat-tool-card p {
+  margin: 0;
+  color: var(--od-quiet);
+  font-size: 0.82rem;
+}
+
+.owner-desk .od-chat-tool-example {
+  appearance: none;
+  margin-top: auto;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--od-line);
+  border-radius: 999px;
+  background: var(--od-surface-low);
+  color: var(--od-ink);
+  font: inherit;
+  font-size: 0.78rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.owner-desk .od-chat-tool-example:hover:not(:disabled) {
+  background: var(--od-surface-container);
+}
+
+.owner-desk .od-chat-tool-example:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.owner-desk .od-chat-context-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.owner-desk .od-chat-context-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--od-line);
+}
+
+.owner-desk .od-chat-context-row dt {
+  color: var(--od-quiet);
+}
+
+.owner-desk .od-chat-context-row dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 500;
+}
+
+.owner-desk .od-chat-link {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--od-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .owner-desk .od-mode-segment {
+    min-height: 2.4rem;
+  }
+}
