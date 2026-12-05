@@ -1,4 +1,5 @@
 import { models } from "../config/models";
+import { textModelCall, textModelTimeoutMs } from "../config/timeouts";
 import { ITEMS_STATUS, STILL_READING_STATUS, withStatusTicks, type StatusEmitter } from "../inbound-stream";
 import { detectLanguage, isLanguageId, toAsciiDigits, type LanguageId } from "../languages";
 import {
@@ -7,7 +8,9 @@ import {
   isRemoveLineText,
   isSubstituteText,
 } from "../payment-choice";
-import { chat, SieRequestError } from "../sie";
+import { chat, isSieOutage, SieRequestError } from "../sie";
+import { withDeadline, DeadlineError } from "./deadline";
+import { parseListByRules, type RuleLine } from "./rule-parse";
 
 export type ExtractedLine = {
   phrase: string;
@@ -31,7 +34,7 @@ export type ExtractOptions = {
 };
 
 /** Extraction must not sit on the 150s default chat timeout. */
-export const EXTRACT_CALL = { timeoutMs: 45_000, retry: false } as const;
+export const EXTRACT_CALL = textModelCall;
 
 /** Compact system prompt. The JSON schema lives only in response_format. */
 export const EXTRACT_INSTRUCTION = [
@@ -85,7 +88,11 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
   if (!text) {
     return { customer_name: null, language: preferred ?? "hinglish", lines: [] };
   }
-  const forModel = toAsciiDigits(normalizeSpokenList(text));
+  const normalized = normalizeSpokenList(text);
+  // Rules first: a clean list never waits on a model.
+  const ruled = parseListByRules(normalized);
+  if (ruled.confident) return fromRules(ruled.lines, text, options, preferred);
+  const forModel = toAsciiDigits(normalized);
   const body = {
     model: models.chat,
     temperature: 0,
@@ -99,20 +106,34 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
       json_schema: { name: "order_lines", strict: true, schema: EXTRACTION_SCHEMA },
     },
   };
-  const completion = await withStatusTicks(
-    options.onStatus,
-    [ITEMS_STATUS, STILL_READING_STATUS, STILL_READING_STATUS],
-    async () => {
-      try {
-        return await chat(body, EXTRACT_CALL);
-      } catch (err) {
-        // One cold-start retry, still bounded by EXTRACT_CALL rather than the 150s default.
-        if (!(err instanceof SieRequestError) || err.status !== 504) throw err;
-        options.onStatus?.(STILL_READING_STATUS);
-        return chat(body, EXTRACT_CALL);
-      }
-    },
-  );
+  let completion: Awaited<ReturnType<typeof chat>>;
+  try {
+    completion = await withDeadline(
+      withStatusTicks(
+        options.onStatus,
+        [ITEMS_STATUS, STILL_READING_STATUS, STILL_READING_STATUS],
+        async () => {
+          try {
+            return await chat(body, EXTRACT_CALL);
+          } catch (err) {
+            // One cold-start retry, still bounded by the deadline below.
+            if (!(err instanceof SieRequestError) || err.status !== 504) throw err;
+            options.onStatus?.(STILL_READING_STATUS);
+            return chat(body, EXTRACT_CALL);
+          }
+        },
+      ),
+      // Two attempts fit inside the hard stop; rules answer after that.
+      textModelTimeoutMs * 2,
+      "extract",
+    );
+  } catch (err) {
+    // Model slow or down: keep whatever the rules could read instead of failing the message.
+    if ((isSieOutage(err) || err instanceof DeadlineError) && ruled.lines.length > 0) {
+      return fromRules(ruled.lines, text, options, preferred, ruled.unparsed);
+    }
+    throw err;
+  }
   if (completion.finishReason === "length") {
     throw new SieRequestError("The extractor stopped before the JSON was complete.", 502);
   }
@@ -129,6 +150,27 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
     );
   }
   return sanitized;
+}
+
+function fromRules(
+  ruleLines: RuleLine[],
+  source: string,
+  options: ExtractOptions,
+  preferred: LanguageId | undefined,
+  leftovers: string[] = [],
+): Extraction {
+  const lines: ExtractedLine[] = [...ruleLines, ...leftovers.map((part) => ({
+    phrase: part.slice(0, 240), gloss: null, qty: 1, unit: null, qtyUnclear: false as const, explicitQty: false,
+  }))].map((line) => ({
+    phrase: line.phrase,
+    gloss: line.gloss,
+    qty: line.qty,
+    unit: line.unit,
+    qtyUnclear: false,
+  }));
+  let customerName = leadingCustomerName(source, lines);
+  if (!customerName && options.allowBareName) customerName = bareName(source, lines);
+  return { customer_name: customerName, language: languageOf(source, preferred), lines };
 }
 
 /** Keep Indic virama / vowel-sign clusters inside the word token. */

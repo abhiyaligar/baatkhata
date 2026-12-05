@@ -1,9 +1,13 @@
 "use client";
 
+import { whatsappUiVisibility } from "../../lib/channels";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Pager, SortTh, useTableView } from "./table-view";
+import { approvableDraftIds, draftStatusLabel, draftTone, groupDraftsBySku } from "../../lib/shelf-drafts";
 import { ReorderCard } from "../components/ReorderCard";
 import { formatRupees, showValue } from "../components/OrderCard";
 import { htmlLang } from "../../lib/languages";
+import { duplicatePhoneIds, phonesMatch } from "../../lib/customer-contact";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -103,6 +107,10 @@ export type StockAlertView = {
 };
 
 export type AnalyticsView = {
+  paidHeld: { paidDisplay: string; paidCount: number; heldDisplay: string; heldCount: number } | null;
+  topCustomers: Array<{ customerId: string; name: string; orderCount: number; valueDisplay: string }>;
+  hourlySales: Array<{ hour: number; orderCount: number; valuePaise: number }>;
+  margin: { display: string | null; percent: number | null; coveredShare: number } | null;
   sales: {
     startDay: string;
     endDay: string;
@@ -236,6 +244,39 @@ function emptySkuFields(): SkuFormFields {
   };
 }
 
+function alertSortValue(alert: StockAlertView, key: string): string | number | null {
+  if (key === "sku") return alert.sku;
+  if (key === "name") return alert.name;
+  if (key === "onHand") return alert.onHand;
+  if (key === "suggest") return alert.suggestedQty;
+  if (key === "cover") {
+    const n = Number(alert.daysCoverDisplay);
+    return Number.isFinite(n) ? n : null;
+  }
+  if (key === "reason") return alert.reason;
+  return null;
+}
+
+function productSortValue(product: Record<string, unknown>, key: string): string | number | null {
+  if (key === "name") return String(product.name ?? "");
+  if (key === "sku") return String(product.sku ?? "");
+  if (key === "vendor") return String(product.supplier_name ?? "");
+  const n = Number(key === "onHand" ? product.on_hand : key === "price" ? product.price_paise : product.safety_days);
+  return Number.isFinite(n) ? n : null;
+}
+
+function activitySortValue(row: ActivityRow, key: string): string | number | null {
+  if (key === "when") return row.createdAt ? new Date(row.createdAt).getTime() : null;
+  if (key === "who") return row.actor;
+  return formatActivityAction(row.action);
+}
+
+function customerSortValue(customer: CustomerRow, key: string): string | number | null {
+  if (key === "name") return customer.name;
+  if (key === "phone") return customer.phone;
+  return customer.email;
+}
+
 export function StockPanel({
   products,
   alerts,
@@ -303,6 +344,9 @@ export function StockPanel({
       return hay.includes(needle);
     });
   }, [products, query]);
+
+  const alertView = useTableView(filteredAlerts, alertSortValue);
+  const productView = useTableView(filteredProducts, productSortValue);
 
   function openAdjust(sku: string, onHand: number) {
     setAdjustSku(sku);
@@ -387,18 +431,18 @@ export function StockPanel({
             <table>
               <thead>
                 <tr>
-                  <th scope="col">SKU</th>
-                  <th scope="col">Name</th>
-                  <th scope="col">On hand</th>
-                  <th scope="col">Suggest</th>
-                  <th scope="col">Cover</th>
+                  <SortTh label="SKU" sortKey="sku" sort={alertView.sort} onSort={alertView.toggleSort} />
+                  <SortTh label="Name" sortKey="name" sort={alertView.sort} onSort={alertView.toggleSort} />
+                  <SortTh label="On hand" sortKey="onHand" sort={alertView.sort} onSort={alertView.toggleSort} />
+                  <SortTh label="Suggest" sortKey="suggest" sort={alertView.sort} onSort={alertView.toggleSort} />
+                  <SortTh label="Cover" sortKey="cover" sort={alertView.sort} onSort={alertView.toggleSort} />
                   <th scope="col">Gap</th>
-                  <th scope="col">Reason</th>
+                  <SortTh label="Reason" sortKey="reason" sort={alertView.sort} onSort={alertView.toggleSort} />
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredAlerts.map((alert) => {
+                {alertView.page.rows.map((alert) => {
                   const coverNum = Number(alert.daysCoverDisplay);
                   const gap =
                     alert.reason === "out_of_stock"
@@ -411,18 +455,18 @@ export function StockPanel({
                       key={alert.sku}
                       className={alert.reason === "out_of_stock" ? "od-alert-row-critical" : "od-alert-row-warn"}
                     >
-                      <td>{alert.sku}</td>
-                      <td>{alert.name}</td>
-                      <td>{alert.onHand}</td>
-                      <td>{alert.suggestedQty > 0 ? alert.suggestedQty : "—"}</td>
-                      <td>{alert.daysCoverDisplay}</td>
-                      <td>{gap}</td>
-                      <td>
+                      <td data-label="SKU">{alert.sku}</td>
+                      <td data-label="Name">{alert.name}</td>
+                      <td data-label="On hand">{alert.onHand}</td>
+                      <td data-label="Suggest">{alert.suggestedQty > 0 ? alert.suggestedQty : "—"}</td>
+                      <td data-label="Cover">{alert.daysCoverDisplay}</td>
+                      <td data-label="Gap">{gap}</td>
+                      <td data-label="Reason">
                         <Badge variant={alert.reason === "out_of_stock" ? "destructive" : "secondary"}>
                           {alert.reason === "out_of_stock" ? "Out of stock" : "Low cover"}
                         </Badge>
                       </td>
-                      <td>
+                      <td data-label="Actions">
                         <div className="od-row-actions">
                           <button
                             type="button"
@@ -448,6 +492,7 @@ export function StockPanel({
                 })}
               </tbody>
             </table>
+            <Pager page={alertView.page} onPage={alertView.setPage} />
           </div>
         ) : null}
         <Dialog
@@ -524,27 +569,27 @@ export function StockPanel({
             <table>
               <thead>
                 <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">SKU</th>
-                  <th scope="col">Vendor</th>
-                  <th scope="col">On hand</th>
-                  <th scope="col">Price</th>
-                  <th scope="col">Safety</th>
+                  <SortTh label="Name" sortKey="name" sort={productView.sort} onSort={productView.toggleSort} />
+                  <SortTh label="SKU" sortKey="sku" sort={productView.sort} onSort={productView.toggleSort} />
+                  <SortTh label="Vendor" sortKey="vendor" sort={productView.sort} onSort={productView.toggleSort} />
+                  <SortTh label="On hand" sortKey="onHand" sort={productView.sort} onSort={productView.toggleSort} />
+                  <SortTh label="Price" sortKey="price" sort={productView.sort} onSort={productView.toggleSort} />
+                  <SortTh label="Safety" sortKey="safety" sort={productView.sort} onSort={productView.toggleSort} />
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredProducts.map((product, index) => {
+                {productView.page.rows.map((product, index) => {
                   const sku = String(product.sku ?? "");
                   return (
                     <tr key={`${sku || "sku"}-${index}`}>
-                      <td>{showValue(product.name)}</td>
-                      <td>{showValue(product.sku)}</td>
-                      <td>{showValue(product.supplier_name)}</td>
-                      <td>{showValue(product.on_hand)}</td>
-                      <td>{formatRupees(product.price_paise)}</td>
-                      <td>{showValue(product.safety_days)}</td>
-                      <td>
+                      <td data-label="Name">{showValue(product.name)}</td>
+                      <td data-label="SKU">{showValue(product.sku)}</td>
+                      <td data-label="Vendor">{showValue(product.supplier_name)}</td>
+                      <td data-label="On hand">{showValue(product.on_hand)}</td>
+                      <td data-label="Price">{formatRupees(product.price_paise)}</td>
+                      <td data-label="Safety">{showValue(product.safety_days)}</td>
+                      <td data-label="Actions">
                         <div className="od-row-actions">
                           <button
                             type="button"
@@ -569,6 +614,7 @@ export function StockPanel({
                 })}
               </tbody>
             </table>
+            <Pager page={productView.page} onPage={productView.setPage} />
           </div>
         )}
         <Dialog open={open} onOpenChange={setOpen}>
@@ -686,6 +732,7 @@ export function ShelfPanel({
   busy,
   onCheck,
   onYes,
+  onBulkApprove,
   onNo,
   onReceive,
   onSendVendor,
@@ -694,16 +741,22 @@ export function ShelfPanel({
   busy: boolean;
   onCheck: () => void;
   onYes: (id: string) => Promise<void> | void;
+  onBulkApprove: (ids: string[]) => Promise<void> | void;
   onNo: (id: string) => Promise<void> | void;
   onReceive: (id: string) => Promise<void> | void;
   onSendVendor: (id: string) => Promise<void> | void;
 }) {
   const [confirm, setConfirm] = useState<null | {
     id: string;
-    kind: "yes" | "no" | "receive" | "send";
+    kind: "yes" | "no" | "receive" | "send" | "bulk";
   }>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const groups = useMemo(() => groupDraftsBySku(drafts), [drafts]);
+  const pendingIds = useMemo(() => approvableDraftIds(drafts), [drafts]);
+  // Drop selections that are no longer pending (approved, rejected or reloaded away).
+  const activeSelected = useMemo(() => new Set(approvableDraftIds(drafts, selected)), [drafts, selected]);
 
-  const confirmCopy: Record<"yes" | "no" | "receive" | "send", { title: string; description: string; label: string }> = {
+  const confirmCopy: Record<"yes" | "no" | "receive" | "send" | "bulk", { title: string; description: string; label: string }> = {
     yes: {
       title: "Confirm this reorder?",
       description: "Yes confirms the purchase and, when the vendor has Telegram or email set, drafts a PO there (soft-fail if secrets are unset).",
@@ -718,6 +771,11 @@ export function ShelfPanel({
       title: "Mark delivered?",
       description: "This records stock from the delivery. It does not invent a supplier API.",
       label: "Mark delivered",
+    },
+    bulk: {
+      title: `Approve ${activeSelected.size} draft${activeSelected.size === 1 ? "" : "s"}?`,
+      description: "Confirms each selected draft the same way as Yes, confirm, and drafts a PO to each vendor when a channel is set.",
+      label: "Approve selected",
     },
     send: {
       title: "Send PO to vendor?",
@@ -744,27 +802,98 @@ export function ShelfPanel({
           </div>
         </div>
       ) : (
-        <div className="reorder-list">
-          {drafts.map((draft, index) => (
-            <ReorderCard
-              key={`${draft.key}-${index}`}
-              id={draft.id}
-              sku={draft.sku}
-              name={draft.name}
-              supplierName={draft.supplierName}
-              explanation={draft.explanation}
-              confidence={draft.confidence}
-              suggestedQty={draft.suggestedQty}
-              costPaise={draft.costPaise}
-              status={draft.status}
-              disabled={busy}
-              onYes={(id) => setConfirm({ id, kind: "yes" })}
-              onNo={(id) => setConfirm({ id, kind: "no" })}
-              onReceive={(id) => setConfirm({ id, kind: "receive" })}
-              onSendVendor={(id) => setConfirm({ id, kind: "send" })}
-            />
-          ))}
-        </div>
+        <>
+          {pendingIds.length > 0 ? (
+            <div className="od-bulk-bar" role="group" aria-label="Bulk approve">
+              <span>
+                {activeSelected.size > 0 ? `${activeSelected.size} selected` : `${pendingIds.length} waiting for you`}
+              </span>
+              <button
+                type="button"
+                className="bk-btn od-pill"
+                disabled={busy}
+                onClick={() => setSelected(new Set(pendingIds))}
+              >
+                Select all pending
+              </button>
+              {activeSelected.size > 0 ? (
+                <button type="button" className="bk-btn od-pill" disabled={busy} onClick={() => setSelected(new Set())}>
+                  Clear
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="bk-btn bk-btn-primary"
+                disabled={busy || activeSelected.size === 0}
+                onClick={() => setConfirm({ id: "", kind: "bulk" })}
+              >
+                Approve selected
+              </button>
+            </div>
+          ) : null}
+          <div className="od-draft-groups">
+            {groups.map((group) => (
+              <section key={group.sku} className="od-draft-group" aria-label={`Drafts for ${group.sku}`}>
+                <header className="od-draft-group-head">
+                  <h3>{group.sku}</h3>
+                  <span className="od-draft-count">
+                    {group.drafts.length} draft{group.drafts.length === 1 ? "" : "s"}
+                  </span>
+                  {group.drafts.map((draft, index) => (
+                    <span
+                      key={`${draft.key}-chip-${index}`}
+                      className="od-status-chip"
+                      data-tone={draftTone(draft.status)}
+                    >
+                      {draftStatusLabel(draft.status)}
+                    </span>
+                  ))}
+                </header>
+                <div className="reorder-list">
+                  {group.drafts.map((draft, index) => (
+                    <div key={`${draft.key}-${index}`} className="od-draft-row">
+                      {draft.id && draftTone(draft.status) === "pending" ? (
+                        <label className="od-draft-select">
+                          <input
+                            type="checkbox"
+                            checked={activeSelected.has(draft.id)}
+                            disabled={busy}
+                            onChange={(event) => {
+                              const id = draft.id as string;
+                              setSelected((prev) => {
+                                const next = new Set(prev);
+                                if (event.target.checked) next.add(id);
+                                else next.delete(id);
+                                return next;
+                              });
+                            }}
+                          />
+                          <span>Select for bulk approve</span>
+                        </label>
+                      ) : null}
+                      <ReorderCard
+                        id={draft.id}
+                        sku={draft.sku}
+                        name={draft.name}
+                        supplierName={draft.supplierName}
+                        explanation={draft.explanation}
+                        confidence={draft.confidence}
+                        suggestedQty={draft.suggestedQty}
+                        costPaise={draft.costPaise}
+                        status={draft.status}
+                        disabled={busy}
+                        onYes={(id) => setConfirm({ id, kind: "yes" })}
+                        onNo={(id) => setConfirm({ id, kind: "no" })}
+                        onReceive={(id) => setConfirm({ id, kind: "receive" })}
+                        onSendVendor={(id) => setConfirm({ id, kind: "send" })}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        </>
       )}
       {confirm ? (
         <ConfirmActionDialog
@@ -777,7 +906,10 @@ export function ShelfPanel({
             if (!open && !busy) setConfirm(null);
           }}
           onConfirm={async () => {
-            if (confirm.kind === "yes") await onYes(confirm.id);
+            if (confirm.kind === "bulk") {
+              await onBulkApprove([...activeSelected]);
+              setSelected(new Set());
+            } else if (confirm.kind === "yes") await onYes(confirm.id);
             else if (confirm.kind === "no") await onNo(confirm.id);
             else if (confirm.kind === "receive") await onReceive(confirm.id);
             else await onSendVendor(confirm.id);
@@ -830,6 +962,7 @@ function VendorFormFields({
       <label>
         Lead time days
         <input type="number" min="0" max="365" step="1" value={lead} onChange={(event) => onLead(event.target.value)} required disabled={busy} />
+        <small className="hint">Reorder drafts cover this lead time plus each product&apos;s safety days.</small>
       </label>
       <label>
         Phone
@@ -1252,7 +1385,7 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
       <section className="panel" aria-labelledby="analytics-heading">
         <h2 id="analytics-heading">Sales (7d)</h2>
         <p className="hint">
-          Last {sales.windowDays} days ({sales.startDay} → {sales.endDay}). Summary across paid units and draft orders.
+          Last {sales.windowDays} days ({sales.startDay} → {sales.endDay}). Order value below includes held and UPI orders that may not be paid yet; see Paid and held for the split.
         </p>
         <div className="grid gap-3 sm:grid-cols-4">
           <Card size="sm">
@@ -1280,6 +1413,96 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
             </CardHeader>
           </Card>
         </div>
+      </section>
+
+      <section className="panel" aria-labelledby="paid-held-heading">
+        <h2 id="paid-held-heading">Paid and held (7d)</h2>
+        <p className="hint">Paid is money received. Held is counter or UPI orders not yet marked paid.</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Paid ({analytics.paidHeld?.paidCount ?? 0} orders)</CardDescription>
+              <CardTitle>{analytics.paidHeld?.paidDisplay ?? "₹0.00"}</CardTitle>
+            </CardHeader>
+          </Card>
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Held ({analytics.paidHeld?.heldCount ?? 0} orders)</CardDescription>
+              <CardTitle>{analytics.paidHeld?.heldDisplay ?? "₹0.00"}</CardTitle>
+            </CardHeader>
+          </Card>
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Margin</CardDescription>
+              <CardTitle>{analytics.margin?.display ?? "Not set"}</CardTitle>
+            </CardHeader>
+            {analytics.margin?.display ? (
+              <p className="hint">
+                {analytics.margin.percent}% on {Math.round(analytics.margin.coveredShare * 100)}% of sales that have a cost price.
+              </p>
+            ) : (
+              <p className="hint">Set a cost price on items to see margin.</p>
+            )}
+          </Card>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="top-customers-heading">
+        <h2 id="top-customers-heading">Top customers (7d)</h2>
+        {analytics.topCustomers.length === 0 ? (
+          <p className="hint">No customer orders in the last 7 days.</p>
+        ) : (
+          <div className="table-wrap od-dense-table">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Customer</th>
+                  <th scope="col">Orders</th>
+                  <th scope="col">Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {analytics.topCustomers.map((row) => (
+                  <tr key={row.customerId}>
+                    <td>{row.name}</td>
+                    <td>{row.orderCount}</td>
+                    <td>{row.valueDisplay}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel" aria-labelledby="hourly-sales-heading">
+        <h2 id="hourly-sales-heading">Sales by hour (7d)</h2>
+        {analytics.hourlySales.every((row) => row.orderCount === 0) ? (
+          <p className="hint">No orders to chart yet.</p>
+        ) : (
+          <div className="table-wrap od-dense-table">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Hour</th>
+                  <th scope="col">Orders</th>
+                  <th scope="col">Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {analytics.hourlySales
+                  .filter((row) => row.orderCount > 0)
+                  .map((row) => (
+                    <tr key={row.hour}>
+                      <td>{String(row.hour).padStart(2, "0")}:00</td>
+                      <td>{row.orderCount}</td>
+                      <td>₹{(row.valuePaise / 100).toFixed(2)}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       <section className="panel" aria-labelledby="top-skus-heading">
@@ -1334,19 +1557,31 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
   );
 }
 
+export type AutonomySkuRule = { sku: string; blocked: boolean; maxRupees: string };
+
 export function AutonomyPanel({
   vendors,
   enabled,
   supplierId,
   maxRupees,
   minConfidence,
+  dailyCapRupees,
+  skuRules,
+  skuOptions,
   busy,
   onEnabled,
   onSupplier,
   onMax,
   onMin,
+  onDailyCap,
+  onSkuRules,
   onSubmit,
 }: {
+  dailyCapRupees: string;
+  skuRules: AutonomySkuRule[];
+  skuOptions: Array<{ sku: string; name: string }>;
+  onDailyCap: (value: string) => void;
+  onSkuRules: (rules: AutonomySkuRule[]) => void;
   vendors: VendorView[];
   enabled: boolean;
   supplierId: string;
@@ -1380,6 +1615,16 @@ export function AutonomyPanel({
         <dd>{maxRupees.trim() ? maxRupees : "—"}</dd>
         <dt>Min confidence</dt>
         <dd>{minConfidence.trim() ? minConfidence : "—"}</dd>
+        <dt>Daily cap</dt>
+        <dd>{dailyCapRupees.trim() ? `₹${dailyCapRupees}` : "No cap"}</dd>
+        <dt>Per-item rules</dt>
+        <dd>
+          {skuRules.length === 0
+            ? "None"
+            : skuRules
+                .map((rule) => `${rule.sku}: ${rule.blocked ? "always ask" : rule.maxRupees ? `up to ₹${rule.maxRupees}` : "default"}`)
+                .join(", ")}
+        </dd>
       </dl>
 
       <Dialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
@@ -1418,6 +1663,58 @@ export function AutonomyPanel({
               Min confidence
               <input type="number" min="0" max="1" step="any" inputMode="decimal" value={minConfidence} placeholder="0.9" disabled={busy} onChange={(event) => onMin(event.target.value)} />
             </label>
+            <label>
+              Daily cap in rupees (blank for no cap)
+              <input type="number" min="0" step="0.01" inputMode="decimal" value={dailyCapRupees} placeholder="1000" disabled={busy} onChange={(event) => onDailyCap(event.target.value)} />
+            </label>
+            <fieldset>
+              <legend>Per-item rules</legend>
+              {skuRules.map((rule, index) => (
+                <div key={`${rule.sku}-${index}`} className="row">
+                  <select
+                    aria-label="Item"
+                    value={rule.sku}
+                    disabled={busy}
+                    onChange={(event) => onSkuRules(skuRules.map((r, i) => (i === index ? { ...r, sku: event.target.value } : r)))}
+                  >
+                    {skuOptions.map((option) => (
+                      <option key={option.sku} value={option.sku}>{option.name} ({option.sku})</option>
+                    ))}
+                  </select>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={rule.blocked}
+                      disabled={busy}
+                      onChange={(event) => onSkuRules(skuRules.map((r, i) => (i === index ? { ...r, blocked: event.target.checked } : r)))}
+                    />
+                    Always ask me
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    aria-label="Max rupees for this item"
+                    placeholder="Max ₹"
+                    value={rule.maxRupees}
+                    disabled={busy || rule.blocked}
+                    onChange={(event) => onSkuRules(skuRules.map((r, i) => (i === index ? { ...r, maxRupees: event.target.value } : r)))}
+                  />
+                  <button type="button" className="secondary" disabled={busy} onClick={() => onSkuRules(skuRules.filter((_, i) => i !== index))}>
+                    Remove
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy || skuOptions.length === 0}
+                onClick={() => onSkuRules([...skuRules, { sku: skuOptions[0]?.sku ?? "", blocked: true, maxRupees: "" }])}
+              >
+                Add item rule
+              </button>
+            </fieldset>
             <DialogFooter>
               <button type="button" className="secondary" disabled={busy} onClick={() => setOpen(false)}>
                 Cancel
@@ -1437,6 +1734,7 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
   const catalogueCount = rows.filter((row) => isCatalogueActivity(row.action)).length;
   const trustCount = rows.filter((row) => isTrustEmailActivity(row.action)).length;
   const auditCount = rows.filter((row) => isOpsAuditActivity(row.action)).length;
+  const view = useTableView(rows, activitySortValue, 15);
   return (
     <section className="panel" aria-labelledby="activity-heading">
       <h2 id="activity-heading">Audit log</h2>
@@ -1454,14 +1752,14 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
           <table>
             <thead>
               <tr>
-                <th scope="col">When</th>
-                <th scope="col">Who</th>
-                <th scope="col">Action</th>
+                <SortTh label="When" sortKey="when" sort={view.sort} onSort={view.toggleSort} />
+                <SortTh label="Who" sortKey="who" sort={view.sort} onSort={view.toggleSort} />
+                <SortTh label="Action" sortKey="action" sort={view.sort} onSort={view.toggleSort} />
                 <th scope="col">Detail</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {view.page.rows.map((row) => {
                 const isCatalogue = isCatalogueActivity(row.action);
                 const isTrust = isTrustEmailActivity(row.action);
                 const tone = isCatalogue ? "catalogue" : isTrust ? "trust" : undefined;
@@ -1470,19 +1768,20 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
                     key={row.id}
                     className={isCatalogue ? "activity-catalogue" : isTrust ? "activity-trust" : undefined}
                   >
-                    <td>{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
-                    <td>{row.actor}</td>
-                    <td>
+                    <td data-label="When">{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
+                    <td data-label="Who">{row.actor}</td>
+                    <td data-label="Action">
                       <span className="od-action-pill" data-tone={tone} title={row.action}>
                         {formatActivityAction(row.action)}
                       </span>
                     </td>
-                    <td>{formatActivityDetail(row.detail)}</td>
+                    <td data-label="Detail">{formatActivityDetail(row.detail)}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
+          <Pager page={view.page} onPage={view.setPage} />
         </div>
       )}
     </section>
@@ -1495,28 +1794,76 @@ export type CustomerRow = {
   phone: string | null;
   email: string | null;
   createdAt: string;
+  archived: boolean;
 };
 
 export function CustomersPanel({
   customers,
+  shopId,
   onJump,
+  onChanged,
 }: {
   customers: CustomerRow[];
+  shopId?: string | null;
   onJump?: (tab: string) => void;
+  onChanged?: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+  const visible = useMemo(
+    () => (showArchived ? customers : customers.filter((customer) => !customer.archived)),
+    [customers, showArchived],
+  );
+  const duplicates = useMemo(() => duplicatePhoneIds(visible), [visible]);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return customers;
-    return customers.filter((customer) =>
+    if (!needle) return visible;
+    return visible.filter((customer) =>
       `${customer.name} ${customer.phone ?? ""} ${customer.email ?? ""}`.toLowerCase().includes(needle),
     );
-  }, [customers, query]);
+  }, [visible, query]);
+  const view = useTableView(filtered, customerSortValue);
+
+  async function post(body: Record<string, unknown>, done: string) {
+    if (!shopId) return;
+    setWorking(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/customers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ shop_id: shopId, ...body }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
+      setNotice(done);
+      onChanged?.();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Request failed");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  /** Newest duplicate merges into the oldest row that shares its number. */
+  function mergeTarget(customer: CustomerRow): CustomerRow | null {
+    const others = visible
+      .filter((other) => other.id !== customer.id && phonesMatch(other.phone, customer.phone))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return others[0] ?? null;
+  }
 
   return (
     <section className="panel" aria-labelledby="customers-heading">
       <h2 id="customers-heading">Customers</h2>
       <p className="hint">Name, contact number, and email from Counter sign-up and chat peers.</p>
+      {notice ? (
+        <p className="hint" role="status">
+          {notice}
+        </p>
+      ) : null}
       <div className="od-sticky-filters" role="search">
         <label className="od-filter-field">
           <span>Search</span>
@@ -1528,6 +1875,10 @@ export function CustomersPanel({
             placeholder="Name, phone, or email"
             aria-label="Search customers"
           />
+        </label>
+        <label className="od-filter-field od-filter-compact">
+          <span>Archived</span>
+          <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
         </label>
         {onJump ? (
           <button type="button" className="bk-btn od-pill" onClick={() => onJump("orders")}>
@@ -1544,21 +1895,58 @@ export function CustomersPanel({
           <table>
             <thead>
               <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Contact number</th>
-                <th scope="col">Email</th>
+                <SortTh label="Name" sortKey="name" sort={view.sort} onSort={view.toggleSort} />
+                <SortTh label="Contact number" sortKey="phone" sort={view.sort} onSort={view.toggleSort} />
+                <SortTh label="Email" sortKey="email" sort={view.sort} onSort={view.toggleSort} />
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((customer) => (
+              {view.page.rows.map((customer) => {
+                const target = duplicates.has(customer.id) && !customer.archived ? mergeTarget(customer) : null;
+                return (
                 <tr key={customer.id}>
-                  <td>{customer.name || "—"}</td>
-                  <td>{customer.phone || "—"}</td>
-                  <td>{customer.email || "—"}</td>
+                  <td data-label="Name">{customer.name || "—"}{customer.archived ? " (archived)" : ""}</td>
+                  <td data-label="Contact number">
+                    {customer.phone || "—"}
+                    {duplicates.has(customer.id) ? " (duplicate number)" : ""}
+                  </td>
+                  <td data-label="Email">{customer.email || "—"}</td>
+                  <td data-label="Actions">
+                    <button
+                      type="button"
+                      className="bk-btn od-pill"
+                      disabled={working || !shopId}
+                      onClick={() =>
+                        void post(
+                          { action: customer.archived ? "unarchive" : "archive", id: customer.id },
+                          customer.archived ? "Customer restored." : "Customer hidden from the directory.",
+                        )
+                      }
+                    >
+                      {customer.archived ? "Restore" : "Archive"}
+                    </button>
+                    {target ? (
+                      <button
+                        type="button"
+                        className="bk-btn od-pill"
+                        disabled={working || !shopId}
+                        onClick={() => {
+                          if (window.confirm(`Merge ${customer.name || "this customer"} into ${target.name || "the older record"}?`)) {
+                            void post({ action: "merge", id: customer.id, into: target.id }, "Customers merged.");
+                          }
+                        }}
+                      >
+                        Merge into older
+                      </button>
+                    ) : null}
+                  </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
+          <Pager page={view.page} onPage={view.setPage} />
         </div>
       )}
     </section>
@@ -1571,6 +1959,31 @@ export type AssistantTurn = {
   content: string;
   tools?: string[];
   activity?: string[];
+  cards?: AssistantCard[];
+};
+
+export type AssistantCardAction = {
+  kind: string;
+  label: string;
+  action: AssistantPendingAction | null;
+  prompt: string | null;
+};
+
+export type AssistantCard = {
+  kind: "reorder_priorities";
+  title: string;
+  rows: Array<{
+    sku: string;
+    name: string;
+    on_hand: number;
+    reason: string;
+    suggested_qty: number;
+    state: string;
+    state_label: string;
+    confidence_percent: number | null;
+    confidence_reason: string | null;
+    actions: AssistantCardAction[];
+  }>;
 };
 
 export type AssistantPendingStep = {
@@ -1639,6 +2052,7 @@ export function CatalogueAssistantPanel({
   onConfirm,
   onCancelPending,
   onRetryRecovery,
+  onRunAction,
   onNewChat,
 }: {
   busy: boolean;
@@ -1654,6 +2068,8 @@ export function CatalogueAssistantPanel({
   onConfirm?: () => Promise<void>;
   onCancelPending?: () => Promise<void>;
   onRetryRecovery?: () => Promise<void>;
+  /** One-tap action from a reply card. Runs the confirmed plan straight away. */
+  onRunAction?: (action: AssistantPendingAction, label: string) => Promise<void>;
   onNewChat?: () => void;
 }) {
   const [text, setText] = useState("");
@@ -2049,6 +2465,43 @@ export function CatalogueAssistantPanel({
                         ))}
                       </ul>
                     ) : null}
+                    {turn.cards?.map((card, cardIndex) => (
+                      <div key={`${turn.id}-card-${cardIndex}`} className="od-assistant-card" role="group" aria-label={card.title}>
+                        <p className="od-assistant-card-title">{card.title}</p>
+                        <ul className="od-assistant-card-rows">
+                          {card.rows.map((row) => (
+                            <li key={row.sku} className="od-assistant-card-row">
+                              <div>
+                                <strong>{row.name}</strong> <span className="hint">{row.sku}</span>
+                                <span className={`bk-chip od-state-${row.state}`}>{row.state_label}</span>
+                              </div>
+                              <p className="hint">
+                                On hand {row.on_hand} · {row.reason === "out_of_stock" ? "out of stock" : "low cover"} · suggest {row.suggested_qty}
+                                {row.confidence_percent != null
+                                  ? ` · confidence ${row.confidence_percent}%${row.confidence_reason ? ` (${row.confidence_reason})` : ""}`
+                                  : ""}
+                              </p>
+                              <div className="od-assistant-card-actions">
+                                {row.actions.map((act) => (
+                                  <button
+                                    key={`${row.sku}-${act.kind}`}
+                                    type="button"
+                                    className="bk-btn"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      if (act.action && onRunAction) void onRunAction(act.action, act.label).catch(() => undefined);
+                                      else if (act.prompt) setText(act.prompt);
+                                    }}
+                                  >
+                                    {act.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
                     {turn.tools && turn.tools.length > 0 ? (
                       <p className="hint od-assistant-tools">{turn.tools.join(" · ")}</p>
                     ) : null}
@@ -2202,6 +2655,11 @@ export function ChannelsPanel({
   }
 
   const shownChoice = choice || "none";
+  const waUi = whatsappUiVisibility({
+    outboundConfigured: channel?.whatsappConfigured === true,
+    inboundReady: channel?.whatsappInboundReady === true,
+    selectedChannel: channel?.channel,
+  });
   const emailReady = channel?.emailConfigured === true;
   const emailWarn = Boolean(channel?.emailOnboardingFrom || channel?.emailGap);
   const emailBadge = !emailReady
@@ -2218,17 +2676,21 @@ export function ChannelsPanel({
       value: channelLabel(channel?.channel),
       tone: channel?.channel && channel.channel !== "none" ? "ok" : "off",
     },
-    {
-      label: "WhatsApp outbound",
-      value: channel?.whatsappConfigured ? "ready" : "optional",
-      tone: healthTone(Boolean(channel?.whatsappConfigured)),
-    },
-    {
-      label: "WhatsApp inbound",
-      value: channel?.whatsappInboundReady ? "ready" : "not ready",
-      tone: healthTone(Boolean(channel?.whatsappInboundReady)),
-      detail: channel?.whatsappInboundGap,
-    },
+    ...(waUi.inbound
+      ? [
+          {
+            label: "WhatsApp outbound",
+            value: channel?.whatsappConfigured ? "ready" : "optional",
+            tone: healthTone(Boolean(channel?.whatsappConfigured)),
+          },
+          {
+            label: "WhatsApp inbound",
+            value: channel?.whatsappInboundReady ? "ready" : "not ready",
+            tone: healthTone(Boolean(channel?.whatsappInboundReady)),
+            detail: channel?.whatsappInboundGap,
+          },
+        ]
+      : []),
     {
       label: "Telegram",
       value: channel?.telegramConfigured
@@ -2315,7 +2777,7 @@ export function ChannelsPanel({
               Channel
               <select value={shownChoice} disabled={busy} onChange={(event) => setChoice(event.target.value)}>
                 <option value="none">In the app only</option>
-                <option value="whatsapp">WhatsApp</option>
+                {waUi.inbound ? <option value="whatsapp">WhatsApp</option> : null}
                 <option value="telegram">Telegram</option>
               </select>
             </label>
@@ -2324,11 +2786,16 @@ export function ChannelsPanel({
               <input type="text" value={chatId} onChange={(event) => setChatId(event.target.value)} placeholder="123456789" disabled={busy} />
             </label>
             <p className="hint">
-              WhatsApp outbound: {channel?.whatsappConfigured ? "ready" : "not set"}. WhatsApp inbound:{" "}
-              {channel?.whatsappInboundReady ? "ready" : "not ready"}. Telegram:{" "}
+              {waUi.inbound ? (
+                <>
+                  WhatsApp outbound: {channel?.whatsappConfigured ? "ready" : "not set"}. WhatsApp inbound:{" "}
+                  {channel?.whatsappInboundReady ? "ready" : "not ready"}.{" "}
+                </>
+              ) : null}
+              Telegram:{" "}
               {channel?.telegramConfigured ? "ready" : "not set"}. Email: {emailBadge}.
               {channel?.emailGap ? ` ${channel.emailGap}` : ""}
-              {channel?.whatsappInboundGap ? ` ${channel.whatsappInboundGap}` : ""}
+              {waUi.inbound && channel?.whatsappInboundGap ? ` ${channel.whatsappInboundGap}` : ""}
               {channel?.gap ? ` ${channel.gap}` : ""}
             </p>
             <DialogFooter>

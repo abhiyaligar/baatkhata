@@ -110,3 +110,29 @@ describe("mayAutoCreate", () => {
     ).toEqual({ allowed: false, reason: "low_confidence" });
   });
 });
+
+describe("mayAutoCreate per-SKU rules and daily cap", () => {
+  it("blocks a SKU set to always ask", () => {
+    expect(mayAutoCreate(allowedInput({ skuRule: { blocked: true, maxPaise: null } }))).toEqual({
+      allowed: false,
+      reason: "sku_blocked",
+    });
+  });
+
+  it("applies a tighter per-SKU max", () => {
+    expect(mayAutoCreate(allowedInput({ skuRule: { blocked: false, maxPaise: 1000 } })).reason).toBe("over_cap");
+    expect(mayAutoCreate(allowedInput({ skuRule: { blocked: false, maxPaise: 2000 } })).allowed).toBe(true);
+  });
+
+  it("stops auto-create once the daily cap would be passed", () => {
+    expect(mayAutoCreate(allowedInput({ dailyCapPaise: 3000, spentTodayPaise: 1600 }))).toEqual({
+      allowed: false,
+      reason: "daily_cap",
+    });
+    expect(mayAutoCreate(allowedInput({ dailyCapPaise: 3000, spentTodayPaise: 1500 })).allowed).toBe(true);
+  });
+
+  it("has no daily limit when the cap is null", () => {
+    expect(mayAutoCreate(allowedInput({ dailyCapPaise: null, spentTodayPaise: 999999 })).allowed).toBe(true);
+  });
+});

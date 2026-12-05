@@ -38,6 +38,7 @@ function asInput(body: Record<string, unknown>): ProductInput {
     aliases,
     unit: typeof body.unit === "string" ? body.unit : undefined,
     price_paise: typeof body.price_paise === "number" ? body.price_paise : undefined,
+    cost_paise: body.cost_paise === null ? null : typeof body.cost_paise === "number" ? body.cost_paise : undefined,
     price_rupees: priceRupees != null && Number.isFinite(priceRupees) ? priceRupees : undefined,
     on_hand: onHand != null && Number.isFinite(onHand) ? onHand : undefined,
     safety_days: safetyDays != null && Number.isFinite(safetyDays) ? safetyDays : undefined,

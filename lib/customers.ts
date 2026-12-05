@@ -2,6 +2,7 @@ import {
   parseChatLanguagePreference,
   type ChatLanguagePreference,
 } from "./chat-language-preference";
+import { phonesMatch } from "./customer-contact";
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
 
@@ -21,6 +22,7 @@ export type OwnerCustomerRow = {
   phone: string | null;
   email: string | null;
   created_at: string;
+  archived: boolean;
 };
 
 function assertUuid(value: string, label: string): void {
@@ -50,12 +52,12 @@ export async function loadCustomerProfile(customerId: string, shopId: string): P
   };
 }
 
-export async function listCustomers(shopId: string): Promise<OwnerCustomerRow[]> {
+export async function listCustomers(shopId: string, includeArchived = false): Promise<OwnerCustomerRow[]> {
   assertUuid(shopId, "shop_id");
   const result = await getPool().query(
-    `SELECT id, name, phone, email, created_at
+    `SELECT id, name, phone, email, created_at, archived_at
      FROM customers
-     WHERE shop_id = $1
+     WHERE shop_id = $1 AND merged_into IS NULL ${includeArchived ? "" : "AND archived_at IS NULL"}
      ORDER BY lower(name) ASC, created_at DESC`,
     [shopId],
   );
@@ -65,5 +67,70 @@ export async function listCustomers(shopId: string): Promise<OwnerCustomerRow[]>
     phone: row.phone ? String(row.phone) : null,
     email: row.email ? String(row.email) : null,
     created_at: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at ?? ""),
+    archived: row.archived_at != null,
   }));
+}
+
+/** Hide (or restore) a customer in the owner directory. Orders and chats are kept. */
+export async function setCustomerArchived(shopId: string, customerId: string, archived: boolean): Promise<void> {
+  assertUuid(shopId, "shop_id");
+  assertUuid(customerId, "customer id");
+  const updated = await getPool().query(
+    `UPDATE customers SET archived_at = ${archived ? "COALESCE(archived_at, clock_timestamp())" : "NULL"}
+     WHERE id = $1 AND shop_id = $2 AND merged_into IS NULL RETURNING id`,
+    [customerId, shopId],
+  );
+  if (updated.rows.length === 0) throw new HttpError(404, "Customer not found");
+}
+
+/**
+ * Merge a duplicate into the customer to keep. Both need the same contact number.
+ * Orders, chat threads and messages move to the kept row; the duplicate is archived and linked.
+ */
+export async function mergeCustomers(
+  shopId: string,
+  keepId: string,
+  duplicateId: string,
+): Promise<{ kept: string; merged: string; orders_moved: number }> {
+  assertUuid(shopId, "shop_id");
+  assertUuid(keepId, "keep id");
+  assertUuid(duplicateId, "duplicate id");
+  if (keepId === duplicateId) throw new HttpError(400, "Pick two different customers to merge");
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    const found = await client.query(
+      `SELECT id, phone FROM customers WHERE id = ANY($1::uuid[]) AND shop_id = $2 AND merged_into IS NULL
+       ORDER BY id FOR UPDATE`,
+      [[keepId, duplicateId], shopId],
+    );
+    if (found.rows.length !== 2) throw new HttpError(404, "Customer not found");
+    const keep = found.rows.find((row) => String(row.id) === keepId);
+    const dup = found.rows.find((row) => String(row.id) === duplicateId);
+    if (!phonesMatch(keep?.phone, dup?.phone)) {
+      throw new HttpError(409, "Only customers with the same contact number can be merged");
+    }
+    const moved = await client.query(`UPDATE orders SET customer_id = $1 WHERE customer_id = $2 AND shop_id = $3`, [keepId, duplicateId, shopId]);
+    await client.query(`UPDATE chat_threads SET customer_id = $1 WHERE customer_id = $2 AND shop_id = $3`, [keepId, duplicateId, shopId]);
+    await client.query(`UPDATE messages SET customer_id = $1 WHERE customer_id = $2 AND shop_id = $3`, [keepId, duplicateId, shopId]);
+    await client.query(
+      `UPDATE customers SET merged_into = $1, archived_at = COALESCE(archived_at, clock_timestamp()) WHERE id = $2`,
+      [keepId, duplicateId],
+    );
+    await client.query(`INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'customers_merged', $2::jsonb)`, [
+      shopId,
+      JSON.stringify({ kept: keepId, merged: duplicateId, orders_moved: moved.rowCount ?? 0 }),
+    ]);
+    await client.query("COMMIT");
+    return { kept: keepId, merged: duplicateId, orders_moved: moved.rowCount ?? 0 };
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      /* surface the original error */
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
 }

@@ -28,7 +28,7 @@ These are locked. A later session may change one if the user asks. Until then, d
 - Staging: manual PR preview environments via Blueprint `previews.generation: manual` (see [infrastructure.md](infrastructure.md)), not a second always-on service.
 - Vectors: pgvector on that database. No Pinecone, no Supabase.
 - Models: SIE Serverless only. No OpenAI or Anthropic key for the app.
-- Customer accounts: email + password (session cookie). Password reset proves email + signup contact number (no SMS OTP). Optional email receipts after payment choice and password-change notices when `MAIL_FROM` + Resend/SendGrid are set (soft-fail otherwise). One seeded shop. Judges open `/orders/:id` by UUID. Owner desk stays PIN-only (`OWNER_PIN`), separate from customer auth.
+- Customer accounts: email + password (session cookie). Password reset uses an emailed one-time code (15 minutes, single use; changed from email + contact number after the owner test found it guessable). Optional email receipts after payment choice and password-change notices when `MAIL_FROM` + Resend/SendGrid are set (soft-fail otherwise). One seeded shop. Judges open `/orders/:id` by UUID. Owner desk stays PIN-only (`OWNER_PIN`), separate from customer auth.
 
 ## Behaviour numbers
 

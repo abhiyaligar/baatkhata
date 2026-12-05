@@ -19,6 +19,10 @@ export interface ReorderInput {
   safetyDays: number;
   /** Catalogue unit price. Integer paise. */
   unitPricePaise: number;
+  /** Optional multiplier on average daily sales for weekday/trend. Default 1. */
+  demandFactor?: number;
+  /** Optional note explaining demandFactor, shown in the confidence reason. */
+  demandNote?: string | null;
 }
 
 export interface ReorderPlan {
@@ -36,6 +40,10 @@ export interface ReorderPlan {
   confidence: number;
   /** Suggested quantity times unit price, rounded to integer paise. */
   lineCostPaise: number;
+  /** Confidence as a whole percent, 0 to 100. */
+  confidencePercent: number;
+  /** One line saying why confidence is what it is, including any weekday/trend note. */
+  confidenceReason: string;
   /** Plain sentence with days of cover and suggested quantity. */
   explanation: string;
 }
@@ -44,7 +52,9 @@ export type AutonomyBlockReason =
   | "disabled"
   | "no_sales"
   | "over_cap"
-  | "low_confidence";
+  | "low_confidence"
+  | "sku_blocked"
+  | "daily_cap";
 
 export interface AutonomyInput {
   enabled: boolean;
@@ -53,6 +63,12 @@ export interface AutonomyInput {
   confidence: number;
   minConfidence: number;
   hasSales: boolean;
+  /** Per-SKU override. `blocked` always asks the owner; `maxPaise` tightens the cap for this SKU. */
+  skuRule?: { blocked: boolean; maxPaise: number | null } | null;
+  /** Total auto-created line cost allowed per shop day. Null or undefined means no daily cap. */
+  dailyCapPaise?: number | null;
+  /** Auto-created line cost already used today, not counting this line. */
+  spentTodayPaise?: number;
 }
 
 export interface AutonomyDecision {

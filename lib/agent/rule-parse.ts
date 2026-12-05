@@ -1,0 +1,138 @@
+/**
+ * Deterministic order-list parser. No network, no model.
+ * Splits a Hinglish / Hindi / English kirana message into qty + product phrase
+ * lines. Product choice still happens in match.ts (alias pass first).
+ */
+import { toAsciiDigits } from "../languages";
+import { isPaymentDoneText } from "../payment-choice";
+import { contentTokens } from "./alias-match";
+
+export type RuleLine = {
+  phrase: string;
+  gloss: string | null;
+  qty: number;
+  unit: string | null;
+  qtyUnclear: false;
+  /** The customer wrote a count (digit / ek / do), not just a product. */
+  explicitQty: boolean;
+};
+
+export type RuleParse = {
+  lines: RuleLine[];
+  /** Fragments that looked like items but had no product word. */
+  unparsed: string[];
+  /** Chat words (kya, status, thanks) mean this is probably not a plain list. */
+  chatter: boolean;
+  /** Every fragment became a line and the text reads like a list. */
+  confident: boolean;
+};
+
+const FILLER = new Set([
+  "bhaiya", "bhai", "bhaisahab", "yaar", "dost", "bro", "sir", "madam", "ji", "uncle", "aunty",
+  "please", "pls", "plz", "kindly", "hello", "hi", "hey", "namaste", "namaskar", "hlo",
+  "de", "dena", "dedo", "dijiye", "dijie", "diji", "bhejo", "bhej", "bhejna", "bhijwa", "dalo", "daal",
+  "chahiye", "chahie", "chaiye", "chahiyen", "chahiyee", "chahta", "chahti", "chahiyega",
+  "bhi", "hai", "hain", "mujhe", "mereko", "mere", "mera", "meri", "liye", "hume", "humko", "hamko",
+  "send", "give", "want", "need", "also", "and", "add", "kar", "karo", "karna", "ek", "just",
+  "ka", "ki", "ke", "ko", "aur", "nd", "i", "me", "us", "total",
+]);
+
+const CHATTER = new Set([
+  "kya", "kaise", "kaisa", "kaisi", "kab", "kahan", "kyun", "kyon", "why", "how", "when", "where", "what",
+  "status", "thanks", "thank", "thankyou", "shukriya", "dhanyavad", "ok", "okay", "haan", "han", "nahi", "nhi",
+  "yes", "no", "cancel", "refund", "complaint", "late", "delivery", "cod",
+]);
+
+const WORD_QTY: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, che: 6, saat: 7, aath: 8, nau: 9, das: 10,
+  dozen: 12, darjan: 12,
+};
+
+const PACK_UNIT = /^(?:kg|g|gm|gms|ml|l|ltr|kilo|kilos|किलो|लीटर|liter|litre|litres|liters)$/i;
+
+const SPLIT = /\s+(?:aur|and|और|plus|tatha|aani|matte|mattu|maata|ಮತ್ತು)\s+|[,;\n+।]|\.(?=\s|$)|\s&\s/i;
+
+/** `text` should already be through normalizeSpokenList. */
+export function parseListByRules(text: string): RuleParse {
+  const parts = toAsciiDigits(text)
+    .split(SPLIT)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const lines: RuleLine[] = [];
+  const unparsed: string[] = [];
+  let chatter = false;
+  for (const part of parts) {
+    if (isPaymentDoneText(part)) {
+      chatter = true;
+      continue;
+    }
+    const words = part.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.some((word) => CHATTER.has(word.replace(/[^\p{L}\p{N}\p{M}]/gu, "")))) chatter = true;
+    const parsed = parsePart(words);
+    if (parsed === "empty") continue;
+    if (parsed === null) {
+      unparsed.push(part);
+      continue;
+    }
+    lines.push(parsed);
+  }
+  const explicit = lines.some((line) => line.explicitQty);
+  const confident =
+    lines.length > 0 && unparsed.length === 0 && !chatter && (explicit || wordCount(lines) <= 3);
+  return { lines, unparsed, chatter, confident };
+}
+
+function wordCount(lines: RuleLine[]): number {
+  return lines.reduce((sum, line) => sum + line.phrase.split(/\s+/).length, 0);
+}
+
+function clean(word: string): string {
+  return word.replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, "");
+}
+
+function parsePart(rawWords: string[]): RuleLine | null | "empty" {
+  let words = rawWords.map(clean).filter(Boolean);
+  // "chotu mere liye 2 biscuits": the name is not a product.
+  const liye = /^(?:liye|lie|lye)$/;
+  if (words.length > 3 && /^(?:mere|mera|meri)$/.test(words[1]!) && liye.test(words[2]!)) {
+    words = words.slice(3);
+  } else if (words.length > 2 && liye.test(words[1]!)) {
+    // normalizeSpokenList already dropped "mere".
+    words = words.slice(2);
+  }
+  // Address / request filler at the edges. "ek" is a count, never filler, at the start.
+  const edge = (word: string) => FILLER.has(word) && word !== "ek";
+  while (words.length > 0 && edge(words[0]!)) words = words.slice(1);
+  while (words.length > 0 && (edge(words[words.length - 1]!) || words[words.length - 1] === "do")) {
+    words = words.slice(0, -1);
+  }
+  if (words.length === 0) return "empty";
+
+  let qty: number | null = null;
+  const first = words[0]!;
+  if (/^\d{1,3}$/.test(first) && words.length > 1 && !PACK_UNIT.test(words[1]!)) {
+    qty = Number(first);
+    words = words.slice(1);
+  } else if (!/^\d/.test(first) && WORD_QTY[first] != null && words.length > 1) {
+    qty = WORD_QTY[first]!;
+    words = words.slice(1);
+  } else {
+    // "atta 2" / "maggi 12 wala 2" style trailing counts are left to the matcher as pack size.
+  }
+  // Drop "bhi / chahiye" glue left inside the phrase ("rice bhi chahiye" was trimmed at the edges).
+  words = words.filter((word, index) => !(FILLER.has(word) && word !== "ek" && index > 0 && index === words.length - 1));
+  const phrase = words.join(" ").trim();
+  if (!phrase || contentTokens(phrase).length === 0) return null;
+  if (!/[\p{L}]/u.test(phrase)) return null;
+  const unitWord = words.find((word) => PACK_UNIT.test(word));
+  const unit = unitWord && /^(?:kg|kilo|kilos|किलो)$/i.test(unitWord) ? "kg" : null;
+  return {
+    phrase: phrase.slice(0, 240),
+    gloss: /[A-Za-z]/.test(phrase) ? phrase.slice(0, 240) : null,
+    qty: qty ?? 1,
+    unit,
+    qtyUnclear: false,
+    explicitQty: qty != null || /\d/.test(phrase),
+  };
+}

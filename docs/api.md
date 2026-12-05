@@ -14,7 +14,11 @@ Prices in JSON are integers in paise, plus a display string the UI may ignore.
 
 ## GET /api/customers
 
-Owner session required. Query `shop_id`. Returns `{ "customers": [ { "id", "name", "phone", "email", "created_at" } ] }`.
+Owner session required. Query `shop_id`. Optional `include_archived=true`. Returns `{ "customers": [ { "id", "name", "phone", "email", "created_at", "archived" } ] }`. Archived and merged customers are hidden by default.
+
+## POST /api/customers
+
+Owner session required. Body `{ "shop_id", "action": "archive" | "unarchive" | "merge", "id", "into"? }`. `merge` moves the orders, chat threads and messages of `id` onto `into` and archives `id`. Both rows must share a contact number (last 10 digits), otherwise 409. Migration 016.
 
 ## POST /api/auth/login
 
@@ -30,7 +34,7 @@ Same cookie as signup. Email + password only (no OTP, no magic link).
 { "email": "ada@shop.example", "phone": "9876543210", "password": "at-least-8" }
 ```
 
-Proves the account by matching signup email + contact number (last-10-digit tolerant), then replaces `password_hash`. Sets the same `bk_customer` cookie. Wrong pair → 401 with a generic message. No SMS OTP. After a successful change, a confirmation email is attempted (soft-fail); response includes `reset_email` like payment’s `receipt_email`. See [email-trust.md](email-trust.md).
+Two steps. `{ email }` emails a one-time code (stored as an HMAC hash, 15 minute expiry, single use, newest code wins) and always answers 200 with the same text, so it does not reveal which emails exist; 503 when mail is not configured. `{ email, token, password }` spends the code, replaces `password_hash`, and sets the same `bk_customer` cookie. A wrong, expired, or reused code gives 401. Both steps and login, signup, and owner PIN login are rate limited in memory; over the limit returns 429 with `Retry-After`. Owner PIN locks an address after 5 wrong PINs for 15 minutes. After a successful change, a confirmation email is attempted (soft-fail); response includes `reset_email` like payment’s `receipt_email`. See [email-trust.md](email-trust.md).
 
 ## POST /api/auth/logout
 
@@ -112,6 +116,16 @@ Requires the customer session that owns the order. Bot peers still pay through T
 
 Response: the order, the confirmation message, any new reorder drafts, and `receipt_email` (`{ "sent": true, "provider": "resend" }` or `{ "sent": false, "reason": "not_configured" | "no_recipient" | "provider_error" }`). Receipt email soft-fails — payment always completes. See [email-trust.md](email-trust.md).
 
+## POST /api/owner/orders/:id
+
+Owner session required. Body `{ "action": "confirm" | "mark_paid" | "cancel", "reason"? }`. Allowed moves: `confirm` from `held_for_counter`/`upi_draft`; `mark_paid` from `held_for_counter`/`upi_draft`/`confirmed`; `cancel` from any open or held status. Cancelling an order that already took stock returns it through the ledger (`order_cancel`). Other states return 409. The customer gets a chat message. Response `{ "id", "status", "message_sent" }`. Migration 015.
+
+## POST /api/owner/orders/:id/message
+
+Owner session required. Body `{ "message": "string up to 500 chars" }`. Posts into the customer's chat thread for that order. 409 when the order has no customer chat.
+
+`GET /api/orders` also runs a lazy expiry: orders at `awaiting_payment_choice` get a reminder at half of `PAYMENT_CHOICE_TTL_MINUTES` (default 60, range 5 to 10080) and are cancelled at the full TTL. Stock is taken at payment, so these orders hold none to release.
+
 ## GET /api/orders/:id
 
 ```json
@@ -173,7 +187,23 @@ Each item:
 
 ## GET /api/shop
 
-Shop name, owner language, and products: sku, name, aliases, unit, `price_paise`, `on_hand`, `safety_days`, `substitute_group`. No embeddings in this response.
+Shop name, owner language, and products: sku, name, aliases, unit, `price_paise`, `on_hand`, `safety_days`, `substitute_group`. No embeddings in this response. Also `upi_vpa`, `hours` and `gst_number`.
+
+## PUT /api/shop
+
+Owner session required. Body: `shop_id` (optional), `name`, `upi_vpa`, `hours` (optional), `gst_number` (optional 15 character GSTIN). Returns `{ shop }`.
+
+## POST /api/owner/pin
+
+Owner session required. Body `{ "current_pin": "...", "new_pin": "4 to 12 digits" }`. The new PIN is stored as a scrypt hash and then replaces `OWNER_PIN` for login. Wrong current PINs share the login lockout (429 with `Retry-After`). PINs are never logged.
+
+## GET /api/orders/last
+
+Customer session. The last placed order as `{ order_id, text, lines }`. Counter sends `text` through the normal order parser (Reorder my last order). 404 when there is none.
+
+## PUT /api/orders/:id/fulfillment
+
+Customer session, own order only. Body `{ "fulfillment": "pickup" | "delivery", "delivery_note": "address" }`. Delivery needs a note. 409 once the order is paid or closed. Order JSON and the owner orders list include `fulfillment` and `delivery_note`.
 
 ## GET /api/products?shop_id=
 
@@ -274,15 +304,17 @@ Drafts with `explanation`, `confidence`, `suggested_qty`, `status`, sku, and lin
   "enabled": false,
   "supplier_id": null,
   "max_paise": 20000,
-  "min_confidence": 0.9
+  "min_confidence": 0.9,
+  "daily_cap_paise": 100000,
+  "sku_rules": [{ "sku": "MAGGI-70", "blocked": false, "max_paise": 5000 }]
 }
 ```
 
-Updates the seeded rule. Default remains off until the owner enables it. `supplier_id` null means any supplier. The shelf demo turns it on only for the cheap-SKU case, then the case script can turn it off again.
+`daily_cap_paise` (optional, null for no cap) limits the total line cost auto-created per shop day. `sku_rules` (optional) replaces the per-item rules: `blocked: true` always asks the owner, `max_paise` tightens the cap for that item. Block reasons `sku_blocked` and `daily_cap` appear in the action log. Updates the seeded rule. Default remains off until the owner enables it. `supplier_id` null means any supplier. The shelf demo turns it on only for the cheap-SKU case, then the case script can turn it off again.
 
 ## GET /api/autonomy?shop_id=
 
-The seeded rule: `enabled`, `supplier_id`, `max_paise`, `min_confidence`.
+The seeded rule: `enabled`, `supplier_id`, `max_paise`, `min_confidence`, `daily_cap_paise`, `sku_rules`.
 
 ## GET /api/suppliers?shop_id=
 
@@ -325,6 +357,10 @@ Seven-day owner desk stats aligned with the shelf check window, plus a daily sna
 
 - `sales` — units from `sales_daily`, held/UPI order count and value, window ending at `max(latest sales day, shop today)` in Asia/Kolkata
 - `daily` — shop-today (Asia/Kolkata) units from `sales_daily`, held/UPI order count and value (Owner desk snapshot). Payments upsert `sales_daily` so units stay accurate.
+- `paid_held` — 7 day value split: `paid_*` (status paid) against `held_*` (held, UPI draft, confirmed, not yet paid)
+- `top_customers` — top 5 customers by counted order value
+- `hourly_sales` — 24 buckets of order count and value by shop-local hour
+- `margin` — margin over sold lines whose product has `cost_paise`; null when none do
 - `top_skus` — highest week qty
 - `cover` — on hand, average daily, days of cover, horizon (lead + safety), suggested qty
 - `stock_alerts` — out of stock or days of cover below horizon, with `suggested_qty` for one-tap restock
@@ -475,3 +511,19 @@ Owner-only routes (`/api/reorders`, `/api/suppliers`, `/api/products`, `/api/own
 `mail` is informational only (never secrets) and does **not** fail the check. When `MAIL_FROM` is still Resend’s onboarding sender, `configured` stays true, `onboarding_from` is true, and `gap` tells you to verify a domain then set `MAIL_FROM`.
 
 Render's health check uses this path. A 503 blocks the deploy from going live.
+
+## POST /api/owner/match-corrections
+
+Owner only. Body `{ "shop_id", "sku", "phrase" }`. Saves the phrase as an alias on the SKU. Returns 400 for an empty, over-long, numeric-only, or duplicate phrase, and 409 when another SKU already owns it.
+
+## GET /api/owner/unmatched?shop_id=
+
+Owner only. Phrases from the last 30 days that did not resolve to a SKU, grouped and sorted by count: `{ "phrases": [{ "phrase", "count", "last_seen", "kind" }] }`. Phrases that are now aliases are left out.
+
+## POST /api/cron/daily-summary
+
+Sends the owner daily summary to the shop channel. Auth: `Authorization: Bearer $CRON_SECRET` or an owner session. Optional body `{ "shop_id" }`. See docs/infrastructure.md for scheduling.
+
+## POST /api/inbound with `preview=1`
+
+Customer session. Send one `audio` or `image` file with `preview=1`. Returns `{ "format": "voice" | "image", "text" }` and builds nothing. The counter shows the text for correction and sends the edited text as a normal message.

@@ -41,10 +41,36 @@ function isPayMethodSwitch(text: string): boolean {
   ).test(text);
 }
 
+/**
+ * "payment completed done payment", "paid", "payment ho gaya", "UPI kar diya".
+ * The customer says the money is sent. The shop still confirms it (mark paid).
+ */
+export function isPaymentDoneText(text: string): boolean {
+  const normalized = text.trim().toLowerCase();
+  if (!normalized || normalized.length > 80) return false;
+  // "pay later" / "payment kaise" / "kab pay" are not claims of payment.
+  if (/\b(?:later|kaise|kab|how|when|nahi|nhi|not|no)\b/i.test(normalized)) return false;
+  if (/(?:\d)/.test(normalized) && !/\b(?:paid|payment)\b/.test(normalized)) return false;
+  return (
+    /\b(?:paid|paidd|payed)\b/.test(normalized) ||
+    /\bpayment\s+(?:is\s+)?(?:done|completed?|complete|ho\s+gaya|ho\s+gayi|kar\s+diya|kiya|sent|success(?:ful)?)\b/.test(normalized) ||
+    /\b(?:done|completed?)\s+(?:the\s+)?payment\b/.test(normalized) ||
+    /\b(?:pay|payment|paisa|paise|upi|gpay|phonepe|paytm)\s+(?:kar\s+diya|kar\s+di|ho\s+gaya|ho\s+gayi|bhej\s+diya|bhej\s+di|de\s+diya|de\s+di)\b/.test(normalized) ||
+    /\bpaise\s+(?:de\s+diye|bhej\s+diye|transfer)\b/.test(normalized) ||
+    /\b(?:pay|payment)\s+(?:kardiya|kardi|hogaya|hogayi)\b/.test(normalized) ||
+    /(?:पेमेंट|भुगतान)\s*(?:हो\s*गया|कर\s*दिया|कर\s*दी)/.test(normalized)
+  );
+}
+
 /** Map a free-text payment answer to counter or upi (backup when buttons unused). */
 export function paymentMethodFromText(text: string): PayMethod | null {
   const normalized = text.trim().toLowerCase();
   if (!normalized) return null;
+
+  // A payment claim picks the method it names; a bare claim is UPI (online money).
+  if (isPaymentDoneText(normalized)) {
+    return /\b(?:cash|counter|dukaan|shop)\b|नकद|कैश/.test(normalized) ? "counter" : "upi";
+  }
 
   const hasPayFrame =
     /\b(?:pay|paying|payment)\b/i.test(normalized) ||

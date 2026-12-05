@@ -1,5 +1,10 @@
 import {
+  bucketHourlySales,
   buildDailySalesSnapshot,
+  COUNTED_ORDER_STATUSES,
+  rankTopCustomers,
+  splitPaidHeld,
+  summarizeMargin,
   buildSalesSummary,
   coverForSku,
   formatCover,
@@ -31,7 +36,7 @@ import {
 import { formatPaise } from "./agent/reply";
 import { mailEnv, sendVendorEmail } from "./mail";
 import { HttpError } from "./orders";
-import { sqlShopDate, sqlShopToday } from "./shop-time";
+import { SHOP_TIMEZONE, sqlShopDate, sqlShopToday } from "./shop-time";
 import { parseVendor } from "./vendors";
 import { sendTelegramText } from "./webhooks/telegram";
 import { sendWhatsAppText } from "./webhooks/whatsapp";
@@ -268,7 +273,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
     `SELECT count(*)::int AS order_count, coalesce(sum(total_paise), 0)::bigint AS order_value_paise
      FROM orders
      WHERE shop_id = $1
-       AND status IN ('held_for_counter', 'upi_draft')
+       AND status IN ('held_for_counter', 'upi_draft', 'confirmed', 'paid')
        AND ${sqlShopDate("created_at")} BETWEEN $2::date AND $3::date`,
     [shopId, days[0], days[6]],
   );
@@ -276,9 +281,28 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
     `SELECT count(*)::int AS order_count, coalesce(sum(total_paise), 0)::bigint AS order_value_paise
      FROM orders
      WHERE shop_id = $1
-       AND status IN ('held_for_counter', 'upi_draft')
+       AND status IN ('held_for_counter', 'upi_draft', 'confirmed', 'paid')
        AND ${sqlShopDate("created_at")} = $2::date`,
     [shopId, shopToday],
+  );
+  const valuedOrders = await query(
+    `SELECT o.status, o.total_paise, o.customer_id, c.name AS customer_name,
+            EXTRACT(HOUR FROM (o.created_at AT TIME ZONE '${SHOP_TIMEZONE}'))::int AS hour
+     FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
+     WHERE o.shop_id = $1 AND o.status = ANY($4::text[])
+       AND ${sqlShopDate("o.created_at")} BETWEEN $2::date AND $3::date`,
+    [shopId, days[0], days[6], [...COUNTED_ORDER_STATUSES]],
+  );
+  const marginRows = await query(
+    `SELECT l.line_total_paise, p.cost_paise,
+            CASE WHEN l.decision = 'part_fill' THEN l.fulfilled_qty ELSE l.qty END AS units
+     FROM order_lines l
+     JOIN orders o ON o.id = l.order_id
+     JOIN products p ON p.id = l.product_id
+     WHERE o.shop_id = $1 AND o.status = ANY($4::text[]) AND l.decision IN ('accept', 'part_fill')
+       AND l.line_total_paise IS NOT NULL
+       AND ${sqlShopDate("o.created_at")} BETWEEN $2::date AND $3::date`,
+    [shopId, days[0], days[6], [...COUNTED_ORDER_STATUSES]],
   );
   const dailyUnitsRow = await query(
     `SELECT coalesce(sum(qty), 0)::numeric AS units
@@ -310,6 +334,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
       safetyDays: Number(product.safety_days ?? 0),
       unitPricePaise: Math.round(Number(product.price_paise ?? 0)),
       dailyQty,
+      endDay: days[6],
     };
     coverRows.push(coverForSku(skuRow));
   }
@@ -330,8 +355,59 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
     orderValuePaise: Number(dailyOrderStats[0]?.order_value_paise ?? 0),
   });
 
+  const orderValues = valuedOrders.map((row) => ({
+    status: String(row.status),
+    totalPaise: Number(row.total_paise ?? 0),
+  }));
+  const split = splitPaidHeld(orderValues);
+  const topCustomers = rankTopCustomers(
+    valuedOrders.map((row) => ({
+      customerId: row.customer_id ? String(row.customer_id) : null,
+      customerName: row.customer_name ? String(row.customer_name) : null,
+      status: String(row.status),
+      totalPaise: Number(row.total_paise ?? 0),
+    })),
+    5,
+  );
+  const hourly = bucketHourlySales(
+    valuedOrders.map((row) => ({
+      hour: Number(row.hour ?? 0),
+      status: String(row.status),
+      totalPaise: Number(row.total_paise ?? 0),
+    })),
+  );
+  const margin = summarizeMargin(
+    marginRows.map((row) => ({
+      revenuePaise: Number(row.line_total_paise ?? 0),
+      units: Number(row.units ?? 0),
+      costPaise: row.cost_paise == null ? null : Number(row.cost_paise),
+    })),
+  );
+
   return {
     shop_id: shopId,
+    paid_held: {
+      paid_paise: split.paidPaise,
+      paid_count: split.paidCount,
+      paid_display: split.paidDisplay,
+      held_paise: split.heldPaise,
+      held_count: split.heldCount,
+      held_display: split.heldDisplay,
+    },
+    top_customers: topCustomers.map((row) => ({
+      customer_id: row.customerId,
+      name: row.name,
+      order_count: row.orderCount,
+      value_paise: row.valuePaise,
+      value_display: row.valueDisplay,
+    })),
+    hourly_sales: hourly.map((row) => ({ hour: row.hour, order_count: row.orderCount, value_paise: row.valuePaise })),
+    margin: {
+      margin_paise: margin.marginPaise,
+      margin_percent: margin.marginPercent,
+      margin_display: margin.marginDisplay,
+      covered_share: margin.coveredShare,
+    },
     sales: {
       window_days: salesSummary.windowDays,
       end_day: salesSummary.endDay,
@@ -360,6 +436,8 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
       horizon_days: row.horizonDays,
       should_reorder: row.shouldReorder,
       confidence: row.confidence,
+      confidence_percent: row.confidencePercent,
+      confidence_reason: row.confidenceReason,
       suggested_qty: row.suggestedQty,
     })),
     cover: coverRows.map((row) => ({
@@ -373,6 +451,8 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
       horizon_days: row.horizonDays,
       should_reorder: row.shouldReorder,
       confidence: row.confidence,
+      confidence_percent: row.confidencePercent,
+      confidence_reason: row.confidenceReason,
       suggested_qty: row.suggestedQty,
     })),
     stock_alerts: alerts.map((alert) => ({
@@ -383,6 +463,8 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
       days_cover_display: formatCover(alert.daysCover),
       horizon_days: alert.horizonDays,
       reason: alert.reason,
+      confidence_percent: alert.confidencePercent,
+      confidence_reason: alert.confidenceReason,
       suggested_qty: alert.suggestedQty,
     })),
     stock_alert_count: alerts.length,
@@ -432,7 +514,7 @@ export async function listActivity(shopId: string): Promise<Array<Record<string,
 export async function getAutonomy(shopId: string): Promise<Record<string, unknown> | null> {
   assertUuid(shopId, "shop_id");
   const rows = await query(
-    `SELECT id, shop_id, enabled, supplier_id, max_paise, min_confidence
+    `SELECT id, shop_id, enabled, supplier_id, max_paise, min_confidence, daily_cap_paise
      FROM autonomy_rules WHERE shop_id = $1
      ORDER BY supplier_id NULLS FIRST, id
      LIMIT 1`,
@@ -447,6 +529,18 @@ export async function getAutonomy(shopId: string): Promise<Record<string, unknow
     supplier_id: row.supplier_id ? String(row.supplier_id) : null,
     max_paise: Number(row.max_paise),
     min_confidence: Number(row.min_confidence),
+    daily_cap_paise: row.daily_cap_paise == null ? null : Number(row.daily_cap_paise),
+    sku_rules: (
+      await query(
+        `SELECT p.sku, r.blocked, r.max_paise FROM autonomy_sku_rules r
+         JOIN products p ON p.id = r.product_id WHERE r.shop_id = $1 ORDER BY p.sku`,
+        [shopId],
+      )
+    ).map((rule) => ({
+      sku: String(rule.sku),
+      blocked: rule.blocked === true || rule.blocked === "t",
+      max_paise: rule.max_paise == null ? null : Number(rule.max_paise),
+    })),
   };
 }
 

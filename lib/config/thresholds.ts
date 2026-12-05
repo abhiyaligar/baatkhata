@@ -10,3 +10,11 @@ export const thresholds = {
   askScore,
   reorderMinConfidence,
 } as const;
+
+/** Minutes an order may wait at "Choose payment" before the owner desk cancels it. */
+export const DEFAULT_PAYMENT_CHOICE_TTL_MINUTES = 60;
+
+export function paymentChoiceTtlMinutes(env: Record<string, string | undefined> = process.env): number {
+  const raw = Number(env.PAYMENT_CHOICE_TTL_MINUTES);
+  return Number.isFinite(raw) && raw >= 5 && raw <= 7 * 24 * 60 ? Math.floor(raw) : DEFAULT_PAYMENT_CHOICE_TTL_MINUTES;
+}

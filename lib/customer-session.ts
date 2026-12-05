@@ -18,11 +18,19 @@ import {
   validatePassword,
   verifyPassword,
 } from "./customer-auth";
-import { phonesMatch, validatePhone } from "./customer-contact";
+import { validatePhone } from "./customer-contact";
 import { createChatThread, ensureDefaultChat } from "./chats";
 import { HttpError } from "./http-error";
 import { getShop } from "./orders";
-import { sendPasswordResetNoticeEmail } from "./trust-email";
+import { mailConfigured } from "./mail";
+import {
+  consumeResetToken,
+  formatResetToken,
+  issueResetToken,
+  normalizeResetToken,
+  RESET_TOKEN_TTL_MS,
+} from "./password-reset";
+import { sendPasswordResetCodeEmail, sendPasswordResetNoticeEmail } from "./trust-email";
 
 export type PublicCustomer = {
   id: string;
@@ -161,25 +169,69 @@ export async function loginCustomer(input: {
 }
 
 /**
- * Reset a web account password by proving email + the contact number from signup.
- * No SMS OTP — the phone already on the account is the second factor.
+ * Step 1 of reset: email a one-time code. Always resolves the same way whether or not the
+ * account exists, so the response does not reveal which emails are registered.
+ * Throws 503 only when mail is not configured on the server.
+ */
+export async function requestPasswordReset(input: { email: unknown }): Promise<{ ok: true }> {
+  if (!customerAuthConfigured()) {
+    throw new HttpError(503, "SESSION_SECRET is not configured on the server");
+  }
+  const email = normalizeEmail(input.email);
+  if (!email) throw new HttpError(400, "A valid email is required");
+  if (!mailConfigured()) {
+    throw new HttpError(503, "Password reset email is not set up on this server. Ask the shop owner.");
+  }
+  const secret = process.env.SESSION_SECRET!.trim();
+  const shop = await getShop(null);
+  const shopId = String(shop.id);
+  const found = await getPool().query(
+    `SELECT id, name FROM customers
+     WHERE shop_id = $1 AND lower(email) = $2 AND password_hash IS NOT NULL
+     LIMIT 1`,
+    [shopId, email],
+  );
+  if (found.rows.length === 0) return { ok: true };
+  const customerId = String(found.rows[0].id);
+  const code = await issueResetToken(getPool(), customerId, secret);
+  try {
+    await sendPasswordResetCodeEmail({
+      shopId,
+      shopName: String(shop.name ?? "BaatKhata"),
+      customerId,
+      customerEmail: email,
+      customerName: String(found.rows[0].name ?? displayNameFromEmail(email)),
+      code: formatResetToken(code),
+      ttlMinutes: Math.round(RESET_TOKEN_TTL_MS / 60_000),
+    });
+  } catch (err) {
+    console.error("password reset code email failed", err instanceof Error ? err.message : "error");
+  }
+  return { ok: true };
+}
+
+/**
+ * Step 2 of reset: spend the emailed code and set a new password.
+ * A wrong, expired, or already-used code fails with the same 401.
  * After a successful change, a confirmation email is attempted (soft-fail if mail unset).
  */
 export async function resetCustomerPassword(input: {
   email: unknown;
-  phone: unknown;
+  token: unknown;
   password: unknown;
 }): Promise<{ customer: PublicCustomer; token: string; reset_email: Record<string, unknown> }> {
   if (!customerAuthConfigured()) {
     throw new HttpError(503, "SESSION_SECRET is not configured on the server");
   }
   const email = normalizeEmail(input.email);
-  const phone = validatePhone(input.phone);
+  const code = normalizeResetToken(input.token);
   const password = validatePassword(input.password);
   if (!email) throw new HttpError(400, "A valid email is required");
-  if (!phone) throw new HttpError(400, "A valid contact number is required");
   if (!password) throw new HttpError(400, "Password must be at least 8 characters");
+  const invalid = new HttpError(401, "That reset code is wrong, expired, or already used");
+  if (!code) throw invalid;
 
+  const secret = process.env.SESSION_SECRET!.trim();
   const shop = await getShop(null);
   const shopId = String(shop.id);
   const found = await getPool().query(
@@ -189,11 +241,11 @@ export async function resetCustomerPassword(input: {
      LIMIT 1`,
     [shopId, email],
   );
-  if (found.rows.length === 0 || !phonesMatch(found.rows[0].phone, phone)) {
-    throw new HttpError(401, "Email and contact number did not match an account");
-  }
+  if (found.rows.length === 0) throw invalid;
   const row = found.rows[0];
   const customerId = String(row.id);
+  if (!(await consumeResetToken(getPool(), customerId, code, secret))) throw invalid;
+
   const passwordHash = hashPassword(password);
   await getPool().query(`UPDATE customers SET password_hash = $1 WHERE id = $2 AND shop_id = $3`, [
     passwordHash,
@@ -230,7 +282,7 @@ export async function resetCustomerPassword(input: {
       shop_id: shopId,
       email,
       name: customerName,
-      phone: row.phone ? String(row.phone) : phone,
+      phone: row.phone ? String(row.phone) : null,
       language: parseChatLanguagePreference(row.language),
     },
     token,

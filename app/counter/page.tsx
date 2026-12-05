@@ -1,10 +1,13 @@
 "use client";
 
+import { FulfillmentChoice } from "../components/FulfillmentChoice";
+import type { Fulfillment } from "../../lib/customer-orders";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Composer, type ComposerPart } from "../components/Composer";
 import { OrderCard } from "../components/OrderCard";
 import { PayChoice } from "../components/PayChoice";
 import { ChatThinking } from "../components/ChatThinking";
+import { ReceiptText, Sparkles } from "lucide-react";
 import { SuggestionChips, Thread, type ThreadMessage } from "../components/Thread";
 import { READING_STATUS, readInboundStream } from "../../lib/inbound-stream";
 import {
@@ -74,6 +77,8 @@ type OrderFields = {
   lines: unknown[];
   totalPaise: unknown;
   upiLink: string | null;
+  fulfillment: Fulfillment;
+  deliveryNote: string | null;
 };
 
 type Customer = {
@@ -208,6 +213,8 @@ function orderFields(value: unknown): OrderFields | null {
     lines: Array.isArray(record.lines) ? record.lines : [],
     totalPaise: "total_paise" in record ? record.total_paise : null,
     upiLink: typeof record.upi_link === "string" && record.upi_link ? record.upi_link : null,
+    fulfillment: record.fulfillment === "delivery" ? "delivery" : "pickup",
+    deliveryNote: typeof record.delivery_note === "string" && record.delivery_note ? record.delivery_note : null,
   };
 }
 
@@ -307,7 +314,9 @@ function AuthPanel({
     name: string;
     phone: string;
     language: ChatLanguagePreference;
-  }) => Promise<void>;
+    step: "request" | "confirm";
+    code: string;
+  }) => Promise<boolean>;
   busy: boolean;
   error: string | null;
 }) {
@@ -316,6 +325,16 @@ function AuthPanel({
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [language, setLanguage] = useState<ChatLanguagePreference>(DEFAULT_CHAT_LANGUAGE);
+  // Reset is two steps: email a one-time code, then spend it with the new password.
+  const [resetStep, setResetStep] = useState<"request" | "confirm">("request");
+  const [code, setCode] = useState("");
+
+  useEffect(() => {
+    if (mode !== "reset") {
+      setResetStep("request");
+      setCode("");
+    }
+  }, [mode]);
 
   useEffect(() => {
     const stored = readBkChatLanguage();
@@ -324,17 +343,27 @@ function AuthPanel({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    await onSubmit({ email, password, name, phone, language });
+    const sent = await onSubmit({ email, password, name, phone, language, step: resetStep, code });
+    if (mode === "reset" && resetStep === "request" && sent) setResetStep("confirm");
   }
 
   const title = mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : "Welcome back";
   const hint =
     mode === "reset"
-      ? "Prove the email and contact number from signup, then choose a new password."
+      ? resetStep === "request"
+        ? "Enter your account email. We email a one-time code that works once and expires in 15 minutes."
+        : "Enter the code from the email and choose a new password."
       : mode === "signup"
         ? "Pick a default chat language — Counter replies in it unless a list is clearly another language."
         : "Sign in to pick up your chats and orders.";
-  const submitLabel = mode === "signup" ? "Create account" : mode === "reset" ? "Save new password" : "Log in";
+  const submitLabel =
+    mode === "signup"
+      ? "Create account"
+      : mode === "reset"
+        ? resetStep === "request"
+          ? "Email me a code"
+          : "Save new password"
+        : "Log in";
 
   return (
     <form className="bk-card bk-auth" onSubmit={(event) => void handleSubmit(event)}>
@@ -366,7 +395,7 @@ function AuthPanel({
             />
           </label>
         ) : null}
-        {mode === "signup" || mode === "reset" ? (
+        {mode === "signup" ? (
           <label>
             Contact number
             <input
@@ -394,19 +423,36 @@ function AuthPanel({
             onChange={(event) => setEmail(event.target.value)}
           />
         </label>
-        <label>
-          {mode === "reset" ? "New password" : "Password"}
-          <input
-            type="password"
-            name="password"
-            autoComplete={mode === "login" ? "current-password" : "new-password"}
-            required
-            minLength={8}
-            value={password}
-            disabled={busy}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </label>
+        {mode === "reset" && resetStep === "confirm" ? (
+          <label>
+            Reset code
+            <input
+              type="text"
+              name="code"
+              autoComplete="one-time-code"
+              required
+              value={code}
+              disabled={busy}
+              onChange={(event) => setCode(event.target.value)}
+              placeholder="XXXX-XXXX-XXXX"
+            />
+          </label>
+        ) : null}
+        {mode !== "reset" || resetStep === "confirm" ? (
+          <label>
+            {mode === "reset" ? "New password" : "Password"}
+            <input
+              type="password"
+              name="password"
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              required
+              minLength={8}
+              value={password}
+              disabled={busy}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </label>
+        ) : null}
         {mode === "signup" ? (
           <label>
             Default chat language
@@ -463,6 +509,7 @@ export default function CounterPage() {
   const [deletingChatId, setDeletingChatId] = useState<string | null>(null);
   const [progressLines, setProgressLines] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
   // Default closed to avoid desktop "open" bleeding into the mobile drawer before hydrate.
   const [chatNavOpen, setChatNavOpen] = useState(false);
@@ -470,6 +517,10 @@ export default function CounterPage() {
   const [orderRailOpen, setOrderRailOpen] = useState(false);
   const [skuOptions, setSkuOptions] = useState<SkuOption[]>([]);
   const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  /** The message that failed or could not be read, so the owner can tap Retry. */
+  const [failedPart, setFailedPart] = useState<ComposerPart | null>(null);
+  const inflight = useRef<AbortController | null>(null);
   const busy = useRef(false);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -635,6 +686,16 @@ export default function CounterPage() {
   }, [shopId, activeChatId, customer, refreshThread]);
 
   useEffect(() => {
+    if (!sending) {
+      setElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = setInterval(() => setElapsedSec(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [sending]);
+
+  useEffect(() => {
     if (!sending || progressLines.length === 0) return;
     const pane = chatScrollRef.current;
     if (!pane) return;
@@ -655,9 +716,12 @@ export default function CounterPage() {
     name: string;
     phone: string;
     language: ChatLanguagePreference;
-  }) {
+    step: "request" | "confirm";
+    code: string;
+  }): Promise<boolean> {
     setAuthBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const path =
         authMode === "signup"
@@ -671,16 +735,20 @@ export default function CounterPage() {
         cache: "no-store",
         body: JSON.stringify({
           email: fields.email,
-          password: fields.password,
+          ...(authMode === "reset" && fields.step === "request" ? {} : { password: fields.password }),
           ...(authMode === "signup"
             ? { name: fields.name.trim(), phone: fields.phone.trim(), language: fields.language }
-            : authMode === "reset"
-              ? { phone: fields.phone.trim() }
+            : authMode === "reset" && fields.step === "confirm"
+              ? { token: fields.code.trim() }
               : {}),
         }),
       });
       const body = await readBody(res);
       if (!res.ok) throw new Error(errorFrom(body, res.status));
+      if (authMode === "reset" && fields.step === "request") {
+        setNotice("If that email has an account, a code is on its way. Check your inbox.");
+        return true;
+      }
       const nextCustomer = mapCustomer(asRecord(body)?.customer);
       if (!nextCustomer) throw new Error("Account response was incomplete.");
       setCustomer(nextCustomer);
@@ -690,8 +758,10 @@ export default function CounterPage() {
       setActiveChatId(nextChats[0]?.id ?? null);
       setMessages([]);
       setOrder(null);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not sign in.");
+      return false;
     } finally {
       setAuthBusy(false);
     }
@@ -761,22 +831,60 @@ export default function CounterPage() {
     }
   }
 
-  async function send(part: ComposerPart): Promise<void> {
-    if (busy.current) throw new Error("Please wait.");
-    if (!shopId) throw new Error("Shop is not loaded yet.");
-    if (!activeChatId) throw new Error("Open a chat tab first.");
+  /** Voice and photo are read to text first. The shopper corrects it, then sends it as text. */
+  async function previewThenDraft(part: Extract<ComposerPart, { kind: "audio" | "image" }>): Promise<void> {
     busy.current = true;
     setSending(true);
     setProgressLines([READING_STATUS]);
     setError(null);
+    setNotice(null);
+    try {
+      const body = new FormData();
+      body.set("shop_id", shopId as string);
+      body.set("chat_id", activeChatId as string);
+      body.set("preview", "1");
+      if (part.kind === "audio") body.set("audio", part.file);
+      else body.set("image", part.file);
+      const res = await fetch("/api/inbound", { method: "POST", body, cache: "no-store" });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      const record = asRecord(data);
+      const text = record && typeof record.text === "string" ? record.text : "";
+      if (!text.trim()) throw new Error("Nothing could be read. Try again or type the list.");
+      setDraft({ text, key: Date.now() });
+      setNotice(
+        `${part.kind === "audio" ? "Here is what we heard" : "Here is what we read"}. Fix anything wrong, then press send to build your bill.`,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not read that.";
+      setError(message);
+      throw err instanceof Error ? err : new Error(message);
+    } finally {
+      busy.current = false;
+      setSending(false);
+      setProgressLines([]);
+    }
+  }
+
+  async function send(part: ComposerPart): Promise<void> {
+    if (busy.current) throw new Error("Please wait.");
+    if (!shopId) throw new Error("Shop is not loaded yet.");
+    if (!activeChatId) throw new Error("Open a chat tab first.");
+    if (part.kind !== "text") return previewThenDraft(part);
+    busy.current = true;
+    setSending(true);
+    setProgressLines([READING_STATUS]);
+    setError(null);
+    setFailedPart(null);
+    const controller = new AbortController();
+    inflight.current = controller;
     let accepted = false;
     try {
       const body = new FormData();
       body.set("shop_id", shopId);
       body.set("chat_id", activeChatId);
       if (part.kind === "text") body.set("text", part.text);
-      if (part.kind === "audio") body.set("audio", part.file);
-      if (part.kind === "image") body.set("image", part.file);
+      body.set("text", part.text);
       const orderId = followUpOrderId(order);
       if (orderId) body.set("order_id", orderId);
       body.set("stream", "1");
@@ -786,6 +894,7 @@ export default function CounterPage() {
         body,
         cache: "no-store",
         headers: { Accept: "text/event-stream" },
+        signal: controller.signal,
       });
       const data = res.headers.get("content-type")?.includes("text/event-stream")
         ? await readInboundStream(res, (text) => {
@@ -796,6 +905,7 @@ export default function CounterPage() {
       accepted = true;
 
       const record = asRecord(data);
+      if (record?.retry === true) setFailedPart(part);
       const returnedId =
         record && typeof record.order_id === "string" && record.order_id ? record.order_id : undefined;
       try {
@@ -807,18 +917,41 @@ export default function CounterPage() {
         setError(`Sent, but the thread did not reload. ${detail}`);
       }
     } catch (err) {
+      if (isAbort(err) || controller.signal.aborted) {
+        // The owner cancelled. Nothing was saved from this attempt that they need to see.
+        setError("Cancelled. You can send it again.");
+        setFailedPart(part);
+        try {
+          await refreshThread(shopId, activeChatId);
+        } catch {
+          // The next load will catch up.
+        }
+        throw new Error("Cancelled.");
+      }
       const raw = err instanceof Error ? err.message : "Send failed.";
       const message =
         /\(502\)|\(503\)|Bad Gateway|Service Unavailable/i.test(raw)
           ? "Shop is waking up — wait a moment and send again."
           : raw;
       setError(message);
+      setFailedPart(part);
       if (!accepted) throw err instanceof Error ? err : new Error(message);
     } finally {
+      inflight.current = null;
       busy.current = false;
       setSending(false);
       setProgressLines([]);
     }
+  }
+
+  function cancelSend() {
+    inflight.current?.abort();
+  }
+
+  /** Quick staples send straight away. They never wait on the composer or the AI path. */
+  function sendStaple(option: SkuOption) {
+    if (busy.current || sending || paying) return;
+    void send({ kind: "text", text: `1 ${option.name}` }).catch(() => undefined);
   }
 
   async function choosePayment(method: "counter" | "upi") {
@@ -850,6 +983,46 @@ export default function CounterPage() {
     } finally {
       busy.current = false;
       setPaying(false);
+    }
+  }
+
+  async function saveFulfillment(fulfillment: Fulfillment, note: string) {
+    const fields = orderFields(order);
+    if (busy.current || paying || !shopId || !activeChatId || !fields?.id) return;
+    busy.current = true;
+    setPaying(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(fields.id)}/fulfillment`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ fulfillment, delivery_note: note }),
+      });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      await refreshThread(shopId, activeChatId, fields.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save pickup or delivery.");
+    } finally {
+      busy.current = false;
+      setPaying(false);
+    }
+  }
+
+  /** Repeat the last placed order through the normal order parser, so today's prices and stock apply. */
+  async function reorderLast() {
+    if (busy.current || sending || paying) return;
+    setError(null);
+    try {
+      const res = await fetch("/api/orders/last", { cache: "no-store" });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      const text = typeof asRecord(data)?.text === "string" ? (asRecord(data)!.text as string) : "";
+      if (!text) throw new Error("No earlier order to repeat.");
+      await send({ kind: "text", text });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not repeat the last order.");
     }
   }
 
@@ -887,10 +1060,11 @@ export default function CounterPage() {
             <div className="bk-hero">
               <div>
                 <h1>Sign in</h1>
-                <p>Log in or create an account. Reset with email + contact number — no OTP.</p>
+                <p>Log in or create an account. Forgot your password? Reset with a one-time code emailed to you.</p>
               </div>
             </div>
           ) : null}
+          {notice && !customer ? <p className="hint" role="status">{notice}</p> : null}
           {error ? (
             <p className="error" role="alert">
               {error}
@@ -1066,7 +1240,7 @@ export default function CounterPage() {
                       <div className="bk-chat-context">
                         <div className="bk-chat-context-pill">
                           <span className="bk-chat-context-icon" aria-hidden="true">
-                            ✦
+                            <Sparkles size={14} />
                           </span>
                           <span className="bk-chat-context-label">Counter</span>
                           <span className="bk-chat-context-meta">
@@ -1094,25 +1268,58 @@ export default function CounterPage() {
                               }));
                             }}
                           />
-                          <ChatThinking statuses={progressLines} running={sending} />
+                          <ChatThinking
+                            statuses={progressLines}
+                            running={sending}
+                            elapsedSec={elapsedSec}
+                            onCancel={cancelSend}
+                          />
+                          {failedPart && !sending ? (
+                            <div className="bk-chat-thinking" role="alert">
+                              <p className="bk-thinking-line bk-thinking-line-active">
+                                That message did not go through.
+                              </p>
+                              <button
+                                type="button"
+                                className="bk-chip"
+                                onClick={() => {
+                                  const part = failedPart;
+                                  void send(part).catch(() => undefined);
+                                }}
+                              >
+                                Retry
+                              </button>
+                              <button type="button" className="bk-chip" onClick={() => setFailedPart(null)}>
+                                Dismiss
+                              </button>
+                            </div>
+                          ) : null}
                           <PayChoice
                             status={current?.status ?? ""}
                             disabled={sending || paying}
                             totalPaise={current?.totalPaise}
                             onChoose={(method) => void choosePayment(method)}
                           />
-                          {!chatActive ? (
+                          {current?.id ? (
+                            <FulfillmentChoice
+                              key={`${current.id}-${current.fulfillment}`}
+                              status={current.status}
+                              fulfillment={current.fulfillment}
+                              deliveryNote={current.deliveryNote}
+                              disabled={sending || paying}
+                              onSave={saveFulfillment}
+                            />
+                          ) : null}
+                          {!sending && !paying && current?.status !== "awaiting_payment_choice" ? (
                             <div className="bk-catalogue-suggestions">
+                              <button type="button" className="bk-chip" onClick={() => void reorderLast()}>
+                                Reorder my last order
+                              </button>
                               <SuggestionChips
                                 options={skuOptions.slice(0, 8)}
                                 label="Quick staples"
                                 showLabel
-                                onPick={(option) => {
-                                  setDraft((prev) => ({
-                                    text: `1 ${option.name}`,
-                                    key: (prev?.key ?? 0) + 1,
-                                  }));
-                                }}
+                                onPick={sendStaple}
                               />
                             </div>
                           ) : null}
@@ -1139,11 +1346,10 @@ export default function CounterPage() {
                         <div className="bk-side-head">
                           <h2>
                             <span className="bk-side-head-icon" aria-hidden="true">
-                              ⌗
+                              <ReceiptText size={14} />
                             </span>
                             Order
                           </h2>
-                          <span className="bk-side-chat-badge">{activeChatTitle}</span>
                           <button
                             type="button"
                             className="bk-order-rail-toggle"

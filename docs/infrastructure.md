@@ -110,6 +110,8 @@ When the file is written, it should declare:
 - Env `OWNER_PIN` as a secret, `sync: false`. Unlocks `/owner` for the one seeded shop.
 - Env `SESSION_SECRET` with `generateValue: true` (or a dashboard secret). Signs customer cookies (`bk_customer`).
 - Optional email trust (`MAIL_FROM`, `RESEND_API_KEY` or `SENDGRID_API_KEY`) as secrets (`sync: false`). Soft-fail when unset — see [email-trust.md](email-trust.md).
+- Resend sender (config only, no code change): `onboarding@resend.dev` reaches only your Resend account inbox. To email real customers and vendors, add and verify a domain in Resend (add the SPF and DKIM DNS records it shows, wait for "Verified"), then set `MAIL_FROM` to an address on that domain, for example `BaatKhata <orders@mail.example.com>`, and keep `RESEND_API_KEY` as a secret. Until then the owner desk shows the Resend onboarding gap.
+- Owner PIN: `OWNER_PIN` stays the first PIN and the session signing secret. After the owner changes the PIN in Settings, only the hashed PIN stored on the shop (`shops.owner_pin_hash`) is accepted at login. To recover, clear that column in the database.
 - Database `previewPlan` and `previewDiskSizeGB` for short-lived experiment databases.
 
 ## Dockerfile notes
@@ -136,6 +138,20 @@ SQL files live in `db/migrations/` and are named so lexical order is apply order
 Do not paste connection strings or keys into the repo. Set `DATABASE_URL` and `SIE_API_KEY` in the environment (Render dashboard secrets, Cursor secrets, or a local `.env` that stays gitignored).
 
 Databases that already had `001_init.sql` applied before tracking existed are bootstrapped: `001_init.sql` is recorded without re-running when `products` already exists. Later files still apply normally.
+
+## Daily owner summary (scheduling)
+
+`POST /api/cron/daily-summary` builds the owner's summary (sales today, held bills, SKUs that need a reorder, drafts and purchase orders waiting, unmatched phrases) and sends it on the shop's saved channel (Telegram, or WhatsApp when configured). The numbers come from the database, with no model call.
+
+Auth is in the route, not the proxy. Send `Authorization: Bearer $CRON_SECRET`, or call it from a signed-in owner session. With `CRON_SECRET` unset, only the owner session works. Body is optional JSON `{"shop_id": "<uuid>"}`; it defaults to `NEXT_PUBLIC_SHOP_ID`.
+
+The app does not schedule itself. Add a Render Cron Job (or any scheduler) that runs once a day, for example at 20:30 IST (`0 15 * * *` UTC):
+
+```
+curl -fsS -X POST "$APP_URL/api/cron/daily-summary" -H "Authorization: Bearer $CRON_SECRET"
+```
+
+Set `CRON_SECRET` as a secret on both the web service and the cron job. The shop must have a Telegram chat id (or owner phone for WhatsApp) saved in Owner > Channels, otherwise the call returns 400.
 
 ## CI
 

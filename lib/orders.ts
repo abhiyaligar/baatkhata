@@ -16,6 +16,7 @@ import {
 import { isLanguageId, toAsciiDigits, type LanguageId } from "./languages";
 import { normalizeMatchPhrase } from "./agent/alias-match";
 import { CatalogueError, matchPhrase, matchPhrases, type MatchCandidate, type PhraseMatch } from "./agent/match";
+import { demandAdjustment } from "./rules/demand";
 import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
 import { suggestOosSubstitutes } from "./agent/substitutes";
 import { MATCHING_STATUS, REPLY_STATUS, type StatusEmitter } from "./inbound-stream";
@@ -50,7 +51,11 @@ import {
   resolvePayStepTextIntent,
 } from "./payment-choice";
 import { loadCustomerEmailForOrder, sendOrderReceiptEmail } from "./trust-email";
-import { sqlShopToday } from "./shop-time";
+import { ownerReorderResolvedMessage } from "./owner-messages";
+import { pickOpenDraft } from "./rules/reorder-dedupe";
+import { parseShopProfile, type ShopProfileInput } from "./shop-profile";
+import { SHOP_TIMEZONE, sqlShopToday } from "./shop-time";
+import { formatPercent } from "./format";
 import { AsyncLocalStorage } from "async_hooks";
 
 export {
@@ -143,6 +148,9 @@ type OrderDto = {
   total_paise: number;
   total_display: string;
   upi_link: string | null;
+  fulfillment: "pickup" | "delivery";
+  delivery_note: string | null;
+  created_at: string | null;
   lines: Array<Record<string, unknown>>;
 };
 
@@ -230,9 +238,13 @@ type ReorderPlan = {
   suggestedQty: number;
   confidence: number;
   explanation: string;
+  confidencePercent: number;
+  confidenceReason: string;
 };
 
 function planReorder(input: {
+  demandFactor?: number;
+  demandNote?: string | null;
   onHand: number;
   dailyQty: Array<{ qty: number; isObserved: boolean }>;
   leadTimeDays: number;
@@ -250,6 +262,8 @@ function planReorder(input: {
     suggestedQty: Number(result.suggestedQty ?? 0),
     confidence: Number(result.confidence ?? 0),
     explanation: typeof result.explanation === "string" ? result.explanation : "",
+    confidencePercent: Number(result.confidencePercent ?? Math.round(Number(result.confidence ?? 0) * 100)),
+    confidenceReason: typeof result.confidenceReason === "string" ? result.confidenceReason : "",
   };
 }
 
@@ -260,6 +274,9 @@ function mayAutoCreate(input: {
   confidence: number;
   minConfidence: number;
   hasSales: boolean;
+  skuRule?: { blocked: boolean; maxPaise: number | null } | null;
+  dailyCapPaise?: number | null;
+  spentTodayPaise?: number;
 }): { allowed: boolean; reason: string | null } {
   const fn = (autonomyRules as { mayAutoCreate?: (input: unknown) => unknown }).mayAutoCreate;
   if (typeof fn !== "function") throw new HttpError(500, "lib/rules/autonomy.ts must export mayAutoCreate(...).");
@@ -1220,6 +1237,9 @@ async function saveUnreadable(
     message: body,
     blocked: false,
     order,
+    // The message could not be read. The Counter shows Retry instead of a dead end.
+    unreadable: true,
+    retry: true,
   };
 }
 
@@ -1355,7 +1375,8 @@ export function buildUpiLink(vpa: string, totalPaise: number, orderId: string): 
 export async function getOrder(orderId: string): Promise<OrderDto | null> {
   if (!UUID_RE.test(orderId)) return null;
   const rows = await query(
-    `SELECT id, shop_id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link
+    `SELECT id, shop_id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link,
+            fulfillment, delivery_note, created_at
      FROM orders WHERE id = $1`,
     [orderId],
   );
@@ -1439,7 +1460,7 @@ export async function listOrders(shopId: string): Promise<Array<Record<string, u
   assertUuid(shopId, "shop_id");
   const rows = await query(
     `SELECT o.id, o.status, o.pay_method, o.language, o.total_paise, o.input_format, o.raw_text, o.created_at,
-            c.name AS customer_name,
+            o.fulfillment, o.delivery_note, c.name AS customer_name,
             (SELECT count(*)::int FROM order_lines l WHERE l.order_id = o.id) AS line_count
      FROM orders o
      LEFT JOIN customers c ON c.id = o.customer_id
@@ -1461,6 +1482,8 @@ export async function listOrders(shopId: string): Promise<Array<Record<string, u
       line_count: Number(row.line_count ?? 0),
       input_format: String(row.input_format),
       raw_text: String(row.raw_text ?? ""),
+      fulfillment: row.fulfillment === "delivery" ? "delivery" : "pickup",
+      delivery_note: row.delivery_note ? String(row.delivery_note) : null,
       created_at: iso(row.created_at),
     };
   });
@@ -1477,12 +1500,15 @@ export async function getShop(shopId?: string | null): Promise<Record<string, un
      ORDER BY p.sku ASC`,
     [shop.id],
   );
+  const profileRows = await query(`SELECT hours, gst_number FROM shops WHERE id = $1`, [shop.id]);
   return {
     id: shop.id,
     name: shop.name,
     owner_language: shop.ownerLanguage,
     owner_phone: shop.ownerPhone,
     upi_vpa: shop.upiVpa,
+    hours: profileRows[0]?.hours ? String(profileRows[0].hours) : "",
+    gst_number: profileRows[0]?.gst_number ? String(profileRows[0].gst_number) : "",
     products: products.map((row) => ({
       sku: String(row.sku),
       name: String(row.name),
@@ -1587,13 +1613,7 @@ async function resolveReorder(id: string, status: "confirmed" | "rejected", acti
   if (rows.length === 0) throw new HttpError(404, "Reorder draft not found");
   if (String(rows[0].status) !== "pending_owner") throw new HttpError(409, "Reorder is not waiting for the owner");
   const shop = await loadShop(String(rows[0].shop_id));
-  const body = status === "confirmed"
-    ? shop.ownerLanguage === "hi"
-      ? `${rows[0].sku} के ड्राफ्ट पर हाँ दर्ज हो गया।`
-      : `${rows[0].sku} draft confirmed.`
-    : shop.ownerLanguage === "hi"
-      ? `${rows[0].sku} का ड्राफ्ट रद्द किया।`
-      : `${rows[0].sku} draft rejected.`;
+  const body = ownerReorderResolvedMessage(shop.ownerLanguage, String(rows[0].sku), status);
   const facts = baseFacts(shop.ownerLanguage, "unreadable", [], 0);
   let reply: ComposedReply;
   try {
@@ -1644,22 +1664,50 @@ export async function updateAutonomy(input: {
   supplierId: string | null;
   maxPaise: number;
   minConfidence: number;
+  dailyCapPaise?: number | null;
+  skuRules?: Array<{ sku: string; blocked: boolean; maxPaise: number | null }>;
 }): Promise<Record<string, unknown>> {
   assertUuid(input.shopId, "shop_id");
   if (input.supplierId) assertUuid(input.supplierId, "supplier_id");
+  const dailyCap = input.dailyCapPaise ?? null;
+  if (dailyCap !== null && (!Number.isInteger(dailyCap) || dailyCap < 0)) {
+    throw new HttpError(400, "daily_cap_paise must be null or an integer number of paise");
+  }
+  for (const rule of input.skuRules ?? []) {
+    if (typeof rule.sku !== "string" || !rule.sku.trim()) throw new HttpError(400, "sku_rules entries need a sku");
+    if (rule.maxPaise !== null && (!Number.isInteger(rule.maxPaise) || rule.maxPaise < 0)) {
+      throw new HttpError(400, "sku_rules max_paise must be null or an integer number of paise");
+    }
+  }
   if (!Number.isInteger(input.maxPaise) || input.maxPaise < 0) throw new HttpError(400, "max_paise must be an integer number of paise");
   if (!Number.isFinite(input.minConfidence) || input.minConfidence < 0 || input.minConfidence > 1) {
     throw new HttpError(400, "min_confidence must be between 0 and 1");
   }
   const rows = await query(
     `UPDATE autonomy_rules
-     SET enabled = $2, supplier_id = $3, max_paise = $4, min_confidence = $5
+     SET enabled = $2, supplier_id = $3, max_paise = $4, min_confidence = $5, daily_cap_paise = $6
      WHERE shop_id = $1
-     RETURNING id, shop_id, enabled, supplier_id, max_paise, min_confidence`,
-    [input.shopId, input.enabled, input.supplierId, input.maxPaise, input.minConfidence],
+     RETURNING id, shop_id, enabled, supplier_id, max_paise, min_confidence, daily_cap_paise`,
+    [input.shopId, input.enabled, input.supplierId, input.maxPaise, input.minConfidence, dailyCap],
   );
   if (rows.length === 0) throw new HttpError(404, "Autonomy rule not found");
   const row = rows[0];
+  if (input.skuRules) {
+    await withTransaction(async (client) => {
+      await rowsOf(client, `DELETE FROM autonomy_sku_rules WHERE shop_id = $1`, [input.shopId]);
+      for (const rule of input.skuRules ?? []) {
+        const inserted = await rowsOf(
+          client,
+          `INSERT INTO autonomy_sku_rules (shop_id, product_id, blocked, max_paise)
+           SELECT $1, id, $3, $4 FROM products WHERE shop_id = $1 AND sku = $2
+           ON CONFLICT (shop_id, product_id) DO UPDATE SET blocked = EXCLUDED.blocked, max_paise = EXCLUDED.max_paise
+           RETURNING id`,
+          [input.shopId, rule.sku.trim(), rule.blocked, rule.maxPaise],
+        );
+        if (inserted.length === 0) throw new HttpError(400, `Unknown SKU ${rule.sku}`);
+      }
+    });
+  }
   return {
     id: String(row.id),
     shop_id: String(row.shop_id),
@@ -1667,6 +1715,7 @@ export async function updateAutonomy(input: {
     supplier_id: row.supplier_id ? String(row.supplier_id) : null,
     max_paise: Number(row.max_paise),
     min_confidence: Number(row.min_confidence),
+    daily_cap_paise: row.daily_cap_paise == null ? null : Number(row.daily_cap_paise),
   };
 }
 
@@ -1702,8 +1751,18 @@ async function refreshReorders(shop: ShopRow, productIds: string[] | null): Prom
   const sold = await query(`SELECT DISTINCT product_id FROM sales_daily WHERE shop_id = $1 AND qty > 0`, [shop.id]);
   const soldIds = new Set(sold.map((row) => String(row.product_id)));
   const rules = await query(
-    `SELECT id, supplier_id, enabled, max_paise, min_confidence FROM autonomy_rules WHERE shop_id = $1`,
+    `SELECT id, supplier_id, enabled, max_paise, min_confidence, daily_cap_paise FROM autonomy_rules WHERE shop_id = $1`,
     [shop.id],
+  );
+  const skuRuleRows = await query(
+    `SELECT product_id, blocked, max_paise FROM autonomy_sku_rules WHERE shop_id = $1`,
+    [shop.id],
+  );
+  const skuRules = new Map(
+    skuRuleRows.map((row) => [
+      String(row.product_id),
+      { blocked: Boolean(row.blocked), maxPaise: row.max_paise == null ? null : Number(row.max_paise) },
+    ]),
   );
   const created: Array<Record<string, unknown>> = [];
   for (const product of products) {
@@ -1711,7 +1770,14 @@ async function refreshReorders(shop: ShopRow, productIds: string[] | null): Prom
       const row = sales.find((item) => String(item.product_id) === String(product.id) && String(item.day) === day);
       return row ? { qty: Number(row.qty ?? 0), isObserved: bool(row.is_observed) } : { qty: 0, isObserved: false };
     });
+    const adjust = demandAdjustment({
+      dailyQty,
+      endDay: days[6],
+      horizonDays: Number(product.lead_time_days ?? 0) + Number(product.safety_days ?? 0),
+    });
     const plan = planReorder({
+      demandFactor: adjust.factor,
+      demandNote: adjust.note,
       onHand: Number(product.on_hand ?? 0),
       dailyQty,
       leadTimeDays: Number(product.lead_time_days ?? 0),
@@ -1730,16 +1796,18 @@ async function refreshReorders(shop: ShopRow, productIds: string[] | null): Prom
       confidence: plan.confidence,
       minConfidence: Number(rule?.min_confidence ?? 1),
       hasSales: soldIds.has(String(product.id)),
+      skuRule: skuRules.get(String(product.id)) ?? null,
+      dailyCapPaise: rule?.daily_cap_paise ?? null,
+      spentTodayPaise: rule?.daily_cap_paise == null ? 0 : await autoSpentTodayPaise(shop.id, String(product.id)),
     });
     const auto = decision.allowed;
     const status = auto ? "auto_created" : "pending_owner";
     const open = await query(
-      `SELECT id, status FROM reorder_drafts
-       WHERE shop_id = $1 AND product_id = $2 AND status IN ('pending_owner', 'auto_created')
-       ORDER BY created_at DESC LIMIT 1`,
+      `SELECT id, status, suggested_qty, created_at FROM reorder_drafts
+       WHERE shop_id = $1 AND product_id = $2 AND status IN ('pending_owner', 'auto_created')`,
       [shop.id, product.id],
     );
-    if (open.length > 0 && String(open[0].status) === "auto_created") continue;
+    if (pickOpenDraft(open)?.status === "auto_created") continue;
     const facts = baseFacts(shop.ownerLanguage, "owner_reorder", [], lineCost);
     facts.owner = {
       sku: String(product.sku),
@@ -1766,8 +1834,18 @@ async function refreshReorders(shop: ShopRow, productIds: string[] | null): Prom
     }
     const draftId = await withTransaction(async (client) => {
       let id: string;
-      if (open.length > 0) {
-        id = String(open[0].id);
+      // One open draft per SKU: serialize on (shop, product), then re-read inside the lock
+      // so two concurrent refreshes cannot both insert. Migration 014 enforces it too.
+      await rowsOf(client, `SELECT pg_advisory_xact_lock(hashtext($1))`, [`reorder:${shop.id}:${product.id}`]);
+      const lockedOpen = await rowsOf(
+        client,
+        `SELECT id, status, suggested_qty, created_at FROM reorder_drafts
+         WHERE shop_id = $1 AND product_id = $2 AND status IN ('pending_owner', 'auto_created')`,
+        [shop.id, product.id],
+      );
+      const existing = pickOpenDraft(lockedOpen);
+      if (existing) {
+        id = existing.id;
         await rowsOf(
           client,
           `UPDATE reorder_drafts
@@ -1816,13 +1894,26 @@ async function refreshReorders(shop: ShopRow, productIds: string[] | null): Prom
   return (await listReorders(shop.id)).filter((item) => ids.has(String(item.id)));
 }
 
-function pickRule(rules: Row[], supplierId: string | null): { id: string; supplier_id: string | null; enabled: boolean; max_paise: number; min_confidence: number } | null {
+/** Line cost of reorder drafts auto-created today (shop day), leaving out one product's own draft. */
+async function autoSpentTodayPaise(shopId: string, exceptProductId: string): Promise<number> {
+  const rows = await query(
+    `SELECT COALESCE(SUM(ROUND(d.suggested_qty * p.price_paise)), 0) AS spent
+     FROM reorder_drafts d JOIN products p ON p.id = d.product_id
+     WHERE d.shop_id = $1 AND d.status = 'auto_created' AND d.product_id <> $2
+       AND ((d.created_at AT TIME ZONE '${SHOP_TIMEZONE}')::date) = ${sqlShopToday()}`,
+    [shopId, exceptProductId],
+  );
+  return Number(rows[0]?.spent ?? 0);
+}
+
+function pickRule(rules: Row[], supplierId: string | null): { id: string; supplier_id: string | null; enabled: boolean; max_paise: number; min_confidence: number; daily_cap_paise: number | null } | null {
   const parsed = rules.map((row) => ({
     id: String(row.id),
     supplier_id: row.supplier_id ? String(row.supplier_id) : null,
     enabled: Boolean(row.enabled),
     max_paise: Number(row.max_paise ?? 0),
     min_confidence: Number(row.min_confidence ?? 1),
+    daily_cap_paise: row.daily_cap_paise == null ? null : Number(row.daily_cap_paise),
   }));
   const matching = parsed.filter((rule) => rule.supplier_id == null || rule.supplier_id === supplierId);
   return matching.find((rule) => rule.enabled) ?? matching[0] ?? null;
@@ -1832,8 +1923,9 @@ function explanationWithNumbers(plan: ReorderPlan): string {
   const cover = plan.daysCover == null ? "0" : String(Math.round(plan.daysCover * 100) / 100);
   const qty = String(plan.suggestedQty);
   const base = plan.explanation.trim();
-  if (base && base.includes(qty) && /cover|दिन/i.test(base)) return base;
-  return `${base} Days of cover ${cover}. Suggested qty ${qty}. Avg daily ${plan.avgDaily}. Confidence ${plan.confidence}.`.trim();
+  const why = plan.confidenceReason ? ` Why: ${plan.confidenceReason}.` : "";
+  if (base && base.includes(qty) && /cover|दिन/i.test(base)) return `${base}${why}`;
+  return `${base} Days of cover ${cover}. Suggested qty ${qty}. Avg daily ${plan.avgDaily}. Confidence ${formatPercent(plan.confidence)}.${why}`.trim();
 }
 
 function blockedSentence(reason: string | null, confidence: number): string {
@@ -1846,6 +1938,8 @@ function blockedSentence(reason: string | null, confidence: number): string {
   if (reason === "over_cap") return "Blocked from auto-create because the line cost is over the cap.";
   if (reason === "no_sales") return "Blocked from auto-create because the SKU has no sales.";
   if (reason === "disabled") return "Blocked from auto-create because the autonomy rule is disabled.";
+  if (reason === "sku_blocked") return "Blocked from auto-create because this SKU is set to always ask the owner.";
+  if (reason === "daily_cap") return "Blocked from auto-create because today's auto-order limit is used up.";
   return "Blocked from auto-create.";
 }
 
@@ -1898,6 +1992,38 @@ export async function updateShopOwnerLanguage(
   const shop = shopId ? await loadShop(shopId) : await onlyShop();
   await query(`UPDATE shops SET owner_language = $1 WHERE id = $2`, [language, shop.id]);
   return getShop(shop.id);
+}
+
+/** Settings: shop name, UPI ID, opening hours and GSTIN. */
+export async function updateShopProfile(shopId: string | null, input: ShopProfileInput): Promise<Record<string, unknown>> {
+  const profile = parseShopProfile(input);
+  const shop = shopId ? await loadShop(shopId) : await onlyShop();
+  await query(`UPDATE shops SET name = $2, upi_vpa = $3, hours = $4, gst_number = $5 WHERE id = $1`, [
+    shop.id,
+    profile.name,
+    profile.upiVpa,
+    profile.hours || null,
+    profile.gstNumber || null,
+  ]);
+  await query(`INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'shop_profile_update', $2::jsonb)`, [
+    shop.id,
+    JSON.stringify({ fields: ["name", "upi_vpa", "hours", "gst_number"] }),
+  ]);
+  return getShop(shop.id);
+}
+
+/** Stored PIN hash for the shop, or null when the OWNER_PIN environment value is still the PIN. */
+export async function loadOwnerPinHash(): Promise<string | null> {
+  const shop = await onlyShop();
+  const rows = await query(`SELECT owner_pin_hash FROM shops WHERE id = $1`, [shop.id]);
+  const hash = rows[0]?.owner_pin_hash;
+  return typeof hash === "string" && hash ? hash : null;
+}
+
+export async function storeOwnerPinHash(hash: string): Promise<void> {
+  const shop = await onlyShop();
+  await query(`UPDATE shops SET owner_pin_hash = $2 WHERE id = $1`, [shop.id, hash]);
+  await query(`INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'owner_pin_change', '{}'::jsonb)`, [shop.id]);
 }
 
 async function loadOrderRow(orderId: string): Promise<Row | null> {
@@ -2282,6 +2408,9 @@ function orderDtoFrom(
     total_paise: totals.total,
     total_display: formatPaise(totals.total),
     upi_link: null,
+    fulfillment: "pickup",
+    delivery_note: null,
+    created_at: null,
     lines: lines.map(lineJson),
   };
 }
@@ -2289,7 +2418,7 @@ function orderDtoFrom(
 async function orderDtoIn(client: Querier, orderId: string): Promise<OrderDto | null> {
   const rows = await rowsOf(
     client,
-    `SELECT id, shop_id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link FROM orders WHERE id = $1`,
+    `SELECT id, shop_id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link, fulfillment, delivery_note, created_at FROM orders WHERE id = $1`,
     [orderId],
   );
   if (rows.length === 0) return null;
@@ -2319,6 +2448,9 @@ function dtoFromRow(row: Row, lines: DraftLine[]): OrderDto {
     total_paise: total,
     total_display: formatPaise(total),
     upi_link: row.upi_link ? String(row.upi_link) : null,
+    fulfillment: row.fulfillment === "delivery" ? "delivery" : "pickup",
+    delivery_note: row.delivery_note ? String(row.delivery_note) : null,
+    created_at: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at ? String(row.created_at) : null,
     lines: lines.map(lineJson),
   };
 }

@@ -1,14 +1,8 @@
 "use client";
 
+import { draftStatusLabel, draftTone } from "../../lib/shelf-drafts";
+import { formatPercent, pluralize } from "../../lib/format";
 import { formatRupees, showValue } from "./OrderCard";
-
-function statusLabel(status: string): string {
-  if (status === "confirmed" || status === "auto_created") return "Confirmed";
-  if (status === "pending_owner") return "Pending";
-  if (status === "rejected") return "Rejected";
-  if (status === "received" || status === "delivered") return "Delivered";
-  return status || "—";
-}
 
 export function ReorderCard({
   id,
@@ -44,7 +38,7 @@ export function ReorderCard({
   const confirmed = status === "confirmed" || status === "auto_created";
   const pending = status === "pending_owner";
   const displayName = name?.trim() || sku || "SKU";
-  const conf = showValue(confidence);
+  const conf = confidence == null || confidence === "" ? "—" : formatPercent(confidence as number | string);
   const vendor = supplierName || "—";
 
   return (
@@ -58,8 +52,8 @@ export function ReorderCard({
             {conf !== "—" ? ` · Confidence ${conf}` : null}
           </p>
         </div>
-        <span className="od-draft-status" data-tone={pending ? "pending" : undefined}>
-          {statusLabel(status)}
+        <span className="od-draft-status od-status-chip" data-tone={draftTone(status)}>
+          {draftStatusLabel(status)}
         </span>
       </header>
 
@@ -68,7 +62,7 @@ export function ReorderCard({
       <dl className="od-draft-metrics">
         <div>
           <dt>Suggested qty</dt>
-          <dd>{showValue(suggestedQty)}{suggestedQty != null && suggestedQty !== "" ? " units" : ""}</dd>
+          <dd>{suggestedQty != null && suggestedQty !== "" && Number.isFinite(Number(suggestedQty)) ? pluralize(Number(suggestedQty), "unit") : showValue(suggestedQty)}</dd>
         </div>
         <div>
           <dt>Estimated cost</dt>

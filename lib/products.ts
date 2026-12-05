@@ -17,6 +17,8 @@ export type ProductInput = {
   unit?: string;
   price_paise?: number;
   price_rupees?: number;
+  /** Optional unit cost in paise for margin reporting. Null clears it. */
+  cost_paise?: number | null;
   on_hand?: number;
   safety_days?: number;
   supplier_id?: string;
@@ -400,6 +402,12 @@ export async function updateProduct(
   if (price != null) {
     add("price_paise", price);
     patch.price_paise = price;
+  }
+  if (input.cost_paise === null || (typeof input.cost_paise === "number" && Number.isFinite(input.cost_paise))) {
+    const cost = input.cost_paise === null ? null : Math.round(input.cost_paise);
+    if (cost !== null && cost < 0) throw new HttpError(400, "cost_paise must be >= 0");
+    add("cost_paise", cost);
+    patch.cost_paise = cost;
   }
   if (typeof input.safety_days === "number" && Number.isFinite(input.safety_days)) {
     const safety = Math.max(0, Math.round(input.safety_days));

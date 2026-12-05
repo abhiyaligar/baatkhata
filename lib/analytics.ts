@@ -1,3 +1,4 @@
+import { demandAdjustment } from "./rules/demand";
 import { planReorder, type DailyQty } from "./rules/reorder";
 
 export const ORDER_STATUS_FILTERS = [
@@ -8,6 +9,9 @@ export const ORDER_STATUS_FILTERS = [
   "awaiting_payment_choice",
   "held_for_counter",
   "upi_draft",
+  "confirmed",
+  "paid",
+  "cancelled",
   "rejected",
 ] as const;
 
@@ -30,6 +34,8 @@ export type SkuSalesRow = {
   safetyDays: number;
   unitPricePaise: number;
   dailyQty: DailyQty[];
+  /** Last day of the seven. When set, weekday and trend adjust the daily average. */
+  endDay?: string;
 };
 
 export type CoverRow = {
@@ -43,6 +49,8 @@ export type CoverRow = {
   confidence: number;
   weekQty: number;
   suggestedQty: number;
+  confidencePercent: number;
+  confidenceReason: string;
 };
 
 export type StockAlert = {
@@ -53,6 +61,8 @@ export type StockAlert = {
   horizonDays: number;
   reason: "out_of_stock" | "low_cover";
   suggestedQty: number;
+  confidencePercent: number;
+  confidenceReason: string;
 };
 
 export type SalesSummary = {
@@ -104,7 +114,16 @@ export function salesWindowDays(endDay: string, count = 7): string[] {
 }
 
 export function coverForSku(row: SkuSalesRow): CoverRow {
+  const adjust = row.endDay
+    ? demandAdjustment({
+        dailyQty: row.dailyQty,
+        endDay: row.endDay,
+        horizonDays: row.leadTimeDays + row.safetyDays,
+      })
+    : { factor: 1, note: null };
   const plan = planReorder({
+    demandFactor: adjust.factor,
+    demandNote: adjust.note,
     onHand: row.onHand,
     dailyQty: row.dailyQty,
     leadTimeDays: row.leadTimeDays,
@@ -123,6 +142,8 @@ export function coverForSku(row: SkuSalesRow): CoverRow {
     confidence: plan.confidence,
     weekQty,
     suggestedQty: plan.suggestedQty,
+    confidencePercent: plan.confidencePercent,
+    confidenceReason: plan.confidenceReason,
   };
 }
 
@@ -147,6 +168,8 @@ export function stockAlertsFromCover(rows: CoverRow[]): StockAlert[] {
         horizonDays: row.horizonDays,
         reason: "out_of_stock",
         suggestedQty: row.suggestedQty,
+        confidencePercent: row.confidencePercent,
+        confidenceReason: row.confidenceReason,
       });
       continue;
     }
@@ -159,6 +182,8 @@ export function stockAlertsFromCover(rows: CoverRow[]): StockAlert[] {
         horizonDays: row.horizonDays,
         reason: "low_cover",
         suggestedQty: row.suggestedQty,
+        confidencePercent: row.confidencePercent,
+        confidenceReason: row.confidenceReason,
       });
     }
   }
@@ -216,5 +241,126 @@ export function buildDailySalesSnapshot(input: {
     orderCount: input.orderCount,
     orderValuePaise: input.orderValuePaise,
     orderValueDisplay: formatPaiseDisplay(input.orderValuePaise),
+  };
+}
+
+/** Statuses counted as sales value. Only "paid" has money in hand; the rest are still held. */
+export const PAID_ORDER_STATUSES = ["paid"] as const;
+export const HELD_ORDER_STATUSES = ["held_for_counter", "upi_draft", "confirmed"] as const;
+export const COUNTED_ORDER_STATUSES = [...HELD_ORDER_STATUSES, ...PAID_ORDER_STATUSES] as const;
+
+export type ValuedOrder = { status: string; totalPaise: number };
+
+export type PaidHeldSplit = {
+  paidPaise: number;
+  paidCount: number;
+  heldPaise: number;
+  heldCount: number;
+  totalPaise: number;
+  paidDisplay: string;
+  heldDisplay: string;
+};
+
+/** Split order value into money received (paid) and value still held (counter or UPI not yet paid). */
+export function splitPaidHeld(orders: ValuedOrder[]): PaidHeldSplit {
+  let paidPaise = 0;
+  let paidCount = 0;
+  let heldPaise = 0;
+  let heldCount = 0;
+  for (const order of orders) {
+    const paise = Number.isFinite(order.totalPaise) ? order.totalPaise : 0;
+    if ((PAID_ORDER_STATUSES as readonly string[]).includes(order.status)) {
+      paidPaise += paise;
+      paidCount += 1;
+    } else if ((HELD_ORDER_STATUSES as readonly string[]).includes(order.status)) {
+      heldPaise += paise;
+      heldCount += 1;
+    }
+  }
+  return {
+    paidPaise,
+    paidCount,
+    heldPaise,
+    heldCount,
+    totalPaise: paidPaise + heldPaise,
+    paidDisplay: formatPaiseDisplay(paidPaise),
+    heldDisplay: formatPaiseDisplay(heldPaise),
+  };
+}
+
+export type CustomerOrderValue = { customerId: string | null; customerName: string | null; status: string; totalPaise: number };
+export type TopCustomer = {
+  customerId: string;
+  name: string;
+  orderCount: number;
+  valuePaise: number;
+  valueDisplay: string;
+};
+
+/** Rank customers by counted order value. Orders without a customer are skipped. */
+export function rankTopCustomers(orders: CustomerOrderValue[], limit = 5): TopCustomer[] {
+  const byId = new Map<string, TopCustomer>();
+  for (const order of orders) {
+    if (!order.customerId) continue;
+    if (!(COUNTED_ORDER_STATUSES as readonly string[]).includes(order.status)) continue;
+    const row = byId.get(order.customerId) ?? {
+      customerId: order.customerId,
+      name: order.customerName?.trim() || "Customer",
+      orderCount: 0,
+      valuePaise: 0,
+      valueDisplay: "",
+    };
+    row.orderCount += 1;
+    row.valuePaise += Number.isFinite(order.totalPaise) ? order.totalPaise : 0;
+    byId.set(order.customerId, row);
+  }
+  return [...byId.values()]
+    .map((row) => ({ ...row, valueDisplay: formatPaiseDisplay(row.valuePaise) }))
+    .sort((a, b) => b.valuePaise - a.valuePaise || a.name.localeCompare(b.name))
+    .slice(0, Math.max(0, limit));
+}
+
+export type HourlySales = { hour: number; orderCount: number; valuePaise: number };
+
+/** 24 buckets (shop-local hour 0 to 23) of counted order count and value. */
+export function bucketHourlySales(orders: Array<{ hour: number; status: string; totalPaise: number }>): HourlySales[] {
+  const buckets: HourlySales[] = Array.from({ length: 24 }, (_, hour) => ({ hour, orderCount: 0, valuePaise: 0 }));
+  for (const order of orders) {
+    if (!(COUNTED_ORDER_STATUSES as readonly string[]).includes(order.status)) continue;
+    const bucket = buckets[Math.trunc(order.hour)];
+    if (!bucket) continue;
+    bucket.orderCount += 1;
+    bucket.valuePaise += Number.isFinite(order.totalPaise) ? order.totalPaise : 0;
+  }
+  return buckets;
+}
+
+export type MarginLine = { revenuePaise: number; units: number; costPaise: number | null };
+export type MarginSummary = {
+  /** Null when no sold line has a cost set. */
+  marginPaise: number | null;
+  marginPercent: number | null;
+  /** Share of revenue (0 to 1) from lines that have a cost. */
+  coveredShare: number;
+  marginDisplay: string | null;
+};
+
+/** Margin over only the lines that have a unit cost; lines without cost are left out, not guessed. */
+export function summarizeMargin(lines: MarginLine[]): MarginSummary {
+  let covered = 0;
+  let total = 0;
+  let margin = 0;
+  for (const line of lines) {
+    total += line.revenuePaise;
+    if (line.costPaise == null) continue;
+    covered += line.revenuePaise;
+    margin += line.revenuePaise - Math.round(line.costPaise * line.units);
+  }
+  if (covered <= 0) return { marginPaise: null, marginPercent: null, coveredShare: 0, marginDisplay: null };
+  return {
+    marginPaise: margin,
+    marginPercent: Math.round((margin / covered) * 1000) / 10,
+    coveredShare: total > 0 ? Math.round((covered / total) * 100) / 100 : 0,
+    marginDisplay: formatPaiseDisplay(margin),
   };
 }

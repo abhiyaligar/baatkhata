@@ -4,6 +4,8 @@ import {
   type VendorChannel,
 } from "./channels";
 
+export { describeHorizon, reorderHorizonDays } from "./rules/reorder";
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
 
 export type VendorFields = {

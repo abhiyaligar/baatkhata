@@ -51,6 +51,8 @@ export default function SettingsPage() {
   const [ownerOpen, setOwnerOpen] = useState(false);
   const [shopId, setShopId] = useState<string | null>(null);
   const [chatLanguage, setChatLanguage] = useState<ChatLanguagePreference>(DEFAULT_CHAT_LANGUAGE);
+  const [profile, setProfile] = useState({ name: "", upiVpa: "", hours: "", gstNumber: "" });
+  const [pinForm, setPinForm] = useState({ current: "", next: "", confirm: "" });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,6 +106,12 @@ export default function SettingsPage() {
         const shopRoot = asRecord(shopBody);
         if (shopRes.ok && shopRoot && typeof shopRoot.id === "string") {
           setShopId(shopRoot.id);
+          setProfile({
+            name: typeof shopRoot.name === "string" ? shopRoot.name : "",
+            upiVpa: typeof shopRoot.upi_vpa === "string" ? shopRoot.upi_vpa : "",
+            hours: typeof shopRoot.hours === "string" ? shopRoot.hours : "",
+            gstNumber: typeof shopRoot.gst_number === "string" ? shopRoot.gst_number : "",
+          });
           if (!nextLanguage && ownerUnlocked) {
             nextLanguage = parseChatLanguagePreference(shopRoot.owner_language, "hi");
           }
@@ -216,6 +224,67 @@ export default function SettingsPage() {
     }
   }
 
+  async function saveProfile() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/shop", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          shop_id: shopId,
+          name: profile.name,
+          upi_vpa: profile.upiVpa,
+          hours: profile.hours,
+          gst_number: profile.gstNumber,
+        }),
+      });
+      const body = await readBody(res);
+      if (!res.ok) {
+        const root = asRecord(body);
+        throw new Error(typeof root?.error === "string" ? root.error : `Save failed (${res.status})`);
+      }
+      setNotice("Shop profile saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the shop profile.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changePin() {
+    if (busy) return;
+    setError(null);
+    setNotice(null);
+    if (pinForm.next !== pinForm.confirm) {
+      setError("The new PIN and the confirmation do not match.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch("/api/owner/pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ current_pin: pinForm.current, new_pin: pinForm.next }),
+      });
+      const body = await readBody(res);
+      if (!res.ok) {
+        const root = asRecord(body);
+        throw new Error(typeof root?.error === "string" ? root.error : `PIN change failed (${res.status})`);
+      }
+      setPinForm({ current: "", next: "", confirm: "" });
+      setNotice("Owner PIN changed. Use the new PIN next time you unlock the desk.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not change the PIN.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function logoutCustomer() {
     if (busy) return;
     setBusy(true);
@@ -274,7 +343,7 @@ export default function SettingsPage() {
           <div>
             <p className="bk-settings-kicker">BaatKhata</p>
             <h1>Settings</h1>
-            <p className="hint">Theme, type size, chat language, and sign-out.</p>
+            <p className="hint">Theme, type size, chat language, shop profile, owner PIN, and sign-out.</p>
           </div>
           <nav className="bk-settings-nav" aria-label="Back to workspace">
             <a href="/">Home</a>
@@ -366,6 +435,71 @@ export default function SettingsPage() {
             </label>
           </div>
         </section>
+
+        {ownerOpen ? (
+          <>
+            <section className="bk-card bk-settings-card" aria-labelledby="shop-profile-heading">
+              <h2 id="shop-profile-heading">Shop profile</h2>
+              <form
+                className="bk-settings-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void saveProfile();
+                }}
+              >
+                <label>
+                  Shop name
+                  <input value={profile.name} maxLength={80} required disabled={busy} onChange={(event) => setProfile({ ...profile, name: event.target.value })} />
+                </label>
+                <label>
+                  UPI ID
+                  <input value={profile.upiVpa} maxLength={80} required placeholder="shop@bank" disabled={busy} onChange={(event) => setProfile({ ...profile, upiVpa: event.target.value })} />
+                </label>
+                <label>
+                  Opening hours
+                  <input value={profile.hours} maxLength={120} placeholder="Mon to Sat, 8 am to 9 pm" disabled={busy} onChange={(event) => setProfile({ ...profile, hours: event.target.value })} />
+                </label>
+                <label>
+                  GST number (optional)
+                  <input value={profile.gstNumber} maxLength={15} placeholder="15 character GSTIN" disabled={busy} onChange={(event) => setProfile({ ...profile, gstNumber: event.target.value.toUpperCase() })} />
+                </label>
+                <button type="submit" className="bk-btn" disabled={busy}>
+                  {busy ? "Working…" : "Save profile"}
+                </button>
+              </form>
+            </section>
+
+            <section className="bk-card bk-settings-card" aria-labelledby="owner-pin-heading">
+              <h2 id="owner-pin-heading">Owner PIN</h2>
+              <p className="hint">4 to 12 digits. Wrong current PINs count toward the same lockout as the unlock screen.</p>
+              <form
+                className="bk-settings-form"
+                autoComplete="off"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void changePin();
+                }}
+              >
+                <input type="text" name="username" value="owner" autoComplete="username" readOnly hidden />
+                <label>
+                  Current PIN
+                  <input type="password" inputMode="numeric" autoComplete="current-password" value={pinForm.current} required disabled={busy} onChange={(event) => setPinForm({ ...pinForm, current: event.target.value })} />
+                </label>
+                <label>
+                  New PIN
+                  <input type="password" inputMode="numeric" autoComplete="new-password" value={pinForm.next} required minLength={4} maxLength={12} disabled={busy} onChange={(event) => setPinForm({ ...pinForm, next: event.target.value })} />
+                </label>
+                <label>
+                  Confirm new PIN
+                  <input type="password" inputMode="numeric" autoComplete="new-password" value={pinForm.confirm} required minLength={4} maxLength={12} disabled={busy} onChange={(event) => setPinForm({ ...pinForm, confirm: event.target.value })} />
+                </label>
+                <button type="submit" className="bk-btn" disabled={busy}>
+                  {busy ? "Working…" : "Change PIN"}
+                </button>
+              </form>
+            </section>
+          </>
+        ) : null}
 
         <section className="bk-card bk-settings-card" aria-labelledby="session-heading">
           <h2 id="session-heading">Session</h2>

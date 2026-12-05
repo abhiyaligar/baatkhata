@@ -1,8 +1,21 @@
+import { formatPercent } from "../format";
+import { confidenceLine } from "./demand";
 import type { ReorderInput, ReorderPlan } from "./types";
 
 export type { DailyQty, ReorderInput, ReorderPlan } from "./types";
 
 const WINDOW_DAYS = 7;
+
+/** Days of stock a reorder must cover: vendor lead time plus the product's safety days. */
+export function reorderHorizonDays(leadTimeDays: number, safetyDays: number): number {
+  return leadTimeDays + safetyDays;
+}
+
+/** One wording for the horizon, shared by drafts and the vendor screen. */
+export function describeHorizon(leadTimeDays: number, safetyDays: number): string {
+  const total = reorderHorizonDays(leadTimeDays, safetyDays);
+  return `${formatNumber(total)} days (${formatNumber(leadTimeDays)} days vendor lead time plus ${formatNumber(safetyDays)} days safety)`;
+}
 
 /**
  * Plan a supplier reorder from seven days of sales.
@@ -33,9 +46,12 @@ export function planReorder(input: ReorderInput): ReorderPlan {
     }
   }
 
-  const avgDaily = qtySum / WINDOW_DAYS;
+  const rawFactor = input.demandFactor;
+  const factor = rawFactor != null && Number.isFinite(rawFactor) && rawFactor > 0 ? rawFactor : 1;
+  const avgDaily = (qtySum / WINDOW_DAYS) * factor;
   const confidence = observedDays / WINDOW_DAYS;
-  const horizonDays = leadTimeDays + safetyDays;
+  const line = confidenceLine(confidence, observedDays, factor === 1 ? null : (input.demandNote ?? null));
+  const horizonDays = reorderHorizonDays(leadTimeDays, safetyDays);
 
   if (avgDaily === 0) {
     return {
@@ -44,12 +60,16 @@ export function planReorder(input: ReorderInput): ReorderPlan {
       daysCover: null,
       suggestedQty: 0,
       confidence,
+      confidencePercent: line.percent,
+      confidenceReason: line.reason,
       lineCostPaise: 0,
       explanation: explainReorder({
         shouldReorder: false,
         avgDaily: 0,
         daysCover: null,
         horizonDays,
+        leadTimeDays,
+        safetyDays,
         suggestedQty: 0,
         confidence,
       }),
@@ -67,12 +87,16 @@ export function planReorder(input: ReorderInput): ReorderPlan {
     daysCover,
     suggestedQty,
     confidence,
+    confidencePercent: line.percent,
+    confidenceReason: line.reason,
     lineCostPaise,
     explanation: explainReorder({
       shouldReorder,
       avgDaily,
       daysCover,
       horizonDays,
+      leadTimeDays,
+      safetyDays,
       suggestedQty,
       confidence,
     }),
@@ -97,6 +121,8 @@ function explainReorder(plan: {
   avgDaily: number;
   daysCover: number | null;
   horizonDays: number;
+  leadTimeDays: number;
+  safetyDays: number;
   suggestedQty: number;
   confidence: number;
 }): string {
@@ -107,15 +133,15 @@ function explainReorder(plan: {
     plan.daysCover === null
       ? "Days of cover are not defined because average daily sales are 0."
       : plan.shouldReorder
-        ? `Days of cover are ${formatNumber(plan.daysCover)}, below ${formatNumber(plan.horizonDays)} days of lead time plus safety.`
-        : `Days of cover are ${formatNumber(plan.daysCover)}, which meets ${formatNumber(plan.horizonDays)} days of lead time plus safety.`;
+        ? `Days of cover are ${formatNumber(plan.daysCover)}, below ${describeHorizon(plan.leadTimeDays, plan.safetyDays)}.`
+        : `Days of cover are ${formatNumber(plan.daysCover)}, which meets ${describeHorizon(plan.leadTimeDays, plan.safetyDays)}.`;
 
   return [
     opening,
     `Average daily sales are ${formatNumber(plan.avgDaily)}.`,
     cover,
     `Suggested qty is ${formatNumber(plan.suggestedQty)}.`,
-    `Confidence is ${formatNumber(plan.confidence)} from observed sales days.`,
+    `Confidence is ${formatPercent(plan.confidence)} from observed sales days.`,
   ].join(" ");
 }
 

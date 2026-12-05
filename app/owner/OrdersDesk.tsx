@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { ORDER_STATUS_FILTERS, filterOrders } from "@/lib/analytics";
 import { orderStatusLabel } from "@/lib/order-labels";
+import { availableOwnerActions, type OwnerOrderAction } from "@/lib/rules/order-lifecycle";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -16,6 +17,8 @@ export type DeskOrder = {
   lineCount: number;
   rawText: string;
   createdAt: string;
+  fulfillment?: string;
+  deliveryNote?: string | null;
 };
 
 function statusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
@@ -31,8 +34,69 @@ function when(value: string): string {
   return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-export function OrdersDesk({ orders, loading = false }: { orders: DeskOrder[]; loading?: boolean }) {
+const ACTION_LABEL: Record<OwnerOrderAction, string> = {
+  confirm: "Confirm",
+  mark_paid: "Mark paid",
+  cancel: "Cancel",
+};
+
+export function OrdersDesk({
+  orders,
+  loading = false,
+  onChanged,
+}: {
+  orders: DeskOrder[];
+  loading?: boolean;
+  onChanged?: () => void;
+}) {
   const [query, setQuery] = useState("");
+  const [working, setWorking] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [messaging, setMessaging] = useState<{ id: string; text: string } | null>(null);
+
+  async function call(url: string, body: Record<string, unknown>, done: string, key: string) {
+    setWorking(key);
+    setNotice(null);
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
+      setNotice(done);
+      onChanged?.();
+      return true;
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Request failed");
+      return false;
+    } finally {
+      setWorking(null);
+    }
+  }
+
+  function act(order: DeskOrder, action: OwnerOrderAction) {
+    if (action === "cancel" && !window.confirm("Cancel this order? Held stock goes back on the shelf.")) return;
+    void call(
+      `/api/owner/orders/${order.id}`,
+      { action },
+      `${ACTION_LABEL[action]} done.`,
+      `${order.id}:${action}`,
+    );
+  }
+
+  async function sendMessage() {
+    if (!messaging) return;
+    const ok = await call(
+      `/api/owner/orders/${messaging.id}/message`,
+      { message: messaging.text },
+      "Message sent to the customer.",
+      `${messaging.id}:message`,
+    );
+    if (ok) setMessaging(null);
+  }
+
   const [status, setStatus] = useState<string>("all");
   const filtered = useMemo(() => filterOrders(orders, { query, status }), [orders, query, status]);
   const open = filtered.filter(
@@ -98,6 +162,36 @@ export function OrdersDesk({ orders, loading = false }: { orders: DeskOrder[]; l
             </label>
           </div>
 
+          {notice ? (
+            <p className="hint" role="status">
+              {notice}
+            </p>
+          ) : null}
+          {messaging ? (
+            <form
+              className="od-filter-field"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void sendMessage();
+              }}
+            >
+              <span>Message to customer</span>
+              <input
+                type="text"
+                maxLength={500}
+                value={messaging.text}
+                onChange={(event) => setMessaging({ id: messaging.id, text: event.target.value })}
+                aria-label="Message to customer"
+              />
+              <button type="submit" className="bk-btn od-pill" disabled={working !== null || !messaging.text.trim()}>
+                Send
+              </button>
+              <button type="button" className="bk-btn od-pill" onClick={() => setMessaging(null)}>
+                Close
+              </button>
+            </form>
+          ) : null}
+
           {loading ? (
             <div className="empty od-next-step" role="status">
               <p className="od-empty-title">Loading orders…</p>
@@ -124,6 +218,7 @@ export function OrdersDesk({ orders, loading = false }: { orders: DeskOrder[]; l
                     <TableHead>Lines</TableHead>
                     <TableHead>Total</TableHead>
                     <TableHead>List</TableHead>
+                    <TableHead>Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -133,6 +228,9 @@ export function OrdersDesk({ orders, loading = false }: { orders: DeskOrder[]; l
                       <TableCell>{order.customerName ?? "No name yet"}</TableCell>
                       <TableCell>
                         <Badge variant={statusVariant(order.status)}>{orderStatusLabel(order.status)}</Badge>
+                        {order.fulfillment === "delivery" ? (
+                          <p className="hint whitespace-normal">Delivery{order.deliveryNote ? `: ${order.deliveryNote}` : ""}</p>
+                        ) : null}
                       </TableCell>
                       <TableCell>{order.lineCount}</TableCell>
                       <TableCell className="whitespace-nowrap">{order.totalDisplay}</TableCell>
@@ -140,6 +238,41 @@ export function OrdersDesk({ orders, loading = false }: { orders: DeskOrder[]; l
                         <a href={`/orders/${order.id}`} className="line-clamp-2 break-words">
                           {order.rawText || "Open order"}
                         </a>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <div className="flex flex-wrap gap-1">
+                          {availableOwnerActions(order.status)
+                            .filter((action) => action !== "cancel")
+                            .map((action) => (
+                              <button
+                                key={action}
+                                type="button"
+                                className="bk-btn od-pill"
+                                disabled={working !== null}
+                                onClick={() => act(order, action)}
+                              >
+                                {ACTION_LABEL[action]}
+                              </button>
+                            ))}
+                          <button
+                            type="button"
+                            className="bk-btn od-pill"
+                            disabled={working !== null}
+                            onClick={() => setMessaging({ id: order.id, text: "" })}
+                          >
+                            Message
+                          </button>
+                          {availableOwnerActions(order.status).includes("cancel") ? (
+                            <button
+                              type="button"
+                              className="bk-btn od-pill"
+                              disabled={working !== null}
+                              onClick={() => act(order, "cancel")}
+                            >
+                              Cancel
+                            </button>
+                          ) : null}
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}

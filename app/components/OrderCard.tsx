@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { qtyEditText, removeLineText } from "../../lib/order-line-edit";
 import { orderStatusLabel, parseUpiLink, payMethodLabel } from "../../lib/order-labels";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -51,6 +52,7 @@ type LineView = {
   confidence: string;
   decision: string;
   qty: string;
+  qtyNum: number | null;
   fulfilledQty: string;
   price: string;
   lineTotal: string;
@@ -71,6 +73,7 @@ function lineView(line: unknown): LineView | null {
     confidence: showValue(record.match_confidence),
     decision: showValue(record.decision),
     qty: showValue(record.qty),
+    qtyNum: typeof record.qty === "number" && Number.isFinite(record.qty) ? record.qty : null,
     fulfilledQty: showValue(record.fulfilled_qty),
     price: formatRupees(record.price_paise),
     lineTotal: formatRupees(record.line_total_paise),
@@ -105,6 +108,57 @@ function qtyLabel(line: LineView): string {
     return `${line.fulfilledQty} of ${line.qty}`;
   }
   return line.qty === "—" ? "—" : `× ${line.qty}`;
+}
+
+function LineEditor({
+  title,
+  qty,
+  disabled,
+  onCartAction,
+}: {
+  title: string;
+  qty: number | null;
+  disabled: boolean;
+  onCartAction: (text: string) => void;
+}) {
+  const [value, setValue] = useState(String(qty ?? 1));
+  const parsed = Number(value);
+  const text = value.trim() === "" ? null : qtyEditText(title, parsed);
+  const unchanged = qty !== null && Math.floor(parsed) === qty;
+  const removeText = removeLineText(title);
+  return (
+    <div className="bk-line-edit" role="group" aria-label={`Edit ${title}`}>
+      <label className="bk-line-edit-qty">
+        <span>Qty</span>
+        <input
+          type="number"
+          min={1}
+          max={999}
+          step={1}
+          inputMode="numeric"
+          value={value}
+          disabled={disabled}
+          onChange={(event) => setValue(event.target.value)}
+        />
+      </label>
+      <button
+        type="button"
+        className="bk-btn"
+        disabled={disabled || !text || unchanged || parsed < 1}
+        onClick={() => text && onCartAction(text)}
+      >
+        Update
+      </button>
+      <button
+        type="button"
+        className="bk-btn bk-btn-oos"
+        disabled={disabled || !removeText}
+        onClick={() => removeText && onCartAction(removeText)}
+      >
+        Remove
+      </button>
+    </div>
+  );
 }
 
 function UpiDraft({ link, totalPaise }: { link: string; totalPaise: unknown }) {
@@ -184,7 +238,7 @@ export function OrderCard({
   const views = lines.map(lineView).filter((line): line is LineView => line !== null);
   const statusLabel = orderStatusLabel(status);
   const methodLabel = payMethodLabel(payMethod);
-  const settled = status === "held_for_counter" || status === "upi_draft";
+  const settled = status === "held_for_counter" || status === "upi_draft" || status === "confirmed" || status === "paid";
   const held = status === "held_for_counter";
   const upiReady = status === "upi_draft";
   const canEditCart =
@@ -299,6 +353,15 @@ export function OrderCard({
                   </span>
                   <strong className="bk-line-total">{line.lineTotal}</strong>
                 </div>
+                {canEditCart && line.decision !== "hold" && line.decision !== "no_match" && onCartAction ? (
+                  <LineEditor
+                    key={`${title}-${line.qty}`}
+                    title={title}
+                    qty={line.qtyNum}
+                    disabled={disabled}
+                    onCartAction={onCartAction}
+                  />
+                ) : null}
                 {canEditCart && line.decision === "hold" && line.substitutes.length > 0 ? (
                   <div className="bk-line-subs" role="group" aria-label={`Substitutes for ${title}`}>
                     {line.substitutes.map((name) => (
@@ -323,6 +386,21 @@ export function OrderCard({
         <span>Total</span>
         <span>{formatRupees(totalPaise)}</span>
       </div>
+      {canEditCart ? (
+        <p className="bk-order-edit-hint">Change a quantity or remove a line before you pay. The total updates after each edit.</p>
+      ) : null}
+      {status === "awaiting_payment_choice" || held || upiReady ? (
+        <dl className="bk-pay-explain" aria-label="What the payment choices mean">
+          <div className={held ? "is-active" : undefined}>
+            <dt>Hold bill (pay at counter)</dt>
+            <dd>The bag is kept ready. You pay in person at the shop. Nothing is charged online.</dd>
+          </div>
+          <div className={upiReady ? "is-active" : undefined}>
+            <dt>Pay / UPI</dt>
+            <dd>You get a UPI payment link for this total. It is only a draft. The shop confirms the payment on its side.</dd>
+          </div>
+        </dl>
+      ) : null}
       {upiLink ? <UpiDraft link={upiLink} totalPaise={totalPaise} /> : null}
       {id ? (
         <p className="order-link">

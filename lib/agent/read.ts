@@ -1,6 +1,7 @@
 import { mkdir, copyFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { models, whisperFallback } from "../config/models";
+import { mediaModelCall } from "../config/timeouts";
 import { chat, extract, isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "../sie";
 
 export type UploadKind = "text" | "voice" | "image";
@@ -135,6 +136,52 @@ export async function readInbound(input: {
   }
 }
 
+export type MediaPreview = {
+  format: "voice" | "image";
+  /** Transcript or OCR text the shopper can correct before any bill is built. */
+  text: string;
+};
+
+/** Shape the text shown for correction. Empty reads are an error, never a blank draft. */
+export function buildMediaPreview(format: "voice" | "image", raw: string): MediaPreview {
+  const text = raw.trim();
+  if (!text) {
+    throw new ReadInputError(
+      format === "voice"
+        ? "We could not hear any items in that voice note. Try again or type the list."
+        : "We could not read any items in that photo. Try again or type the list.",
+    );
+  }
+  return { format, text };
+}
+
+/**
+ * Read a voice note or photo to text only. Nothing is saved, matched, priced, or ordered.
+ * The shopper edits the text, then sends it as a normal text message.
+ */
+export async function previewMedia(input: {
+  audio?: MediaFile | null;
+  image?: MediaFile | null;
+}): Promise<MediaPreview> {
+  const audio = input.audio ?? null;
+  const image = input.image ?? null;
+  if ((audio ? 1 : 0) + (image ? 1 : 0) !== 1) {
+    throw new ReadInputError("Send exactly one of audio or image.");
+  }
+  const file = (audio ?? image) as MediaFile;
+  const format = audio ? "voice" : "image";
+  if (file.bytes.length === 0) throw new ReadInputError(`The ${format} file is empty.`);
+  if (file.bytes.length > 15 * 1024 * 1024) throw new ReadInputError(`The ${format} file is larger than 15 MB.`);
+  try {
+    const raw = audio ? await transcribe(audio) : await readPhoto(image as MediaFile);
+    return buildMediaPreview(format, raw);
+  } catch (err) {
+    if (err instanceof ReadInputError) throw err;
+    rethrowUnlessOutage(err);
+    throw new MediaReadError(format, "");
+  }
+}
+
 function rethrowUnlessOutage(err: unknown): void {
   if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
   if (err instanceof SieRequestError && err.status < 500 && err.status !== 429 && err.status !== 408) throw err;
@@ -225,7 +272,7 @@ async function transcribe(file: MediaFile): Promise<string> {
   let lastError: unknown = null;
   for (const model of modelsToTry) {
     try {
-      const result = await extract(model, [item], params);
+      const result = await extract(model, [item], params, mediaModelCall);
       const text = cleanTranscript(textFromExtract(result.items[0]));
       if (!text.trim()) {
         throw new SieRequestError("Whisper returned an empty transcript.", 502);
@@ -260,9 +307,12 @@ export function cleanTranscript(text: string): string {
 
 async function readPhoto(file: MediaFile): Promise<string> {
   const format = extension(file, IMAGE_FORMATS, "jpeg");
-  const result = await extract(models.ocr, [
-    { images: [{ data: file.bytes.toString("base64"), format }] },
-  ]);
+  const result = await extract(
+    models.ocr,
+    [{ images: [{ data: file.bytes.toString("base64"), format }] }],
+    undefined,
+    mediaModelCall,
+  );
   const raw = textFromExtract(result.items[0]);
   const cleaned = cleanOcrList(raw);
   if (!looksEmpty(cleaned)) return cleaned;
@@ -325,7 +375,7 @@ async function ocrFallback(file: MediaFile, format: string): Promise<string> {
           ],
         },
       ],
-    });
+    }, mediaModelCall);
     return looksEmpty(completion.content) ? "" : completion.content.trim();
   } catch (err) {
     if (isSieOutage(err)) throw err;

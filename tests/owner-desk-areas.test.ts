@@ -33,3 +33,15 @@ describe("owner desk areas", () => {
     expect(tabBlurb("orders")).toMatch(/filter/i);
   });
 });
+
+describe("owner desk nav icons", () => {
+  it("gives every area and tab an icon key instead of a two-letter tag", () => {
+    for (const area of OWNER_AREAS) {
+      expect(area.icon.length).toBeGreaterThan(2);
+      for (const tab of area.tabs) {
+        expect(tab.icon.length).toBeGreaterThan(2);
+        expect(tab.label.trim().length).toBeGreaterThan(0);
+      }
+    }
+  });
+});

@@ -44,6 +44,7 @@ import {
   proposeRestockSku,
   sessionPromptBlock,
   type OpsRecovery,
+  type OwnerReplyCard,
   type OwnerSessionMemory,
   type PendingOwnerAction,
 } from "./owner-assistant-ops";
@@ -82,7 +83,7 @@ import {
   SieConfigError,
 } from "./sie";
 
-export type { OpsRecovery, OwnerSessionMemory, PendingOwnerAction };
+export type { OpsRecovery, OwnerReplyCard, OwnerSessionMemory, PendingOwnerAction };
 
 const MAX_TOOL_ROUNDS = 6;
 
@@ -465,7 +466,7 @@ To move a SKU to a vendor, call list_vendors if needed, then link_vendor_sku.
 For catalogue cleanup, prefer bulk_retire_skus for QA/duplicate junk and bulk_update_aliases for staple nicknames (milk, atta, rice, oil, biscuits, soap, Maggi, sugar, tea) including Hinglish/Kannada speech and real brand names customers say.
 When adding brand depth, put real brand aliases on primary SKUs and add alternate brand SKUs with brand-specific aliases only (avoid bare rice/brush/biscuit on alts). Then call bulk_set_substitute_groups so OOS holds can suggest in-stock brands.
 When the owner asks to undo or revert, call undo_last_change.
-For "what's low", "reorder", or cover questions, call list_stock_alerts and answer from live on_hand / suggested_qty / reason.
+For "what's low", "reorder", or cover questions, call list_stock_alerts and answer from live on_hand / suggested_qty / reason. It already checks open drafts and purchase orders: only list SKUs marked needs_draft as still to reorder, mention draft_pending (waiting for the owner) and po_open (already ordered) separately, and give confidence as a percent with its one-line reason. The panel shows one-tap buttons, so do not ask the owner to type a confirmation for those.
 For today's sales, call daily_sales. For recent bills, call list_recent_orders.
 Stock adjusts use adjust_stock. Restock one SKU with restock_sku. Restock all low matches (e.g. Maggi) with restock_matching; set include_vendor_email or send_email when they also want a vendor PO draft/send — that becomes ONE multi-step plan with a single Confirm.
 Bulk price moves use bulk_price_change (query + percent or amount_rupees), e.g. raise all oils +5%. Single SKU price via update_sku still confirm-then-act.
@@ -516,6 +517,8 @@ export type OwnerAssistantResult = {
   activity_lines: string[];
   session: OwnerSessionMemory;
   recovery: OpsRecovery | null;
+  /** Structured cards (reorder priorities with one-tap actions). */
+  cards?: OwnerReplyCard[];
 };
 
 export type OwnerAssistantOptions = {
@@ -638,6 +641,7 @@ type ToolRunResult = {
   pending?: PendingOwnerAction | null;
   activity_line?: string | null;
   session_patch?: Partial<OwnerSessionMemory>;
+  cards?: OwnerReplyCard[];
 };
 
 async function runTool(
@@ -1200,6 +1204,7 @@ export async function runOwnerAssistant(
   ];
 
   let recoveredHallucination = false;
+  let cards: OwnerReplyCard[] = [];
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     const completion = await chat(
@@ -1245,6 +1250,7 @@ export async function runOwnerAssistant(
         activity_lines: activityLines,
         session,
         recovery,
+        ...(cards.length > 0 ? { cards } : {}),
       };
     }
 
@@ -1254,6 +1260,7 @@ export async function runOwnerAssistant(
       const result = await runTool(shopId, call, session);
       toolTrace.push({ name: call.function.name, ok: result.ok, summary: result.summary });
       session = mergeSessionMemory(session, result.session_patch);
+      if (result.cards) cards = result.cards;
       if (result.pending) pendingAction = mergePendingActions(pendingAction, result.pending);
       if (result.activity_line) activityLines.push(result.activity_line);
       else {
@@ -1277,6 +1284,7 @@ export async function runOwnerAssistant(
     activity_lines: activityLines,
     session,
     recovery,
+    ...(cards.length > 0 ? { cards } : {}),
   };
 }
 

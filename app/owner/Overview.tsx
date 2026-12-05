@@ -1,6 +1,9 @@
 "use client";
 
+import { whatsappUiVisibility } from "../../lib/channels";
 import type { DeskOrder } from "./OrdersDesk";
+import { onboardingProgress, onboardingSteps } from "../../lib/onboarding";
+import { UnmatchedPhrases } from "./UnmatchedPhrases";
 import type { AnalyticsView, ChannelView, DraftView, StockAlertView, VendorView } from "./panels";
 
 type Props = {
@@ -13,6 +16,8 @@ type Props = {
   channel: ChannelView | null;
   autonomyEnabled: boolean;
   busy: boolean;
+  shopId?: string | null;
+  productCount?: number;
   onCheckShelf: () => void;
   onJump: (tab: string) => void;
 };
@@ -36,6 +41,8 @@ export function Overview({
   channel,
   autonomyEnabled,
   busy,
+  shopId = null,
+  productCount = 0,
   onCheckShelf,
   onJump,
 }: Props) {
@@ -64,12 +71,58 @@ export function Overview({
     : [28, 40, 34, 58, 46, 72, 64, 80];
   const alertRate = orders.length ? Math.round(((held + upi) / orders.length) * 100) : 0;
   const channelOk = channel?.channel && channel.channel !== "none";
+  const waUi = whatsappUiVisibility({
+    outboundConfigured: channel?.whatsappConfigured === true,
+    inboundReady: channel?.whatsappInboundReady === true,
+    selectedChannel: channel?.channel,
+  });
   const exploreHint = alerts[0]
     ? `Why is ${alerts[0].sku} only ${alerts[0].daysCoverDisplay} days of cover?`
     : "Which SKUs need a shelf check today?";
 
+  const steps = onboardingSteps({
+    shopProfileSet: Boolean(shopName?.trim()),
+    productCount,
+    vendorCount: vendors.length,
+    channelConnected:
+      channel?.telegramConfigured === true || channel?.whatsappConfigured === true || channel?.emailConfigured === true,
+    orderCount: orders.length,
+  });
+  const progress = onboardingProgress(steps);
+
   return (
     <div className="od-grid" aria-label="Owner overview">
+      {progress.complete ? null : (
+        <article className="od-card od-onboarding" aria-labelledby="onboarding-heading">
+          <header className="od-card-head">
+            <div className="od-card-head-copy">
+              <h2 id="onboarding-heading" style={{ margin: 0, fontSize: "1.15rem", letterSpacing: "-0.03em" }}>
+                Get your shop ready ({progress.done} of {progress.total})
+              </h2>
+              <p className="hint" style={{ margin: "0.25rem 0 0" }}>
+                Each step ticks off by itself when the shop has the data.
+              </p>
+            </div>
+          </header>
+          <ol className="od-onboarding-list">
+            {steps.map((step) => (
+              <li key={step.id} data-done={step.done ? "true" : "false"}>
+                <span className="od-onboarding-mark" aria-hidden="true">{step.done ? "✓" : "○"}</span>
+                <span className="od-onboarding-label">{step.label}</span>
+                {step.done ? (
+                  <span className="od-onboarding-state">Done</span>
+                ) : step.href ? (
+                  <a className="bk-btn od-pill" href={step.href}>Open</a>
+                ) : (
+                  <button type="button" className="bk-btn od-pill" onClick={() => onJump(step.tab)}>
+                    Open
+                  </button>
+                )}
+              </li>
+            ))}
+          </ol>
+        </article>
+      )}
       <article className="od-card" aria-labelledby="daily-snapshot-heading">
         <header className="od-card-head">
           <div className="od-card-head-copy">
@@ -77,7 +130,7 @@ export function Overview({
               Daily sales snapshot
             </h2>
             <p className="hint" style={{ margin: "0.25rem 0 0" }}>
-              {daily?.day ? `Shop day ${daily.day} (Asia/Kolkata)` : "Waiting on sales_daily"} · held + UPI that day
+              {daily?.day ? `Shop day ${daily.day} (Asia/Kolkata)` : "Waiting for today's sales"} · held + UPI that day
             </p>
           </div>
           <button type="button" className="bk-btn od-pill" onClick={() => onJump("analytics")}>
@@ -96,14 +149,14 @@ export function Overview({
             <p className="label">Units today</p>
             <p className="value">
               {daily?.unitsSold ?? 0}
-              <span className="od-trend up">sales_daily</span>
+              <span className="od-trend up">paid today</span>
             </p>
           </article>
           <article className="od-card od-kpi">
             <p className="label">Orders today</p>
             <p className="value">
               {daily?.orderCount ?? 0}
-              <span className="od-trend up">counter</span>
+              <span className="od-trend up">at counter</span>
             </p>
           </article>
         </div>
@@ -266,6 +319,8 @@ export function Overview({
               <span>Owner notes channel</span>
               <span className={`od-badge ${channelOk ? "ok" : "off"}`}>{channelOk ? channel?.channel : "in-app only"}</span>
             </li>
+            {waUi.inbound ? (
+              <>
             <li>
               <span>WhatsApp outbound</span>
               <span className={`od-badge ${channel?.whatsappConfigured ? "ok" : "off"}`}>
@@ -278,6 +333,8 @@ export function Overview({
                 {channel?.whatsappInboundReady ? "ready" : "optional"}
               </span>
             </li>
+              </>
+            ) : null}
             <li>
               <span>Telegram</span>
               <span className={`od-badge ${channel?.telegramConfigured ? "ok" : "off"}`}>
@@ -325,6 +382,7 @@ export function Overview({
           </div>
         </article>
       </div>
+      <UnmatchedPhrases shopId={shopId} />
     </div>
   );
 }

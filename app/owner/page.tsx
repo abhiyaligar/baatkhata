@@ -8,6 +8,7 @@ import {
   ActivityPanel,
   AnalyticsPanel,
   AutonomyPanel,
+  type AutonomySkuRule,
   CatalogueAssistantPanel,
   ChannelsPanel,
   CustomersPanel,
@@ -19,6 +20,7 @@ import {
   type AnalyticsView,
   type AssistantPendingAction,
   type AssistantRecovery,
+  type AssistantCard,
   type AssistantTurn,
   type ChannelView,
   type CustomerRow,
@@ -31,8 +33,25 @@ import {
 } from "./panels";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CommandPalette, type CommandItem } from "../components/CommandPalette";
+import { badgeLabel, navBadgeCounts } from "../../lib/owner-nav-badges";
 import { applyBkFontScale, readBkFontScale } from "../../lib/font-scale";
 import { resolveInitialDark } from "../../lib/theme";
+import {
+  Activity,
+  BarChart3,
+  Boxes,
+  LayoutDashboard,
+  MessageSquare,
+  PackageSearch,
+  Radio,
+  ShoppingBag,
+  SlidersHorizontal,
+  Sparkles,
+  Truck,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import type { OwnerIconKey } from "./desk-areas";
 import "../glass-theme.css";
 import "./owner.css";
 
@@ -194,6 +213,8 @@ function mapOrder(raw: Record<string, unknown>): DeskOrder {
     lineCount: typeof raw.line_count === "number" ? raw.line_count : Number(raw.line_count ?? 0),
     rawText: typeof raw.raw_text === "string" ? raw.raw_text : "",
     createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
+    fulfillment: raw.fulfillment === "delivery" ? "delivery" : "pickup",
+    deliveryNote: typeof raw.delivery_note === "string" ? raw.delivery_note : null,
   };
 }
 
@@ -248,6 +269,7 @@ function mapCustomer(raw: Record<string, unknown>): CustomerRow {
     phone: typeof raw.phone === "string" ? raw.phone : null,
     email: typeof raw.email === "string" ? raw.email : null,
     createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
+    archived: raw.archived === true,
   };
 }
 
@@ -311,7 +333,35 @@ function mapAnalytics(body: unknown): AnalyticsView | null {
         orderValueDisplay: typeof dailyRaw.order_value_display === "string" ? dailyRaw.order_value_display : "₹0.00",
       }
     : null;
+  const paidHeldRaw = asRecord(raw.paid_held);
+  const marginRaw = asRecord(raw.margin);
   return {
+    paidHeld: paidHeldRaw
+      ? {
+          paidDisplay: typeof paidHeldRaw.paid_display === "string" ? paidHeldRaw.paid_display : "₹0.00",
+          paidCount: Number(paidHeldRaw.paid_count ?? 0),
+          heldDisplay: typeof paidHeldRaw.held_display === "string" ? paidHeldRaw.held_display : "₹0.00",
+          heldCount: Number(paidHeldRaw.held_count ?? 0),
+        }
+      : null,
+    topCustomers: listFrom(raw, ["top_customers"]).map((row) => ({
+      customerId: typeof row.customer_id === "string" ? row.customer_id : "",
+      name: typeof row.name === "string" ? row.name : "Customer",
+      orderCount: Number(row.order_count ?? 0),
+      valueDisplay: typeof row.value_display === "string" ? row.value_display : "₹0.00",
+    })),
+    hourlySales: listFrom(raw, ["hourly_sales"]).map((row) => ({
+      hour: Number(row.hour ?? 0),
+      orderCount: Number(row.order_count ?? 0),
+      valuePaise: Number(row.value_paise ?? 0),
+    })),
+    margin: marginRaw
+      ? {
+          display: typeof marginRaw.margin_display === "string" ? marginRaw.margin_display : null,
+          percent: typeof marginRaw.margin_percent === "number" ? marginRaw.margin_percent : null,
+          coveredShare: Number(marginRaw.covered_share ?? 0),
+        }
+      : null,
     sales,
     daily,
     topSkus: listFrom(raw, ["top_skus"]).map((row) => ({
@@ -345,6 +395,26 @@ function whatsAppHref(phone: string, body: string): string | null {
 
 type AuthState = "checking" | "locked" | "open" | "missing_pin";
 
+const OWNER_NAV_ICONS: Record<OwnerIconKey, LucideIcon> = {
+  overview: LayoutDashboard,
+  stock: Boxes,
+  shelf: PackageSearch,
+  catalogue: Sparkles,
+  vendors: Truck,
+  analytics: BarChart3,
+  orders: ShoppingBag,
+  messages: MessageSquare,
+  activity: Activity,
+  customers: Users,
+  channels: Radio,
+  autonomy: SlidersHorizontal,
+};
+
+function OwnerNavIcon({ name }: { name: OwnerIconKey }) {
+  const Icon = OWNER_NAV_ICONS[name];
+  return <Icon size={16} strokeWidth={1.8} aria-hidden="true" focusable="false" />;
+}
+
 export default function OwnerPage() {
   const [auth, setAuth] = useState<AuthState>("checking");
   const [pin, setPin] = useState("");
@@ -371,6 +441,8 @@ export default function OwnerPage() {
   const [enabled, setEnabled] = useState(false);
   const [maxRupees, setMaxRupees] = useState("");
   const [minConfidence, setMinConfidence] = useState("");
+  const [dailyCapRupees, setDailyCapRupees] = useState("");
+  const [skuRules, setSkuRules] = useState<AutonomySkuRule[]>([]);
   const [tab, setTab] = useState("overview");
   const [dark, setDark] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
@@ -482,7 +554,7 @@ export default function OwnerPage() {
         fetch(`/api/reorders?${reorderParams.toString()}`, { cache: "no-store", signal }),
         fetch(`/api/messages?${messageParams.toString()}`, { cache: "no-store", signal }),
         fetch(`/api/orders?${reorderParams.toString()}`, { cache: "no-store", signal }),
-        fetch(`/api/customers?${reorderParams.toString()}`, { cache: "no-store", signal }),
+        fetch(`/api/customers?${reorderParams.toString()}&include_archived=true`, { cache: "no-store", signal }),
         fetch(`/api/suppliers?${reorderParams.toString()}`, { cache: "no-store", signal }),
         fetch(`/api/ledger?${reorderParams.toString()}`, { cache: "no-store", signal }),
         fetch(`/api/activity?${reorderParams.toString()}`, { cache: "no-store", signal }),
@@ -534,6 +606,20 @@ export default function OwnerPage() {
         setSupplierId(typeof rule.supplier_id === "string" ? rule.supplier_id : "");
         if (typeof rule.max_paise === "number") setMaxRupees(String(rule.max_paise / 100));
         if (typeof rule.min_confidence === "number") setMinConfidence(String(rule.min_confidence));
+        setDailyCapRupees(typeof rule.daily_cap_paise === "number" ? String(rule.daily_cap_paise / 100) : "");
+        setSkuRules(
+          Array.isArray(rule.sku_rules)
+            ? rule.sku_rules.flatMap((item) => {
+                const entry = asRecord(item);
+                if (!entry || typeof entry.sku !== "string") return [];
+                return [{
+                  sku: entry.sku,
+                  blocked: entry.blocked === true,
+                  maxRupees: typeof entry.max_paise === "number" ? String(entry.max_paise / 100) : "",
+                }];
+              })
+            : [],
+        );
       }
     }
   }, []);
@@ -671,6 +757,41 @@ export default function OwnerPage() {
     }
   }
 
+  async function bulkApprove(ids: string[]) {
+    if (lock.current || !shopId || ids.length === 0) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    let approved = 0;
+    const failed: string[] = [];
+    try {
+      // Same route as a single approve, so vendor PO notify behaves identically.
+      for (const id of ids) {
+        try {
+          const res = await fetch(`/api/reorders/${encodeURIComponent(id)}/confirm`, {
+            method: "POST",
+            cache: "no-store",
+          });
+          const data = await readBody(res);
+          if (!res.ok) throw new Error(errorFrom(data, res.status));
+          approved += 1;
+        } catch (err) {
+          failed.push(err instanceof Error ? err.message : "failed");
+        }
+      }
+      if (failed.length > 0) {
+        setError(`Approved ${approved} of ${ids.length}. ${failed.length} failed: ${failed[0]}`);
+      } else {
+        setNotice(`Approved ${approved} draft${approved === 1 ? "" : "s"}.`);
+      }
+      await load();
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
   async function saveAutonomy(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (lock.current || !shopId) throw new Error("Owner desk is busy.");
@@ -685,6 +806,25 @@ export default function OwnerPage() {
       setNotice(null);
       setError("Enter a minimum confidence.");
       throw new Error("Enter a minimum confidence.");
+    }
+
+    const capText = dailyCapRupees.trim();
+    const capRupees = Number(capText);
+    if (capText !== "" && (!Number.isFinite(capRupees) || capRupees < 0)) {
+      setNotice(null);
+      setError("Enter the daily cap in rupees, or leave it blank.");
+      throw new Error("Enter the daily cap in rupees, or leave it blank.");
+    }
+    const skuPayload: Array<{ sku: string; blocked: boolean; max_paise: number | null }> = [];
+    for (const item of skuRules) {
+      const text = item.maxRupees.trim();
+      const value = Number(text);
+      if (!item.sku || (!item.blocked && text !== "" && (!Number.isFinite(value) || value < 0))) {
+        setNotice(null);
+        setError("Check the per-item rules.");
+        throw new Error("Check the per-item rules.");
+      }
+      skuPayload.push({ sku: item.sku, blocked: item.blocked, max_paise: item.blocked || text === "" ? null : Math.round(value * 100) });
     }
 
     lock.current = true;
@@ -702,6 +842,8 @@ export default function OwnerPage() {
           supplier_id: supplierId || null,
           max_paise: Math.round(rupees * 100),
           min_confidence: confidence,
+          daily_cap_paise: capText === "" ? null : Math.round(capRupees * 100),
+          sku_rules: skuPayload,
         }),
       });
       const data = await readBody(res);
@@ -942,6 +1084,48 @@ export default function OwnerPage() {
     return { id, tool, summary, args, steps };
   }
 
+  function mapCards(raw: unknown): AssistantCard[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const cards = raw.flatMap((entry): AssistantCard[] => {
+      const card = asRecord(entry);
+      if (!card || card.kind !== "reorder_priorities" || !Array.isArray(card.rows)) return [];
+      const rows = card.rows.flatMap((rowRaw) => {
+        const row = asRecord(rowRaw);
+        if (!row || typeof row.sku !== "string") return [];
+        const actions = Array.isArray(row.actions)
+          ? row.actions.flatMap((actRaw) => {
+              const act = asRecord(actRaw);
+              if (!act || typeof act.label !== "string") return [];
+              return [
+                {
+                  kind: String(act.kind ?? ""),
+                  label: act.label,
+                  action: mapPendingAction(act.action),
+                  prompt: typeof act.prompt === "string" ? act.prompt : null,
+                },
+              ];
+            })
+          : [];
+        return [
+          {
+            sku: row.sku,
+            name: String(row.name ?? row.sku),
+            on_hand: Number(row.on_hand ?? 0),
+            reason: String(row.reason ?? ""),
+            suggested_qty: Number(row.suggested_qty ?? 0),
+            state: String(row.state ?? ""),
+            state_label: String(row.state_label ?? ""),
+            confidence_percent: typeof row.confidence_percent === "number" ? row.confidence_percent : null,
+            confidence_reason: typeof row.confidence_reason === "string" ? row.confidence_reason : null,
+            actions,
+          },
+        ];
+      });
+      return [{ kind: "reorder_priorities", title: String(card.title ?? ""), rows }];
+    });
+    return cards.length > 0 ? cards : undefined;
+  }
+
   function mapRecovery(raw: unknown): AssistantRecovery | null {
     const item = asRecord(raw);
     if (!item || item.kind !== "tool_failure") return null;
@@ -1053,6 +1237,7 @@ export default function OwnerPage() {
           content: message,
           tools: toolHints,
           activity: activity.length > 0 ? activity : undefined,
+          cards: mapCards(root?.cards),
         },
       ]);
       setAssistantPending(mapPendingAction(root?.pending_action));
@@ -1272,7 +1457,7 @@ export default function OwnerPage() {
           label: item.value === "catalogue" ? "Catalogue AI" : item.label,
           hint: item.value === tab ? "Current" : area.label,
           group: "Desk",
-          keywords: [item.value, item.mark, area.id, area.label, "tab", "section"],
+          keywords: [item.value, item.icon, area.id, area.label, "tab", "section"],
           disabled: item.value === tab,
           action: () => jumpTab(item.value),
         });
@@ -1338,6 +1523,8 @@ export default function OwnerPage() {
     }
   }
 
+  const navBadges = navBadgeCounts({ drafts, orders: orders.filter((order) => order.id), alerts });
+
   return (
     <div className={`bk-app owner-desk${dark ? " dark" : ""}`}>
       <div className={`bk-shell od-shell${deskReady ? "" : " od-shell-gated"}`}>
@@ -1400,6 +1587,16 @@ export default function OwnerPage() {
             <form className="bk-card bk-auth od-card od-lock" onSubmit={(event) => void submitPin(event)}>
               <h2>Owner PIN</h2>
               <p className="hint">Unlock the desk. The counter stays on customer login.</p>
+              <input
+                type="text"
+                name="username"
+                autoComplete="username"
+                defaultValue="owner"
+                tabIndex={-1}
+                aria-hidden="true"
+                readOnly
+                hidden
+              />
               <label>
                 PIN
                 <input
@@ -1483,7 +1680,7 @@ export default function OwnerPage() {
                 onClick={() => setCommandOpen(true)}
               >
                 <span className="od-nav-search-label">Search</span>
-                <kbd className="bk-cmdk-kbd">⌘K</kbd>
+                <kbd className="bk-cmdk-kbd">Ctrl K</kbd>
               </button>
               <TabsList className="od-sidenav-list" variant="line">
                 {OWNER_AREAS.map((area) => (
@@ -1496,9 +1693,17 @@ export default function OwnerPage() {
                     {area.tabs.map((item) => (
                       <TabsTrigger key={item.value} value={item.value} title={`${area.label}: ${item.label}`}>
                         <span className="od-nav-mark" aria-hidden="true">
-                          {item.mark}
+                          <OwnerNavIcon name={item.icon} />
                         </span>
                         <span className="od-nav-label">{item.label}</span>
+                        {badgeLabel(navBadges[item.value] ?? 0) ? (
+                          <span
+                            className="od-nav-badge"
+                            aria-label={`${navBadges[item.value]} need attention`}
+                          >
+                            {badgeLabel(navBadges[item.value] ?? 0)}
+                          </span>
+                        ) : null}
                       </TabsTrigger>
                     ))}
                   </div>
@@ -1580,15 +1785,17 @@ export default function OwnerPage() {
                   channel={channel}
                   autonomyEnabled={enabled}
                   busy={busy}
+                  shopId={shopId}
+                  productCount={products.length}
                   onCheckShelf={() => void checkShelf()}
                   onJump={jumpTab}
                 />
               </TabsContent>
               <TabsContent value="orders" data-owner-panel="orders">
-                <OrdersDesk orders={orders.filter((order) => order.id)} loading={loading} />
+                <OrdersDesk orders={orders.filter((order) => order.id)} loading={loading} onChanged={() => void load()} />
               </TabsContent>
               <TabsContent value="customers" data-owner-panel="customers">
-                <CustomersPanel customers={customers} onJump={jumpTab} />
+                <CustomersPanel customers={customers} shopId={shopId} onJump={jumpTab} onChanged={() => void load()} />
               </TabsContent>
               <TabsContent value="stock" data-owner-panel="stock">
                 <StockPanel
@@ -1619,6 +1826,7 @@ export default function OwnerPage() {
                   onConfirm={confirmAssistantPending}
                   onCancelPending={cancelAssistantPending}
                   onRetryRecovery={retryAssistantRecovery}
+                  onRunAction={(action, label) => postAssistant({ confirmAction: action, historyText: label })}
                   onNewChat={() => {
                     setAssistantTurns([]);
                     setAssistantPending(null);
@@ -1636,6 +1844,7 @@ export default function OwnerPage() {
                   busy={busy}
                   onCheck={() => void checkShelf()}
                   onYes={(id) => decide(id, "confirm")}
+                  onBulkApprove={(ids) => bulkApprove(ids)}
                   onNo={(id) => decide(id, "reject")}
                   onReceive={(id) => receive(id)}
                   onSendVendor={(id) => sendVendor(id)}
@@ -1652,7 +1861,7 @@ export default function OwnerPage() {
                 />
               </TabsContent>
               <TabsContent value="messages" data-owner-panel="messages">
-                <MessagesPanel messages={messages} ownerPhone={ownerPhone} hrefFor={whatsAppHref} />
+                <MessagesPanel messages={messages} ownerPhone={ownerPhone} hrefFor={channel?.whatsappConfigured ? whatsAppHref : () => null} />
               </TabsContent>
               <TabsContent value="autonomy" data-owner-panel="autonomy">
                 <AutonomyPanel
@@ -1661,6 +1870,13 @@ export default function OwnerPage() {
                   supplierId={supplierId}
                   maxRupees={maxRupees}
                   minConfidence={minConfidence}
+                  dailyCapRupees={dailyCapRupees}
+                  skuRules={skuRules}
+                  skuOptions={products.flatMap((row) =>
+                    typeof row.sku === "string" ? [{ sku: row.sku, name: String(row.name ?? row.sku) }] : [],
+                  )}
+                  onDailyCap={setDailyCapRupees}
+                  onSkuRules={setSkuRules}
                   busy={busy}
                   onEnabled={setEnabled}
                   onSupplier={setSupplierId}
