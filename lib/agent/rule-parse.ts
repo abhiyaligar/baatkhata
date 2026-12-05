@@ -37,6 +37,14 @@ const FILLER = new Set([
   "venum", "venam", "vendum", "kavali", "kaavali", "beku", "beka",
   "चाहिए", "चाहिये", "चाहिएं", "ಬೇಕು", "ಬೇಕಾಗಿದೆ", "வேண்டும்", "வேணும்", "வேண்டுமா", "కావాలి", "కావలెను", "വേണം", "വേണ്ടത്",
   "ka", "ki", "ke", "ko", "aur", "nd", "i", "me", "us", "total",
+  // English request frames: "can I get two packs of maggi", "could you give me", "I would like".
+  "can", "could", "would", "will", "you", "get", "have", "like", "id", "ill", "lets", "let", "thanks", "thank",
+]);
+
+/** Container words in "two packs of maggi" / "a bottle of oil": the count belongs to the product, not the pack. */
+const CONTAINER = new Set([
+  "pack", "packs", "packet", "packets", "pkt", "pkts", "piece", "pieces", "pc", "pcs", "bottle", "bottles",
+  "box", "boxes", "bag", "bags", "pouch", "pouches", "tin", "tins", "jar", "jars",
 ]);
 
 const CHATTER = new Set([
@@ -45,7 +53,7 @@ const CHATTER = new Set([
   "yes", "no", "cancel", "refund", "complaint", "late", "delivery", "cod",
 ]);
 
-const WORD_QTY: Record<string, number> = {
+export const WORD_QTY: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
   ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, che: 6, saat: 7, aath: 8, nau: 9, das: 10,
   dozen: 12, darjan: 12,
@@ -59,10 +67,36 @@ const PACK_UNIT = /^(?:kg|g|gm|gms|ml|l|ltr|kilo|kilos|किलो|लीटर
 
 const SPLIT = /\s+(?:aur|and|और|plus|tatha|aani|matte|mattu|maata|ಮತ್ತು|pinne|appuram|mariyu|inko)\s+|[,;\n+।]|\.(?=\s|$)|\s&\s/i;
 
+const NOT_A_NEW_ITEM = /^(?:kg|g|gm|gms|ml|l|ltr|kilo|kilos|pack|packs|packet|packets|pcs|pc|piece|pieces|rs|rupees|rupee|rupaye|re|x|minute|min|ka|ki|ke|wala|wali|wale)$/i;
+
+/**
+ * "2 maggi 1 paal" (counts from normalizeSpokenList, no "and" word, as in "rendu maggi oru paal venum")
+ * is two lines. A line that starts with a count and has a second count after a product word is cut
+ * before the second count, unless that number is a pack size, price or weight ("2 maggi 12 pack", "atta 5 kg").
+ */
+function splitAtInnerQty(part: string): string[] {
+  const words = part.trim().split(/\s+/);
+  if (words.length < 4 || !/^\d{1,3}$/.test(words[0]!)) return [part];
+  const out: string[] = [];
+  let start = 0;
+  for (let index = 2; index < words.length - 1; index += 1) {
+    const word = words[index]!;
+    const before = words[index - 1]!;
+    const after = words[index + 1]!;
+    if (!/^\d{1,3}$/.test(word) || /^\d+$/.test(before) || !/^\p{L}/u.test(after) || NOT_A_NEW_ITEM.test(after)) continue;
+    if (/^(?:x|of|no|number|size)$/i.test(before)) continue;
+    out.push(words.slice(start, index).join(" "));
+    start = index;
+  }
+  out.push(words.slice(start).join(" "));
+  return out;
+}
+
 /** `text` should already be through normalizeSpokenList. */
 export function parseListByRules(text: string): RuleParse {
   const parts = toAsciiDigits(text)
     .split(SPLIT)
+    .flatMap(splitAtInnerQty)
     .map((part) => part.trim())
     .filter(Boolean);
   const lines: RuleLine[] = [];
@@ -116,8 +150,20 @@ function parsePart(rawWords: string[]): RuleLine | null | "empty" {
   if (words.length === 0) return "empty";
 
   let qty: number | null = null;
-  const first = words[0]!;
-  if (/^\d{1,3}$/.test(first) && words.length > 1 && !PACK_UNIT.test(words[1]!)) {
+  let first = words[0]!;
+  // "a couple of eggs" = 2, "a dove soap" = 1. Needs a product word after it.
+  if (first === "a" && words[1] === "couple" && words.length > 2) {
+    words = words.slice(words[2] === "of" ? 3 : 2);
+    qty = 2;
+    first = words[0] ?? "";
+  } else if ((first === "a" || first === "an") && words.length > 1) {
+    words = words.slice(1);
+    qty = 1;
+    first = words[0] ?? "";
+  }
+  if (qty != null) {
+    // already read
+  } else if (/^\d{1,3}$/.test(first) && words.length > 1 && !PACK_UNIT.test(words[1]!)) {
     qty = Number(first);
     words = words.slice(1);
   } else if (!/^\d/.test(first) && WORD_QTY[first] != null && words.length > 1) {
@@ -126,6 +172,14 @@ function parsePart(rawWords: string[]): RuleLine | null | "empty" {
   } else {
     // "atta 2" / "maggi 12 wala 2" style trailing counts are left to the matcher as pack size.
   }
+  // "packs of maggi", "bottles of oil", "kg of sugar": the container word is not part of the product.
+  if (words.length > 2 && words[1] === "of" && (CONTAINER.has(words[0]!) || PACK_UNIT.test(words[0]!))) {
+    words = PACK_UNIT.test(words[0]!) ? [words[0]!, ...words.slice(2)] : words.slice(2);
+  } else if (words.length > 1 && CONTAINER.has(words[0]!) && qty != null) {
+    words = words.slice(1);
+  }
+  // "2 kg of sugar": the unit keeps its count as a pack size, only the "of" goes.
+  words = words.filter((word, index) => !(word === "of" && index > 0 && PACK_UNIT.test(words[index - 1]!)));
   // Drop "bhi / chahiye" glue left inside the phrase ("rice bhi chahiye" was trimmed at the edges).
   words = words.filter((word, index) => !(FILLER.has(word) && word !== "ek" && index > 0 && index === words.length - 1));
   const phrase = words.join(" ").trim();

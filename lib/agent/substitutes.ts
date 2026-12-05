@@ -62,5 +62,5 @@ export function formatSubstituteHint(names: string[], language: "hi" | "hinglish
   if (language === "hi") {
     return ` विकल्प: ${joined} — “उसके जगह …” लिख सकते हैं।`;
   }
-  return ` Try ${joined} instead — bolo "uske jagah …".`;
+  return ` Iske badle ${joined} le sakte ho, bolo "uske jagah …".`;
 }

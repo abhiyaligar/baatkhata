@@ -54,7 +54,7 @@ describe("OOS brand substitutes", () => {
       totalPaise: 0,
     };
     const body = fallbackBody(facts);
-    expect(body).toMatch(/out of stock/i);
+    expect(body).toMatch(/stock mein nahi/i);
     expect(body).toContain("Daawat Traditional Basmati 1kg");
     expect(body).toMatch(/uske jagah/i);
     expect(proseAgrees(body, facts).ok).toBe(true);

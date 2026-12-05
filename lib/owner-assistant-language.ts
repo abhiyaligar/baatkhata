@@ -3,6 +3,7 @@
  * Reuses Counter detectLanguage / LanguageId paths; keeps Hinglish + Kannada
  * (and Kanglish) copy for ask/confirm/fallback without changing Counter reply.ts.
  */
+import { detectMessageLanguage } from "./reply-language";
 import {
   detectLanguage,
   nativeTag,
@@ -10,9 +11,9 @@ import {
 } from "./languages";
 import type { DraftSku, DraftSkuField } from "./owner-vision-sku";
 
-export type OwnerReplyLanguage = "hi" | "hinglish" | "kn" | "kanglish";
+export type OwnerReplyLanguage = "hi" | "hinglish" | "kn" | "kanglish" | "en";
 
-const OWNER_REPLY_IDS = new Set<OwnerReplyLanguage>(["hi", "hinglish", "kn", "kanglish"]);
+const OWNER_REPLY_IDS = new Set<OwnerReplyLanguage>(["hi", "hinglish", "kn", "kanglish", "en"]);
 
 /** Map any detected LanguageId onto the Owner assistant reply set. */
 export function toOwnerReplyLanguage(language: LanguageId | "unknown"): OwnerReplyLanguage {
@@ -20,6 +21,7 @@ export function toOwnerReplyLanguage(language: LanguageId | "unknown"): OwnerRep
   if (language === "kn") return "kn";
   if (language === "kanglish") return "kanglish";
   if (language === "hinglish") return "hinglish";
+  if (language === "en") return "en";
   // Other Indic scripts → Hindi; Latin mixes → Hinglish (Counter-like default).
   if (language === "unknown") return "hinglish";
   if (
@@ -58,12 +60,19 @@ function isWeakOwnerLatinTurn(text: string, detected: LanguageId | "unknown"): b
   return !/\b(hai|hain|chahiye|kitn[ae]|nahi|karo|bhej|dekho|wala|wali|kripya|please)\b/i.test(trimmed);
 }
 
+/** Plain English wording (the Counter's word-list detector): reply in English, not Hinglish. */
+function isClearEnglish(text: string): boolean {
+  const result = detectMessageLanguage(text);
+  return result.confident && result.language === "en";
+}
+
 /** Prefer the latest clear user turn; fall back across history, then Settings. */
 export function resolveOwnerReplyLanguage(
   userText: string,
   history: Array<{ role: string; content: string }> = [],
   preferred: OwnerReplyLanguage | null | undefined = null,
 ): OwnerReplyLanguage {
+  if (isClearEnglish(userText)) return "en";
   const fromUser = detectLanguage(userText);
   if (fromUser !== "unknown" && !isWeakOwnerLatinTurn(userText, fromUser)) {
     return toOwnerReplyLanguage(fromUser);
@@ -71,6 +80,7 @@ export function resolveOwnerReplyLanguage(
   for (let i = history.length - 1; i >= 0; i -= 1) {
     const turn = history[i]!;
     if (turn.role !== "user" || !turn.content.trim()) continue;
+    if (isClearEnglish(turn.content)) return "en";
     const detected = detectLanguage(turn.content);
     if (detected !== "unknown" && !isWeakOwnerLatinTurn(turn.content, detected)) {
       return toOwnerReplyLanguage(detected);
@@ -142,6 +152,8 @@ export function ownerLanguageSystemAddon(language: OwnerReplyLanguage): string {
       return "Reply to the owner in Kannada (Kannada script). Keep SKU codes, prices, and tool field names in Latin/digits.";
     case "kanglish":
       return "Reply to the owner in Kanglish (Kannada mixed with English, Latin script). Keep SKU codes and prices as-is.";
+    case "en":
+      return "Reply to the owner in plain English. Keep SKU codes and prices as-is.";
     default:
       return "Reply to the owner in Hinglish (Latin script). Keep SKU codes and prices as-is.";
   }
@@ -152,6 +164,7 @@ const FIELD_LABEL: Record<OwnerReplyLanguage, Record<DraftSkuField, string>> = {
   hi: { name: "नाम", pack: "पैक साइज़", mrp: "MRP", barcode: "बारकोड" },
   kn: { name: "ಹೆಸರು", pack: "ಪ್ಯಾಕ್ ಗಾತ್ರ", mrp: "MRP", barcode: "ಬಾರ್‌ಕೋಡ್" },
   kanglish: { name: "name", pack: "pack size", mrp: "MRP", barcode: "barcode" },
+  en: { name: "name", pack: "pack size", mrp: "MRP", barcode: "barcode" },
 };
 
 export function askMissingDraftFields(

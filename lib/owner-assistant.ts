@@ -108,7 +108,7 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
     type: "function",
     function: {
       name: "list_skus",
-      description: "List catalogue SKUs for this shop (sku, name, price, on hand, vendor).",
+      description: "List active catalogue SKUs for this shop (sku, name, price, on hand, vendor). Retired SKUs are not included.",
       parameters: {
         type: "object",
         properties: {},
@@ -653,7 +653,7 @@ async function runTool(
     const args = parseArgs(call.function.arguments);
     switch (call.function.name) {
       case "list_skus": {
-        const products = await listProducts(shopId);
+        const products = (await listProducts(shopId)).filter((row) => row.active !== false);
         const slim = products.map((row) => ({
           sku: row.sku,
           name: row.name,
@@ -666,7 +666,7 @@ async function runTool(
         return {
           ok: true,
           content: JSON.stringify({ products: slim }),
-          summary: `Listed ${slim.length} SKUs`,
+          summary: `Listed ${slim.length} active SKUs`,
         };
       }
       case "get_sku": {

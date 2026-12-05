@@ -6,7 +6,10 @@ import { hasIndicScript, phoneticKey, transliterateIndic } from "./translit";
 import { DeadlineError, withDeadline } from "./deadline";
 import {
   aliasHitScore,
+  categoryConflict,
   contentTokens,
+  coversPhrase,
+  poolTokens,
   rankAliasCandidates,
   rankPhoneticCandidates,
   sharesContentToken,
@@ -22,6 +25,8 @@ export type CatalogProduct = {
   pricePaise: number;
   onHand: number;
   supplierId: string;
+  /** products.substitute_group, lower-case trimmed. Same group = same kind of product (atta, milk, brush). */
+  substituteGroup?: string | null;
 };
 
 export type MatchCandidate = {
@@ -204,7 +209,7 @@ async function assertCatalogueReady(shopId: string, query: QueryRows): Promise<v
 
 async function loadCatalogue(shopId: string, query: QueryRows): Promise<CatalogProduct[]> {
   const rows = await query(
-    `SELECT id, sku, name, aliases, unit, price_paise, on_hand, supplier_id
+    `SELECT id, sku, name, aliases, unit, price_paise, on_hand, supplier_id, substitute_group
      FROM products
      WHERE shop_id = $1 AND active = true`,
     [shopId],
@@ -219,7 +224,45 @@ function classifyAliasScores(phrase: string, catalogue: CatalogProduct[]): Phras
     return { product, score: row.score };
   }).filter((row): row is MatchCandidate => row !== null);
   if (ranked.length === 0) return null;
-  return classifyScores(phrase, ranked, { allowVectorFallback: true });
+  const result = classifyScores(phrase, ranked, { allowVectorFallback: true });
+  return result ? askForGenericWord(phrase, result, catalogue) : null;
+}
+
+/**
+ * A bare generic word ("atta", "milk", "dal") that several in-stock SKUs of one kind answer to is not
+ * an exact hit on whichever SKU happens to carry the alias: ask which one. A brand or a qualified
+ * phrase ("maggi", "sunflower oil", "dove soap") names one SKU and is untouched, and an out-of-stock
+ * top pick keeps the hold-and-substitute flow.
+ */
+const BARE_MILK_WORDS = new Set([
+  "milk", "doodh", "dudh", "dood", "haal", "haalu", "paal", "paalu", "paalum", "palu", "pal", "paal", "paalu",
+]);
+
+function askForGenericWord(phrase: string, result: PhraseMatch, catalogue: CatalogProduct[]): PhraseMatch {
+  const top = result.kind === "matched" ? result.product : null;
+  if (!top || !top.substituteGroup || top.onHand <= 0) return result;
+  const tokens = contentTokens(phrase);
+  if (tokens.length === 0) return result;
+  // Bare milk keeps its default: Amul 1L. Customers say "milk" for the shop's usual packet, and asking
+  // every time broke the "2 maggi aur 1 milk" -> "bas" flow. A named brand ("mother dairy milk") still wins by score.
+  if (tokens.every((token) => BARE_MILK_WORDS.has(token))) return result;
+  const group = catalogue.filter((item) => item.substituteGroup === top.substituteGroup && item.onHand > 0);
+  if (group.length < 2) return result;
+  const pools = group.map((item) => new Set(poolTokens(item)));
+  const generic = tokens.every((token) => pools.filter((pool) => pool.has(token)).length >= 2);
+  if (!generic) return result;
+  const sharing = group.filter((_, index) => tokens.every((token) => pools[index]!.has(token)));
+  if (sharing.length < 2) return result;
+  const ordered = [top, ...sharing.filter((item) => item.id !== top.id)];
+  const base = result.confidence ?? thresholds.acceptScore;
+  const candidates = ordered.map((product, index) => ({ product, score: Math.min(base, 0.8) - index * 0.01 }));
+  return {
+    kind: "ask",
+    product: null,
+    confidence: candidates[0]!.score,
+    reason: `generic "${phrase}": ${ordered.map((item) => item.name).join(" and ")}`,
+    candidates,
+  };
 }
 
 /**
@@ -286,7 +329,7 @@ async function matchFromVector(
   let rows: Array<Record<string, unknown>>;
   try {
     rows = await query(
-      `SELECT id, sku, name, aliases, unit, price_paise, on_hand, supplier_id
+      `SELECT id, sku, name, aliases, unit, price_paise, on_hand, supplier_id, substitute_group
        FROM products
        WHERE shop_id = $1 AND active = true AND embedding IS NOT NULL
        ORDER BY embedding <=> $2::vector
@@ -359,6 +402,8 @@ export function classifyScores(
   }
   const ranked = candidates
     .filter((row) => sharesContentToken(phrase, row.product))
+    // "toothbrush colgate wala" never offers Colgate toothpaste: a category word excludes other categories.
+    .filter((row) => !categoryConflict(phrase, row.product))
     .sort((a, b) => b.score - a.score);
   const top = ranked[0];
   const second = ranked[1];
@@ -367,7 +412,14 @@ export function classifyScores(
     return { kind: "no_match", product: null, confidence: null, reason: `no match for "${phrase}"`, candidates: [] };
   }
   const gap = second ? top.score - second.score : Number.POSITIVE_INFINITY;
-  const close = second ? gap + 1e-9 < thresholds.acceptGap : false;
+  // One SKU carries every word the customer said and the runner-up does not ("colgate" + "toothbrush",
+  // "dove soap"): the extra words decided it, so it is not a close call.
+  const onlyFullCover =
+    second != null &&
+    top.score + 1e-9 >= thresholds.acceptScore &&
+    coversPhrase(phrase, top.product) &&
+    !ranked.slice(1).some((row) => coversPhrase(phrase, row.product));
+  const close = second ? gap + 1e-9 < thresholds.acceptGap && !onlyFullCover : false;
   if (top.score + 1e-9 < thresholds.askScore) {
     if (options.allowVectorFallback) return null;
     return {
@@ -437,6 +489,7 @@ function readProduct(row: Record<string, unknown>): CatalogProduct {
     pricePaise: Math.round(Number(row.price_paise ?? 0)),
     onHand: Number(row.on_hand ?? 0),
     supplierId: String(row.supplier_id),
+    substituteGroup: typeof row.substitute_group === "string" && row.substitute_group.trim() ? row.substitute_group.trim().toLowerCase() : null,
   };
 }
 

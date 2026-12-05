@@ -273,7 +273,7 @@ function labeledTotals(text: string): number[] {
 }
 
 function outOfStock(text: string): boolean {
-  return /out of stock|out hai|stock mein nahi|stock illa|ಸ್ಟಾಕ್ ಇಲ್ಲ|स्टॉक में नहीं|उपलब्ध नहीं|खत्म|khatam/i.test(text);
+  return /out of stock|out hai|stock mein nahi|stock illa|stock ledu|ಸ್ಟಾಕ್ ಇಲ್ಲ|ஸ்டாக் இல்லை|స్టాక్ లేదు|സ്റ്റോക്ക് ഇല്ല|स्टॉक में नहीं|उपलब्ध नहीं|खत्म|khatam/i.test(text);
 }
 
 function roundCover(value: number): number {

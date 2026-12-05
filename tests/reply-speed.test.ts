@@ -57,7 +57,7 @@ describe("composeReply skips the chat model", () => {
     chat.mockResolvedValue(safeGuard());
     const reply = await composeReply(payment);
     expect(reply.sent.body).toBe(
-      "1 Parle-G ₹10.00 each, line ₹10.00. Total ₹10.00. Counter pe doge ya UPI? Add/remove, qty change, OOS skip, ya \"uske jagah …\" substitute likh do.",
+      "1 Parle-G × ₹10.00 = ₹10.00. Total ₹10.00. Counter pe doge ya UPI? Item add/remove, qty badalna, ya \"uske jagah …\" likh do.",
     );
     expect(reply.sent.blocked).toBe(false);
     expect(chat).toHaveBeenCalledTimes(1);
