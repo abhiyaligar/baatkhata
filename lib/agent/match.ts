@@ -108,6 +108,22 @@ export async function matchPhraseInputs(
 }
 
 /**
+ * Deterministic check used before the extraction model is skipped for native-script lines:
+ * true only when every phrase is a confident accept through aliases or transliteration
+ * (same thresholds as the Latin path). Never calls a model. A confirm-style "ask", a
+ * no_match, a short sound-alike key or a close two-way call all count as unsure.
+ */
+export async function rulesMatchConfidently(shopId: string, phrases: string[], query: QueryRows): Promise<boolean> {
+  if (phrases.length === 0) return false;
+  const catalogue = await loadCatalogue(shopId, query);
+  if (catalogue.length === 0) return false;
+  return phrases.every((phrase) => {
+    const hit = classifyAliasScores(phrase, catalogue) ?? classifyTransliterated(phrase, catalogue);
+    return hit?.kind === "matched";
+  });
+}
+
+/**
  * Lexical alias pass first, then batch-embed leftovers and rerank in parallel.
  * One encode round-trip for phrases that need the vector path.
  */

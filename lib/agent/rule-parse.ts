@@ -34,6 +34,8 @@ const FILLER = new Set([
   "chahiye", "chahie", "chaiye", "chahiyen", "chahiyee", "chahta", "chahti", "chahiyega",
   "bhi", "hai", "hain", "mujhe", "mereko", "mere", "mera", "meri", "liye", "hume", "humko", "hamko",
   "send", "give", "want", "need", "also", "and", "add", "kar", "karo", "karna", "ek", "just",
+  "venum", "venam", "vendum", "kavali", "kaavali", "beku", "beka",
+  "चाहिए", "चाहिये", "चाहिएं", "ಬೇಕು", "ಬೇಕಾಗಿದೆ", "வேண்டும்", "வேணும்", "வேண்டுமா", "కావాలి", "కావలెను", "വേണം", "വേണ്ടത്",
   "ka", "ki", "ke", "ko", "aur", "nd", "i", "me", "us", "total",
 ]);
 

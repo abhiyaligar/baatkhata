@@ -34,6 +34,11 @@ export type ExtractOptions = {
   onStatus?: StatusEmitter;
   /** Account / Settings default when detection cannot decide. */
   preferredLanguage?: LanguageId | null;
+  /**
+   * Native-script lines (Kannada, Tamil, ...) skip the model only when this says every rule
+   * line is a confident catalogue match. Without it they always go to the model.
+   */
+  rulesAreConfident?: (lines: RuleLine[]) => Promise<boolean>;
 };
 
 /** Extraction must not sit on the 150s default chat timeout. */
@@ -102,8 +107,14 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
   // Rules first: a clean list never waits on a model. A phrase still in a script the
   // alias table cannot read (Kannada, Tamil, ...) falls through to the model for its Latin form.
   const ruled = parseListByRules(normalized);
-  if (ruled.confident && !ruled.lines.some((line) => hasUnreadScript(line.phrase))) {
-    return fromRules(ruled.lines, text, options, preferred);
+  if (ruled.confident) {
+    if (!ruled.lines.some((line) => hasUnreadScript(line.phrase))) {
+      return fromRules(ruled.lines, text, options, preferred);
+    }
+    // Native script: same rule as Latin. Answer from rules when every line is a confident match.
+    if (options.rulesAreConfident && (await safeConfident(options.rulesAreConfident, ruled.lines))) {
+      return fromRules(ruled.lines, text, options, preferred);
+    }
   }
   const forModel = toAsciiDigits(normalized);
   const body = {
@@ -156,6 +167,14 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
     );
   }
   return sanitized;
+}
+
+async function safeConfident(check: (lines: RuleLine[]) => Promise<boolean>, lines: RuleLine[]): Promise<boolean> {
+  try {
+    return await check(lines);
+  } catch {
+    return false;
+  }
 }
 
 /** Letters outside Latin and Devanagari: the alias table has no entry for them. */
