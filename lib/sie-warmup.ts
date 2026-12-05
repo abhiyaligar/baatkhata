@@ -9,7 +9,7 @@
  *                            Each run is a few tiny billable calls.
  * Skipped when SIE_API_KEY is unset and under tests.
  */
-import { models, chatFallbacks, whisperFallback } from "./config/models";
+import { models, chatFallbacks, whisperChain } from "./config/models";
 import { warmUp, type WarmUpTargets, type WarmUpResult } from "./sie";
 
 /** Delay before the first run, so the server is listening and the health check passes first. */
@@ -23,7 +23,7 @@ export function warmTargets(opts: { media?: boolean } = {}): WarmUpTargets {
     guard: models.guard,
   };
   if (opts.media) {
-    targets.whisper = [models.whisper, whisperFallback];
+    targets.whisper = [...whisperChain];
     targets.ocr = models.ocr;
   }
   return targets;

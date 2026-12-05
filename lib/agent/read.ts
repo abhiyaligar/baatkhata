@@ -1,7 +1,8 @@
 import { mkdir, copyFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { models, whisperFallback } from "../config/models";
+import { models, whisperChain } from "../config/models";
 import { mediaModelCall } from "../config/timeouts";
+import { failureReason, shouldTryNextModel } from "./chat-fallback";
 import { chat, extract, isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "../sie";
 
 export type UploadKind = "text" | "voice" | "image";
@@ -262,15 +263,32 @@ export function whisperExtractParams(): Record<string, unknown> {
   };
 }
 
-async function transcribe(file: MediaFile): Promise<string> {
+const reportedWhisperFailures = new Set<string>();
+
+/** Test hook: forget which whisper failures were already logged. */
+export function resetWhisperFailureReports(): void {
+  reportedWhisperFailures.clear();
+}
+
+/** Log why a whisper model failed, once per model and status per process. No audio, no secrets. */
+function logWhisperFailure(model: string, err: unknown, willFallBack: boolean): void {
+  const status = err instanceof SieRequestError ? err.status : "n/a";
+  const key = `${model}|${status}`;
+  if (reportedWhisperFailures.has(key)) return;
+  reportedWhisperFailures.add(key);
+  const reason = err instanceof SieRequestError ? err.message.replace(/\s+/g, " ").slice(0, 160) : failureReason(err);
+  console.warn(`[whisper] ${model} failed (status ${status}: ${reason})${willFallBack ? "; trying next model" : "; no more models"}`);
+}
+
+export async function transcribe(file: MediaFile): Promise<string> {
   const format = extension(file, AUDIO_FORMATS, "wav");
   const item = { audio: { data: file.bytes.toString("base64"), format } };
   const params = whisperExtractParams();
-  const modelsToTry = [models.whisper, whisperFallback].filter(
-    (id, index, all) => Boolean(id) && all.indexOf(id) === index,
-  );
+  const modelsToTry = whisperChain.filter((id, index, all) => Boolean(id) && all.indexOf(id) === index);
   let lastError: unknown = null;
-  for (const model of modelsToTry) {
+  for (let index = 0; index < modelsToTry.length; index += 1) {
+    const model = modelsToTry[index]!;
+    const hasNext = index < modelsToTry.length - 1;
     try {
       const result = await extract(model, [item], params, mediaModelCall);
       const text = cleanTranscript(textFromExtract(result.items[0]));
@@ -280,10 +298,10 @@ async function transcribe(file: MediaFile): Promise<string> {
       return text;
     } catch (err) {
       lastError = err;
-      // Prefer large-v3 when present; Serverless currently only serves turbo.
-      if (err instanceof SieRequestError && err.status === 404 && model !== modelsToTry[modelsToTry.length - 1]) {
-        continue;
-      }
+      // Model missing (any status carrying MODEL_NOT_FOUND), erroring or too slow: try the next whisper model.
+      const next = hasNext && shouldTryNextModel(err);
+      logWhisperFailure(model, err, next);
+      if (next) continue;
       throw err;
     }
   }

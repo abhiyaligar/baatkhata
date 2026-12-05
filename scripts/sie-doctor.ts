@@ -6,7 +6,7 @@
  *
  * Usage: SIE_API_KEY=… npm run doctor:sie [-- --warm [--warm-media]]
  */
-import { models } from "../lib/config/models";
+import { models, whisperChain } from "../lib/config/models";
 import { missingConfiguredModels, warmUp } from "../lib/sie";
 import { warmTargets } from "../lib/sie-warmup";
 
@@ -20,6 +20,13 @@ async function main(): Promise<void> {
   if (!checked) console.log("sie: could not list models (listModels failed)");
   else if (missing.length === 0) console.log("sie: all configured models are listed");
   else for (const id of missing) console.log(`sie: WARN configured model not listed: ${id}`);
+
+  if (checked) {
+    // Voice tries these in order (lib/agent/read.ts). At least one must be served.
+    const whisperMissing = new Set((await missingConfiguredModels([...whisperChain])).missing);
+    for (const id of whisperChain) console.log(`sie: whisper ${id}: ${whisperMissing.has(id) ? "NOT served" : "served"}`);
+    if (whisperChain.every((id) => whisperMissing.has(id))) console.log("sie: WARN no whisper model is served, voice notes will fail");
+  }
 
   if (process.argv.includes("--warm")) {
     const results = await warmUp(warmTargets({ media: process.argv.includes("--warm-media") }));
