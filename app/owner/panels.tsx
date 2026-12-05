@@ -2617,8 +2617,8 @@ export function CatalogueAssistantPanel({
       className={`panel od-assistant${empty ? " is-empty" : " is-active"}`}
       aria-label="Catalogue AI"
     >
-      <div className="od-assistant-context">
-        {onNewChat ? (
+      {onNewChat ? (
+        <div className="od-assistant-context">
           <button
             type="button"
             className="od-assistant-new-chat"
@@ -2627,8 +2627,8 @@ export function CatalogueAssistantPanel({
           >
             <span aria-hidden="true">+</span> New chat
           </button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       {sessionHint ? <p className="hint od-assistant-session">{sessionHint}</p> : null}
 
       <div className={`od-assistant-stage${empty ? " is-empty" : " is-active"}`}>

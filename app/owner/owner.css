@@ -2157,7 +2157,7 @@
 }
 
 /* Only bare action buttons — never Cmd+K, KPI tiles, nav chrome, or filters */
-.owner-desk button:not([data-slot]):not(.od-chat-ui):not(.od-pill):not(.od-icon-btn):not(.od-nav-btn):not(.linkish):not(.od-kpi-button):not(.bk-cmdk-scrim):not(.bk-cmdk-item):not(.bk-btn):not(.bk-icon-btn):not(.bk-cmdk-trigger):not(.bk-alert-btn):not(.od-nav-search):not(.od-nav-collapse):not(.od-nav-close):not(.od-nav-backdrop):not(.od-row-btn):not(.od-undo-btn):not(.od-assistant-favorite-run):not(.od-assistant-favorite-pin):not(.od-assistant-suggest):not(.od-assistant-new-chat):not(.od-composer-tool):not(.od-composer-more-trigger) {
+.owner-desk button:not([data-slot]):not(.od-chat-ui):not(.od-pill):not(.od-icon-btn):not(.od-nav-btn):not(.linkish):not(.od-kpi-button):not(.bk-cmdk-scrim):not(.bk-cmdk-item):not(.bk-btn):not(.bk-icon-btn):not(.bk-cmdk-trigger):not(.bk-alert-btn):not(.od-nav-search):not(.od-nav-search-tab):not(.od-nav-collapse):not(.od-nav-close):not(.od-nav-backdrop):not(.od-row-btn):not(.od-undo-btn):not(.od-assistant-favorite-run):not(.od-assistant-favorite-pin):not(.od-assistant-suggest):not(.od-assistant-new-chat):not(.od-composer-tool):not(.od-composer-more-trigger) {
   background: var(--od-pill);
   color: var(--od-pill-text);
   border: 1px solid transparent;
@@ -3559,14 +3559,15 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   justify-content: space-between;
   gap: 0.5rem;
   margin: 0;
-  padding: 0.45rem 0.55rem;
+  padding: 0.4rem 0.6rem;
   border: 1px solid var(--od-rail-line);
   border-radius: var(--od-radius);
-  background: var(--od-surface-solid);
+  background: transparent;
+  box-shadow: none;
   color: var(--od-rail-muted);
   font: inherit;
-  font-size: 0.78rem;
-  font-weight: 600;
+  font-size: 0.84rem;
+  font-weight: 500;
   cursor: pointer;
   transition: background var(--od-dur) var(--od-ease-state), color var(--od-dur) var(--od-ease-state);
 }
@@ -3576,8 +3577,14 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   background: var(--od-rail-hover);
 }
 
+/* The keyboard hint stays quiet: small, no fill, so the row reads as a search field. */
 .owner-desk .od-nav-search-tab .bk-cmdk-kbd {
   margin-left: auto;
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--od-rail-line);
+  background: transparent;
+  color: var(--od-rail-muted);
+  font-size: 0.7rem;
 }
 
 .owner-desk .od-nav-reopen-row {

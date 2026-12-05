@@ -44,7 +44,7 @@ describe("UPI link", () => {
     const chat = await startChat(handleInbound);
     await chat.say("2 parle g aur 1 tata salt");
     await chat.say("bas");
-    const paid = await payOrder(chat.orderId, "upi");
+    const paid = await payOrder(String(chat.orderId), "upi");
     const link = String((paid.order as Record<string, unknown>).upi_link);
     expect(link).toContain("pa=shop@upi");
     expect(link).toContain(`pn=${encodeURIComponent("BaatKhata Kirana")}`);
