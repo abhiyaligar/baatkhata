@@ -12,11 +12,9 @@ import {
   addCredit,
   getBalance,
   getCustomerLedger,
-  isCustomerUdhaarEnabled,
   listBalances,
   recordPayment,
   reverseEntry,
-  setCustomerUdhaarEnabled,
 } from "../lib/udhaar";
 import { mergeCustomers, setCustomerArchived } from "../lib/customers";
 import { SHOP_ID, database, resetOrders, sql } from "./helpers/transcript";
@@ -100,11 +98,7 @@ describe("migration 024", () => {
     expect(Number((await sql(`SELECT count(*)::int AS n FROM customer_ledger`))[0]!.n)).toBe(0);
   });
 
-  it("keeps the customer-side setting off by default and the table append-only", async () => {
-    expect(await isCustomerUdhaarEnabled(SHOP_ID)).toBe(false);
-    await setCustomerUdhaarEnabled(SHOP_ID, true);
-    expect(await isCustomerUdhaarEnabled(SHOP_ID)).toBe(true);
-    await setCustomerUdhaarEnabled(SHOP_ID, false);
+  it("keeps the table append-only", async () => {
     const c = await customer("Ram");
     await addCredit(SHOP_ID, c, 1000);
     await expect(sql(`UPDATE customer_ledger SET amount_paise = 1`)).rejects.toThrow(/append-only/);
@@ -212,6 +206,46 @@ describe("orders on udhaar", () => {
     expect((await getBalance(SHOP_ID, c)).balance_paise).toBe(24000);
     expect(orderStatusLabel("on_credit")).toBe("On credit");
     await expect(applyOwnerOrderAction(id, "put_on_credit")).rejects.toThrow(/Cannot/);
+  });
+
+  it("refuses to reverse an order-linked credit while the order is on udhaar, but cancel still reverses it", async () => {
+    const c = await customer("Linked Buyer");
+    const id = await order(c, "held_for_counter", 24000);
+    await applyOwnerOrderAction(id, "put_on_credit");
+    const entry = String((await sql(`SELECT id FROM customer_ledger WHERE order_id = $1 AND kind = 'credit'`, [id]))[0]!.id);
+    await expect(reverseEntry(SHOP_ID, entry)).rejects.toThrow(/Cancel the order/);
+    expect((await getBalance(SHOP_ID, c)).balance_paise).toBe(24000);
+    await applyOwnerOrderAction(id, "cancel");
+    expect((await getBalance(SHOP_ID, c)).balance_paise).toBe(0);
+  });
+
+  it("mark_paid on udhaar records only what is still owed", async () => {
+    const c = await customer("Partial Payer");
+    const id = await order(c, "held_for_counter", 50000);
+    await applyOwnerOrderAction(id, "put_on_credit");
+    await recordPayment(SHOP_ID, c, 30000, "cash");
+    await applyOwnerOrderAction(id, "mark_paid");
+    expect((await getBalance(SHOP_ID, c)).balance_paise).toBe(0);
+    const paid = await sql(`SELECT amount_paise FROM customer_ledger WHERE order_id = $1 AND kind = 'payment'`, [id]);
+    expect(paid.map((r) => Number(r.amount_paise))).toEqual([20000]);
+  });
+
+  it("mark_paid records nothing when the customer already paid everything", async () => {
+    const c = await customer("Paid Up");
+    const id = await order(c, "held_for_counter", 50000);
+    await applyOwnerOrderAction(id, "put_on_credit");
+    await recordPayment(SHOP_ID, c, 50000, "upi");
+    expect((await applyOwnerOrderAction(id, "mark_paid")).status).toBe("paid");
+    expect((await getBalance(SHOP_ID, c)).balance_paise).toBe(0);
+    expect((await sql(`SELECT 1 FROM customer_ledger WHERE order_id = $1 AND kind = 'payment'`, [id])).length).toBe(0);
+  });
+
+  it("refuses to reverse a credit that would leave the customer overpaid", async () => {
+    const c = await customer("Overpay Risk");
+    const credit = await addCredit(SHOP_ID, c, 50000);
+    await recordPayment(SHOP_ID, c, 50000, "cash");
+    await expect(reverseEntry(SHOP_ID, credit.id)).rejects.toThrow(/overpaid/);
+    expect((await getBalance(SHOP_ID, c)).balance_paise).toBe(0);
   });
 
   it("clears the UPI link and takes stock for a choose-payment order", async () => {

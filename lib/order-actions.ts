@@ -9,7 +9,7 @@ import {
   type OwnerOrderAction,
 } from "./rules/order-lifecycle";
 import { sqlShopToday } from "./shop-time";
-import { addCredit, recordPayment, reverseOrderCredit } from "./udhaar";
+import { addCredit, recordOrderPayment, reverseOrderCredit } from "./udhaar";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MESSAGE_MAX = 500;
@@ -174,12 +174,12 @@ export async function applyOwnerOrderAction(
       notice = "Your order is on udhaar (credit). Please pay the shop when you can.";
     } else if (action === "mark_paid") {
       if (order.status === "on_credit") {
-        await recordPayment(order.shop_id, order.customer_id as string, Number(order.total_paise), options.method ?? "cash", {
+        // Capped at what the customer still owes, so earlier payments are not counted twice.
+        await recordOrderPayment(order.shop_id, order.customer_id as string, Number(order.total_paise), options.method ?? "cash", {
           client,
           orderId: order.id,
           note: "Order paid",
           createdBy: "owner",
-          allowOverpay: true,
         });
       }
       await client.query(`UPDATE orders SET status = 'paid', paid_at = clock_timestamp() WHERE id = $1`, [order.id]);

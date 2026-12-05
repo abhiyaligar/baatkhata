@@ -181,17 +181,6 @@ describe("counter chat: udhaar balance", () => {
     expect(text).not.toMatch(/\d/);
   });
 
-  it("the shop setting does not gate or leak: answer is the same off and on", async () => {
-    const { handleInbound } = await orders();
-    const a = await startChat(handleInbound, { name: "Asha" });
-    await credit(a.scope!.customerId, 25000);
-    const off = await a.say("mera udhaar kitna hai?", { fresh: true });
-    await sql(`UPDATE shops SET udhaar_customer_enabled = true WHERE id = $1`, [SHOP_ID]);
-    const on = await a.say("mera udhaar kitna hai?", { fresh: true });
-    expect(on.reply).toBe(off.reply);
-    await sql(`UPDATE shops SET udhaar_customer_enabled = false WHERE id = $1`, [SHOP_ID]);
-  });
-
   it("unrelated questions and orders are unaffected", async () => {
     const { handleInbound } = await orders();
     const a = await startChat(handleInbound, { name: "Asha" });

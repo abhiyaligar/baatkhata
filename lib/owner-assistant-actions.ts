@@ -11,7 +11,8 @@ import { listReorders } from "./orders";
 import { getChannel, getOwnerAnalytics } from "./owner-ops";
 import { planFromSteps, type OpsToolResult } from "./owner-assistant-ops";
 import { ambiguousCustomerResult, findUdhaarCustomer, type UdhaarCustomer } from "./owner-assistant-reports";
-import { getBalance, listBalances, MAX_ENTRY_PAISE } from "./udhaar";
+import { getBalance, listBalances } from "./udhaar";
+import { rupeesToPaise as parseRupeesToPaise } from "./udhaar-input";
 import { loadReminderTargets, noChannelMessage, pickReminderChannel, reminderSetup } from "./udhaar-reminders";
 
 export const OWNER_ACTION_TOOLS: ChatToolDefinition[] = [
@@ -329,11 +330,13 @@ export async function sendOwnerSummaryTool(shopId: string): Promise<OpsToolResul
 // ---------------------------------------------------------------------------
 // Udhaar writes (confirm-then-act, like adjust_stock). Nothing is written or sent here.
 
+/** Same strict parser as the REST routes: at most two decimals, above zero, within the entry limit. */
 function rupeesToPaise(raw: unknown): number | null {
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return null;
-  const paise = Math.round(n * 100);
-  return paise > 0 && paise <= MAX_ENTRY_PAISE ? paise : null;
+  try {
+    return parseRupeesToPaise(raw);
+  } catch {
+    return null;
+  }
 }
 
 function pendingResult(tool: "add_udhaar" | "record_udhaar_payment" | "send_udhaar_reminder", summary: string, args: Record<string, unknown>, extra: Record<string, unknown> = {}): OpsToolResult {
@@ -357,7 +360,7 @@ async function pickCustomer(shopId: string, args: Record<string, unknown>): Prom
 
 export async function addUdhaarTool(shopId: string, args: Record<string, unknown>): Promise<OpsToolResult> {
   const amount = rupeesToPaise(args.amount_rupees);
-  if (amount == null) return fail("Give the amount in rupees, above zero.");
+  if (amount == null) return fail("Give the amount in rupees, above zero, with at most two decimals.");
   const picked = await pickCustomer(shopId, args);
   if ("result" in picked) return picked.result;
   const { customer } = picked;
@@ -368,7 +371,7 @@ export async function addUdhaarTool(shopId: string, args: Record<string, unknown
 
 export async function recordUdhaarPaymentTool(shopId: string, args: Record<string, unknown>): Promise<OpsToolResult> {
   const amount = rupeesToPaise(args.amount_rupees);
-  if (amount == null) return fail("Give the amount in rupees, above zero.");
+  if (amount == null) return fail("Give the amount in rupees, above zero, with at most two decimals.");
   const method = typeof args.method === "string" ? args.method.trim().toLowerCase() : "";
   if (method !== "cash" && method !== "upi") return fail("Ask the owner whether the payment was cash or upi.");
   const picked = await pickCustomer(shopId, args);

@@ -21,7 +21,6 @@ import { SHOP_ID, resetOrders, sql } from "./helpers/transcript";
 const list = () => import("../app/api/owner/udhaar/route");
 const detail = () => import("../app/api/owner/udhaar/[customerId]/route");
 const entries = () => import("../app/api/owner/udhaar/entries/[entryId]/route");
-const settings = () => import("../app/api/owner/udhaar/settings/route");
 
 const post = (body: unknown) =>
   new Request("http://localhost/x", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
@@ -44,7 +43,7 @@ describe("owner udhaar API", () => {
   });
 
   it("is on the owner-only path list", () => {
-    for (const path of ["/api/owner/udhaar", "/api/owner/udhaar/abc", "/api/owner/udhaar/entries/abc", "/api/owner/udhaar/settings"]) {
+    for (const path of ["/api/owner/udhaar", "/api/owner/udhaar/abc", "/api/owner/udhaar/entries/abc"]) {
       expect(pathRequiresOwnerAuth(path, new URLSearchParams()), path).toBe(true);
     }
   });
@@ -56,7 +55,6 @@ describe("owner udhaar API", () => {
     expect((await (await detail()).GET(get(`shop_id=${SHOP_ID}`), ctx(id))).status).toBe(401);
     expect((await (await detail()).POST(post({ shop_id: SHOP_ID, action: "add_credit", amount_rupees: 1 }), ctx(id))).status).toBe(401);
     expect((await (await entries()).POST(post({ shop_id: SHOP_ID }), { params: Promise.resolve({ entryId: id }) })).status).toBe(401);
-    expect((await (await settings()).POST(post({ shop_id: SHOP_ID, customer_enabled: true }))).status).toBe(401);
   });
 
   it("converts rupees to paise and refuses bad amounts", () => {
@@ -116,16 +114,6 @@ describe("owner udhaar API", () => {
     const settled = await customer("Settled Customer");
     expect((await (await detail()).POST(post({ shop_id: SHOP_ID, action: "send_reminder" }), ctx(settled))).status).toBe(409);
     expect(sendTelegramText).not.toHaveBeenCalled();
-  });
-
-  it("customer-side udhaar setting defaults off and toggles", async () => {
-    const before = await (await (await settings()).GET(get(`shop_id=${SHOP_ID}`))).json();
-    expect(before.customer_enabled).toBe(false);
-    expect((await (await settings()).POST(post({ shop_id: SHOP_ID, customer_enabled: "yes" }))).status).toBe(400);
-    const on = await (await settings()).POST(post({ shop_id: SHOP_ID, customer_enabled: true }));
-    expect((await on.json()).customer_enabled).toBe(true);
-    expect((await (await (await settings()).GET(get(`shop_id=${SHOP_ID}`))).json()).customer_enabled).toBe(true);
-    await (await settings()).POST(post({ shop_id: SHOP_ID, customer_enabled: false }));
   });
 
   it("nav badge counts customers who owe", () => {

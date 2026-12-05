@@ -113,7 +113,7 @@ describe("Shell routes + settings nav", () => {
     expect(panel).toMatch(/Record payment/);
     expect(panel).toMatch(/Send reminder/);
     expect(panel).toMatch(/Reverse/);
-    expect(panel).toMatch(/customer_enabled/);
+    expect(panel).not.toMatch(/customer_enabled/);
   });
 
   it("Settings holds logout + theme + font prefs", () => {

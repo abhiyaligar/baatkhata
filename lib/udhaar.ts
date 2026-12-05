@@ -253,11 +253,44 @@ export async function recordPayment(
   });
 }
 
+/**
+ * Payment for an order that was on udhaar: records the order total, but never more than the customer
+ * still owes (earlier payments already reduced it). Returns the paise recorded, 0 when nothing is owed.
+ */
+export async function recordOrderPayment(
+  shopId: string,
+  customerId: string,
+  orderTotalPaise: number,
+  method: UdhaarMethod,
+  options: UdhaarEntryOptions = {},
+): Promise<number> {
+  assertAmount(orderTotalPaise);
+  return withDb(options.client, async (db) => {
+    const kept = await lockCustomer(db, shopId, customerId);
+    const owed = await balanceIn(db, shopId, kept);
+    const amount = Math.min(orderTotalPaise, owed);
+    if (amount <= 0) return 0;
+    await insertEntry(db, {
+      shopId,
+      customerId: kept,
+      orderId: options.orderId ?? null,
+      kind: "payment",
+      sign: -1,
+      amountPaise: amount,
+      method,
+      note: cleanNote(options.note),
+      createdBy: options.createdBy ?? "owner",
+      reversedOf: null,
+    });
+    return amount;
+  });
+}
+
 /** Undo an entry by adding the opposite one (an adjustment pointing at the original). Each entry can be reversed once. */
 export async function reverseEntry(
   shopId: string,
   entryId: string,
-  options: UdhaarEntryOptions = {},
+  options: UdhaarEntryOptions & { allowOrderLinked?: boolean } = {},
 ): Promise<{ id: string; reversed_of: string; customer_id: string; balance_paise: number }> {
   assertUuid(shopId, "shop_id");
   assertUuid(entryId, "entry id");
@@ -268,10 +301,21 @@ export async function reverseEntry(
     );
     if (found.rows.length === 0) throw new HttpError(404, "Entry not found");
     const entry = found.rows[0]!;
+    // A credit that belongs to an order is undone by cancelling the order, so status and ledger cannot disagree.
+    if (entry.order_id && Number(entry.sign) === 1 && !entry.reversed_of && !options.allowOrderLinked) {
+      const order = await db.query(`SELECT status FROM orders WHERE id = $1`, [entry.order_id]);
+      if (order.rows[0]?.status === "on_credit") throw new HttpError(409, "This credit belongs to an order on udhaar. Cancel the order to reverse it");
+    }
     if (entry.reversed_of) throw new HttpError(409, "A reversal cannot be reversed. Add a new entry instead");
     const kept = await lockCustomer(db, shopId, String(entry.customer_id));
     const already = await db.query(`SELECT 1 FROM customer_ledger WHERE reversed_of = $1`, [entryId]);
     if (already.rows.length > 0) throw new HttpError(409, "This entry was already reversed");
+    if (Number(entry.sign) === 1) {
+      const now = await balanceIn(db, shopId, kept);
+      if (now - Number(entry.amount_paise) < 0) {
+        throw new HttpError(409, "Reversing this credit would leave the customer overpaid. Reverse their payment first");
+      }
+    }
     const id = await insertEntry(db, {
       shopId,
       customerId: kept,
@@ -303,7 +347,7 @@ export async function reverseOrderCredit(
       [shopId, orderId],
     );
     if (credit.rows.length === 0) return false;
-    await reverseEntry(shopId, String(credit.rows[0]!.id), { ...options, client: db, note: options.note ?? "Order cancelled" });
+    await reverseEntry(shopId, String(credit.rows[0]!.id), { ...options, client: db, note: options.note ?? "Order cancelled", allowOrderLinked: true });
     return true;
   });
 }
@@ -469,20 +513,4 @@ export async function getCustomerLedger(
     limit,
     offset,
   };
-}
-
-/** Shop setting: may customers ask for udhaar in the counter chat. Off unless the owner turns it on. */
-export async function isCustomerUdhaarEnabled(shopId: string): Promise<boolean> {
-  assertUuid(shopId, "shop_id");
-  const result = await getPool().query(`SELECT udhaar_customer_enabled FROM shops WHERE id = $1`, [shopId]);
-  return result.rows[0]?.udhaar_customer_enabled === true;
-}
-
-export async function setCustomerUdhaarEnabled(shopId: string, enabled: boolean): Promise<void> {
-  assertUuid(shopId, "shop_id");
-  await withDb(undefined, async (db) => {
-    const updated = await db.query(`UPDATE shops SET udhaar_customer_enabled = $2 WHERE id = $1 RETURNING id`, [shopId, enabled]);
-    if (updated.rows.length === 0) throw new HttpError(404, "Shop not found");
-    await logAction(db, shopId, "owner", "udhaar_customer_setting", { enabled });
-  });
 }

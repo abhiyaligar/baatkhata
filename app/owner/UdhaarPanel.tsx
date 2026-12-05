@@ -294,42 +294,10 @@ export function UdhaarPanel({ shopId, refreshKey = 0, onChanged }: { shopId?: st
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortState>(null);
   const [open, setOpen] = useState<BalanceRow | null>(null);
-  const [setting, setSetting] = useState<boolean | null>(null);
-  const [settingNote, setSettingNote] = useState<string | null>(null);
   const params = useMemo<Record<string, string>>(() => (sort ? { sort: sort.key, dir: String(sort.dir) } : ({} as Record<string, string>)), [sort]);
   const list = useServerPage({ url: "/api/owner/udhaar", shopId, listKey: "customers", map: mapBalance, query, params, refreshKey });
   const outstanding = typeof list.body.total_outstanding_paise === "number" ? list.body.total_outstanding_paise : 0;
   const visible = useMemo(() => list.rows.filter((row) => row.id), [list.rows]);
-
-  useEffect(() => {
-    if (!shopId) return;
-    let live = true;
-    void call(`/api/owner/udhaar/settings?shop_id=${encodeURIComponent(shopId)}`)
-      .then((data) => {
-        if (live) setSetting(data.customer_enabled === true);
-      })
-      .catch(() => {
-        if (live) setSetting(null);
-      });
-    return () => {
-      live = false;
-    };
-  }, [shopId]);
-
-  const toggleSetting = useCallback(
-    async (next: boolean) => {
-      if (!shopId) return;
-      setSettingNote(null);
-      try {
-        const data = await post("/api/owner/udhaar/settings", { shop_id: shopId, customer_enabled: next });
-        setSetting(data.customer_enabled === true);
-        setSettingNote(next ? "Customers can now ask for udhaar in the Counter chat." : "Customers can no longer ask for udhaar.");
-      } catch (err) {
-        setSettingNote(err instanceof Error ? err.message : "Could not save the setting.");
-      }
-    },
-    [shopId],
-  );
 
   if (open && shopId) {
     return (
@@ -358,20 +326,6 @@ export function UdhaarPanel({ shopId, refreshKey = 0, onChanged }: { shopId?: st
       {list.error ? (
         <p className="error" role="alert">
           {list.error}
-        </p>
-      ) : null}
-      <label className="od-filter-field od-filter-compact">
-        <span>Let customers ask for udhaar in the Counter chat</span>
-        <input
-          type="checkbox"
-          checked={setting === true}
-          disabled={setting === null}
-          onChange={(event) => void toggleSetting(event.target.checked)}
-        />
-      </label>
-      {settingNote ? (
-        <p className="hint" role="status">
-          {settingNote}
         </p>
       ) : null}
       <div className="od-sticky-filters" role="search">

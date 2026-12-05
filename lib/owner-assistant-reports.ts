@@ -981,7 +981,9 @@ export async function customerUdhaarTool(shopId: string, args: Record<string, un
   const sentence =
     ledger.balance_paise > 0
       ? `${ledger.name} owes ${formatPaiseDisplay(ledger.balance_paise)}.${age}`
-      : `${ledger.name} owes nothing.`;
+      : ledger.balance_paise < 0
+        ? `${ledger.name} has paid ${formatPaiseDisplay(-ledger.balance_paise)} more than they owed, so the shop owes them that.`
+        : `${ledger.name} owes nothing.`;
   return result({
     customer: { name: ledger.name, phone: found.customer.phone },
     balance_paise: ledger.balance_paise,

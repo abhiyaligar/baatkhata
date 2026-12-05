@@ -5,8 +5,11 @@
 import { formatPaiseDisplay } from "./analytics";
 import { getPool } from "./db";
 import type { OpsToolResult, PendingOwnerStep } from "./owner-assistant-ops";
-import { addCredit, getBalance, recordPayment, type UdhaarMethod } from "./udhaar";
+import { addCredit, getBalance, recordPayment, resolveCustomerId, type UdhaarMethod } from "./udhaar";
 import { loadReminderTargets, pickReminderChannel, reminderSetup, sendReminderTo, udhaarReminderText } from "./udhaar-reminders";
+
+/** A customer who got a reminder this recently is skipped, so a repeated Confirm does not message them twice. */
+export const REMINDER_COOLDOWN_HOURS = 6;
 
 export const UDHAAR_STEP_TOOLS = ["add_udhaar", "record_udhaar_payment", "send_udhaar_reminder"] as const;
 
@@ -63,12 +66,33 @@ export async function runUdhaarStep(shopId: string, step: PendingOwnerStep): Pro
   const shop = await getPool().query(`SELECT name FROM shops WHERE id = $1`, [shopId]);
   const shopName = String(shop.rows[0]?.name ?? "Your shop");
   const setup = reminderSetup();
-  const targets = await loadReminderTargets(shopId, ids);
+  // One message per kept customer, even if the plan lists a merged duplicate too.
+  const keptIds = new Set<string>();
+  for (const id of ids) {
+    try {
+      keptIds.add(await resolveCustomerId(getPool(), shopId, id));
+    } catch {
+      /* unknown customer: skipped */
+    }
+  }
+  const targets = await loadReminderTargets(shopId, [...keptIds]);
+  const recent = await getPool().query(
+    `SELECT DISTINCT detail->>'customer_id' AS id FROM action_log
+     WHERE shop_id = $1 AND action = 'udhaar_reminder_sent' AND detail->>'customer_id' = ANY($2::text[])
+       AND created_at > clock_timestamp() - make_interval(hours => $3::int)`,
+    [shopId, [...keptIds], REMINDER_COOLDOWN_HOURS],
+  );
+  const recentIds = new Set(recent.rows.map((row) => String(row.id)));
   const sent: string[] = [];
   const unreachable: string[] = [];
   const failed: string[] = [];
   const settled: string[] = [];
+  const recentlySent: string[] = [];
   for (const target of targets) {
+    if (recentIds.has(target.id)) {
+      recentlySent.push(target.name);
+      continue;
+    }
     const balance = (await getBalance(shopId, target.id)).balance_paise;
     if (balance <= 0) {
       settled.push(target.name);
@@ -91,11 +115,12 @@ export async function runUdhaarStep(shopId: string, step: PendingOwnerStep): Pro
   if (unreachable.length > 0) parts.push(`no channel for ${unreachable.join(", ")}`);
   if (failed.length > 0) parts.push(`failed for ${failed.join(", ")}`);
   if (settled.length > 0) parts.push(`already settled: ${settled.join(", ")}`);
+  if (recentlySent.length > 0) parts.push(`already reminded in the last ${REMINDER_COOLDOWN_HOURS} hours: ${recentlySent.join(", ")}`);
   const line = parts.join("; ");
   const ok = sent.length > 0;
   return {
     ok,
-    content: JSON.stringify({ sent, unreachable, failed, settled, summary_sentence: `${line}.` }),
+    content: JSON.stringify({ sent, unreachable, failed, settled, recently_reminded: recentlySent, summary_sentence: `${line}.` }),
     summary: line,
     activity_line: ok ? line : null,
     recovery: ok ? null : { kind: "tool_failure", tool: "send_udhaar_reminder", message: line, can_retry: failed.length > 0 },

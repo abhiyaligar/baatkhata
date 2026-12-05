@@ -147,6 +147,25 @@ describe("confirm-then-act writes", () => {
     expect(amb.out.pending ?? null).toBeNull();
   });
 
+  it("uses the strict amount parser: more than two decimals is rejected", async () => {
+    await customer("Ramesh Kumar");
+    expect((await run("add_udhaar", { name: "Ramesh", amount_rupees: 10.005 })).out.ok).toBe(false);
+    expect((await run("add_udhaar", { name: "Ramesh", amount_rupees: "10.50" })).out.ok).toBe(true);
+    expect((await run("add_udhaar", { name: "Ramesh", amount_rupees: 10.5 })).json.plan.steps[0].args.amount_paise).toBe(1050);
+  });
+
+  it("customer_udhaar says so when the shop owes the customer", async () => {
+    const id = await customer("Ramesh Kumar");
+    await addCredit(SHOP_ID, id, 10_000);
+    await sql(
+      `INSERT INTO customer_ledger (shop_id, customer_id, kind, sign, amount_paise, method, created_by) VALUES ($1, $2, 'payment', -1, 30000, 'cash', 'owner')`,
+      [SHOP_ID, id],
+    );
+    const { json } = await run("customer_udhaar", { name: "Ramesh" });
+    expect(json.summary_sentence).toContain("the shop owes them");
+    expect(json.summary_sentence).not.toContain("owes nothing");
+  });
+
   it("record_udhaar_payment needs a method, caps at the balance and writes only after confirm", async () => {
     const id = await customer("Ramesh Kumar");
     await addCredit(SHOP_ID, id, 50_000);
@@ -182,6 +201,28 @@ describe("send_udhaar_reminder", () => {
     expect(logged.length).toBe(1);
   });
 
+  it("a repeated Confirm does not remind the same customer twice", async () => {
+    const id = await customer("Ramesh Kumar", { telegram: "12345", language: "en" });
+    await addCredit(SHOP_ID, id, 50_000);
+    const { out } = await run("send_udhaar_reminder", { name: "Ramesh" });
+    expect((await executeConfirmedAction(SHOP_ID, out.pending!)).ok).toBe(true);
+    const again = await executeConfirmedAction(SHOP_ID, out.pending!);
+    expect(again.ok).toBe(false);
+    expect(again.summary).toContain("already reminded");
+    expect(sendTelegramText).toHaveBeenCalledTimes(1);
+  });
+
+  it("a plan listing a merged duplicate and its kept customer sends one message", async () => {
+    const kept = await customer("Ramesh Kumar", { telegram: "12345", language: "en" });
+    const dup = await customer("Ramesh K", { telegram: "67890", language: "en" });
+    await addCredit(SHOP_ID, kept, 50_000);
+    await sql(`UPDATE customers SET merged_into = $1 WHERE id = $2`, [kept, dup]);
+    const { out } = await run("send_udhaar_reminder", { name: "Ramesh Kumar" });
+    out.pending!.steps[0]!.args.customer_ids = [kept, dup];
+    await executeConfirmedAction(SHOP_ID, out.pending!);
+    expect(sendTelegramText).toHaveBeenCalledTimes(1);
+  });
+
   it("says clearly when no channel can reach the customer and sends nothing", async () => {
     const id = await customer("Ramesh Kumar", { phone: "9876501234" });
     await addCredit(SHOP_ID, id, 50_000);
@@ -205,6 +246,7 @@ describe("send_udhaar_reminder", () => {
     expect(sendMail.mock.calls[0]![0].to).toBe("r@example.com");
     process.env.WHATSAPP_TOKEN = "t";
     process.env.WHATSAPP_PHONE_NUMBER_ID = "p";
+    await sql(`DELETE FROM action_log WHERE action = 'udhaar_reminder_sent'`); // skip the repeat-send cooldown
     const viaWa = await run("send_udhaar_reminder", { name: "Ramesh" });
     await executeConfirmedAction(SHOP_ID, viaWa.out.pending!);
     expect(sendWhatsAppText).toHaveBeenCalledTimes(1);
