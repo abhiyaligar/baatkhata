@@ -32,6 +32,8 @@ describe("Active Catalogue / Counter message interface", () => {
 
   it("Owner page hides catalogue hero and wires composer desk actions", () => {
     const page = readFileSync(join(root, "app/owner/page.tsx"), "utf8");
+    const ownerCss = readFileSync(join(root, "app/owner/owner.css"), "utf8");
+    const counter = readFileSync(join(root, "app/counter/page.tsx"), "utf8");
     expect(page).toMatch(/onNewChat=/);
     expect(page).toMatch(/setAssistantTurns\(\[\]\)/);
     expect(page).toMatch(/tab !== "catalogue"/);
@@ -39,6 +41,12 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(page).toMatch(/onCheckShelf=\{\(\) => void checkShelf\(\)\}/);
     expect(page).toMatch(/od-catalogue-focus/);
     expect(page).toMatch(/data-catalogue-open/);
+    expect(page).toMatch(/od-ai-fab/);
+    expect(page).toMatch(/Open Catalogue AI/);
+    expect(page).toMatch(/jumpTab\("catalogue"\)/);
+    expect(ownerCss).toMatch(/\.owner-desk \.od-ai-fab/);
+    expect(ownerCss).toMatch(/position:\s*fixed/);
+    expect(counter).not.toMatch(/od-ai-fab/);
   });
 
   it("Counter active chat has New chat, centered column, floating composer dock", () => {
