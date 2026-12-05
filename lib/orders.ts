@@ -1935,7 +1935,7 @@ async function payOrderScoped(
   const drafts = await loadDrafts(orderId);
   const totals = totalsOf(drafts);
   const status: OrderStatus = method === "counter" ? "held_for_counter" : "upi_draft";
-  const link = method === "upi" ? buildUpiLink(shop.upiVpa, totals.total, orderId) : null;
+  const link = method === "upi" ? buildUpiLink(shop.upiVpa, totals.total, orderId, shop.name) : null;
   const facts = baseFacts(languageOf(existing), method === "counter" ? "confirm_counter" : "confirm_upi", drafts.map(replyLine), totals.total);
   facts.upiLink = link;
   const reply = await composeReply(facts);
@@ -2030,11 +2030,13 @@ async function payOrderScoped(
   return { order, message: reply.sent.body, blocked: false, reorders, receipt_email };
 }
 
-export function buildUpiLink(vpa: string, totalPaise: number, orderId: string): string {
+/** UPI deep link. `pn` (payee name) is the standard parameter that shows the shop name in the payer's app. */
+export function buildUpiLink(vpa: string, totalPaise: number, orderId: string, shopName = ""): string {
   const rupees = totalPaise / 100;
   const amount = Number.isInteger(rupees) ? String(rupees) : rupees.toFixed(2);
   const pa = encodeURIComponent(vpa).replace(/%40/g, "@");
-  return `upi://pay?pa=${pa}&am=${amount}&cu=INR&tn=${encodeURIComponent(orderId)}`;
+  const pn = shopName.trim() ? `&pn=${encodeURIComponent(shopName.trim())}` : "";
+  return `upi://pay?pa=${pa}${pn}&am=${amount}&cu=INR&tn=${encodeURIComponent(orderId)}`;
 }
 
 export async function getOrder(orderId: string): Promise<OrderDto | null> {

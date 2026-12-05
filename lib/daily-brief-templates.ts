@@ -31,6 +31,8 @@ export type BriefTexts = {
   vendorsSoon: (list: string) => string;
   unmatched: (list: string) => string;
   quiet: string;
+  /** The shop UPI ID is missing or still the placeholder. */
+  upiMissing: string;
 };
 
 const en: BriefTexts = {
@@ -56,6 +58,7 @@ const en: BriefTexts = {
   vendorsSoon: (list) => `Due in the next 3 days: ${list}.`,
   unmatched: (list) => `Phrases we could not match: ${list}. Teach them in the owner desk.`,
   quiet: "Nothing needs your attention today.",
+  upiMissing: "Shop UPI ID is not set, so customer UPI payments cannot reach you. Add it in Settings.",
 };
 
 const hinglish: BriefTexts = {
@@ -81,6 +84,7 @@ const hinglish: BriefTexts = {
   vendorsSoon: (list) => `Agle 3 din mein due: ${list}.`,
   unmatched: (list) => `Jo phrases match nahi hue: ${list}. Owner desk mein sikha dein.`,
   quiet: "Aaj kuch dhyan dene layak nahi hai.",
+  upiMissing: "Shop ka UPI ID set nahi hai, isliye customer ka UPI payment aap tak nahi pahunchega. Settings mein daal do.",
 };
 
 const hi: BriefTexts = {
@@ -106,6 +110,7 @@ const hi: BriefTexts = {
   vendorsSoon: (list) => `अगले 3 दिन में देय: ${list}।`,
   unmatched: (list) => `जो शब्द मैच नहीं हुए: ${list}। ओनर डेस्क में सिखा दें।`,
   quiet: "आज किसी चीज़ पर ध्यान देने की ज़रूरत नहीं है।",
+  upiMissing: "दुकान का UPI ID सेट नहीं है, इसलिए ग्राहकों का UPI भुगतान आप तक नहीं पहुँचेगा। Settings में जोड़ें।",
 };
 
 const kn: BriefTexts = {
@@ -131,6 +136,7 @@ const kn: BriefTexts = {
   vendorsSoon: (list) => `ಮುಂದಿನ 3 ದಿನಗಳಲ್ಲಿ ಕೊಡಬೇಕು: ${list}.`,
   unmatched: (list) => `ಹೊಂದಾಣಿಕೆಯಾಗದ ಪದಗಳು: ${list}. ಓನರ್ ಡೆಸ್ಕ್‌ನಲ್ಲಿ ಕಲಿಸಿ.`,
   quiet: "ಇಂದು ಗಮನ ಕೊಡಬೇಕಾದದ್ದು ಏನೂ ಇಲ್ಲ.",
+  upiMissing: "ಅಂಗಡಿಯ UPI ID ಹಾಕಿಲ್ಲ, ಆದ್ದರಿಂದ ಗ್ರಾಹಕರ UPI ಪಾವತಿ ನಿಮಗೆ ತಲುಪುವುದಿಲ್ಲ. Settings ನಲ್ಲಿ ಸೇರಿಸಿ.",
 };
 
 const kanglish: BriefTexts = {
@@ -156,6 +162,7 @@ const kanglish: BriefTexts = {
   vendorsSoon: (list) => `Mundina 3 dinagalalli due: ${list}.`,
   unmatched: (list) => `Match aagada padagalu: ${list}. Owner desk alli kalisi.`,
   quiet: "Indu gamana kodabekaada vishaya yenu illa.",
+  upiMissing: "Angadi UPI ID haakilla, aadre customer UPI payment nimage talupuvudilla. Settings alli haaki.",
 };
 
 const ta: BriefTexts = {
@@ -181,6 +188,7 @@ const ta: BriefTexts = {
   vendorsSoon: (list) => `அடுத்த 3 நாளில் செலுத்த வேண்டியது: ${list}.`,
   unmatched: (list) => `பொருந்தாத சொற்கள்: ${list}. ஓனர் டெஸ்க்கில் கற்றுக்கொடுங்கள்.`,
   quiet: "இன்று கவனிக்க வேண்டியது எதுவும் இல்லை.",
+  upiMissing: "கடையின் UPI ID அமைக்கப்படவில்லை, அதனால் வாடிக்கையாளரின் UPI பணம் உங்களுக்கு வராது. Settings இல் சேர்க்கவும்.",
 };
 
 const tanglish: BriefTexts = {
@@ -206,6 +214,7 @@ const tanglish: BriefTexts = {
   vendorsSoon: (list) => `Adutha 3 naalil due: ${list}.`,
   unmatched: (list) => `Match aagaatha sollgal: ${list}. Owner desk-la kathukkodunga.`,
   quiet: "Inru gavanikka onnum illa.",
+  upiMissing: "Kadai UPI ID set pannala, athanaala customer UPI payment ungalukku varaadhu. Settings la podunga.",
 };
 
 const te: BriefTexts = {
@@ -231,6 +240,7 @@ const te: BriefTexts = {
   vendorsSoon: (list) => `వచ్చే 3 రోజుల్లో గడువు: ${list}.`,
   unmatched: (list) => `సరిపోలని పదాలు: ${list}. ఓనర్ డెస్క్‌లో నేర్పండి.`,
   quiet: "ఈ రోజు గమనించాల్సింది ఏమీ లేదు.",
+  upiMissing: "షాప్ UPI ID సెట్ చేయలేదు, కాబట్టి కస్టమర్ UPI చెల్లింపు మీకు చేరదు. Settings లో జోడించండి.",
 };
 
 const telgish: BriefTexts = {
@@ -256,6 +266,7 @@ const telgish: BriefTexts = {
   vendorsSoon: (list) => `Vache 3 rojullo due: ${list}.`,
   unmatched: (list) => `Match kaani padaalu: ${list}. Owner desk lo nerpandi.`,
   quiet: "Ee roju gamaninchalsindi emi ledu.",
+  upiMissing: "Shop UPI ID set cheyaledu, anduke customer UPI payment meeku cheradu. Settings lo pettandi.",
 };
 
 const ml: BriefTexts = {
@@ -281,6 +292,7 @@ const ml: BriefTexts = {
   vendorsSoon: (list) => `അടുത്ത 3 ദിവസത്തിനകം നൽകേണ്ടത്: ${list}.`,
   unmatched: (list) => `പൊരുത്തപ്പെടാത്ത വാക്കുകൾ: ${list}. ഓണർ ഡെസ്കിൽ പഠിപ്പിക്കൂ.`,
   quiet: "ഇന്ന് ശ്രദ്ധിക്കേണ്ടതൊന്നുമില്ല.",
+  upiMissing: "ഷോപ്പിന്റെ UPI ID സെറ്റ് ചെയ്തിട്ടില്ല, അതിനാൽ ഉപഭോക്താവിന്റെ UPI പേയ്‌മെന്റ് നിങ്ങൾക്ക് എത്തില്ല. Settings ൽ ചേർക്കുക.",
 };
 
 const malayalish: BriefTexts = {
@@ -306,6 +318,7 @@ const malayalish: BriefTexts = {
   vendorsSoon: (list) => `Aduttha 3 divasathinullil due: ${list}.`,
   unmatched: (list) => `Match aakaatha vaakkukal: ${list}. Owner desk-il padippikkuka.`,
   quiet: "Innu shraddhikkenda onnum illa.",
+  upiMissing: "Shop UPI ID set cheythittilla, athukondu customer UPI payment ningalkku ethilla. Settings il cherkkuka.",
 };
 
 export const BRIEF_TEXTS: Record<ChatLanguagePreference, BriefTexts> = {

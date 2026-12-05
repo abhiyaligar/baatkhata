@@ -36,3 +36,14 @@ export function parseShopProfile(input: ShopProfileInput): ShopProfile {
   if (gstNumber && !GSTIN_RE.test(gstNumber)) throw new HttpError(400, "gst_number must be a 15 character GSTIN");
   return { name, upiVpa, hours, gstNumber };
 }
+
+/** The VPA the seed and the first migration shipped with. It is not a real account, so it counts as unset. */
+export const PLACEHOLDER_UPI_VPA = "shop@upi";
+
+/** True when the shop has no UPI ID or still has the default placeholder. UPI drafts then cannot pay the owner. */
+export function upiVpaNeedsSetup(vpa: string | null | undefined): boolean {
+  const value = (vpa ?? "").trim().toLowerCase();
+  return value === "" || value === PLACEHOLDER_UPI_VPA;
+}
+
+export const UPI_SETUP_WARNING = "Shop UPI ID is not set. UPI drafts still go out, but payments cannot reach you until you set it in Settings.";

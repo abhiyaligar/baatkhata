@@ -15,6 +15,7 @@ import { getOwnerAnalytics } from "./owner-ops";
 import { listReorders } from "./orders";
 import { buildReorderPriorities, type PriorityAlert } from "./reorder-priority";
 import { shopCalendarDay, sqlShopDate } from "./shop-time";
+import { upiVpaNeedsSetup } from "./shop-profile";
 import { listBalances } from "./udhaar";
 import { vendorDues, payablesTotals } from "./vendor-payables";
 
@@ -60,6 +61,8 @@ export type BriefData = {
     due_soon: Array<{ name: string; balance_paise: number; due_date: string }>;
   };
   unmatched: Array<{ phrase: string; count: number }>;
+  /** The shop UPI ID is empty or the default placeholder, so UPI payments cannot reach the owner. */
+  upi_vpa_missing?: boolean;
 };
 
 /** Yesterday as a shop-time calendar day. */
@@ -76,7 +79,7 @@ export async function buildBriefData(shopId: string, options: { now?: Date; day?
   const today = shopCalendarDay(now);
   const day = options.day ?? shopYesterday(now);
   const pool = getPool();
-  const shop = await pool.query(`SELECT name FROM shops WHERE id = $1`, [shopId]);
+  const shop = await pool.query(`SELECT name, upi_vpa FROM shops WHERE id = $1`, [shopId]);
 
   const orders = await pool.query(
     `SELECT status, total_paise FROM orders
@@ -183,6 +186,7 @@ export async function buildBriefData(shopId: string, options: { now?: Date; day?
       due_soon: dueSoon,
     },
     unmatched: unmatched.map((row) => ({ phrase: row.phrase, count: row.count })),
+    upi_vpa_missing: upiVpaNeedsSetup(shop.rows[0] ? String(shop.rows[0].upi_vpa ?? "") : ""),
   };
 }
 
@@ -229,10 +233,11 @@ export function renderBrief(data: BriefData, language: ChatLanguagePreference | 
       out.push(t.vendorsSoon(data.vendors.due_soon.map((row) => `${row.name} ${money(row.balance_paise)} (${row.due_date})`).join(", ")));
     }
   }
+  if (data.upi_vpa_missing) out.push(t.upiMissing);
   if (data.unmatched.length > 0) out.push(t.unmatched(data.unmatched.map((row) => `"${row.phrase}" x${row.count}`).join(", ")));
   const attention =
     data.out_of_stock_count + data.low_stock_count + data.reorder_drafts_waiting + data.purchase_orders_open + data.waiting_payment.count +
-    data.udhaar.customers + data.vendors.vendors_owed;
+    data.udhaar.customers + data.vendors.vendors_owed + (data.upi_vpa_missing ? 1 : 0);
   if (s.order_count === 0 && s.units === 0 && attention === 0 && data.unmatched.length === 0) out.push(t.quiet);
   return out.join("\n");
 }
@@ -247,5 +252,6 @@ export function briefSummarySentence(data: BriefData): string {
   ];
   if (data.udhaar.total_paise > 0) parts.push(`customers owe you ${money(data.udhaar.total_paise)}`);
   if (data.vendors.total_paise > 0) parts.push(`you owe vendors ${money(data.vendors.total_paise)}`);
+  if (data.upi_vpa_missing) parts.push("the shop UPI ID is not set, so UPI payments cannot reach you");
   return `${parts.join("; ")}.`;
 }

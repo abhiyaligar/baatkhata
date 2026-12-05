@@ -19,6 +19,7 @@ import {
 } from "../../lib/font-scale";
 import { clearAllOwnerChats } from "../../lib/owner-ai-chats";
 import { resolveInitialDark, writeBkTheme } from "../../lib/theme";
+import { upiVpaNeedsSetup } from "../../lib/shop-profile";
 import "../glass-theme.css";
 
 type Customer = {
@@ -460,6 +461,11 @@ export default function SettingsPage() {
                 <label>
                   UPI ID
                   <input value={profile.upiVpa} maxLength={80} required placeholder="shop@bank" disabled={busy} onChange={(event) => setProfile({ ...profile, upiVpa: event.target.value })} />
+                  {upiVpaNeedsSetup(profile.upiVpa) ? (
+                    <span className="hint" role="note">
+                      Enter your own UPI ID. Until then customer UPI payments cannot reach you.
+                    </span>
+                  ) : null}
                 </label>
                 <label>
                   Opening hours

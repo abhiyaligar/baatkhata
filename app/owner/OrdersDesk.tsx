@@ -61,11 +61,14 @@ const ACTION_LABEL: Record<OwnerOrderAction, string> = {
 export function OrdersDesk({
   shopId,
   loading: deskLoading = false,
+  upiMissing = false,
   onChanged,
   refreshKey = 0,
 }: {
   shopId: string | null;
   loading?: boolean;
+  /** The shop UPI ID is empty or the placeholder: UPI drafts cannot pay the owner. */
+  upiMissing?: boolean;
   onChanged?: () => void;
   refreshKey?: number;
 }) {
@@ -268,6 +271,11 @@ export function OrdersDesk({
                       <TableCell>{order.customerName ?? "No name yet"}</TableCell>
                       <TableCell>
                         <Badge variant={statusVariant(order.status)}>{orderStatusLabel(order.status)}</Badge>
+                        {upiMissing && order.status === "upi_draft" ? (
+                          <p className="hint whitespace-normal od-upi-warning" role="note">
+                            UPI ID not set: this payment cannot reach you. <a href="/settings">Set it in Settings</a>
+                          </p>
+                        ) : null}
                         {order.fulfillment === "delivery" ? (
                           <p className="hint whitespace-normal">Delivery{order.deliveryNote ? `: ${order.deliveryNote}` : ""}</p>
                         ) : null}
