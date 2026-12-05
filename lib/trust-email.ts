@@ -123,7 +123,7 @@ export function buildPasswordResetNotice(input: PasswordResetEmailInput): {
     "",
     `Your ${input.shopName} counter password was just changed.`,
     "If this was you, no further action is needed.",
-    "If you did not change it, sign in with Reset using your email + signup contact number, or tell the shop owner.",
+    "If you did not change it, use Reset again to get a new emailed code, or tell the shop owner.",
     "",
     "BaatKhata never sends passwords or OTPs by SMS.",
   ].join("\n");
@@ -132,11 +132,64 @@ export function buildPasswordResetNotice(input: PasswordResetEmailInput): {
       <p>${escapeHtml(greeting)}</p>
       <p>Your <strong>${escapeHtml(input.shopName)}</strong> counter password was just changed.</p>
       <p>If this was you, no further action is needed.</p>
-      <p>If you did not change it, use <strong>Reset</strong> with your email + signup contact number, or tell the shop owner.</p>
+      <p>If you did not change it, use <strong>Reset</strong> to get a new emailed code, or tell the shop owner.</p>
       <p style="color:#555;font-size:0.9em;">BaatKhata never sends passwords or OTPs by SMS.</p>
     </div>
   `.trim();
   return { subject, text, html };
+}
+
+export type PasswordResetCodeInput = PasswordResetEmailInput & { code: string; ttlMinutes: number };
+
+/** The one-time reset code email. The code is a secret: never log or persist this body. */
+export function buildPasswordResetCodeMessage(input: PasswordResetCodeInput): {
+  subject: string;
+  text: string;
+  html: string;
+} {
+  const subject = `${input.shopName} password reset code`;
+  const greeting = input.customerName ? `Hi ${input.customerName},` : "Hi,";
+  const text = [
+    greeting,
+    "",
+    `Your ${input.shopName} counter password reset code is:`,
+    "",
+    input.code,
+    "",
+    `It works once and expires in ${input.ttlMinutes} minutes.`,
+    "If you did not ask for this, ignore this email. Your password stays the same.",
+  ].join("\n");
+  const html = `
+    <div style="font-family: system-ui, sans-serif; line-height: 1.45; color: #1a1a1a;">
+      <p>${escapeHtml(greeting)}</p>
+      <p>Your <strong>${escapeHtml(input.shopName)}</strong> counter password reset code is:</p>
+      <p style="font-size:1.4em;letter-spacing:0.08em;"><strong>${escapeHtml(input.code)}</strong></p>
+      <p>It works once and expires in ${input.ttlMinutes} minutes.</p>
+      <p style="color:#555;font-size:0.9em;">If you did not ask for this, ignore this email. Your password stays the same.</p>
+    </div>
+  `.trim();
+  return { subject, text, html };
+}
+
+/** Send the reset code. The code is not written to action_log. */
+export async function sendPasswordResetCodeEmail(input: PasswordResetCodeInput): Promise<MailSendResult> {
+  const email = input.customerEmail.trim().toLowerCase();
+  if (!email) return { ok: false, reason: "no_recipient" };
+  if (!mailConfigured()) {
+    const skipped = { ok: false as const, reason: "not_configured" as const };
+    await logTrustAction(input.shopId, "password_reset_code_skipped", {
+      customer_id: input.customerId,
+      ...resultMeta(skipped),
+    });
+    return skipped;
+  }
+  const message = buildPasswordResetCodeMessage({ ...input, customerEmail: email });
+  const result = await sendMail({ to: email, ...message });
+  await logTrustAction(input.shopId, result.ok ? "password_reset_code_sent" : "password_reset_code_failed", {
+    customer_id: input.customerId,
+    ...resultMeta(result),
+  });
+  return result;
 }
 
 /**

@@ -30,7 +30,7 @@ Same cookie as signup. Email + password only (no OTP, no magic link).
 { "email": "ada@shop.example", "phone": "9876543210", "password": "at-least-8" }
 ```
 
-Proves the account by matching signup email + contact number (last-10-digit tolerant), then replaces `password_hash`. Sets the same `bk_customer` cookie. Wrong pair → 401 with a generic message. No SMS OTP. After a successful change, a confirmation email is attempted (soft-fail); response includes `reset_email` like payment’s `receipt_email`. See [email-trust.md](email-trust.md).
+Two steps. `{ email }` emails a one-time code (stored as an HMAC hash, 15 minute expiry, single use, newest code wins) and always answers 200 with the same text, so it does not reveal which emails exist; 503 when mail is not configured. `{ email, token, password }` spends the code, replaces `password_hash`, and sets the same `bk_customer` cookie. A wrong, expired, or reused code gives 401. Both steps and login, signup, and owner PIN login are rate limited in memory; over the limit returns 429 with `Retry-After`. Owner PIN locks an address after 5 wrong PINs for 15 minutes. After a successful change, a confirmation email is attempted (soft-fail); response includes `reset_email` like payment’s `receipt_email`. See [email-trust.md](email-trust.md).
 
 ## POST /api/auth/logout
 

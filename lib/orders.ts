@@ -50,6 +50,8 @@ import {
   resolvePayStepTextIntent,
 } from "./payment-choice";
 import { loadCustomerEmailForOrder, sendOrderReceiptEmail } from "./trust-email";
+import { ownerReorderResolvedMessage } from "./owner-messages";
+import { pickOpenDraft } from "./rules/reorder-dedupe";
 import { sqlShopToday } from "./shop-time";
 import { AsyncLocalStorage } from "async_hooks";
 
@@ -1590,13 +1592,7 @@ async function resolveReorder(id: string, status: "confirmed" | "rejected", acti
   if (rows.length === 0) throw new HttpError(404, "Reorder draft not found");
   if (String(rows[0].status) !== "pending_owner") throw new HttpError(409, "Reorder is not waiting for the owner");
   const shop = await loadShop(String(rows[0].shop_id));
-  const body = status === "confirmed"
-    ? shop.ownerLanguage === "hi"
-      ? `${rows[0].sku} के ड्राफ्ट पर हाँ दर्ज हो गया।`
-      : `${rows[0].sku} draft confirmed.`
-    : shop.ownerLanguage === "hi"
-      ? `${rows[0].sku} का ड्राफ्ट रद्द किया।`
-      : `${rows[0].sku} draft rejected.`;
+  const body = ownerReorderResolvedMessage(shop.ownerLanguage, String(rows[0].sku), status);
   const facts = baseFacts(shop.ownerLanguage, "unreadable", [], 0);
   let reply: ComposedReply;
   try {
@@ -1737,12 +1733,11 @@ async function refreshReorders(shop: ShopRow, productIds: string[] | null): Prom
     const auto = decision.allowed;
     const status = auto ? "auto_created" : "pending_owner";
     const open = await query(
-      `SELECT id, status FROM reorder_drafts
-       WHERE shop_id = $1 AND product_id = $2 AND status IN ('pending_owner', 'auto_created')
-       ORDER BY created_at DESC LIMIT 1`,
+      `SELECT id, status, suggested_qty, created_at FROM reorder_drafts
+       WHERE shop_id = $1 AND product_id = $2 AND status IN ('pending_owner', 'auto_created')`,
       [shop.id, product.id],
     );
-    if (open.length > 0 && String(open[0].status) === "auto_created") continue;
+    if (pickOpenDraft(open)?.status === "auto_created") continue;
     const facts = baseFacts(shop.ownerLanguage, "owner_reorder", [], lineCost);
     facts.owner = {
       sku: String(product.sku),
@@ -1769,8 +1764,18 @@ async function refreshReorders(shop: ShopRow, productIds: string[] | null): Prom
     }
     const draftId = await withTransaction(async (client) => {
       let id: string;
-      if (open.length > 0) {
-        id = String(open[0].id);
+      // One open draft per SKU: serialize on (shop, product), then re-read inside the lock
+      // so two concurrent refreshes cannot both insert. Migration 014 enforces it too.
+      await rowsOf(client, `SELECT pg_advisory_xact_lock(hashtext($1))`, [`reorder:${shop.id}:${product.id}`]);
+      const lockedOpen = await rowsOf(
+        client,
+        `SELECT id, status, suggested_qty, created_at FROM reorder_drafts
+         WHERE shop_id = $1 AND product_id = $2 AND status IN ('pending_owner', 'auto_created')`,
+        [shop.id, product.id],
+      );
+      const existing = pickOpenDraft(lockedOpen);
+      if (existing) {
+        id = existing.id;
         await rowsOf(
           client,
           `UPDATE reorder_drafts

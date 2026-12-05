@@ -1,7 +1,7 @@
 # Customer auth (email + password)
 
 BaatKhata’s `/` counter requires a customer account. There is no SMS OTP and no magic link.
-Password reset proves the signup email **and** contact number, then sets a new password.
+Password reset emails a one-time code (15 minutes, single use) to the account email, then sets a new password when the code is entered.
 When mail secrets are set, a confirmation email is sent to that address (soft-fail if unset). See [email-trust.md](email-trust.md).
 
 ## Local
@@ -15,7 +15,7 @@ SESSION_SECRET=dev-only-change-me
 
 3. Restart Next.js. Open `/`, **Sign up** with name, contact number, email + password (min 8), or **Log in**.
    Signed-in Counter orders reuse the account name (and contact) so the bot does not ask “Aapka naam…”.
-4. **Reset** (or **Forgot password?**): enter the same email + contact number and a new password (min 8). Success signs you in.
+4. **Reset** (or **Forgot password?**): enter your email, then the emailed code and a new password (min 8). Success signs you in. Needs `MAIL_FROM` plus Resend or SendGrid.
 5. Use **New chat** for another private tab. History is per tab.
 6. **Log out** clears the `bk_customer` cookie.
 

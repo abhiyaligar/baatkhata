@@ -307,7 +307,9 @@ function AuthPanel({
     name: string;
     phone: string;
     language: ChatLanguagePreference;
-  }) => Promise<void>;
+    step: "request" | "confirm";
+    code: string;
+  }) => Promise<boolean>;
   busy: boolean;
   error: string | null;
 }) {
@@ -316,6 +318,16 @@ function AuthPanel({
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [language, setLanguage] = useState<ChatLanguagePreference>(DEFAULT_CHAT_LANGUAGE);
+  // Reset is two steps: email a one-time code, then spend it with the new password.
+  const [resetStep, setResetStep] = useState<"request" | "confirm">("request");
+  const [code, setCode] = useState("");
+
+  useEffect(() => {
+    if (mode !== "reset") {
+      setResetStep("request");
+      setCode("");
+    }
+  }, [mode]);
 
   useEffect(() => {
     const stored = readBkChatLanguage();
@@ -324,17 +336,27 @@ function AuthPanel({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    await onSubmit({ email, password, name, phone, language });
+    const sent = await onSubmit({ email, password, name, phone, language, step: resetStep, code });
+    if (mode === "reset" && resetStep === "request" && sent) setResetStep("confirm");
   }
 
   const title = mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : "Welcome back";
   const hint =
     mode === "reset"
-      ? "Prove the email and contact number from signup, then choose a new password."
+      ? resetStep === "request"
+        ? "Enter your account email. We email a one-time code that works once and expires in 15 minutes."
+        : "Enter the code from the email and choose a new password."
       : mode === "signup"
         ? "Pick a default chat language — Counter replies in it unless a list is clearly another language."
         : "Sign in to pick up your chats and orders.";
-  const submitLabel = mode === "signup" ? "Create account" : mode === "reset" ? "Save new password" : "Log in";
+  const submitLabel =
+    mode === "signup"
+      ? "Create account"
+      : mode === "reset"
+        ? resetStep === "request"
+          ? "Email me a code"
+          : "Save new password"
+        : "Log in";
 
   return (
     <form className="bk-card bk-auth" onSubmit={(event) => void handleSubmit(event)}>
@@ -366,7 +388,7 @@ function AuthPanel({
             />
           </label>
         ) : null}
-        {mode === "signup" || mode === "reset" ? (
+        {mode === "signup" ? (
           <label>
             Contact number
             <input
@@ -394,19 +416,36 @@ function AuthPanel({
             onChange={(event) => setEmail(event.target.value)}
           />
         </label>
-        <label>
-          {mode === "reset" ? "New password" : "Password"}
-          <input
-            type="password"
-            name="password"
-            autoComplete={mode === "login" ? "current-password" : "new-password"}
-            required
-            minLength={8}
-            value={password}
-            disabled={busy}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </label>
+        {mode === "reset" && resetStep === "confirm" ? (
+          <label>
+            Reset code
+            <input
+              type="text"
+              name="code"
+              autoComplete="one-time-code"
+              required
+              value={code}
+              disabled={busy}
+              onChange={(event) => setCode(event.target.value)}
+              placeholder="XXXX-XXXX-XXXX"
+            />
+          </label>
+        ) : null}
+        {mode !== "reset" || resetStep === "confirm" ? (
+          <label>
+            {mode === "reset" ? "New password" : "Password"}
+            <input
+              type="password"
+              name="password"
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              required
+              minLength={8}
+              value={password}
+              disabled={busy}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </label>
+        ) : null}
         {mode === "signup" ? (
           <label>
             Default chat language
@@ -463,6 +502,7 @@ export default function CounterPage() {
   const [deletingChatId, setDeletingChatId] = useState<string | null>(null);
   const [progressLines, setProgressLines] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
   // Default closed to avoid desktop "open" bleeding into the mobile drawer before hydrate.
   const [chatNavOpen, setChatNavOpen] = useState(false);
@@ -669,9 +709,12 @@ export default function CounterPage() {
     name: string;
     phone: string;
     language: ChatLanguagePreference;
-  }) {
+    step: "request" | "confirm";
+    code: string;
+  }): Promise<boolean> {
     setAuthBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const path =
         authMode === "signup"
@@ -685,16 +728,20 @@ export default function CounterPage() {
         cache: "no-store",
         body: JSON.stringify({
           email: fields.email,
-          password: fields.password,
+          ...(authMode === "reset" && fields.step === "request" ? {} : { password: fields.password }),
           ...(authMode === "signup"
             ? { name: fields.name.trim(), phone: fields.phone.trim(), language: fields.language }
-            : authMode === "reset"
-              ? { phone: fields.phone.trim() }
+            : authMode === "reset" && fields.step === "confirm"
+              ? { token: fields.code.trim() }
               : {}),
         }),
       });
       const body = await readBody(res);
       if (!res.ok) throw new Error(errorFrom(body, res.status));
+      if (authMode === "reset" && fields.step === "request") {
+        setNotice("If that email has an account, a code is on its way. Check your inbox.");
+        return true;
+      }
       const nextCustomer = mapCustomer(asRecord(body)?.customer);
       if (!nextCustomer) throw new Error("Account response was incomplete.");
       setCustomer(nextCustomer);
@@ -704,8 +751,10 @@ export default function CounterPage() {
       setActiveChatId(nextChats[0]?.id ?? null);
       setMessages([]);
       setOrder(null);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not sign in.");
+      return false;
     } finally {
       setAuthBusy(false);
     }
@@ -929,10 +978,11 @@ export default function CounterPage() {
             <div className="bk-hero">
               <div>
                 <h1>Sign in</h1>
-                <p>Log in or create an account. Reset with email + contact number — no OTP.</p>
+                <p>Log in or create an account. Forgot your password? Reset with a one-time code emailed to you.</p>
               </div>
             </div>
           ) : null}
+          {notice && !customer ? <p className="hint" role="status">{notice}</p> : null}
           {error ? (
             <p className="error" role="alert">
               {error}

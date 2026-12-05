@@ -13,7 +13,7 @@ Next.js App Router. The UI is a demo of the agent, not a storefront. Every impor
 | `/orders/[id]` | Judge | One order: transcript, lines, message, and the JSON payload. |
 | `/landing` | Public | Redirects to `/`. |
 
-There are no staff accounts. Customers sign up with email + password (`SESSION_SECRET`, cookie `bk_customer`), and can reset with email + contact number. The seeded `shop_id` is a public config value, `NEXT_PUBLIC_SHOP_ID`. `/owner` and the owner APIs need `OWNER_PIN` and an httpOnly session cookie (`bk_owner`). Log out lives on `/settings` (clears the matching cookie).
+There are no staff accounts. Customers sign up with email + password (`SESSION_SECRET`, cookie `bk_customer`), and can reset with an emailed one-time code. The seeded `shop_id` is a public config value, `NEXT_PUBLIC_SHOP_ID`. `/owner` and the owner APIs need `OWNER_PIN` and an httpOnly session cookie (`bk_owner`). Log out lives on `/settings` (clears the matching cookie).
 
 ## Counter page `/counter`
 

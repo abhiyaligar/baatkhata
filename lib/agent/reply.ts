@@ -1,5 +1,6 @@
 import { models } from "../config/models";
 import { nativeTag, toAsciiDigits, detectLanguage as detectCustomerLanguage, type LanguageId } from "../languages";
+import { ownerReorderMessage } from "../owner-messages";
 import { guardTimeoutMs } from "../config/timeouts";
 import { chat, SieAuthError, SieConfigError } from "../sie";
 import { fromDevanagariDigits } from "./extract";
@@ -277,6 +278,8 @@ function roundCover(value: number): number {
 }
 
 export function fallbackBody(facts: ReplyFacts): string {
+  // Owner reorder drafts use fixed templates and never get a payment tag or machine translation.
+  if (facts.purpose === "owner_reorder") return ownerSentence(facts);
   if (facts.language === "hi") return hindiFallback(facts);
   if (facts.language === "hinglish") return hinglishFallback(facts);
   // Kannada / Kanglish get native unreadables (and other templates when purpose needs them).
@@ -330,7 +333,7 @@ function hinglishFallback(facts: ReplyFacts): string {
     case "unreadable":
       return unreadableFallback("hinglish");
     case "owner_reorder":
-      return ownerSentence(facts, "hinglish");
+      return ownerSentence(facts);
     case "rejected_stock":
       return `${lineSentences(facts, "hinglish")} Catalogue mein mil gaya, lekin abhi stock mein nahi hai — order hold pe hai.`;
     case "confirm_upi":
@@ -363,7 +366,7 @@ function hindiFallback(facts: ReplyFacts): string {
     case "unreadable":
       return unreadableFallback("hi");
     case "owner_reorder":
-      return ownerSentence(facts, "hi");
+      return ownerSentence(facts);
     case "rejected_stock":
       return `${lineSentences(facts, "hi")} कैटलॉग में मिल गया, लेकिन अभी स्टॉक में नहीं है — ऑर्डर होल्ड पर है।`;
     case "confirm_upi":
@@ -452,21 +455,9 @@ function lineSentence(line: ReplyLine, language: "hi" | "hinglish"): string {
     : `${formatQty(line.qty)} ${name} ${price} each, line ${total}.`;
 }
 
-function ownerSentence(facts: ReplyFacts, language: "hi" | "hinglish"): string {
-  const owner = facts.owner;
-  if (!owner) return language === "hi" ? "कोई रीऑर्डर नहीं।" : "Koi reorder nahi.";
-  const cover = owner.daysCover == null ? "0" : trimNumber(roundCover(owner.daysCover));
-  const cost = formatPaise(owner.lineCostPaise);
-  if (language === "hi") {
-    const action = owner.autoCreated
-      ? "नियम के अंदर ऑर्डर बन गया है। सप्लायर को कॉल नहीं किया।"
-      : "यह ड्राफ्ट है। हाँ या ना बताइए। अपने आप नहीं बना।";
-    return `${owner.sku}: औसत रोज ${trimNumber(owner.avgDaily)}। Days of cover ${cover}। Suggested qty ${formatQty(owner.suggestedQty)}। लागत ${cost}। भरोसा ${trimNumber(owner.confidence)}। ${action}`;
-  }
-  const action = owner.autoCreated
-    ? "Rule ke andar auto-create ho gaya. Supplier ko call nahi kiya."
-    : "Yeh draft hai. Haan ya naa boliye. Auto-create nahi hua.";
-  return `${owner.sku}: avg daily ${trimNumber(owner.avgDaily)}. Days of cover ${cover}. Suggested qty ${formatQty(owner.suggestedQty)}. Cost ${cost}. Confidence ${trimNumber(owner.confidence)}. ${action}`;
+function ownerSentence(facts: ReplyFacts): string {
+  if (!facts.owner) return facts.language === "hi" ? "कोई रीऑर्डर नहीं।" : "Koi reorder nahi.";
+  return ownerReorderMessage(facts.language, facts.owner);
 }
 
 export async function composeReply(facts: ReplyFacts): Promise<ComposedReply> {
@@ -483,7 +474,7 @@ async function askForName(facts: ReplyFacts): Promise<ComposedReply> {
 async function sendTemplate(facts: ReplyFacts): Promise<ComposedReply> {
   const body = fallbackBody(facts);
   const judged = await judge(body, facts);
-  if (replyAccepted(judged, facts.language)) return { sent: judged, blocked: [] };
+  if (replyAccepted(judged, facts.language, facts.purpose)) return { sent: judged, blocked: [] };
   if (judged.verdict.label === "number_mismatch") {
     throw new Error(`Fallback prose does not match the JSON: ${judged.verdict.numberCheck.reason}`);
   }
@@ -512,7 +503,9 @@ function codeOnly(facts: ReplyFacts): string {
   return body;
 }
 
-function replyAccepted(message: ComposedMessage, language: LanguageId): boolean {
+function replyAccepted(message: ComposedMessage, language: LanguageId, purpose?: ReplyPurpose): boolean {
+  // Owner templates mix fixed English terms with the owner's script on purpose.
+  if (purpose === "owner_reorder") return !message.blocked;
   return !message.blocked && languageMatches(message.body, language);
 }
 
