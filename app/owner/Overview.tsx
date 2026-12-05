@@ -9,6 +9,7 @@ import { SparkleIcon } from "../components/icons";
 
 type Props = {
   shopName: string | null;
+  upiMissing?: boolean;
   orders: DeskOrder[];
   drafts: DraftView[];
   alerts: StockAlertView[];
@@ -34,6 +35,7 @@ function pct(part: number, whole: number): number {
 
 export function Overview({
   shopName,
+  upiMissing = false,
   orders,
   drafts,
   alerts,
@@ -357,6 +359,10 @@ export function Overview({
                       ? "gap"
                       : "ready"}
               </span>
+            </li>
+            <li>
+              <span>Shop UPI ID</span>
+              <span className={`od-badge ${upiMissing ? "warn" : "ok"}`}>{upiMissing ? "not set" : "set"}</span>
             </li>
             <li>
               <span>Autonomy rule</span>

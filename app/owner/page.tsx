@@ -70,6 +70,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { OwnerIconKey } from "./desk-areas";
+import { upiVpaNeedsSetup } from "../../lib/shop-profile";
 import "../glass-theme.css";
 import "./owner.css";
 
@@ -144,6 +145,14 @@ function ownerLanguageFrom(body: unknown): string | null {
   for (const source of shopParts(body)) {
     const language = stringField(source, "owner_language");
     if (language) return language;
+  }
+  return null;
+}
+
+function upiVpaFrom(body: unknown): string | null {
+  for (const source of shopParts(body)) {
+    if (!Object.prototype.hasOwnProperty.call(source, "upi_vpa")) continue;
+    return stringField(source, "upi_vpa");
   }
   return null;
 }
@@ -413,6 +422,9 @@ export default function OwnerPage() {
   const [shopId, setShopId] = useState<string | null>(null);
   const [shopName, setShopName] = useState<string | null>(null);
   const [ownerPhone, setOwnerPhone] = useState<string | null>(null);
+  const [upiVpa, setUpiVpa] = useState<string | null>(null);
+  // Unknown (not loaded) is not a warning; an empty or placeholder UPI ID is.
+  const upiMissing = upiVpa !== null && upiVpaNeedsSetup(upiVpa);
   const [products, setProducts] = useState<Record<string, unknown>[]>([]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [messages, setMessages] = useState<OwnerMessage[]>([]);
@@ -606,6 +618,7 @@ export default function OwnerPage() {
     setShopName(shopNameFrom(shopBody));
     setOwnerLanguage(ownerLanguageFrom(shopBody));
     setOwnerPhone(ownerPhoneFrom(shopBody));
+    setUpiVpa(upiVpaFrom(shopBody));
     setProducts(productsFrom(shopBody));
     setDrafts(listFrom(reorderBody, ["drafts", "reorders"]).map(mapDraft));
     setMessages(listFrom(messageBody, ["messages"]).map(mapMessage));
@@ -1892,7 +1905,8 @@ export default function OwnerPage() {
               </div>
               {chatMode ? (
                 chatView === "chat" ? (
-                  <CatalogueAssistantPanel {...assistantPanelProps} />
+                  // Chat mode has New chat in the sidebar. Normal mode's Catalogue AI tab (below) has no sidebar entry.
+                  <CatalogueAssistantPanel {...assistantPanelProps} onNewChat={undefined} />
                 ) : (
                   <div className="od-chat-panel-wrap">
                     {chatView === "tools" ? <ToolsPanel busy={busy} onStart={startChatWith} /> : null}
@@ -1905,6 +1919,7 @@ export default function OwnerPage() {
                           skuCount: products.length,
                           vendorCount: vendors.filter((vendor) => vendor.id).length,
                           stockAlerts: alerts.length,
+                          upiMissing,
                           channelLabel:
                             channel?.channel === "whatsapp" ? "WhatsApp" : channel?.channel === "telegram" ? "Telegram" : "In the app only",
                           channelReady: channel
@@ -1955,6 +1970,7 @@ export default function OwnerPage() {
               <TabsContent value="overview" data-owner-panel="overview">
                 <Overview
                   shopName={shopName}
+                  upiMissing={upiMissing}
                   orders={orders.filter((order) => order.id)}
                   drafts={drafts}
                   alerts={alerts}
@@ -1970,7 +1986,7 @@ export default function OwnerPage() {
                 />
               </TabsContent>
               <TabsContent value="orders" data-owner-panel="orders">
-                <OrdersDesk shopId={shopId} loading={loading} onChanged={() => void load()} refreshKey={refreshKey} />
+                <OrdersDesk shopId={shopId} upiMissing={upiMissing} loading={loading} onChanged={() => void load()} refreshKey={refreshKey} />
               </TabsContent>
               <TabsContent value="customers" data-owner-panel="customers">
                 <CustomersPanel shopId={shopId} onJump={jumpTab} refreshKey={refreshKey} />
@@ -2054,7 +2070,7 @@ export default function OwnerPage() {
                 <ActivityPanel shopId={shopId} refreshKey={refreshKey} />
               </TabsContent>
               <TabsContent value="channels" data-owner-panel="channels">
-                <ChannelsPanel channel={channel} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />
+                <ChannelsPanel channel={channel} upiMissing={upiMissing} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />
                 <DailyBriefCard shopId={shopId} />
                 <WarmupCard />
               </TabsContent>

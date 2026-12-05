@@ -1,4 +1,5 @@
 import { thresholds } from "./config/thresholds";
+import { pickByPackSize } from "./agent/pack-size";
 import * as dbModule from "./db";
 import * as autonomyRules from "./rules/autonomy";
 import * as reorderRules from "./rules/reorder";
@@ -1451,7 +1452,7 @@ async function draftsFromLines(
       query,
     );
     pending.forEach((row, matchIndex) => {
-      drafts[row.index] = draftFromMatch(row.line, matched[matchIndex]!);
+      drafts[row.index] = draftFromMatch(row.line, withPackSize(row.line.phrase, matched[matchIndex]!));
     });
   }
   return applyStockToDrafts(
@@ -1463,6 +1464,24 @@ async function draftsFromLines(
 async function composeReplyWithStatus(facts: ReplyFacts, options: InboundOptions = {}): Promise<ComposedReply> {
   options.onStatus?.(REPLY_STATUS);
   return composeReply(facts);
+}
+
+/**
+ * A phrase that states a pack size ("dozen ande", "6 wala", "5kg") picks the sibling of that size, so the shop
+ * never asks "6 pack or 12 pack?" for it. Never crosses substitute groups and needs exactly one sibling of that size.
+ */
+function withPackSize(phrase: string, matched: PhraseMatch): PhraseMatch {
+  if (matched.kind === "no_match") return matched;
+  const anchor = matched.product ?? matched.candidates[0]?.product ?? null;
+  const picked = pickByPackSize(phrase, anchor, matched.candidates);
+  if (!picked || picked.id === matched.product?.id) return matched;
+  return {
+    kind: "matched",
+    product: picked,
+    confidence: Math.max(matched.confidence ?? 0, thresholds.acceptScore),
+    reason: `pack size "${phrase}": ${picked.name}`,
+    candidates: matched.candidates,
+  };
 }
 
 function draftFromMatch(line: ExtractedLine, matched: PhraseMatch): DraftLine {
@@ -1916,7 +1935,7 @@ async function payOrderScoped(
   const drafts = await loadDrafts(orderId);
   const totals = totalsOf(drafts);
   const status: OrderStatus = method === "counter" ? "held_for_counter" : "upi_draft";
-  const link = method === "upi" ? buildUpiLink(shop.upiVpa, totals.total, orderId) : null;
+  const link = method === "upi" ? buildUpiLink(shop.upiVpa, totals.total, orderId, shop.name) : null;
   const facts = baseFacts(languageOf(existing), method === "counter" ? "confirm_counter" : "confirm_upi", drafts.map(replyLine), totals.total);
   facts.upiLink = link;
   const reply = await composeReply(facts);
@@ -2011,11 +2030,13 @@ async function payOrderScoped(
   return { order, message: reply.sent.body, blocked: false, reorders, receipt_email };
 }
 
-export function buildUpiLink(vpa: string, totalPaise: number, orderId: string): string {
+/** UPI deep link. `pn` (payee name) is the standard parameter that shows the shop name in the payer's app. */
+export function buildUpiLink(vpa: string, totalPaise: number, orderId: string, shopName = ""): string {
   const rupees = totalPaise / 100;
   const amount = Number.isInteger(rupees) ? String(rupees) : rupees.toFixed(2);
   const pa = encodeURIComponent(vpa).replace(/%40/g, "@");
-  return `upi://pay?pa=${pa}&am=${amount}&cu=INR&tn=${encodeURIComponent(orderId)}`;
+  const pn = shopName.trim() ? `&pn=${encodeURIComponent(shopName.trim())}` : "";
+  return `upi://pay?pa=${pa}${pn}&am=${amount}&cu=INR&tn=${encodeURIComponent(orderId)}`;
 }
 
 export async function getOrder(orderId: string): Promise<OrderDto | null> {

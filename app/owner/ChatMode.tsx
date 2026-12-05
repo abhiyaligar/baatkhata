@@ -184,6 +184,8 @@ export type ChatContextInput = {
   stockAlerts: number;
   channelLabel: string;
   channelReady: boolean;
+  /** The shop UPI ID is empty or the default placeholder. */
+  upiMissing?: boolean;
 };
 
 type MoneyView = { customers: number | null; owedPaise: number | null; vendorsOwed: number | null; payablesPaise: number | null };
@@ -244,6 +246,7 @@ export function ContextPanel({ info }: { info: ChatContextInput }) {
           : `${money.vendorsOwed} vendor${money.vendorsOwed === 1 ? "" : "s"} owed ${rupees(money.payablesPaise)}`,
     ],
     ["Channel", `${info.channelLabel}${info.channelReady ? "" : " (not fully set up)"}`],
+    ["Shop UPI ID", info.upiMissing ? "Not set. UPI payments cannot reach you. Set it in Settings." : "Set"],
   ];
 
   return (

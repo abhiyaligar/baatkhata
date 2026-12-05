@@ -13,6 +13,7 @@ import { composerState, shouldClearComposer, textAfterSend } from "../../lib/own
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { OWNER_AI_DEFAULT_FAVORITES, THREAD_CHIP_LIMIT, visibleFavorites, type OwnerAiFavorite } from "@/lib/owner-ai-favorites";
+import { UPI_SETUP_WARNING } from "../../lib/shop-profile";
 import { ArrowUpIcon, ChevronDownIcon, ImageIcon, MicIcon, RefreshIcon, SparkleIcon, StarIcon, TrendIcon } from "../components/icons";
 import {
   Dialog,
@@ -2616,8 +2617,8 @@ export function CatalogueAssistantPanel({
       className={`panel od-assistant${empty ? " is-empty" : " is-active"}`}
       aria-label="Catalogue AI"
     >
-      <div className="od-assistant-context">
-        {onNewChat ? (
+      {onNewChat ? (
+        <div className="od-assistant-context">
           <button
             type="button"
             className="od-assistant-new-chat"
@@ -2626,8 +2627,8 @@ export function CatalogueAssistantPanel({
           >
             <span aria-hidden="true">+</span> New chat
           </button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       {sessionHint ? <p className="hint od-assistant-session">{sessionHint}</p> : null}
 
       <div className={`od-assistant-stage${empty ? " is-empty" : " is-active"}`}>
@@ -2893,12 +2894,14 @@ export function WarmupCard() {
 
 export function ChannelsPanel({
   channel,
+  upiMissing = false,
   busy,
   onSave,
   onProbe,
   onNotify,
 }: {
   channel: ChannelView | null;
+  upiMissing?: boolean;
   busy: boolean;
   onSave: (channel: string, telegramChatId: string) => Promise<void>;
   onProbe: () => Promise<void>;
@@ -2984,6 +2987,12 @@ export function ChannelsPanel({
       value: emailBadge,
       tone: healthTone(emailReady, emailWarn),
       detail: channel?.emailGap ?? null,
+    },
+    {
+      label: "Shop UPI ID",
+      value: upiMissing ? "not set" : "set",
+      tone: upiMissing ? "warn" : "ok",
+      detail: upiMissing ? UPI_SETUP_WARNING : null,
     },
   ];
 

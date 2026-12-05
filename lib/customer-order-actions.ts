@@ -7,6 +7,8 @@ import {
   type Fulfillment,
 } from "./customer-orders";
 import { HttpError } from "./http-error";
+import { isLanguageId } from "./languages";
+import { templatesFor } from "./reply-templates";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -54,7 +56,7 @@ export async function setOrderFulfillment(input: {
   const fulfillment = parseFulfillment(input.fulfillment);
   const note = parseDeliveryNote(fulfillment, input.deliveryNote);
   const rows = await getPool().query(
-    `SELECT status FROM orders WHERE id = $1 AND shop_id = $2 AND customer_id = $3`,
+    `SELECT status, language, chat_thread_id FROM orders WHERE id = $1 AND shop_id = $2 AND customer_id = $3`,
     [input.orderId, input.shopId, input.customerId],
   );
   if (rows.rows.length === 0) throw new HttpError(404, "Order not found");
@@ -66,5 +68,18 @@ export async function setOrderFulfillment(input: {
     fulfillment,
     note,
   ]);
+  // The customer sees the choice in the chat, in their own language.
+  const threadId = rows.rows[0].chat_thread_id;
+  if (threadId) {
+    const language = isLanguageId(String(rows.rows[0].language)) ? String(rows.rows[0].language) : "hinglish";
+    const templates = templatesFor(language as Parameters<typeof templatesFor>[0]);
+    const body = fulfillment === "delivery" ? templates.fulfilDelivery(note ?? "") : templates.fulfilPickup;
+    await getPool().query(
+      `INSERT INTO messages (
+         shop_id, order_id, direction, audience, language, body, blocked, payload, customer_id, chat_thread_id, created_at
+       ) VALUES ($1, $2, 'out', 'customer', $3, $4, false, $5::jsonb, $6, $7, clock_timestamp())`,
+      [input.shopId, input.orderId, language, body, JSON.stringify({ kind: "fulfillment_saved", fulfillment }), input.customerId, threadId],
+    );
+  }
   return { fulfillment, delivery_note: note };
 }

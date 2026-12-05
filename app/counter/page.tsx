@@ -1,7 +1,7 @@
 "use client";
 
 import { FulfillmentChoice } from "../components/FulfillmentChoice";
-import type { Fulfillment } from "../../lib/customer-orders";
+import { FULFILLMENT_LABEL, fulfillmentEditable, type Fulfillment } from "../../lib/customer-orders";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Composer, type ComposerPart } from "../components/Composer";
 import { OrderCard } from "../components/OrderCard";
@@ -1420,6 +1420,12 @@ export default function CounterPage() {
                                 </p>
                               </div>
                             )}
+                            {current && (fulfillmentEditable(current.status) || current.status === "paid") ? (
+                              <p className="bk-order-fulfillment" data-fulfillment={current.fulfillment}>
+                                <strong>{FULFILLMENT_LABEL[current.fulfillment]}</strong>
+                                {current.fulfillment === "delivery" && current.deliveryNote ? `: ${current.deliveryNote}` : ""}
+                              </p>
+                            ) : null}
                           </div>
                           <div
                             className="bk-order-footer"

@@ -2199,3 +2199,12 @@
 .bk-app .bk-pay-explain dd {
   margin: 0.1rem 0 0;
 }
+
+.bk-app .bk-order-fulfillment {
+  margin: 0.6rem 0 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--bk-border, rgba(0, 0, 0, 0.12));
+  border-radius: var(--bk-radius-sm);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
