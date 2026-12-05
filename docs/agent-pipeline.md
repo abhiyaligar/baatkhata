@@ -32,11 +32,13 @@ flowchart TD
 | Photo | `zai-org/GLM-OCR` | `POST /v1/extract/{model}` | Clean OCR markdown into a comma list, then store that text on the order for extract. |
 | Text | none | | The raw text is the transcript. |
 
-If a handwritten Kannada / Tamil / Devanagari / Latin-mix chit comes back empty, swap only the photo step to `Qwen/Qwen3.5-4B` image input. Leave the rest of the pipeline.
+If a handwritten Kannada / Tamil / Devanagari / Latin-mix chit comes back empty, the photo step uses the chat model (`google/gemma-4-31B-it`) as image input. Leave the rest of the pipeline.
 
 ## 2. Structured lines
 
-Model: `Qwen/Qwen3.5-4B`, chat with a JSON schema. The system prompt stays short; the schema is only in `response_format`. The call waits at most 45 seconds and is not retried.
+Model: `google/gemma-4-31B-it` (SIE Serverless, strict `json_schema`), with `Qwen/Qwen3.5-4B` as the fallback on MODEL_NOT_FOUND, 5xx or timeout (`lib/agent/chat-fallback.ts`). Sarvam and AI4Bharat models are not on SIE. The system prompt stays short; the schema is only in `response_format`. The primary gets 20 seconds, the fallback 9 seconds, and the whole chain stops at 45 seconds, after which the rules answer.
+
+Each line also carries `normalized`, the Latin brand form (`ಪಾರ್ಲೆ-ಜಿ` gives `Parle-G`). Matching runs both the customer's phrase and `normalized` through alias, embed and rerank and keeps the better result. A rule-parsed line still in a non-Latin, non-Devanagari script (Kannada, Tamil, Telugu, Malayalam, ...) goes to the model instead of straight to matching, so the shop asks for another name only after the model pipeline also finds nothing. Bare digits such as `2` never call the model.
 
 ```json
 {

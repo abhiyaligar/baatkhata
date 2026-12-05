@@ -1,5 +1,4 @@
-import { models } from "../config/models";
-import { textModelCall, textModelTimeoutMs } from "../config/timeouts";
+import { extractDeadlineMs, extractPrimaryCall } from "../config/timeouts";
 import { ITEMS_STATUS, STILL_READING_STATUS, withStatusTicks, type StatusEmitter } from "../inbound-stream";
 import { detectLanguage, isLanguageId, toAsciiDigits, type LanguageId } from "../languages";
 import {
@@ -8,13 +7,17 @@ import {
   isRemoveLineText,
   isSubstituteText,
 } from "../payment-choice";
-import { chat, isSieOutage, SieRequestError } from "../sie";
+import { isSieOutage, SieRequestError } from "../sie";
+import { stripPriceHint } from "./alias-match";
+import { chatWithFallback } from "./chat-fallback";
 import { withDeadline, DeadlineError } from "./deadline";
 import { parseListByRules, type RuleLine } from "./rule-parse";
 
 export type ExtractedLine = {
   phrase: string;
   gloss: string | null;
+  /** Latin / English brand form of the phrase (ಪಾರ್ಲೆ-ಜಿ -> Parle-G). Null or absent when the model gave none. */
+  normalized?: string | null;
   qty: number | null;
   unit: string | null;
   qtyUnclear: boolean;
@@ -34,13 +37,15 @@ export type ExtractOptions = {
 };
 
 /** Extraction must not sit on the 150s default chat timeout. */
-export const EXTRACT_CALL = textModelCall;
+export const EXTRACT_CALL = extractPrimaryCall;
 
 /** Compact system prompt. The JSON schema lives only in response_format. */
 export const EXTRACT_INSTRUCTION = [
   "Extract a kirana shopping list from messy Indian / code-mixed text (Hinglish, Kanglish, Kannada, and the rest). JSON only.",
   "customer_name is null unless a person is named. A name before mere/ke liye counts (e.g. 'chotu mere liye 2 biscuits'). Never invent a name from a product.",
-  "One product per lines[]. Split on commas and aur/and/और/maata/matte/mattu. phrase = customer's words; gloss = Latin product words (yanni/enne/ಎಣ್ಣೆ → oil).",
+  "One product per lines[]. Split on commas and aur/and/और/maata/matte/mattu. phrase = product words only, in the customer's script; gloss = Latin product words (yanni/enne/ಎಣ್ಣೆ → oil).",
+  "normalized = the Latin/English brand or product name (ಪಾರ್ಲೆ-ಜಿ → Parle-G, मैगी/ಮ್ಯಾಗಿ/மேகி/మ్యాగీ/മാഗി → Maggi, ಹಾಲು → milk). Always Latin letters.",
+  "Quantity words in any script (ಒಂದು ಎರಡು, एक दो, ஒரு இரண்டு, ఒకటి రెండు, ഒന്ന് രണ്ട്, onda eradu) set qty and are NOT part of the phrase. Filler verbs (ಬೇಕು, चाहिए, venam, venum, kavali, beku, ವೇಣಂ, வேண்டும், కావాలి, വേണം) are NOT part of the phrase.",
   "qty = buy count only. onda/ondhu/ಒಂದು = 1. Pack size like Maggi 12 or atta 5kg stays in phrase/gloss, not qty. qty=1 when clearly one; qty=null for vague thoda/lots. unit = pcs|kg|bag|box|bottle or JSON null.",
 ].join(" ");
 
@@ -55,10 +60,11 @@ const LINE_SCHEMA = {
   properties: {
     phrase: { type: "string" },
     gloss: { type: "string" },
+    normalized: { type: "string" },
     qty: nullable("number"),
     unit: nullable("string"),
   },
-  required: ["phrase", "gloss", "qty", "unit"],
+  required: ["phrase", "gloss", "normalized", "qty", "unit"],
 } as const;
 
 export const EXTRACTION_SCHEMA = {
@@ -88,13 +94,19 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
   if (!text) {
     return { customer_name: null, language: preferred ?? "hinglish", lines: [] };
   }
+  // Bare counts / punctuation ("2", "ok 3") carry no product: rules answer, never the model.
+  if (/^\d[\d\s.,]*$/.test(toAsciiDigits(text))) {
+    return { customer_name: null, language: languageOf(text, preferred), lines: [] };
+  }
   const normalized = normalizeSpokenList(text);
-  // Rules first: a clean list never waits on a model.
+  // Rules first: a clean list never waits on a model. A phrase still in a script the
+  // alias table cannot read (Kannada, Tamil, ...) falls through to the model for its Latin form.
   const ruled = parseListByRules(normalized);
-  if (ruled.confident) return fromRules(ruled.lines, text, options, preferred);
+  if (ruled.confident && !ruled.lines.some((line) => hasUnreadScript(line.phrase))) {
+    return fromRules(ruled.lines, text, options, preferred);
+  }
   const forModel = toAsciiDigits(normalized);
   const body = {
-    model: models.chat,
     temperature: 0,
     max_tokens: 500,
     messages: [
@@ -106,25 +118,19 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
       json_schema: { name: "order_lines", strict: true, schema: EXTRACTION_SCHEMA },
     },
   };
-  let completion: Awaited<ReturnType<typeof chat>>;
+  let completion: Awaited<ReturnType<typeof chatWithFallback>>;
   try {
     completion = await withDeadline(
       withStatusTicks(
         options.onStatus,
         [ITEMS_STATUS, STILL_READING_STATUS, STILL_READING_STATUS],
         async () => {
-          try {
-            return await chat(body, EXTRACT_CALL);
-          } catch (err) {
-            // One cold-start retry, still bounded by the deadline below.
-            if (!(err instanceof SieRequestError) || err.status !== 504) throw err;
-            options.onStatus?.(STILL_READING_STATUS);
-            return chat(body, EXTRACT_CALL);
-          }
+          // Primary model, then the fallback chain on MODEL_NOT_FOUND / 5xx / timeout.
+          return chatWithFallback(body, { onFallback: () => options.onStatus?.(STILL_READING_STATUS) });
         },
       ),
-      // Two attempts fit inside the hard stop; rules answer after that.
-      textModelTimeoutMs * 2,
+      // The whole chain fits inside the hard stop; rules answer after that.
+      extractDeadlineMs,
       "extract",
     );
   } catch (err) {
@@ -150,6 +156,11 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
     );
   }
   return sanitized;
+}
+
+/** Letters outside Latin and Devanagari: the alias table has no entry for them. */
+function hasUnreadScript(phrase: string): boolean {
+  return /[^\p{Script=Latin}\p{Script=Devanagari}\p{Script=Common}\p{Script=Inherited}]/u.test(phrase);
 }
 
 function fromRules(
@@ -187,6 +198,9 @@ function replaceSpokenWord(source: string, words: string[], replacement: string)
  */
 export function normalizeSpokenList(text: string): string {
   let out = toAsciiDigits(text);
+
+  // "Parle -G" / "Parle - G" -> "parle g" before the brand anchor below.
+  out = out.replace(/parle\s*-\s*g\b/gi, "parle g");
 
   // Imperative "send/give" closers — strip before दो/do becomes the digit 2.
   out = out.replace(/\b(?:bhej|bhejo|de|dena|dijiye|do)\s+do\b/gi, " ");
@@ -355,6 +369,13 @@ export function normalizeSpokenList(text: string): string {
     out,
     [
       "beku",
+      "ಬೇಕು",
+      "ಬೇಕಾಗಿದೆ",
+      "ವೇಣಂ",
+      "வேண்டும்",
+      "வேணும்",
+      "కావాలి",
+      "വേണം",
       "beda",
       "kavali",
       "venam",
@@ -506,6 +527,7 @@ function splitMergedLine(line: ExtractedLine): ExtractedLine[] {
     return {
       phrase: phrase.slice(0, 240),
       gloss: gloss ? gloss.slice(0, 240) : null,
+      normalized: null,
       qty,
       unit: line.unit,
       qtyUnclear: false,
@@ -625,6 +647,7 @@ function sanitizeLine(raw: unknown, source: string): ExtractedLine | null {
   const phrase = typeof record.phrase === "string" ? record.phrase.trim() : "";
   if (!phrase) return null;
   const gloss = groundedGloss(phrase, latinGloss(record.gloss), source);
+  const latinForm = latinGloss(record.normalized)?.slice(0, 240) ?? null;
   const unit = cleanUnit(record.unit);
   const qtyRaw = typeof record.qty === "number" ? record.qty : typeof record.qty === "string" ? Number(record.qty) : null;
   const vague = VAGUE_QTY.test(phrase) || VAGUE_QTY.test(sourceSegment(source, phrase));
@@ -632,7 +655,7 @@ function sanitizeLine(raw: unknown, source: string): ExtractedLine | null {
   const kept = phrase.slice(0, 240);
   const keptGloss = gloss;
   if (vague && !hasDigit) {
-    return { phrase: kept, gloss: keptGloss, qty: null, unit, qtyUnclear: true };
+    return { phrase: kept, gloss: keptGloss, normalized: latinForm, qty: null, unit, qtyUnclear: true };
   }
   const stated = statedQty(kept, source) ?? statedQty(normalizeSpokenList(kept), normalizeSpokenList(source));
   const packSize =
@@ -655,7 +678,7 @@ function sanitizeLine(raw: unknown, source: string): ExtractedLine | null {
       !(qtyRaw > 1 && leadingQty(kept) == null && !countAppearsInSource(source, qtyRaw));
     qty = modelQty ? qtyRaw! : 1;
   }
-  return { phrase: kept, gloss: keptGloss, qty, unit, qtyUnclear: false };
+  return { phrase: kept, gloss: keptGloss, normalized: latinForm, qty, unit, qtyUnclear: false };
 }
 
 /** True when the digit only appears as a pack size (5kg / 5 किलो), not as a buy count. */
@@ -786,6 +809,11 @@ export function mergeFollowUp(stored: ExtractedLine[], follow: ExtractedLine[], 
       next.push({ ...extra, gloss: specificGloss(extra, answer) ?? extra.gloss });
       continue;
     }
+    // "Parle -G das Rupee ka": a price-pack mention of a product already listed is another line.
+    if (hasPriceHint(extra.phrase) && leadingQty(extra.phrase) == null) {
+      next.push({ ...extra, gloss: specificGloss(extra, answer) ?? extra.gloss });
+      continue;
+    }
     next[index] = {
       ...next[index],
       gloss: specificGloss(extra, answer) ?? next[index].gloss,
@@ -796,6 +824,11 @@ export function mergeFollowUp(stored: ExtractedLine[], follow: ExtractedLine[], 
     };
   }
   return next;
+}
+
+function hasPriceHint(phrase: string): boolean {
+  const text = phrase.trim();
+  return stripPriceHint(text) !== text;
 }
 
 export type MidCheckoutDraftHint = {

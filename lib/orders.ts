@@ -16,7 +16,7 @@ import { isLanguageId, toAsciiDigits, type LanguageId } from "./languages";
 import { resolveReplyLanguage } from "./reply-language";
 import { templatesFor } from "./reply-templates";
 import { isMatchStopword, normalizeMatchPhrase } from "./agent/alias-match";
-import { CatalogueError, matchPhrase, matchPhrases, type MatchCandidate, type PhraseMatch } from "./agent/match";
+import { CatalogueError, matchPhrase, matchPhraseInputs, type MatchCandidate, type PhraseMatch } from "./agent/match";
 import { demandAdjustment } from "./rules/demand";
 import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
 import { suggestOosSubstitutes } from "./agent/substitutes";
@@ -893,9 +893,9 @@ async function draftsFromLines(
     return null;
   });
   if (pending.length > 0) {
-    const matched = await matchPhrases(
+    const matched = await matchPhraseInputs(
       shopId,
-      pending.map((row) => row.phrase),
+      pending.map((row) => ({ phrase: row.phrase, normalized: row.line.normalized ? forMatchPhrase(row.line.normalized) : null })),
       query,
     );
     pending.forEach((row, matchIndex) => {
@@ -2602,11 +2602,13 @@ function reorderDto(row: Row): Record<string, unknown> {
 }
 
 /** Reply language for this turn: latest message, then the order's first message, then saved defaults. */
-function replyLanguageFor(order: Row | null, text: string, profileLanguage?: string | null): LanguageId {
+export function replyLanguageFor(order: Row | null, text: string, profileLanguage?: string | null): LanguageId {
   const orderLanguage = order && typeof order.language === "string" && isLanguageId(order.language) ? order.language : null;
+  // A persisted order language is the last confident per-turn language: bare replies ("2", "ok")
+  // keep it instead of reverting to the order's first message.
   return resolveReplyLanguage({
     latest: text,
-    recent: order ? [String(order.raw_text ?? "")] : [],
+    recent: order && !orderLanguage ? [String(order.raw_text ?? "")] : [],
     saved: orderLanguage ?? profileLanguage,
   });
 }

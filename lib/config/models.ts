@@ -12,7 +12,21 @@ export const whisper = "openai/whisper-large-v3";
 /** Used when `whisper` is missing on the SIE deployment. */
 export const whisperFallback = "openai/whisper-large-v3-turbo";
 export const ocr = "zai-org/GLM-OCR";
-export const chat = "Qwen/Qwen3.5-4B";
+/**
+ * Chat model for extraction (strict json_schema). SIE only: Sarvam and AI4Bharat
+ * models are not served on SIE, so they are not an option.
+ * Primary: google/gemma-4-31B-it. Serverless, strict json_schema, and the best
+ * multilingual field extraction among the serverless chat models (Indic scripts included).
+ * Rejected (checked against the SIE model list, serverless flag):
+ *  - gemma-4-26B-A4B / E4B / E2B, Qwen3.6-27B / 35B, Qwen3-4B-Instruct-2507: not serverless.
+ *  - Qwen/Qwen3.8-27B-FP8: thinking is on by default, too slow for a chat reply.
+ *  - deepseek-ai/DeepSeek-V4.1-Flash-1017, zai-org/GLM-5.3-Flash: serverless, but strict
+ *    json_schema and Indic-script extraction are unverified here.
+ * Qwen/Qwen3.5-4B is small, but known to work today, so it stays as the final fallback.
+ */
+export const chat = "google/gemma-4-31B-it";
+/** Tried in order when `chat` is missing (MODEL_NOT_FOUND / 404), erroring (5xx) or too slow. */
+export const chatFallbacks = ["Qwen/Qwen3.5-4B"] as const;
 export const embed = "BAAI/bge-m3";
 export const rerank = "Qwen/Qwen3-Reranker-0.6B";
 export const translate = "google/madlad400-3b-mt";

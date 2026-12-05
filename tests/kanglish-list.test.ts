@@ -9,7 +9,7 @@ import { detectLanguage } from "../lib/languages";
 
 describe("Kanglish / Kannada shopping lists", () => {
   it("keeps the extract prompt compact", () => {
-    expect(EXTRACT_INSTRUCTION.length).toBeLessThan(700);
+    expect(EXTRACT_INSTRUCTION.length).toBeLessThan(1300);
   });
 
   it("detects onda/maata Kanglish as kanglish, not hinglish", () => {

@@ -43,13 +43,14 @@ describe("extractOrder latency guards", () => {
     expect(chat).toHaveBeenCalledTimes(1);
     const [body, options] = chat.mock.calls[0];
     expect(body.model).toBe(models.chat);
+    expect(body.response_format.json_schema.schema.properties.lines.items.required).toContain("normalized");
     expect(body.messages[0].content).toBe(EXTRACT_INSTRUCTION);
-    expect(body.messages[0].content.length).toBeLessThan(700);
+    expect(body.messages[0].content.length).toBeLessThan(1300);
     expect(body.messages[0].content).not.toContain("Required JSON schema");
     expect(body.max_tokens).toBe(500);
     expect(body.response_format.json_schema.schema).toBeTruthy();
     expect(options).toEqual(EXTRACT_CALL);
-    expect(EXTRACT_CALL.timeoutMs).toBeLessThanOrEqual(10_000);
+    expect(EXTRACT_CALL.timeoutMs).toBeLessThanOrEqual(20_000);
     expect(EXTRACT_CALL.retry).toBe(false);
   });
 

@@ -64,6 +64,39 @@ export async function matchPhrase(shopId: string, phrase: string, query: QueryRo
   };
 }
 
+export type PhraseInput = { phrase: string; normalized?: string | null };
+
+const KIND_RANK = { matched: 2, ask: 1, no_match: 0 } as const;
+
+/**
+ * Match each customer phrase and, when the extractor gave one, its normalised Latin
+ * form (ಪಾರ್ಲೆ-ಜಿ -> Parle-G). Both go through the same alias + embed + rerank pipeline in one
+ * batch and the better result wins (matched over ask over no_match, then confidence).
+ */
+export async function matchPhraseInputs(
+  shopId: string,
+  inputs: PhraseInput[],
+  query: QueryRows,
+): Promise<PhraseMatch[]> {
+  const flat: string[] = [];
+  const slots = inputs.map((input) => {
+    const raw = flat.push(input.phrase) - 1;
+    const alt = input.normalized?.trim();
+    const same = !alt || alt.toLowerCase() === input.phrase.trim().toLowerCase();
+    return { raw, alt: same ? null : flat.push(alt!) - 1 };
+  });
+  const matched = await matchPhrases(shopId, flat, query);
+  return slots.map((slot) => {
+    const first = matched[slot.raw]!;
+    const second = slot.alt == null ? null : matched[slot.alt]!;
+    if (!second) return first;
+    const a = KIND_RANK[first.kind];
+    const b = KIND_RANK[second.kind];
+    if (a !== b) return a > b ? first : second;
+    return (second.confidence ?? 0) > (first.confidence ?? 0) ? second : first;
+  });
+}
+
 /**
  * Lexical alias pass first, then batch-embed leftovers and rerank in parallel.
  * One encode round-trip for phrases that need the vector path.
