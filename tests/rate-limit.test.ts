@@ -109,3 +109,24 @@ describe("reset endpoint throttle", () => {
     expect(statuses[5]).toBe(429);
   });
 });
+
+describe("clientKey", () => {
+  const req = (xff: string) => new Request("http://localhost/x", { headers: { "x-forwarded-for": xff } });
+
+  it("ignores client-supplied left-hand entries and uses the address the proxy appended", async () => {
+    const { clientKey } = await import("../lib/rate-limit");
+    expect(clientKey(req("1.1.1.1, 9.9.9.9"))).toBe("9.9.9.9");
+    expect(clientKey(req("2.2.2.2, 9.9.9.9"))).toBe("9.9.9.9");
+    expect(clientKey(req("9.9.9.9"))).toBe("9.9.9.9");
+  });
+
+  it("counts back TRUSTED_PROXY_HOPS entries", async () => {
+    const { clientKey } = await import("../lib/rate-limit");
+    process.env.TRUSTED_PROXY_HOPS = "2";
+    try {
+      expect(clientKey(req("1.1.1.1, 8.8.8.8, 10.0.0.1"))).toBe("8.8.8.8");
+    } finally {
+      delete process.env.TRUSTED_PROXY_HOPS;
+    }
+  });
+});

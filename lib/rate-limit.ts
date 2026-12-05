@@ -90,9 +90,20 @@ export function resetRateLimits(): void {
   buckets.clear();
 }
 
-/** Best-effort client address for keys. Trusts the first x-forwarded-for hop (Render proxy). */
+/**
+ * Best-effort client address for keys. Each trusted proxy appends the address it saw, so the
+ * client-controlled entries are on the left. Count back TRUSTED_PROXY_HOPS entries (default 1,
+ * the Render proxy) from the right. Reading the first entry would let a caller rotate a fake
+ * X-Forwarded-For value to dodge every per-address limit.
+ */
 export function clientKey(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const parsed = Number.parseInt(process.env.TRUSTED_PROXY_HOPS ?? "", 10);
+  const hops = Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
+  const chain = (request.headers.get("x-forwarded-for") ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const forwarded = chain.length > 0 ? chain[Math.max(0, chain.length - hops)] : "";
   const ip = forwarded || request.headers.get("x-real-ip")?.trim() || "unknown";
   return ip.slice(0, 64);
 }

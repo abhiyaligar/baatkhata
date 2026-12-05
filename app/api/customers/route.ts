@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import { hasValidOwnerSession } from "../../../lib/owner-auth";
 import { listCustomers, mergeCustomers, setCustomerArchived } from "../../../lib/customers";
 import { HttpError } from "../../../lib/http-error";
 import { httpFailure } from "../../../lib/orders";
@@ -22,6 +24,9 @@ export async function GET(request: Request) {
 /** Owner-only. Body: { shop_id, action: "archive" | "unarchive" | "merge", id, into? }. */
 export async function POST(request: Request) {
   try {
+    if (!hasValidOwnerSession(await cookies())) {
+      return NextResponse.json({ error: "Owner PIN required" }, { status: 401 });
+    }
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     const shopId = typeof body?.shop_id === "string" ? body.shop_id.trim() : "";
     const id = typeof body?.id === "string" ? body.id.trim() : "";
