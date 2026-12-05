@@ -2,7 +2,7 @@
 
 export type OwnerIconKey =
   | "overview" | "stock" | "shelf" | "catalogue" | "vendors" | "analytics"
-  | "orders" | "messages" | "activity" | "customers" | "channels" | "autonomy";
+  | "orders" | "messages" | "activity" | "customers" | "udhaar" | "channels" | "autonomy";
 
 export type OwnerTab = {
   value: string;
@@ -105,6 +105,12 @@ export const OWNER_AREAS: readonly OwnerArea[] = [
         label: "Directory",
         icon: "customers",
         blurb: "Names and contacts from Counter sign-up and chat peers.",
+      },
+      {
+        value: "udhaar",
+        label: "Udhaar",
+        icon: "udhaar",
+        blurb: "Who owes you money: ledger, payments, and reminders.",
       },
     ],
   },

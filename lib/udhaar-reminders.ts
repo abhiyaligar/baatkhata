@@ -7,7 +7,9 @@ import type { ChatLanguagePreference } from "./chat-language-preference";
 import { parseChatLanguagePreference } from "./chat-language-preference";
 import { channelGap } from "./channels";
 import { getPool } from "./db";
+import { HttpError } from "./http-error";
 import { mailConfigured, sendMail } from "./mail";
+import { getBalance } from "./udhaar";
 import { sendTelegramText } from "./webhooks/telegram";
 import { sendWhatsAppText } from "./webhooks/whatsapp";
 
@@ -108,4 +110,27 @@ export async function sendReminderTo(
   if (channel === "whatsapp") return sendWhatsAppText(target.whatsapp_remote_id || (target.phone ?? ""), text);
   const sent = await sendMail({ to: target.email ?? "", subject: `Reminder from ${shopName}`.slice(0, 200), text });
   if (!sent.ok) throw new Error(sent.reason === "provider_error" ? `Email: ${sent.detail ?? "not accepted"}` : `Email not sent (${sent.reason})`);
+}
+
+/** Owner pressed Send reminder (after the confirm dialog): one customer, best channel, balance read now. */
+export async function sendReminderNow(shopId: string, customerId: string): Promise<{ channel: ReminderChannel; balance_paise: number; name: string }> {
+  const kept = (await getBalance(shopId, customerId)).customer_id;
+  const [target] = await loadReminderTargets(shopId, [kept]);
+  if (!target) throw new HttpError(404, "Customer not found");
+  const balance = (await getBalance(shopId, target.id)).balance_paise;
+  if (balance <= 0) throw new HttpError(409, `${target.name} owes nothing, so there is nothing to remind`);
+  const channel = pickReminderChannel(target);
+  if (!channel) throw new HttpError(409, noChannelMessage([target.name]));
+  const shop = await getPool().query(`SELECT name FROM shops WHERE id = $1`, [shopId]);
+  const shopName = String(shop.rows[0]?.name ?? "Your shop");
+  try {
+    await sendReminderTo(target, channel, udhaarReminderText({ name: target.name, balancePaise: balance, shopName, language: target.language }), shopName);
+  } catch (err) {
+    throw new HttpError(502, `Reminder not sent: ${err instanceof Error ? err.message : "send failed"}`);
+  }
+  await getPool().query(`INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'udhaar_reminder_sent', $2::jsonb)`, [
+    shopId,
+    JSON.stringify({ customer_id: target.id, channel, balance_paise: balance }),
+  ]);
+  return { channel, balance_paise: balance, name: target.name };
 }
