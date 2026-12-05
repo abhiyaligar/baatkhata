@@ -1,0 +1,218 @@
+/**
+ * Read-only answers to counter questions. Code looks the facts up and returns a structured object;
+ * renderQuestionAnswer turns it into fixed per-language copy. The chat model never sees these facts,
+ * never picks the SKU and never decides whether money or stock moves. Only SELECT statements run here.
+ *
+ * Order facts are filtered strictly by scope: the customer's own latest order in this shop, or an order id
+ * the caller already checked with assertOrderInChatScope. With neither, nothing is read.
+ */
+import type { LanguageId } from "../languages";
+import { templatesFor, type QuestionOrderStatus } from "../reply-templates";
+import { formatPaise, formatQty } from "./reply";
+import { matchPhrases, readProduct, type CatalogProduct, type QueryRows } from "./match";
+import { suggestOosSubstitutes } from "./substitutes";
+import type { QuestionIntent } from "./question";
+
+export type ProductFact = { sku: string; name: string; pricePaise: number; onHand: number; unit: string };
+export type OptionFact = { name: string; pricePaise: number; onHand: number };
+export type OrderLineFact = { name: string; qty: number; lineTotalPaise: number | null };
+
+export type QuestionFacts =
+  | { kind: "stock"; product: ProductFact; state: "in" | "out"; substitutes: string[]; offerAdd: boolean }
+  | { kind: "stock_options"; options: OptionFact[] }
+  | { kind: "price"; product: ProductFact }
+  | { kind: "price_options"; options: OptionFact[] }
+  | { kind: "not_found"; phrase: string }
+  | { kind: "order"; status: QuestionOrderStatus; totalPaise: number; itemCount: number; lines: OrderLineFact[] }
+  | { kind: "no_order" }
+  | { kind: "hours"; hours: string | null };
+
+export type QuestionScope = { customerId?: string | null; orderId?: string | null };
+
+export type AnswerInput = {
+  shopId: string;
+  intent: QuestionIntent;
+  phrase: string | null;
+  language: LanguageId;
+  scope: QuestionScope;
+  /** Read-only query function (getPool().query rows, or the PGlite harness). */
+  query: QueryRows;
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_OPTIONS = 4;
+const MAX_LINES = 8;
+
+const STATUS_VIEW: Record<string, QuestionOrderStatus> = {
+  needs_name: "open",
+  needs_clarification: "open",
+  confirming_done: "open",
+  awaiting_payment_choice: "bill",
+  held_for_counter: "held",
+  upi_draft: "upi",
+  confirmed: "confirmed",
+  paid: "paid",
+  rejected: "rejected",
+  cancelled: "cancelled",
+};
+
+const toFact = (product: CatalogProduct): ProductFact => ({
+  sku: product.sku,
+  name: product.name,
+  pricePaise: product.pricePaise,
+  onHand: product.onHand,
+  unit: product.unit,
+});
+
+async function loadCatalogue(shopId: string, query: QueryRows): Promise<CatalogProduct[]> {
+  const rows = await query(
+    `SELECT id, sku, name, aliases, unit, price_paise, on_hand, supplier_id, substitute_group
+     FROM products WHERE shop_id = $1 AND active = true ORDER BY sku ASC`,
+    [shopId],
+  );
+  return rows.map(readProduct);
+}
+
+async function productFacts(input: AnswerInput): Promise<QuestionFacts> {
+  const phrase = (input.phrase ?? "").trim();
+  if (!phrase) return { kind: "not_found", phrase };
+  const stockIntent = input.intent === "stock";
+  const [match] = await matchPhrases(input.shopId, [phrase], input.query);
+  if (!match || match.kind === "no_match") return { kind: "not_found", phrase };
+  const catalogue = await loadCatalogue(input.shopId, input.query);
+  const fresh = (product: CatalogProduct) => catalogue.find((row) => row.id === product.id) ?? product;
+
+  let picked: CatalogProduct | null = match.kind === "matched" ? fresh(match.product!) : null;
+  if (match.kind === "ask") {
+    // Distinct candidates, in-stock first for a stock question, then by score. A lone candidate is the answer.
+    const seen = new Set<string>();
+    const ranked = match.candidates
+      .map((row) => ({ product: fresh(row.product), score: row.score }))
+      .filter((row) => (seen.has(row.product.id) ? false : (seen.add(row.product.id), true)))
+      .sort((a, b) => (stockIntent ? Number(b.product.onHand > 0) - Number(a.product.onHand > 0) : 0) || b.score - a.score);
+    if (ranked.length === 0) return { kind: "not_found", phrase };
+    if (ranked.length === 1) {
+      picked = ranked[0]!.product;
+    } else {
+      const inStock = ranked.filter((row) => row.product.onHand > 0);
+      // Nothing in stock: answer for the best guess instead of listing sold-out items.
+      if (stockIntent && inStock.length === 0) {
+        picked = ranked[0]!.product;
+      } else {
+        const options = (stockIntent ? inStock : ranked)
+          .slice(0, MAX_OPTIONS)
+          .map((row) => ({ name: row.product.name, pricePaise: row.product.pricePaise, onHand: row.product.onHand }));
+        return stockIntent ? { kind: "stock_options", options } : { kind: "price_options", options };
+      }
+    }
+  }
+  if (!picked) return { kind: "not_found", phrase };
+  if (!stockIntent) return { kind: "price", product: toFact(picked) };
+  const inStock = picked.onHand > 0;
+  let substitutes: string[] = [];
+  if (!inStock) {
+    const map = suggestOosSubstitutes({
+      held: [{ productId: picked.id, sku: picked.sku }],
+      catalogue: catalogue.map((row) => ({
+        id: row.id,
+        sku: row.sku,
+        name: row.name,
+        substituteGroup: row.substituteGroup ?? null,
+        onHand: row.onHand,
+      })),
+    });
+    substitutes = map.get(picked.id) ?? [];
+  }
+  return { kind: "stock", product: toFact(picked), state: inStock ? "in" : "out", substitutes, offerAdd: inStock };
+}
+
+async function orderFacts(input: AnswerInput): Promise<QuestionFacts> {
+  const customerId = input.scope.customerId?.trim() || null;
+  const orderId = input.scope.orderId?.trim() || null;
+  // No scope, no read: never fall back to "the latest order of the shop".
+  if (!customerId && !orderId) return { kind: "no_order" };
+  if ((customerId && !UUID.test(customerId)) || (orderId && !UUID.test(orderId))) return { kind: "no_order" };
+  const rows = orderId
+    ? await input.query(
+        `SELECT id, status, total_paise FROM orders
+         WHERE shop_id = $1 AND id = $2 AND ($3::uuid IS NULL OR customer_id = $3::uuid)
+         LIMIT 1`,
+        [input.shopId, orderId, customerId],
+      )
+    : await input.query(
+        `SELECT id, status, total_paise FROM orders
+         WHERE shop_id = $1 AND customer_id = $2
+         ORDER BY created_at DESC LIMIT 1`,
+        [input.shopId, customerId],
+      );
+  const order = rows[0];
+  if (!order) return { kind: "no_order" };
+  const status = STATUS_VIEW[String(order.status)];
+  if (!status) return { kind: "no_order" };
+  const lineRows = await input.query(
+    `SELECT COALESCE(p.name, l.raw_phrase) AS name, l.qty, l.line_total_paise
+     FROM order_lines l
+     LEFT JOIN products p ON p.id = l.product_id
+     WHERE l.order_id = $1 AND l.decision IN ('accept', 'part_fill', 'hold')
+     ORDER BY l.id ASC`,
+    [String(order.id)],
+  );
+  const lines = lineRows.slice(0, MAX_LINES).map((row) => ({
+    name: String(row.name),
+    qty: Number(row.qty),
+    lineTotalPaise: row.line_total_paise == null ? null : Number(row.line_total_paise),
+  }));
+  return { kind: "order", status, totalPaise: Math.round(Number(order.total_paise ?? 0)), itemCount: lineRows.length, lines };
+}
+
+async function hoursFacts(input: AnswerInput): Promise<QuestionFacts> {
+  const rows = await input.query(`SELECT hours FROM shops WHERE id = $1`, [input.shopId]);
+  const hours = typeof rows[0]?.hours === "string" ? rows[0].hours.trim() : "";
+  return { kind: "hours", hours: hours || null };
+}
+
+/** Structured facts for one counter question. Reads only. */
+export async function answerQuestion(input: AnswerInput): Promise<QuestionFacts> {
+  switch (input.intent) {
+    case "stock":
+    case "price":
+      return productFacts(input);
+    case "order_status":
+    case "bill_total":
+      return orderFacts(input);
+    case "shop_hours":
+      return hoursFacts(input);
+  }
+}
+
+const unitOf = (unit: string) => (unit.trim() ? unit.trim() : undefined);
+
+/** Fixed per-language copy for a fact object. Every number comes from the facts. */
+export function renderQuestionAnswer(language: LanguageId, facts: QuestionFacts): string {
+  const t = templatesFor(language);
+  switch (facts.kind) {
+    case "stock": {
+      const body =
+        facts.state === "in"
+          ? t.qStockIn(facts.product.name, formatQty(facts.product.onHand), formatPaise(facts.product.pricePaise))
+          : t.qStockOut(facts.product.name, facts.substitutes);
+      return facts.offerAdd ? `${body} ${t.qOfferAdd}` : body;
+    }
+    case "stock_options":
+    case "price_options":
+      return t.qOptions(
+        facts.kind === "stock_options" ? "stock" : "price",
+        facts.options.map((row) => `${row.name}: ${formatPaise(row.pricePaise)}`),
+      );
+    case "price":
+      return t.qPrice(facts.product.name, formatPaise(facts.product.pricePaise), unitOf(facts.product.unit));
+    case "not_found":
+      return t.qNotFound(facts.phrase);
+    case "order":
+      return t.qOrderStatus(facts.status, formatPaise(facts.totalPaise));
+    case "no_order":
+      return t.qNoOrder;
+    case "hours":
+      return facts.hours ? t.qHours(facts.hours) : t.qHoursUnknown;
+  }
+}

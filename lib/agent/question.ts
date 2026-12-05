@@ -1,0 +1,331 @@
+/**
+ * Counter read-only questions ("maggi hai kya?", "atta ka rate", "mera order kahan hai?") in the 11 chat
+ * languages, Latin and native script. Pure rules, no network, no model. A message is a question only when
+ * a recognised marker says so; an order, a close phrase, a bare yes/no, a payment claim or a cart edit
+ * is never a question. Texts that look like a question but carry no marker are 'maybe' and may go to the
+ * model classifier (question-model.ts). The product itself is chosen later by the counter matcher.
+ */
+import { parseQtyEdit, parseRemoveTargets } from "../cart-edit";
+import { toAsciiDigits } from "../languages";
+import {
+  hasCartEditIntent,
+  isBareAffirmative,
+  isBareNegation,
+  isDoneOrderingText,
+  isFinishPhrase,
+  isPaymentClaimText,
+} from "../payment-choice";
+import { parseListByRules, SPLIT, WORD_QTY } from "./rule-parse";
+
+export type QuestionIntent = "stock" | "price" | "order_status" | "bill_total" | "shop_hours";
+
+export type QuestionVerdict =
+  | { verdict: "question"; intent: QuestionIntent; phrase: string | null }
+  | { verdict: "maybe" }
+  | { verdict: "order" };
+
+export type MixedQuestion = { intent: QuestionIntent; phrase: string | null; fragment: string };
+
+const ORDER: QuestionVerdict = { verdict: "order" };
+const MAYBE: QuestionVerdict = { verdict: "maybe" };
+
+/** Markers are space-separated token runs, matched on whole tokens after lower-casing. */
+const M = (list: string): string[][] => list.split("|").map((item) => item.trim().split(/\s+/));
+
+const STOCK_STRONG = M(
+  [
+    // English and Hinglish
+    "available|availability|avilable|in stock|instock|stock hai|stock hain|stock mein|stock me|hai kya|hain kya|kya hai|kya hain|milega|milegi|milenge|mil jayega|mil jaega|mil jayegi|milta hai|mil sakta hai|do you have|have you got|is there|are there|any stock",
+    // Hindi
+    "है क्या|हैं क्या|क्या है|उपलब्ध|स्टॉक में|मिलेगा|मिलेगी|मिल जाएगा|मिल जायेगा",
+    // Kannada
+    "ಇದೆಯಾ|ಇದೆಯೇ|ide ya|ideya|ideyaa|ide yaa|idyaa|ಸಿಗುತ್ತಾ|ಸಿಗುತ್ತದೆಯಾ|ಸಿಗುತ್ತದೆಯೇ|siguthaa|sigutta|siguthada|sigutthaa|sigtha|sigutaa",
+    // Tamil
+    "இருக்கா|இருக்கிறதா|இருக்குமா|கிடைக்குமா|irukka|irukkaa|irukkuma|irukkiratha|irukirathaa|kidaikkuma|kidaikuma|iruka",
+    // Telugu
+    "ఉన్నాయా|ఉందా|దొరుకుతుందా|unnaya|unnaaya|unda|undhaa|dorukutunda|dorukuthunda",
+    // Malayalam
+    "ഉണ്ടോ|കിട്ടുമോ|undo|undoo|kittumo|kittuma",
+  ].join("|"),
+);
+
+/** Only a question with a '?' or a "kya": the same word is a plain statement otherwise. */
+const STOCK_WEAK = M("hai|hain|है|हैं|ide|ಇದೆ|irukku|irukkum|இருக்கு|இருக்கும்|undi|ఉంది|undu|ഉണ്ട്|stock|स्टॉक|ಸ್ಟಾಕ್|ஸ்டாக்|స్టాక్|സ്റ്റോക്ക്");
+
+const PRICE = M(
+  [
+    "kitne ka|kitne ki|kitne ke|kitne mein|kitne me|kitna|kitni|kitne|rate|price|cost|how much|bhav|bhaav|dam|daam|kimat|keemat",
+    "कितने का|कितने की|कितना|कितनी|कीमत|क़ीमत|दाम|भाव|रेट",
+    "ಎಷ್ಟು|ಎಷ್ಟಕ್ಕೆ|ದರ|ಬೆಲೆ|eshtu|estu|yeshtu|bele|dara",
+    "எவ்வளவு|விலை|எத்தனை ரூபாய்|evvalavu|evlo|evvalo|evalavu|vilai|ethana rupai|ethanai rupai|ethana rubai",
+    "ఎంత|ధర|enta|entha|dhara",
+    "എത്ര|വില|ethra|vila",
+  ].join("|"),
+);
+
+const BILL_WORDS = new Set([
+  "bill", "total", "बिल", "टोटल", "ಬಿಲ್", "ಒಟ್ಟು", "பில்", "மொத்தம்", "బిల్", "మొత్తం", "ബിൽ", "മൊത്തം", "bil", "motham", "mottam", "ottu",
+]);
+const TOTAL_PHRASES = M("kitna hua|kitna hoga|kitna ho gaya|kitna ho gya|कितना हुआ|कितना होगा|कितना हो गया");
+
+const ORDER_WORDS = new Set([
+  "order", "orders", "ऑर्डर", "आर्डर", "ऑडर", "ಆರ್ಡರ್", "ஆர்டர்", "ఆర్డర్", "ഓർഡർ", "ഓര്‍ഡര്‍", "ഓർഡര്‍",
+]);
+const STATUS_LOCATORS = new Set([
+  "kahan", "kahaan", "kaha", "kab", "status", "where", "when", "track", "kahan",
+  "कहाँ", "कहां", "कब", "स्टेटस",
+  "ellige", "elli", "yelli", "yaavaga", "ಎಲ್ಲಿ", "ಯಾವಾಗ", "ಸ್ಟೇಟಸ್",
+  "engey", "enge", "engae", "eppo", "eppodhu", "எங்கே", "எங்க", "எப்போது", "ஸ்டேட்டஸ்",
+  "ekkada", "eppudu", "ఎక్కడ", "ఎప్పుడు", "స్టేటస్",
+  "evide", "eppol", "എവിടെ", "എപ്പോൾ", "സ്റ്റാറ്റസ്",
+]);
+/** "order ready?" is a status question only with a '?'. */
+const STATUS_WEAK = new Set(["ready", "आया", "aaya", "aya", "aayega", "pahuncha"]);
+
+const HOURS_STRONG = M(
+  [
+    "kab tak khula|kab tak khule|kab tak khulta|kab tak khulti|kab tak open|kab band|band kab|kab khulega|kab khulta|khula hai|khule hain|open till|open until|opening hours|opening time|closing time|closing hours|shop hours|store hours|working hours|timing|timings|hours|open hai|are you open|what time",
+    "कब तक खुला|कब तक खुले|कब खुलेगा|कब बंद|खुला है|खुले हैं|टाइमिंग|टाइमिंग्स",
+    "ತೆರೆದಿದೆ|ತೆರೆದಿರುತ್ತದೆ|ತೆರೆಯುತ್ತದೆ|ಟೈಮಿಂಗ್|ಯಾವಾಗ ತನಕ",
+    "திறந்திருக்கும்|திறந்திருக்கிறதா|திறக்கும்|டைமிங்",
+    "తెరిచి ఉంటుంది|తెరుస్తారు|టైమింగ్",
+    "തുറന്നിരിക്കും|തുറക്കും|ടൈമിംഗ്",
+  ].join("|"),
+);
+const SHOP_WORDS = new Set([
+  "dukan", "dukaan", "shop", "store", "kadai", "kade", "angadi", "dukanam", "dukanu", "kada",
+  "दुकान", "दूकान", "ದುಕಾನ್", "ಅಂಗಡಿ", "ಅಂಗಡಿಯ", "கடை", "கடையின்", "దుకాణం", "షాప్", "కడ", "കട", "കടയുടെ", "ದುಕಾನಿನ",
+]);
+const TIME_WORDS = new Set([
+  "time", "timing", "timings", "hours", "samay", "samaya", "neram", "samayam", "sama",
+  "समय", "टाइम", "ಸಮಯ", "ಟೈಮ್", "நேரம்", "సమయం", "టైమ్", "സമയം", "നേരം", "ടൈം",
+]);
+
+const INTERROGATIVES = new Set([
+  "kya", "kyun", "kyu", "kaise", "kaun", "kon", "kab", "kahan", "kitna", "kitne", "kitni", "what", "whats", "how", "when", "where", "which", "why", "who",
+  "क्या", "ಏನು", "ಯಾವ", "என்ன", "ఏమి", "ఏంటి", "എന്ത്",
+]);
+
+const FILLER = new Set([
+  "bhaiya", "bhai", "bhaisahab", "yaar", "ji", "please", "pls", "plz", "kindly", "sir", "madam", "uncle", "aunty", "anna", "akka", "chetta", "amma",
+  "kya", "hai", "hain", "h", "ka", "ki", "ke", "ko", "me", "mein", "se", "is", "are", "the", "a", "an", "there", "any", "do", "you", "have", "got",
+  "what", "whats", "much", "how", "of", "for", "my", "mera", "meri", "mere", "aap", "aapke", "yeh", "ye", "tell", "show", "batao", "bata", "bataiye",
+  "dikhao", "can", "could", "stock", "available", "wala", "wali", "ek",
+  "है", "हैं", "क्या", "का", "की", "के", "में", "को", "जी", "भैया", "भाई", "कृपया",
+  "ದಯವಿಟ್ಟು", "ಅಣ್ಣ", "ಸರ್", "சார்", "அண்ணா", "தயவுசெய்து", "సార్", "అన్నా", "దయచేసి", "ചേട്ടാ", "ദയവായി", "സർ",
+]);
+
+/** Same container words as rule-parse: "pack of maggi" names maggi. */
+const CONTAINER = new Set([
+  "pack", "packs", "packet", "packets", "pkt", "pkts", "piece", "pieces", "pc", "pcs", "bottle", "bottles",
+  "box", "boxes", "bag", "bags", "pouch", "pouches", "tin", "tins", "jar", "jars",
+]);
+
+const DOOSRA_NAAM =
+  /(?:doosra|dusra|doosre|dusre|dusri|doosri)\s+(?:naam|name|nam)|(?:other|another|alternate|alternative)\s+name|दूसरा\s+नाम|दूसरे\s+नाम/i;
+
+function tokenize(text: string): string[] {
+  return toAsciiDigits(text)
+    .toLowerCase()
+    .replace(/[\u200b-\u200d\u2060\ufeff]/g, "")
+    .replace(/['\u2018\u2019`]/g, "")
+    .replace(/[?\uff1f]/g, " ? ")
+    .replace(/[^\p{L}\p{N}\p{M}?]+/gu, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+type Found = { start: number; length: number };
+
+/** Longest marker that appears as a contiguous token run, earliest first. */
+function findMarker(tokens: string[], markers: string[][]): Found | null {
+  let best: Found | null = null;
+  for (const marker of markers) {
+    for (let start = 0; start + marker.length <= tokens.length; start += 1) {
+      if (marker.every((word, offset) => tokens[start + offset] === word)) {
+        if (!best || marker.length > best.length || (marker.length === best.length && start < best.start)) {
+          best = { start, length: marker.length };
+        }
+        break;
+      }
+    }
+  }
+  return best;
+}
+
+function startsWithQty(tokens: string[]): boolean {
+  const first = tokens[0];
+  if (!first) return false;
+  if (/^\d{1,3}$/.test(first)) return true;
+  // "do you have maggi" is English, not the count 2.
+  if (first === "do" && tokens[1] === "you") return false;
+  return WORD_QTY[first] != null && tokens.length > 1;
+}
+
+function isCartEdit(text: string): boolean {
+  return parseQtyEdit(text) !== null || parseRemoveTargets(text) !== null || hasCartEditIntent(text);
+}
+
+/** The words left after the marker, fillers and a leading count are removed. Native script stays as typed. */
+function extractPhrase(tokens: string[], consumed: Set<number>): string | null {
+  let words = tokens.filter((word, index) => !consumed.has(index) && word !== "?");
+  // "pack of maggi" / "bottle of oil": the container belongs to the count, not the product.
+  words = words.filter((word, index) => !(CONTAINER.has(word) && words[index + 1] === "of"));
+  words = words.filter((word) => !FILLER.has(word));
+  if (words.length > 1 && startsWithQty(words)) words = words.slice(1);
+  const phrase = words.join(" ").trim();
+  if (!phrase || !/\p{L}/u.test(phrase)) return null;
+  return phrase.slice(0, 120);
+}
+
+function consume(found: Found | null, set: Set<number>): void {
+  if (!found) return;
+  for (let index = found.start; index < found.start + found.length; index += 1) set.add(index);
+}
+
+type Detected = { intent: QuestionIntent; strong: boolean; consumed: Set<number> };
+
+function detectIntent(tokens: string[], hasQ: boolean): Detected | null {
+  const consumed = new Set<number>();
+  const has = (set: Set<string>) => tokens.some((token) => set.has(token));
+  const price = findMarker(tokens, PRICE);
+
+  // 1. Order status: an order word plus where / when / status.
+  if (has(ORDER_WORDS)) {
+    const locator = tokens.findIndex((token) => STATUS_LOCATORS.has(token));
+    if (locator >= 0) {
+      tokens.forEach((token, index) => {
+        if (ORDER_WORDS.has(token) || STATUS_LOCATORS.has(token)) consumed.add(index);
+      });
+      return { intent: "order_status", strong: true, consumed };
+    }
+    if (hasQ && tokens.some((token) => STATUS_WEAK.has(token))) {
+      return { intent: "order_status", strong: false, consumed };
+    }
+  }
+  // "status?" alone.
+  if (tokens.length <= 2 && tokens[0] && ["status", "स्टेटस"].includes(tokens[0])) {
+    return { intent: "order_status", strong: true, consumed };
+  }
+
+  // 2. Bill total: a bill / total word with a how-much word, or "kitna hua".
+  const totalPhrase = findMarker(tokens, TOTAL_PHRASES);
+  if ((has(BILL_WORDS) && price) || totalPhrase) {
+    consume(price, consumed);
+    consume(totalPhrase, consumed);
+    return { intent: "bill_total", strong: true, consumed };
+  }
+
+  // 3. Shop hours.
+  if (!tokens.includes("delivery") && !tokens.includes("pickup")) {
+    const hours = findMarker(tokens, HOURS_STRONG);
+    if (hours) {
+      consume(hours, consumed);
+      return { intent: "shop_hours", strong: true, consumed };
+    }
+    if (has(SHOP_WORDS) && has(TIME_WORDS)) {
+      return { intent: "shop_hours", strong: true, consumed };
+    }
+  }
+
+  // 4. Price.
+  if (price) {
+    consume(price, consumed);
+    return { intent: "price", strong: true, consumed };
+  }
+
+  // 5. Stock.
+  const strong = findMarker(tokens, STOCK_STRONG);
+  if (strong) {
+    consume(strong, consumed);
+    return { intent: "stock", strong: true, consumed };
+  }
+  const weak = findMarker(tokens, STOCK_WEAK);
+  if (weak && (hasQ || tokens.includes("kya") || tokens.includes("क्या"))) {
+    consume(weak, consumed);
+    return { intent: "stock", strong: false, consumed };
+  }
+  return null;
+}
+
+function classify(text: string): QuestionVerdict {
+  const trimmed = text.trim();
+  if (!trimmed) return ORDER;
+  // Never a question: payment claims, bare yes/no, close phrases, "x ka doosra naam" answers.
+  if (
+    isPaymentClaimText(trimmed) ||
+    isBareAffirmative(trimmed) ||
+    isBareNegation(trimmed) ||
+    isFinishPhrase(trimmed) ||
+    isDoneOrderingText(trimmed) ||
+    DOOSRA_NAAM.test(trimmed)
+  ) {
+    return ORDER;
+  }
+  const tokens = tokenize(trimmed);
+  if (tokens.length === 0) return ORDER;
+  const hasQ = tokens.includes("?");
+  const found = detectIntent(tokens, hasQ);
+
+  if (found) {
+    // A strong marker is a question even inside a list ("maggi aur dove hai kya"). Weak ones, and
+    // anything that reads as a cart edit, stay orders.
+    if (!found.strong && isCartEdit(trimmed)) return ORDER;
+    if (found.intent === "stock" && startsWithQty(tokens)) return ORDER;
+    if (found.intent === "stock" || found.intent === "price") {
+      const phrase = extractPhrase(tokens, found.consumed);
+      return phrase ? { verdict: "question", intent: found.intent, phrase } : MAYBE;
+    }
+    return { verdict: "question", intent: found.intent, phrase: null };
+  }
+
+  const interrogative = hasQ || tokens.some((token) => INTERROGATIVES.has(token));
+  if (!interrogative) return ORDER;
+  if (isCartEdit(trimmed)) return ORDER;
+  // A bare '?' after something that reads like a plain list ("2 maggi?", "atta?") is still an order.
+  if (parseListByRules(trimmed.replace(/[?？]/g, " ")).confident && !tokens.some((token) => INTERROGATIVES.has(token))) {
+    return ORDER;
+  }
+  return MAYBE;
+}
+
+function fragments(text: string): string[] {
+  return text
+    .split(SPLIT)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Classify one customer message. For a message that joins several parts with aur / and / commas, 'question'
+ * is returned only when every part is a question; a mix of order and question returns 'order' so the caller
+ * can use splitMixed to take the question parts out of the order.
+ */
+export function detectQuestion(text: string): QuestionVerdict {
+  const parts = fragments(text);
+  if (parts.length <= 1) return classify(text);
+  const results = parts.map(classify);
+  const questions = results.filter((row) => row.verdict === "question");
+  if (questions.length === parts.length) return questions[0]!;
+  if (questions.length > 0) return ORDER;
+  return classify(text).verdict === "maybe" ? MAYBE : ORDER;
+}
+
+/**
+ * Cut on the same conjunctions as the rule parser, classify each fragment and separate the question
+ * fragments from the order text. A 'maybe' fragment stays in the order text.
+ */
+export function splitMixed(text: string): { orderText: string; questions: MixedQuestion[] } {
+  const orderParts: string[] = [];
+  const questions: MixedQuestion[] = [];
+  for (const part of fragments(text)) {
+    const verdict = classify(part);
+    if (verdict.verdict === "question") {
+      questions.push({ intent: verdict.intent, phrase: verdict.phrase, fragment: part });
+    } else {
+      orderParts.push(part);
+    }
+  }
+  return { orderText: orderParts.join(", "), questions };
+}

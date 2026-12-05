@@ -65,7 +65,7 @@ export const WORD_QTY: Record<string, number> = {
 
 const PACK_UNIT = /^(?:kg|g|gm|gms|ml|l|ltr|kilo|kilos|किलो|लीटर|liter|litre|litres|liters)$/i;
 
-const SPLIT = /\s+(?:aur|and|और|plus|tatha|aani|matte|mattu|maata|ಮತ್ತು|pinne|appuram|mariyu|inko)\s+|[,;\n+।]|\.(?=\s|$)|\s&\s/i;
+export const SPLIT = /\s+(?:aur|and|और|plus|tatha|aani|matte|mattu|maata|ಮತ್ತು|pinne|appuram|mariyu|inko)\s+|[,;\n+।]|\.(?=\s|$)|\s&\s/i;
 
 const NOT_A_NEW_ITEM = /^(?:kg|g|gm|gms|ml|l|ltr|kilo|kilos|pack|packs|packet|packets|pcs|pc|piece|pieces|rs|rupees|rupee|rupaye|re|x|minute|min|ka|ki|ke|wala|wali|wale)$/i;
 
