@@ -3,6 +3,7 @@
  */
 import { models } from "./config/models";
 import { getPool } from "./db";
+import { likePattern } from "./pagination";
 import { HttpError } from "./http-error";
 import { encode } from "./sie";
 
@@ -157,6 +158,35 @@ async function defaultSupplierId(shopId: string, preferred?: string | null): Pro
   );
   if (rows.length === 0) throw new HttpError(400, "Add a vendor before creating a SKU");
   return String(rows[0]!.id);
+}
+
+export type ProductListOptions = { limit?: number; offset?: number; q?: string };
+
+/** One page of products, optionally filtered by a name/sku/alias search term, plus the total match count. */
+export async function listProductsPage(
+  shopId: string,
+  options: ProductListOptions & { limit: number; offset: number },
+): Promise<{ items: Array<Record<string, unknown>>; total: number }> {
+  assertUuid(shopId, "shop_id");
+  const term = options.q?.trim() ?? "";
+  const params: unknown[] = [shopId];
+  let where = "p.shop_id = $1";
+  if (term) {
+    params.push(likePattern(term));
+    where += ` AND (p.name ILIKE $2 OR p.sku ILIKE $2 OR EXISTS (SELECT 1 FROM unnest(p.aliases) a WHERE a ILIKE $2))`;
+  }
+  const counted = await query(`SELECT count(*)::int AS total FROM products p WHERE ${where}`, params);
+  const rows = await query(
+    `SELECT p.id, p.shop_id, p.supplier_id, p.sku, p.name, p.aliases, p.unit, p.price_paise,
+            p.on_hand, p.safety_days, p.active, p.substitute_group, p.embedding, s.name AS supplier_name
+     FROM products p
+     JOIN suppliers s ON s.id = p.supplier_id
+     WHERE ${where}
+     ORDER BY p.sku ASC
+     LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, options.limit, options.offset],
+  );
+  return { items: rows.map(productDto), total: Number(counted[0]?.total ?? 0) };
 }
 
 export async function listProducts(shopId: string): Promise<Array<Record<string, unknown>>> {

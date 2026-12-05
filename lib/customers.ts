@@ -52,14 +52,28 @@ export async function loadCustomerProfile(customerId: string, shopId: string): P
   };
 }
 
-export async function listCustomers(shopId: string, includeArchived = false): Promise<OwnerCustomerRow[]> {
+export async function countCustomers(shopId: string, includeArchived = false): Promise<number> {
+  assertUuid(shopId, "shop_id");
+  const result = await getPool().query(
+    `SELECT count(*)::int AS total FROM customers
+     WHERE shop_id = $1 AND merged_into IS NULL ${includeArchived ? "" : "AND archived_at IS NULL"}`,
+    [shopId],
+  );
+  return Number(result.rows[0]?.total ?? 0);
+}
+
+export async function listCustomers(
+  shopId: string,
+  includeArchived = false,
+  page?: { limit: number; offset: number },
+): Promise<OwnerCustomerRow[]> {
   assertUuid(shopId, "shop_id");
   const result = await getPool().query(
     `SELECT id, name, phone, email, created_at, archived_at
      FROM customers
      WHERE shop_id = $1 AND merged_into IS NULL ${includeArchived ? "" : "AND archived_at IS NULL"}
-     ORDER BY lower(name) ASC, created_at DESC`,
-    [shopId],
+     ORDER BY lower(name) ASC, created_at DESC${page ? " LIMIT $2 OFFSET $3" : ""}`,
+    page ? [shopId, page.limit, page.offset] : [shopId],
   );
   return result.rows.map((row) => ({
     id: String(row.id),

@@ -209,6 +209,12 @@ Customer session, own order only. Body `{ "fulfillment": "pickup" | "delivery", 
 
 Owner session required. Returns `{ "products": [ … ] }` with the same catalogue fields plus `id`, `supplier_id`, `supplier_name`, and `has_embedding`.
 
+Optional `q` (name, sku or alias search), `limit` (1-100, default 25) and `offset`. When any of `q`, `limit` or `offset` is sent, the response also carries `items`, `total`, `limit` and `offset`. Without them the full list is returned as before.
+
+### Pagination
+
+`GET /api/products`, `/api/owner/unmatched`, `/api/activity`, `/api/customers` and `/api/orders` accept `limit` (clamped to 1-100, default 25) and `offset`. A request with either param returns `{ <key>, items, total, limit, offset }`, where `<key>` is the usual list key. `/api/owner/unmatched` groups the last 30 days of phrases in code and then slices, so its `total` counts groups. `/api/messages` is a chronological thread and is not paged.
+
 ## POST /api/products
 
 Owner session required.

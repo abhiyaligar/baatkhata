@@ -49,6 +49,19 @@ async function ownerOfAlias(shopId: string, phrase: unknown, exceptSku: string):
 
 /** Phrases customers used in the last 30 days that did not resolve to a SKU, most repeated first. */
 export async function listUnmatchedPhrases(shopId: string, limit = 30): Promise<UnmatchedPhrase[]> {
+  return groupedUnmatched(shopId, limit);
+}
+
+/** One page of the grouped unmatched phrases, with the total number of groups. */
+export async function listUnmatchedPage(
+  shopId: string,
+  page: { limit: number; offset: number },
+): Promise<{ items: UnmatchedPhrase[]; total: number }> {
+  const all = await groupedUnmatched(shopId, Number.POSITIVE_INFINITY);
+  return { items: all.slice(page.offset, page.offset + page.limit), total: all.length };
+}
+
+async function groupedUnmatched(shopId: string, limit: number): Promise<UnmatchedPhrase[]> {
   assertShop(shopId);
   const pool = getPool();
   const rows = await pool.query(
@@ -56,7 +69,7 @@ export async function listUnmatchedPhrases(shopId: string, limit = 30): Promise<
      FROM order_lines l JOIN orders o ON o.id = l.order_id
      WHERE o.shop_id = $1 AND l.decision IN ('ask', 'no_match')
        AND o.created_at > now() - interval '30 days'
-     ORDER BY o.created_at DESC LIMIT 500`,
+     ORDER BY o.created_at DESC LIMIT 2000`,
     [shopId],
   );
   const products = await pool.query(`SELECT name, aliases FROM products WHERE shop_id = $1 AND active = true`, [shopId]);

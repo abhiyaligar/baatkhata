@@ -66,3 +66,19 @@ export function paginate<T>(rows: readonly T[], page: number, pageSize: number):
     to: start + slice.length,
   };
 }
+
+/** Page descriptor for a server-paged list (limit/offset + total from the API). */
+export function pageFromServer(total: number, limit: number, offset: number, shown: number): Page<never> {
+  const size = Math.max(1, Math.floor(limit) || 1);
+  const safeTotal = Math.max(0, Math.floor(total) || 0);
+  const start = Math.max(0, Math.floor(offset) || 0);
+  const pageCount = Math.max(1, Math.ceil(safeTotal / size));
+  return {
+    rows: [],
+    page: Math.min(pageCount, Math.floor(start / size) + 1),
+    pageCount,
+    total: safeTotal,
+    from: safeTotal === 0 || shown === 0 ? 0 : start + 1,
+    to: start + shown,
+  };
+}

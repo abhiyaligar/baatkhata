@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { expireStalePaymentChoices } from "../../../lib/order-actions";
-import { httpFailure, listOrders } from "../../../lib/orders";
+import { pageResult, parsePageParams, wantsPage } from "../../../lib/pagination";
+import { countOrders, httpFailure, listOrders } from "../../../lib/orders";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -13,6 +14,12 @@ export async function GET(request: Request) {
       await expireStalePaymentChoices(shopId);
     } catch (err) {
       console.error("payment-choice expiry failed", err instanceof Error ? err.message : err);
+    }
+    const params = new URL(request.url).searchParams;
+    if (wantsPage(params)) {
+      const page = parsePageParams(params);
+      const [items, total] = await Promise.all([listOrders(shopId, page), countOrders(shopId)]);
+      return NextResponse.json({ orders: items, ...pageResult(items, total, page) });
     }
     const orders = await listOrders(shopId);
     return NextResponse.json({ orders });

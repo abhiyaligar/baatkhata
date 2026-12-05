@@ -493,14 +493,17 @@ export async function listLedger(shopId: string): Promise<Array<Record<string, u
   }));
 }
 
-export async function listActivity(shopId: string): Promise<Array<Record<string, unknown>>> {
+export async function listActivity(
+  shopId: string,
+  page: { limit: number; offset: number } = { limit: 60, offset: 0 },
+): Promise<Array<Record<string, unknown>>> {
   assertUuid(shopId, "shop_id");
   const rows = await query(
     `SELECT id, actor, action, detail, created_at
      FROM action_log WHERE shop_id = $1
      ORDER BY created_at DESC, id DESC
-     LIMIT 60`,
-    [shopId],
+     LIMIT $2 OFFSET $3`,
+    [shopId, page.limit, page.offset],
   );
   return rows.map((row) => ({
     id: String(row.id),
@@ -509,6 +512,12 @@ export async function listActivity(shopId: string): Promise<Array<Record<string,
     detail: row.detail ?? {},
     created_at: iso(row.created_at),
   }));
+}
+
+export async function countActivity(shopId: string): Promise<number> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(`SELECT count(*)::int AS total FROM action_log WHERE shop_id = $1`, [shopId]);
+  return Number(rows[0]?.total ?? 0);
 }
 
 export async function getAutonomy(shopId: string): Promise<Record<string, unknown> | null> {

@@ -492,7 +492,7 @@ export function StockPanel({
                 })}
               </tbody>
             </table>
-            <Pager page={alertView.page} onPage={alertView.setPage} />
+            <Pager page={alertView.page} onPage={alertView.setPage} pageSize={alertView.pageSize} onPageSize={alertView.setPageSize} />
           </div>
         ) : null}
         <Dialog
@@ -614,7 +614,7 @@ export function StockPanel({
                 })}
               </tbody>
             </table>
-            <Pager page={productView.page} onPage={productView.setPage} />
+            <Pager page={productView.page} onPage={productView.setPage} pageSize={productView.pageSize} onPageSize={productView.setPageSize} />
           </div>
         )}
         <Dialog open={open} onOpenChange={setOpen}>
@@ -1781,7 +1781,7 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
               })}
             </tbody>
           </table>
-          <Pager page={view.page} onPage={view.setPage} />
+          <Pager page={view.page} onPage={view.setPage} pageSize={view.pageSize} onPageSize={view.setPageSize} />
         </div>
       )}
     </section>
@@ -1946,7 +1946,7 @@ export function CustomersPanel({
               })}
             </tbody>
           </table>
-          <Pager page={view.page} onPage={view.setPage} />
+          <Pager page={view.page} onPage={view.setPage} pageSize={view.pageSize} onPageSize={view.setPageSize} />
         </div>
       )}
     </section>

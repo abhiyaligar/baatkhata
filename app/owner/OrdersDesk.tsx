@@ -6,6 +6,7 @@ import { orderStatusLabel } from "@/lib/order-labels";
 import { availableOwnerActions, type OwnerOrderAction } from "@/lib/rules/order-lifecycle";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pager, useTableView } from "./table-view";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export type DeskOrder = {
@@ -99,6 +100,7 @@ export function OrdersDesk({
 
   const [status, setStatus] = useState<string>("all");
   const filtered = useMemo(() => filterOrders(orders, { query, status }), [orders, query, status]);
+  const orderView = useTableView(filtered, () => null);
   const open = filtered.filter(
     (order) =>
       order.status === "needs_name" ||
@@ -222,7 +224,7 @@ export function OrdersDesk({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filtered.map((order) => (
+                  {orderView.page.rows.map((order) => (
                     <TableRow key={order.id}>
                       <TableCell className="whitespace-nowrap">{when(order.createdAt)}</TableCell>
                       <TableCell>{order.customerName ?? "No name yet"}</TableCell>
@@ -278,6 +280,13 @@ export function OrdersDesk({
                   ))}
                 </TableBody>
               </Table>
+              <Pager
+                page={orderView.page}
+                onPage={orderView.setPage}
+                pageSize={orderView.pageSize}
+                onPageSize={orderView.setPageSize}
+                label="Order pages"
+              />
             </div>
           )}
         </CardContent>

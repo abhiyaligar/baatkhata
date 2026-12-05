@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { httpFailure } from "../../../lib/orders";
-import { createProduct, listProducts, type ProductInput } from "../../../lib/products";
+import { pageResult, parsePageParams, wantsPage } from "../../../lib/pagination";
+import { createProduct, listProducts, listProductsPage, type ProductInput } from "../../../lib/products";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -40,6 +41,12 @@ export async function GET(request: Request) {
   try {
     const shopId = new URL(request.url).searchParams.get("shop_id")?.trim() ?? "";
     if (!shopId) return NextResponse.json({ error: "shop_id is required" }, { status: 400 });
+    const params = new URL(request.url).searchParams;
+    if (wantsPage(params) || params.has("q")) {
+      const page = parsePageParams(params);
+      const { items, total } = await listProductsPage(shopId, { ...page, q: params.get("q") ?? "" });
+      return NextResponse.json({ products: items, ...pageResult(items, total, page) });
+    }
     const products = await listProducts(shopId);
     return NextResponse.json({ products });
   } catch (err) {

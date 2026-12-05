@@ -1497,7 +1497,16 @@ function mapMessageRow(row: Row): Record<string, unknown> {
   };
 }
 
-export async function listOrders(shopId: string): Promise<Array<Record<string, unknown>>> {
+export async function countOrders(shopId: string): Promise<number> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(`SELECT count(*)::int AS total FROM orders WHERE shop_id = $1`, [shopId]);
+  return Number(rows[0]?.total ?? 0);
+}
+
+export async function listOrders(
+  shopId: string,
+  page: { limit: number; offset: number } = { limit: 50, offset: 0 },
+): Promise<Array<Record<string, unknown>>> {
   assertUuid(shopId, "shop_id");
   const rows = await query(
     `SELECT o.id, o.status, o.pay_method, o.language, o.total_paise, o.input_format, o.raw_text, o.created_at,
@@ -1507,8 +1516,8 @@ export async function listOrders(shopId: string): Promise<Array<Record<string, u
      LEFT JOIN customers c ON c.id = o.customer_id
      WHERE o.shop_id = $1
      ORDER BY o.created_at DESC, o.id DESC
-     LIMIT 50`,
-    [shopId],
+     LIMIT $2 OFFSET $3`,
+    [shopId, page.limit, page.offset],
   );
   return rows.map((row) => {
     const total = Number(row.total_paise ?? 0);
