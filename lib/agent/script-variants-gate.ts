@@ -213,6 +213,11 @@ export function gateVariant(raw: string, name: string): GateResult {
   const rounded = Math.round(weakest * 100) / 100;
   if (weakest < SIMILARITY_THRESHOLD) return fail("too different from the name", rounded);
   if (out.length - used.size > 1) return fail("extra words", rounded);
+  // A saved alias must also pass the stricter existing-alias gate (backfill --revalidate). The generator
+  // tolerates one unmatched word and category words with no known native spelling; the revalidator does not.
+  // Accepting here and removing there made every dry run add and then drop the same aliases.
+  const saved = gateExistingAlias(text, name);
+  if (!saved.ok) return fail(`would be removed on revalidate: ${saved.reason}`, rounded);
   return { ok: true, similarity: rounded, text };
 }
 

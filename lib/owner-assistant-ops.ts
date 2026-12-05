@@ -10,6 +10,7 @@ import { mailEnv, sendVendorEmail } from "./mail";
 import { confirmReorder, listOrders, listReorders, restockSku } from "./orders";
 import { getOwnerAnalytics, listVendors, notifyVendorForReorder } from "./owner-ops";
 import { buildReorderPriorities, summarisePriorities, type PriorityAlert, type PriorityRow } from "./reorder-priority";
+import { orderStatusLabel } from "./order-labels";
 import { getProductBySku, listProducts, updateProduct } from "./products";
 
 export type OwnerSessionMemory = {
@@ -772,6 +773,8 @@ export async function listRecentOrdersTool(shopId: string): Promise<OpsToolResul
   const slim = orders.slice(0, 12).map((row) => ({
     id: row.id,
     status: row.status,
+    status_label: orderStatusLabel(String(row.status ?? "")),
+    waiting_for_payment: row.status === "awaiting_payment_choice" || row.status === "upi_draft",
     customer_name: row.customer_name,
     total_display: row.total_display,
     line_count: row.line_count,
