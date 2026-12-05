@@ -3,6 +3,7 @@ import { isAbandonPhrase, isDoneOrderingText, isFinishPhrase, normalizeCloseText
 import { classifyScores, type CatalogProduct } from "../lib/agent/match";
 import { normalizeMatchPhrase, rankAliasCandidates } from "../lib/agent/alias-match";
 import { forMatchPhrase, isFillerOnly } from "../lib/orders";
+import { isNonNameAnswer, resolveOrderCustomerName } from "../lib/customer-contact";
 import { parseListByRules } from "../lib/agent/rule-parse";
 
 const FINISH = [
@@ -80,5 +81,19 @@ describe("price hints", () => {
     const match = classifyScores(forMatchPhrase(phrase), ranked.map((row) => ({ product: parle.id === row.product.id ? parle : rice, score: row.score })));
     expect(match?.kind).toBe("matched");
     expect(match?.product?.sku).toBe("PARLEG");
+  });
+});
+
+describe("finish phrases are never customer names", () => {
+  it.each(["bill", "Nahi Bas.", "bas", "nahi", "cancel", "chhodo", "ho gaya", "बिल"])("%s is not a name", (text) => {
+    expect(isNonNameAnswer(text)).toBe(true);
+    expect(resolveOrderCustomerName(text, null)).toBeNull();
+  });
+  it("falls back to the session name", () => {
+    expect(resolveOrderCustomerName("bill", "Asha")).toBe("Asha");
+  });
+  it.each(["Rahul", "Asha Verma", "Rahul Bill"])("%s stays a name", (text) => {
+    expect(isNonNameAnswer(text)).toBe(false);
+    expect(resolveOrderCustomerName(text, null)).toBe(text);
   });
 });

@@ -38,7 +38,7 @@ import {
   parseChatLanguagePreference,
   type ChatLanguagePreference,
 } from "./chat-language-preference";
-import { resolveOrderCustomerName } from "./customer-contact";
+import { isNonNameAnswer, resolveOrderCustomerName } from "./customer-contact";
 import { loadCustomerProfile } from "./customers";
 import { HttpError } from "./http-error";
 import {
@@ -428,7 +428,10 @@ async function continueName(
 ): Promise<Record<string, unknown>> {
   const sessionProfile = await scopedCustomerProfile(shop.id);
   let extraction: Extraction;
-  try {
+  if (isNonNameAnswer(text) && !sessionProfile?.name) {
+    // "bill" / "nahi bas" is not a name: skip the model and ask again.
+    extraction = { customer_name: null, language: languageOf(order), lines: [] };
+  } else try {
     extraction = await extractOrder(text, {
       allowBareName: true,
       onStatus: options.onStatus,
