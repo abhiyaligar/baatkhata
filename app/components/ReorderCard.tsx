@@ -1,15 +1,8 @@
 "use client";
 
+import { draftStatusLabel, draftTone } from "../../lib/shelf-drafts";
 import { formatPercent, pluralize } from "../../lib/format";
 import { formatRupees, showValue } from "./OrderCard";
-
-function statusLabel(status: string): string {
-  if (status === "confirmed" || status === "auto_created") return "Confirmed";
-  if (status === "pending_owner") return "Pending";
-  if (status === "rejected") return "Rejected";
-  if (status === "received" || status === "delivered") return "Delivered";
-  return status || "—";
-}
 
 export function ReorderCard({
   id,
@@ -59,8 +52,8 @@ export function ReorderCard({
             {conf !== "—" ? ` · Confidence ${conf}` : null}
           </p>
         </div>
-        <span className="od-draft-status" data-tone={pending ? "pending" : undefined}>
-          {statusLabel(status)}
+        <span className="od-draft-status od-status-chip" data-tone={draftTone(status)}>
+          {draftStatusLabel(status)}
         </span>
       </header>
 

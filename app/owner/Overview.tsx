@@ -2,6 +2,7 @@
 
 import { whatsappUiVisibility } from "../../lib/channels";
 import type { DeskOrder } from "./OrdersDesk";
+import { onboardingProgress, onboardingSteps } from "../../lib/onboarding";
 import { UnmatchedPhrases } from "./UnmatchedPhrases";
 import type { AnalyticsView, ChannelView, DraftView, StockAlertView, VendorView } from "./panels";
 
@@ -16,6 +17,7 @@ type Props = {
   autonomyEnabled: boolean;
   busy: boolean;
   shopId?: string | null;
+  productCount?: number;
   onCheckShelf: () => void;
   onJump: (tab: string) => void;
 };
@@ -40,6 +42,7 @@ export function Overview({
   autonomyEnabled,
   busy,
   shopId = null,
+  productCount = 0,
   onCheckShelf,
   onJump,
 }: Props) {
@@ -77,8 +80,49 @@ export function Overview({
     ? `Why is ${alerts[0].sku} only ${alerts[0].daysCoverDisplay} days of cover?`
     : "Which SKUs need a shelf check today?";
 
+  const steps = onboardingSteps({
+    shopProfileSet: Boolean(shopName?.trim()),
+    productCount,
+    vendorCount: vendors.length,
+    channelConnected:
+      channel?.telegramConfigured === true || channel?.whatsappConfigured === true || channel?.emailConfigured === true,
+    orderCount: orders.length,
+  });
+  const progress = onboardingProgress(steps);
+
   return (
     <div className="od-grid" aria-label="Owner overview">
+      {progress.complete ? null : (
+        <article className="od-card od-onboarding" aria-labelledby="onboarding-heading">
+          <header className="od-card-head">
+            <div className="od-card-head-copy">
+              <h2 id="onboarding-heading" style={{ margin: 0, fontSize: "1.15rem", letterSpacing: "-0.03em" }}>
+                Get your shop ready ({progress.done} of {progress.total})
+              </h2>
+              <p className="hint" style={{ margin: "0.25rem 0 0" }}>
+                Each step ticks off by itself when the shop has the data.
+              </p>
+            </div>
+          </header>
+          <ol className="od-onboarding-list">
+            {steps.map((step) => (
+              <li key={step.id} data-done={step.done ? "true" : "false"}>
+                <span className="od-onboarding-mark" aria-hidden="true">{step.done ? "✓" : "○"}</span>
+                <span className="od-onboarding-label">{step.label}</span>
+                {step.done ? (
+                  <span className="od-onboarding-state">Done</span>
+                ) : step.href ? (
+                  <a className="bk-btn od-pill" href={step.href}>Open</a>
+                ) : (
+                  <button type="button" className="bk-btn od-pill" onClick={() => onJump(step.tab)}>
+                    Open
+                  </button>
+                )}
+              </li>
+            ))}
+          </ol>
+        </article>
+      )}
       <article className="od-card" aria-labelledby="daily-snapshot-heading">
         <header className="od-card-head">
           <div className="od-card-head-copy">

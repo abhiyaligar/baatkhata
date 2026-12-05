@@ -2148,3 +2148,54 @@
   display: inline-flex;
   align-items: center;
 }
+
+.bk-app .bk-line-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.bk-app .bk-line-edit-qty {
+  display: grid;
+  gap: 0.1rem;
+  font-size: 0.72rem;
+}
+
+.bk-app .bk-line-edit-qty input {
+  width: 4.5rem;
+}
+
+.bk-app .bk-order-edit-hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+
+.bk-app .bk-pay-explain {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.75rem 0 0;
+  font-size: 0.8rem;
+}
+
+.bk-app .bk-pay-explain > div {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  opacity: 0.7;
+}
+
+.bk-app .bk-pay-explain > div.is-active {
+  opacity: 1;
+  font-weight: 600;
+}
+
+.bk-app .bk-pay-explain dt {
+  font-weight: 700;
+}
+
+.bk-app .bk-pay-explain dd {
+  margin: 0.1rem 0 0;
+}

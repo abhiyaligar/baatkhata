@@ -33,6 +33,7 @@ import {
 } from "./panels";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CommandPalette, type CommandItem } from "../components/CommandPalette";
+import { badgeLabel, navBadgeCounts } from "../../lib/owner-nav-badges";
 import { applyBkFontScale, readBkFontScale } from "../../lib/font-scale";
 import { resolveInitialDark } from "../../lib/theme";
 import {
@@ -750,6 +751,41 @@ export default function OwnerPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update the draft.");
       throw err;
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function bulkApprove(ids: string[]) {
+    if (lock.current || !shopId || ids.length === 0) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    let approved = 0;
+    const failed: string[] = [];
+    try {
+      // Same route as a single approve, so vendor PO notify behaves identically.
+      for (const id of ids) {
+        try {
+          const res = await fetch(`/api/reorders/${encodeURIComponent(id)}/confirm`, {
+            method: "POST",
+            cache: "no-store",
+          });
+          const data = await readBody(res);
+          if (!res.ok) throw new Error(errorFrom(data, res.status));
+          approved += 1;
+        } catch (err) {
+          failed.push(err instanceof Error ? err.message : "failed");
+        }
+      }
+      if (failed.length > 0) {
+        setError(`Approved ${approved} of ${ids.length}. ${failed.length} failed: ${failed[0]}`);
+      } else {
+        setNotice(`Approved ${approved} draft${approved === 1 ? "" : "s"}.`);
+      }
+      await load();
     } finally {
       lock.current = false;
       setBusy(false);
@@ -1487,6 +1523,8 @@ export default function OwnerPage() {
     }
   }
 
+  const navBadges = navBadgeCounts({ drafts, orders: orders.filter((order) => order.id), alerts });
+
   return (
     <div className={`bk-app owner-desk${dark ? " dark" : ""}`}>
       <div className={`bk-shell od-shell${deskReady ? "" : " od-shell-gated"}`}>
@@ -1658,6 +1696,14 @@ export default function OwnerPage() {
                           <OwnerNavIcon name={item.icon} />
                         </span>
                         <span className="od-nav-label">{item.label}</span>
+                        {badgeLabel(navBadges[item.value] ?? 0) ? (
+                          <span
+                            className="od-nav-badge"
+                            aria-label={`${navBadges[item.value]} need attention`}
+                          >
+                            {badgeLabel(navBadges[item.value] ?? 0)}
+                          </span>
+                        ) : null}
                       </TabsTrigger>
                     ))}
                   </div>
@@ -1740,6 +1786,7 @@ export default function OwnerPage() {
                   autonomyEnabled={enabled}
                   busy={busy}
                   shopId={shopId}
+                  productCount={products.length}
                   onCheckShelf={() => void checkShelf()}
                   onJump={jumpTab}
                 />
@@ -1797,6 +1844,7 @@ export default function OwnerPage() {
                   busy={busy}
                   onCheck={() => void checkShelf()}
                   onYes={(id) => decide(id, "confirm")}
+                  onBulkApprove={(ids) => bulkApprove(ids)}
                   onNo={(id) => decide(id, "reject")}
                   onReceive={(id) => receive(id)}
                   onSendVendor={(id) => sendVendor(id)}

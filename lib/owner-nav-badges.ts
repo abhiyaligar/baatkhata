@@ -1,0 +1,28 @@
+/** Alert counts shown on owner nav tabs. Counts come from data the desk already loads. */
+
+export type NavBadgeInput = {
+  drafts: ReadonlyArray<{ status: string }>;
+  orders: ReadonlyArray<{ status: string }>;
+  alerts: ReadonlyArray<unknown>;
+};
+
+/** Order statuses that need the owner or the counter to act. */
+export const PENDING_ORDER_STATUSES: readonly string[] = [
+  "needs_name",
+  "needs_clarification",
+  "awaiting_payment_choice",
+  "held_for_counter",
+];
+
+export function navBadgeCounts(input: NavBadgeInput): Record<string, number> {
+  return {
+    shelf: input.drafts.filter((draft) => draft.status === "pending_owner").length,
+    orders: input.orders.filter((order) => PENDING_ORDER_STATUSES.includes(order.status)).length,
+    stock: input.alerts.length,
+  };
+}
+
+export function badgeLabel(count: number): string {
+  if (count <= 0) return "";
+  return count > 99 ? "99+" : String(count);
+}

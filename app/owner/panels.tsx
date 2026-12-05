@@ -2,6 +2,8 @@
 
 import { whatsappUiVisibility } from "../../lib/channels";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Pager, SortTh, useTableView } from "./table-view";
+import { approvableDraftIds, draftStatusLabel, draftTone, groupDraftsBySku } from "../../lib/shelf-drafts";
 import { ReorderCard } from "../components/ReorderCard";
 import { formatRupees, showValue } from "../components/OrderCard";
 import { htmlLang } from "../../lib/languages";
@@ -242,6 +244,39 @@ function emptySkuFields(): SkuFormFields {
   };
 }
 
+function alertSortValue(alert: StockAlertView, key: string): string | number | null {
+  if (key === "sku") return alert.sku;
+  if (key === "name") return alert.name;
+  if (key === "onHand") return alert.onHand;
+  if (key === "suggest") return alert.suggestedQty;
+  if (key === "cover") {
+    const n = Number(alert.daysCoverDisplay);
+    return Number.isFinite(n) ? n : null;
+  }
+  if (key === "reason") return alert.reason;
+  return null;
+}
+
+function productSortValue(product: Record<string, unknown>, key: string): string | number | null {
+  if (key === "name") return String(product.name ?? "");
+  if (key === "sku") return String(product.sku ?? "");
+  if (key === "vendor") return String(product.supplier_name ?? "");
+  const n = Number(key === "onHand" ? product.on_hand : key === "price" ? product.price_paise : product.safety_days);
+  return Number.isFinite(n) ? n : null;
+}
+
+function activitySortValue(row: ActivityRow, key: string): string | number | null {
+  if (key === "when") return row.createdAt ? new Date(row.createdAt).getTime() : null;
+  if (key === "who") return row.actor;
+  return formatActivityAction(row.action);
+}
+
+function customerSortValue(customer: CustomerRow, key: string): string | number | null {
+  if (key === "name") return customer.name;
+  if (key === "phone") return customer.phone;
+  return customer.email;
+}
+
 export function StockPanel({
   products,
   alerts,
@@ -309,6 +344,9 @@ export function StockPanel({
       return hay.includes(needle);
     });
   }, [products, query]);
+
+  const alertView = useTableView(filteredAlerts, alertSortValue);
+  const productView = useTableView(filteredProducts, productSortValue);
 
   function openAdjust(sku: string, onHand: number) {
     setAdjustSku(sku);
@@ -393,18 +431,18 @@ export function StockPanel({
             <table>
               <thead>
                 <tr>
-                  <th scope="col">SKU</th>
-                  <th scope="col">Name</th>
-                  <th scope="col">On hand</th>
-                  <th scope="col">Suggest</th>
-                  <th scope="col">Cover</th>
+                  <SortTh label="SKU" sortKey="sku" sort={alertView.sort} onSort={alertView.toggleSort} />
+                  <SortTh label="Name" sortKey="name" sort={alertView.sort} onSort={alertView.toggleSort} />
+                  <SortTh label="On hand" sortKey="onHand" sort={alertView.sort} onSort={alertView.toggleSort} />
+                  <SortTh label="Suggest" sortKey="suggest" sort={alertView.sort} onSort={alertView.toggleSort} />
+                  <SortTh label="Cover" sortKey="cover" sort={alertView.sort} onSort={alertView.toggleSort} />
                   <th scope="col">Gap</th>
-                  <th scope="col">Reason</th>
+                  <SortTh label="Reason" sortKey="reason" sort={alertView.sort} onSort={alertView.toggleSort} />
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredAlerts.map((alert) => {
+                {alertView.page.rows.map((alert) => {
                   const coverNum = Number(alert.daysCoverDisplay);
                   const gap =
                     alert.reason === "out_of_stock"
@@ -417,18 +455,18 @@ export function StockPanel({
                       key={alert.sku}
                       className={alert.reason === "out_of_stock" ? "od-alert-row-critical" : "od-alert-row-warn"}
                     >
-                      <td>{alert.sku}</td>
-                      <td>{alert.name}</td>
-                      <td>{alert.onHand}</td>
-                      <td>{alert.suggestedQty > 0 ? alert.suggestedQty : "—"}</td>
-                      <td>{alert.daysCoverDisplay}</td>
-                      <td>{gap}</td>
-                      <td>
+                      <td data-label="SKU">{alert.sku}</td>
+                      <td data-label="Name">{alert.name}</td>
+                      <td data-label="On hand">{alert.onHand}</td>
+                      <td data-label="Suggest">{alert.suggestedQty > 0 ? alert.suggestedQty : "—"}</td>
+                      <td data-label="Cover">{alert.daysCoverDisplay}</td>
+                      <td data-label="Gap">{gap}</td>
+                      <td data-label="Reason">
                         <Badge variant={alert.reason === "out_of_stock" ? "destructive" : "secondary"}>
                           {alert.reason === "out_of_stock" ? "Out of stock" : "Low cover"}
                         </Badge>
                       </td>
-                      <td>
+                      <td data-label="Actions">
                         <div className="od-row-actions">
                           <button
                             type="button"
@@ -454,6 +492,7 @@ export function StockPanel({
                 })}
               </tbody>
             </table>
+            <Pager page={alertView.page} onPage={alertView.setPage} />
           </div>
         ) : null}
         <Dialog
@@ -530,27 +569,27 @@ export function StockPanel({
             <table>
               <thead>
                 <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">SKU</th>
-                  <th scope="col">Vendor</th>
-                  <th scope="col">On hand</th>
-                  <th scope="col">Price</th>
-                  <th scope="col">Safety</th>
+                  <SortTh label="Name" sortKey="name" sort={productView.sort} onSort={productView.toggleSort} />
+                  <SortTh label="SKU" sortKey="sku" sort={productView.sort} onSort={productView.toggleSort} />
+                  <SortTh label="Vendor" sortKey="vendor" sort={productView.sort} onSort={productView.toggleSort} />
+                  <SortTh label="On hand" sortKey="onHand" sort={productView.sort} onSort={productView.toggleSort} />
+                  <SortTh label="Price" sortKey="price" sort={productView.sort} onSort={productView.toggleSort} />
+                  <SortTh label="Safety" sortKey="safety" sort={productView.sort} onSort={productView.toggleSort} />
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredProducts.map((product, index) => {
+                {productView.page.rows.map((product, index) => {
                   const sku = String(product.sku ?? "");
                   return (
                     <tr key={`${sku || "sku"}-${index}`}>
-                      <td>{showValue(product.name)}</td>
-                      <td>{showValue(product.sku)}</td>
-                      <td>{showValue(product.supplier_name)}</td>
-                      <td>{showValue(product.on_hand)}</td>
-                      <td>{formatRupees(product.price_paise)}</td>
-                      <td>{showValue(product.safety_days)}</td>
-                      <td>
+                      <td data-label="Name">{showValue(product.name)}</td>
+                      <td data-label="SKU">{showValue(product.sku)}</td>
+                      <td data-label="Vendor">{showValue(product.supplier_name)}</td>
+                      <td data-label="On hand">{showValue(product.on_hand)}</td>
+                      <td data-label="Price">{formatRupees(product.price_paise)}</td>
+                      <td data-label="Safety">{showValue(product.safety_days)}</td>
+                      <td data-label="Actions">
                         <div className="od-row-actions">
                           <button
                             type="button"
@@ -575,6 +614,7 @@ export function StockPanel({
                 })}
               </tbody>
             </table>
+            <Pager page={productView.page} onPage={productView.setPage} />
           </div>
         )}
         <Dialog open={open} onOpenChange={setOpen}>
@@ -692,6 +732,7 @@ export function ShelfPanel({
   busy,
   onCheck,
   onYes,
+  onBulkApprove,
   onNo,
   onReceive,
   onSendVendor,
@@ -700,16 +741,22 @@ export function ShelfPanel({
   busy: boolean;
   onCheck: () => void;
   onYes: (id: string) => Promise<void> | void;
+  onBulkApprove: (ids: string[]) => Promise<void> | void;
   onNo: (id: string) => Promise<void> | void;
   onReceive: (id: string) => Promise<void> | void;
   onSendVendor: (id: string) => Promise<void> | void;
 }) {
   const [confirm, setConfirm] = useState<null | {
     id: string;
-    kind: "yes" | "no" | "receive" | "send";
+    kind: "yes" | "no" | "receive" | "send" | "bulk";
   }>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const groups = useMemo(() => groupDraftsBySku(drafts), [drafts]);
+  const pendingIds = useMemo(() => approvableDraftIds(drafts), [drafts]);
+  // Drop selections that are no longer pending (approved, rejected or reloaded away).
+  const activeSelected = useMemo(() => new Set(approvableDraftIds(drafts, selected)), [drafts, selected]);
 
-  const confirmCopy: Record<"yes" | "no" | "receive" | "send", { title: string; description: string; label: string }> = {
+  const confirmCopy: Record<"yes" | "no" | "receive" | "send" | "bulk", { title: string; description: string; label: string }> = {
     yes: {
       title: "Confirm this reorder?",
       description: "Yes confirms the purchase and, when the vendor has Telegram or email set, drafts a PO there (soft-fail if secrets are unset).",
@@ -724,6 +771,11 @@ export function ShelfPanel({
       title: "Mark delivered?",
       description: "This records stock from the delivery. It does not invent a supplier API.",
       label: "Mark delivered",
+    },
+    bulk: {
+      title: `Approve ${activeSelected.size} draft${activeSelected.size === 1 ? "" : "s"}?`,
+      description: "Confirms each selected draft the same way as Yes, confirm, and drafts a PO to each vendor when a channel is set.",
+      label: "Approve selected",
     },
     send: {
       title: "Send PO to vendor?",
@@ -750,27 +802,98 @@ export function ShelfPanel({
           </div>
         </div>
       ) : (
-        <div className="reorder-list">
-          {drafts.map((draft, index) => (
-            <ReorderCard
-              key={`${draft.key}-${index}`}
-              id={draft.id}
-              sku={draft.sku}
-              name={draft.name}
-              supplierName={draft.supplierName}
-              explanation={draft.explanation}
-              confidence={draft.confidence}
-              suggestedQty={draft.suggestedQty}
-              costPaise={draft.costPaise}
-              status={draft.status}
-              disabled={busy}
-              onYes={(id) => setConfirm({ id, kind: "yes" })}
-              onNo={(id) => setConfirm({ id, kind: "no" })}
-              onReceive={(id) => setConfirm({ id, kind: "receive" })}
-              onSendVendor={(id) => setConfirm({ id, kind: "send" })}
-            />
-          ))}
-        </div>
+        <>
+          {pendingIds.length > 0 ? (
+            <div className="od-bulk-bar" role="group" aria-label="Bulk approve">
+              <span>
+                {activeSelected.size > 0 ? `${activeSelected.size} selected` : `${pendingIds.length} waiting for you`}
+              </span>
+              <button
+                type="button"
+                className="bk-btn od-pill"
+                disabled={busy}
+                onClick={() => setSelected(new Set(pendingIds))}
+              >
+                Select all pending
+              </button>
+              {activeSelected.size > 0 ? (
+                <button type="button" className="bk-btn od-pill" disabled={busy} onClick={() => setSelected(new Set())}>
+                  Clear
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="bk-btn bk-btn-primary"
+                disabled={busy || activeSelected.size === 0}
+                onClick={() => setConfirm({ id: "", kind: "bulk" })}
+              >
+                Approve selected
+              </button>
+            </div>
+          ) : null}
+          <div className="od-draft-groups">
+            {groups.map((group) => (
+              <section key={group.sku} className="od-draft-group" aria-label={`Drafts for ${group.sku}`}>
+                <header className="od-draft-group-head">
+                  <h3>{group.sku}</h3>
+                  <span className="od-draft-count">
+                    {group.drafts.length} draft{group.drafts.length === 1 ? "" : "s"}
+                  </span>
+                  {group.drafts.map((draft, index) => (
+                    <span
+                      key={`${draft.key}-chip-${index}`}
+                      className="od-status-chip"
+                      data-tone={draftTone(draft.status)}
+                    >
+                      {draftStatusLabel(draft.status)}
+                    </span>
+                  ))}
+                </header>
+                <div className="reorder-list">
+                  {group.drafts.map((draft, index) => (
+                    <div key={`${draft.key}-${index}`} className="od-draft-row">
+                      {draft.id && draftTone(draft.status) === "pending" ? (
+                        <label className="od-draft-select">
+                          <input
+                            type="checkbox"
+                            checked={activeSelected.has(draft.id)}
+                            disabled={busy}
+                            onChange={(event) => {
+                              const id = draft.id as string;
+                              setSelected((prev) => {
+                                const next = new Set(prev);
+                                if (event.target.checked) next.add(id);
+                                else next.delete(id);
+                                return next;
+                              });
+                            }}
+                          />
+                          <span>Select for bulk approve</span>
+                        </label>
+                      ) : null}
+                      <ReorderCard
+                        id={draft.id}
+                        sku={draft.sku}
+                        name={draft.name}
+                        supplierName={draft.supplierName}
+                        explanation={draft.explanation}
+                        confidence={draft.confidence}
+                        suggestedQty={draft.suggestedQty}
+                        costPaise={draft.costPaise}
+                        status={draft.status}
+                        disabled={busy}
+                        onYes={(id) => setConfirm({ id, kind: "yes" })}
+                        onNo={(id) => setConfirm({ id, kind: "no" })}
+                        onReceive={(id) => setConfirm({ id, kind: "receive" })}
+                        onSendVendor={(id) => setConfirm({ id, kind: "send" })}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        </>
       )}
       {confirm ? (
         <ConfirmActionDialog
@@ -783,7 +906,10 @@ export function ShelfPanel({
             if (!open && !busy) setConfirm(null);
           }}
           onConfirm={async () => {
-            if (confirm.kind === "yes") await onYes(confirm.id);
+            if (confirm.kind === "bulk") {
+              await onBulkApprove([...activeSelected]);
+              setSelected(new Set());
+            } else if (confirm.kind === "yes") await onYes(confirm.id);
             else if (confirm.kind === "no") await onNo(confirm.id);
             else if (confirm.kind === "receive") await onReceive(confirm.id);
             else await onSendVendor(confirm.id);
@@ -1608,6 +1734,7 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
   const catalogueCount = rows.filter((row) => isCatalogueActivity(row.action)).length;
   const trustCount = rows.filter((row) => isTrustEmailActivity(row.action)).length;
   const auditCount = rows.filter((row) => isOpsAuditActivity(row.action)).length;
+  const view = useTableView(rows, activitySortValue, 15);
   return (
     <section className="panel" aria-labelledby="activity-heading">
       <h2 id="activity-heading">Audit log</h2>
@@ -1625,14 +1752,14 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
           <table>
             <thead>
               <tr>
-                <th scope="col">When</th>
-                <th scope="col">Who</th>
-                <th scope="col">Action</th>
+                <SortTh label="When" sortKey="when" sort={view.sort} onSort={view.toggleSort} />
+                <SortTh label="Who" sortKey="who" sort={view.sort} onSort={view.toggleSort} />
+                <SortTh label="Action" sortKey="action" sort={view.sort} onSort={view.toggleSort} />
                 <th scope="col">Detail</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {view.page.rows.map((row) => {
                 const isCatalogue = isCatalogueActivity(row.action);
                 const isTrust = isTrustEmailActivity(row.action);
                 const tone = isCatalogue ? "catalogue" : isTrust ? "trust" : undefined;
@@ -1641,19 +1768,20 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
                     key={row.id}
                     className={isCatalogue ? "activity-catalogue" : isTrust ? "activity-trust" : undefined}
                   >
-                    <td>{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
-                    <td>{row.actor}</td>
-                    <td>
+                    <td data-label="When">{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
+                    <td data-label="Who">{row.actor}</td>
+                    <td data-label="Action">
                       <span className="od-action-pill" data-tone={tone} title={row.action}>
                         {formatActivityAction(row.action)}
                       </span>
                     </td>
-                    <td>{formatActivityDetail(row.detail)}</td>
+                    <td data-label="Detail">{formatActivityDetail(row.detail)}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
+          <Pager page={view.page} onPage={view.setPage} />
         </div>
       )}
     </section>
@@ -1696,6 +1824,7 @@ export function CustomersPanel({
       `${customer.name} ${customer.phone ?? ""} ${customer.email ?? ""}`.toLowerCase().includes(needle),
     );
   }, [visible, query]);
+  const view = useTableView(filtered, customerSortValue);
 
   async function post(body: Record<string, unknown>, done: string) {
     if (!shopId) return;
@@ -1766,24 +1895,24 @@ export function CustomersPanel({
           <table>
             <thead>
               <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Contact number</th>
-                <th scope="col">Email</th>
+                <SortTh label="Name" sortKey="name" sort={view.sort} onSort={view.toggleSort} />
+                <SortTh label="Contact number" sortKey="phone" sort={view.sort} onSort={view.toggleSort} />
+                <SortTh label="Email" sortKey="email" sort={view.sort} onSort={view.toggleSort} />
                 <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((customer) => {
+              {view.page.rows.map((customer) => {
                 const target = duplicates.has(customer.id) && !customer.archived ? mergeTarget(customer) : null;
                 return (
                 <tr key={customer.id}>
-                  <td>{customer.name || "—"}{customer.archived ? " (archived)" : ""}</td>
-                  <td>
+                  <td data-label="Name">{customer.name || "—"}{customer.archived ? " (archived)" : ""}</td>
+                  <td data-label="Contact number">
                     {customer.phone || "—"}
                     {duplicates.has(customer.id) ? " (duplicate number)" : ""}
                   </td>
-                  <td>{customer.email || "—"}</td>
-                  <td>
+                  <td data-label="Email">{customer.email || "—"}</td>
+                  <td data-label="Actions">
                     <button
                       type="button"
                       className="bk-btn od-pill"
@@ -1817,6 +1946,7 @@ export function CustomersPanel({
               })}
             </tbody>
           </table>
+          <Pager page={view.page} onPage={view.setPage} />
         </div>
       )}
     </section>
