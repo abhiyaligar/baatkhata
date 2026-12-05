@@ -8,6 +8,7 @@ import { pageFromServer, paginate } from "../lib/table-view";
 import { listProductsPage } from "../lib/products";
 import { listUnmatchedPage } from "../lib/owner-learning";
 import { countCustomers, listCustomers } from "../lib/customers";
+import { countOrders, listOrders } from "../lib/orders";
 import { countActivity, listActivity } from "../lib/owner-ops";
 
 const SHOP = "11111111-1111-4111-8111-111111111111";
@@ -60,13 +61,24 @@ describe("DB list functions pass LIMIT/OFFSET and return totals", () => {
     expect(args).toEqual([SHOP, "%dal%", 25, 50]);
   });
 
-  it("listUnmatchedPage slices grouped phrases and reports the group total", async () => {
+  it("listUnmatchedPage groups in SQL with LIMIT/OFFSET and exact total", async () => {
     const at = new Date("2026-01-01T00:00:00Z");
-    const lines = Array.from({ length: 30 }, (_, i) => ({ phrase: `phrase ${String.fromCharCode(97 + (i % 26))}${i >= 26 ? "z" : ""}`, at, decision: "no_match" }));
-    queryMock.mockResolvedValueOnce({ rows: lines }).mockResolvedValueOnce({ rows: [] });
+    queryMock.mockResolvedValueOnce({
+      rows: [{ phrase: "meetha soda", count: 3, last_seen: at, has_no_match: true, total: 4000 }],
+    });
     const out = await listUnmatchedPage(SHOP, { limit: 10, offset: 20 });
-    expect(out.total).toBe(30);
-    expect(out.items).toHaveLength(10);
+    expect(out.total).toBe(4000);
+    expect(out.items).toEqual([{ phrase: "meetha soda", count: 3, last_seen: at.toISOString(), kind: "no_match" }]);
+    const [sql, args] = queryMock.mock.calls[0]!;
+    expect(sql).toContain("GROUP BY 1");
+    expect(sql).toContain("LIMIT $2 OFFSET $3");
+    expect(sql).not.toContain("LIMIT 2000");
+    expect(args).toEqual([SHOP, 10, 20]);
+  });
+
+  it("listUnmatchedPage counts separately when the offset is past the end", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ total: 12 }] });
+    expect(await listUnmatchedPage(SHOP, { limit: 10, offset: 50 })).toEqual({ items: [], total: 12 });
   });
 
   it("listCustomers and countCustomers", async () => {
@@ -82,5 +94,29 @@ describe("DB list functions pass LIMIT/OFFSET and return totals", () => {
     await listActivity(SHOP, { limit: 50, offset: 100 });
     expect(queryMock.mock.calls[0]![1]).toEqual([SHOP, 50, 100]);
     expect(await countActivity(SHOP)).toBe(120);
+  });
+
+  it("listCustomers searches and sorts through whitelisted SQL", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ total: 2 }] });
+    await listCustomers(SHOP, true, { limit: 10, offset: 0 }, { q: "ra_m", sort: "phone; DROP TABLE x", dir: "desc" });
+    const [sql, args] = queryMock.mock.calls[0]!;
+    expect(sql).toContain("ILIKE $2");
+    expect(sql).toContain("ORDER BY lower(name) DESC");
+    expect(sql).not.toContain("DROP");
+    expect(sql).toContain("LIMIT $3 OFFSET $4");
+    expect(args).toEqual([SHOP, "%ra\\_m%", 10, 0]);
+    expect(await countCustomers(SHOP, true, { q: "ra_m" })).toBe(2);
+    expect(queryMock.mock.calls[1]![1]).toEqual([SHOP, "%ra\\_m%"]);
+  });
+
+  it("listOrders and countOrders filter by status and search with LIMIT/OFFSET", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ total: 400 }] });
+    await listOrders(SHOP, { limit: 25, offset: 50 }, { q: "dal", status: "held_for_counter" });
+    const [sql, args] = queryMock.mock.calls[0]!;
+    expect(sql).toContain("o.status = $2");
+    expect(sql).toContain("LIMIT $4 OFFSET $5");
+    expect(args).toEqual([SHOP, "held_for_counter", "%dal%", 25, 50]);
+    expect(await countOrders(SHOP, { status: "all" })).toBe(400);
+    expect(queryMock.mock.calls[1]![1]).toEqual([SHOP]);
   });
 });

@@ -41,6 +41,7 @@ import {
 import { isNonNameAnswer, resolveOrderCustomerName } from "./customer-contact";
 import { loadCustomerProfile } from "./customers";
 import { HttpError } from "./http-error";
+import { likePattern } from "./pagination";
 import {
   isClearOosText,
   isAbandonPhrase,
@@ -1516,27 +1517,68 @@ function mapMessageRow(row: Row): Record<string, unknown> {
   };
 }
 
-export async function countOrders(shopId: string): Promise<number> {
+export type OrderListFilter = { q?: string; status?: string };
+
+const PENDING_STATUSES = ["needs_name", "needs_clarification", "awaiting_payment_choice", "held_for_counter"];
+
+/** WHERE fragment for the orders list. Status is matched exactly; q is a literal substring search. */
+function orderFilterSql(filter: OrderListFilter | undefined, args: unknown[]): string {
+  let sql = "";
+  const status = filter?.status?.trim();
+  if (status && status !== "all") {
+    args.push(status);
+    sql += ` AND o.status = $${args.length}`;
+  }
+  const q = filter?.q?.trim();
+  if (q) {
+    args.push(likePattern(q));
+    const n = args.length;
+    sql += ` AND (c.name ILIKE $${n} OR o.raw_text ILIKE $${n} OR o.status ILIKE $${n} OR o.id::text ILIKE $${n})`;
+  }
+  return sql;
+}
+
+export async function countOrders(shopId: string, filter?: OrderListFilter): Promise<number> {
   assertUuid(shopId, "shop_id");
-  const rows = await query(`SELECT count(*)::int AS total FROM orders WHERE shop_id = $1`, [shopId]);
+  const args: unknown[] = [shopId];
+  const where = orderFilterSql(filter, args);
+  const rows = await query(
+    `SELECT count(*)::int AS total FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
+     WHERE o.shop_id = $1${where}`,
+    args,
+  );
+  return Number(rows[0]?.total ?? 0);
+}
+
+/** Orders waiting on the owner or counter, for the nav badge (not limited to one page). */
+export async function countPendingOrders(shopId: string): Promise<number> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(
+    `SELECT count(*)::int AS total FROM orders WHERE shop_id = $1 AND status = ANY($2::text[])`,
+    [shopId, PENDING_STATUSES],
+  );
   return Number(rows[0]?.total ?? 0);
 }
 
 export async function listOrders(
   shopId: string,
   page: { limit: number; offset: number } = { limit: 50, offset: 0 },
+  filter?: OrderListFilter,
 ): Promise<Array<Record<string, unknown>>> {
   assertUuid(shopId, "shop_id");
+  const args: unknown[] = [shopId];
+  const where = orderFilterSql(filter, args);
+  args.push(page.limit, page.offset);
   const rows = await query(
     `SELECT o.id, o.status, o.pay_method, o.language, o.total_paise, o.input_format, o.raw_text, o.created_at,
             o.fulfillment, o.delivery_note, c.name AS customer_name,
             (SELECT count(*)::int FROM order_lines l WHERE l.order_id = o.id) AS line_count
      FROM orders o
      LEFT JOIN customers c ON c.id = o.customer_id
-     WHERE o.shop_id = $1
+     WHERE o.shop_id = $1${where}
      ORDER BY o.created_at DESC, o.id DESC
-     LIMIT $2 OFFSET $3`,
-    [shopId, page.limit, page.offset],
+     LIMIT $${args.length - 1} OFFSET $${args.length}`,
+    args,
   );
   return rows.map((row) => {
     const total = Number(row.total_paise ?? 0);

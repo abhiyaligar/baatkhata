@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { OrdersDesk, type DeskOrder } from "./OrdersDesk";
+import { OrdersDesk, mapOrder, type DeskOrder } from "./OrdersDesk";
 import { Overview } from "./Overview";
 import { OWNER_AREAS, areaIdForTab, tabBlurb, tabTitle } from "./desk-areas";
 import {
@@ -16,14 +16,12 @@ import {
   ShelfPanel,
   StockPanel,
   VendorsPanel,
-  type ActivityRow,
   type AnalyticsView,
   type AssistantPendingAction,
   type AssistantRecovery,
   type AssistantCard,
   type AssistantTurn,
   type ChannelView,
-  type CustomerRow,
   type DraftView,
   type LedgerRow,
   type SkuFormFields,
@@ -203,21 +201,6 @@ function mapDraft(raw: Record<string, unknown>, index: number): Draft {
   };
 }
 
-function mapOrder(raw: Record<string, unknown>): DeskOrder {
-  return {
-    id: typeof raw.id === "string" ? raw.id : "",
-    status: typeof raw.status === "string" ? raw.status : "",
-    customerName: typeof raw.customer_name === "string" ? raw.customer_name : null,
-    totalDisplay: typeof raw.total_display === "string" ? raw.total_display : "₹0.00",
-    totalPaise: typeof raw.total_paise === "number" ? raw.total_paise : Number(raw.total_paise ?? 0),
-    lineCount: typeof raw.line_count === "number" ? raw.line_count : Number(raw.line_count ?? 0),
-    rawText: typeof raw.raw_text === "string" ? raw.raw_text : "",
-    createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
-    fulfillment: raw.fulfillment === "delivery" ? "delivery" : "pickup",
-    deliveryNote: typeof raw.delivery_note === "string" ? raw.delivery_note : null,
-  };
-}
-
 function mapVendor(raw: Record<string, unknown>): VendorView {
   const products = Array.isArray(raw.products) ? raw.products.flatMap((item) => {
     const record = asRecord(item);
@@ -248,28 +231,6 @@ function mapLedger(raw: Record<string, unknown>): LedgerRow {
     delta: Number(raw.delta ?? 0),
     reason: typeof raw.reason === "string" ? raw.reason : "",
     createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
-  };
-}
-
-function mapActivity(raw: Record<string, unknown>): ActivityRow {
-  const detail = raw.detail;
-  return {
-    id: typeof raw.id === "string" ? raw.id : "",
-    actor: typeof raw.actor === "string" ? raw.actor : "",
-    action: typeof raw.action === "string" ? raw.action : "",
-    detail: detail && typeof detail === "object" ? JSON.stringify(detail) : String(detail ?? ""),
-    createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
-  };
-}
-
-function mapCustomer(raw: Record<string, unknown>): CustomerRow {
-  return {
-    id: typeof raw.id === "string" ? raw.id : "",
-    name: typeof raw.name === "string" ? raw.name : "",
-    phone: typeof raw.phone === "string" ? raw.phone : null,
-    email: typeof raw.email === "string" ? raw.email : null,
-    createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
-    archived: raw.archived === true,
   };
 }
 
@@ -425,10 +386,11 @@ export default function OwnerPage() {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [messages, setMessages] = useState<OwnerMessage[]>([]);
   const [orders, setOrders] = useState<DeskOrder[]>([]);
-  const [customers, setCustomers] = useState<CustomerRow[]>([]);
   const [vendors, setVendors] = useState<VendorView[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
-  const [activity, setActivity] = useState<ActivityRow[]>([]);
+  const [pendingOrders, setPendingOrders] = useState<number | null>(null);
+  // Bumped after every desk reload so the self-paging Orders, Customers and Audit tabs refetch their page.
+  const [refreshKey, setRefreshKey] = useState(0);
   const [alerts, setAlerts] = useState<StockAlertView[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsView | null>(null);
   const [channel, setChannel] = useState<ChannelView | null>(null);
@@ -549,15 +511,14 @@ export default function OwnerPage() {
 
     const reorderParams = new URLSearchParams({ shop_id: id });
     const messageParams = new URLSearchParams({ shop_id: id, audience: "owner" });
-    const [reorderRes, messageRes, orderRes, customerRes, vendorRes, ledgerRes, activityRes, autonomyRes, channelRes, analyticsRes] =
+    const [reorderRes, messageRes, orderRes, vendorRes, ledgerRes, autonomyRes, channelRes, analyticsRes] =
       await Promise.all([
         fetch(`/api/reorders?${reorderParams.toString()}`, { cache: "no-store", signal }),
         fetch(`/api/messages?${messageParams.toString()}`, { cache: "no-store", signal }),
-        fetch(`/api/orders?${reorderParams.toString()}`, { cache: "no-store", signal }),
-        fetch(`/api/customers?${reorderParams.toString()}&include_archived=true`, { cache: "no-store", signal }),
+        // Newest page only: feeds the overview. The Orders tab pages its own list, the badge uses pending_total.
+        fetch(`/api/orders?${reorderParams.toString()}&limit=25&offset=0`, { cache: "no-store", signal }),
         fetch(`/api/suppliers?${reorderParams.toString()}`, { cache: "no-store", signal }),
         fetch(`/api/ledger?${reorderParams.toString()}`, { cache: "no-store", signal }),
-        fetch(`/api/activity?${reorderParams.toString()}`, { cache: "no-store", signal }),
         fetch(`/api/autonomy?${reorderParams.toString()}`, { cache: "no-store", signal }),
         fetch(`/api/channels?${reorderParams.toString()}`, { cache: "no-store", signal }),
         fetch(`/api/analytics?${reorderParams.toString()}`, { cache: "no-store", signal }),
@@ -565,20 +526,16 @@ export default function OwnerPage() {
     const reorderBody = await readBody(reorderRes);
     const messageBody = await readBody(messageRes);
     const orderBody = await readBody(orderRes);
-    const customerBody = await readBody(customerRes);
     const vendorBody = await readBody(vendorRes);
     const ledgerBody = await readBody(ledgerRes);
-    const activityBody = await readBody(activityRes);
     const autonomyBody = await readBody(autonomyRes);
     const channelBody = await readBody(channelRes);
     const analyticsBody = await readBody(analyticsRes);
     if (!reorderRes.ok) throw new Error(errorFrom(reorderBody, reorderRes.status));
     if (!messageRes.ok) throw new Error(errorFrom(messageBody, messageRes.status));
     if (!orderRes.ok) throw new Error(errorFrom(orderBody, orderRes.status));
-    if (!customerRes.ok) throw new Error(errorFrom(customerBody, customerRes.status));
     if (!vendorRes.ok) throw new Error(errorFrom(vendorBody, vendorRes.status));
     if (!ledgerRes.ok) throw new Error(errorFrom(ledgerBody, ledgerRes.status));
-    if (!activityRes.ok) throw new Error(errorFrom(activityBody, activityRes.status));
     if (!autonomyRes.ok) throw new Error(errorFrom(autonomyBody, autonomyRes.status));
     if (!channelRes.ok) throw new Error(errorFrom(channelBody, channelRes.status));
     if (!analyticsRes.ok) throw new Error(errorFrom(analyticsBody, analyticsRes.status));
@@ -591,10 +548,10 @@ export default function OwnerPage() {
     setDrafts(listFrom(reorderBody, ["drafts", "reorders"]).map(mapDraft));
     setMessages(listFrom(messageBody, ["messages"]).map(mapMessage));
     setOrders(listFrom(orderBody, ["orders"]).map(mapOrder));
-    setCustomers(listFrom(customerBody, ["customers"]).map(mapCustomer).filter((row) => row.id));
+    setPendingOrders(typeof asRecord(orderBody)?.pending_total === "number" ? Number(asRecord(orderBody)?.pending_total) : null);
+    setRefreshKey((n) => n + 1);
     setVendors(listFrom(vendorBody, ["vendors"]).map(mapVendor));
     setLedger(listFrom(ledgerBody, ["ledger"]).map(mapLedger));
-    setActivity(listFrom(activityBody, ["activity"]).map(mapActivity));
     setAlerts(listFrom(analyticsBody, ["stock_alerts"]).map(mapAlert).filter((alert) => alert.sku));
     setAnalytics(mapAnalytics(analyticsBody));
     setChannel(mapChannel(channelBody));
@@ -1523,7 +1480,7 @@ export default function OwnerPage() {
     }
   }
 
-  const navBadges = navBadgeCounts({ drafts, orders: orders.filter((order) => order.id), alerts });
+  const navBadges = navBadgeCounts({ drafts, orders: orders.filter((order) => order.id), alerts, pendingOrders });
 
   return (
     <div className={`bk-app owner-desk${dark ? " dark" : ""}`}>
@@ -1792,10 +1749,10 @@ export default function OwnerPage() {
                 />
               </TabsContent>
               <TabsContent value="orders" data-owner-panel="orders">
-                <OrdersDesk orders={orders.filter((order) => order.id)} loading={loading} onChanged={() => void load()} />
+                <OrdersDesk shopId={shopId} loading={loading} onChanged={() => void load()} refreshKey={refreshKey} />
               </TabsContent>
               <TabsContent value="customers" data-owner-panel="customers">
-                <CustomersPanel customers={customers} shopId={shopId} onJump={jumpTab} onChanged={() => void load()} />
+                <CustomersPanel shopId={shopId} onJump={jumpTab} refreshKey={refreshKey} />
               </TabsContent>
               <TabsContent value="stock" data-owner-panel="stock">
                 <StockPanel
@@ -1886,7 +1843,7 @@ export default function OwnerPage() {
                 />
               </TabsContent>
               <TabsContent value="activity" data-owner-panel="activity">
-                <ActivityPanel rows={activity.filter((row) => row.id)} />
+                <ActivityPanel shopId={shopId} refreshKey={refreshKey} />
               </TabsContent>
               <TabsContent value="channels" data-owner-panel="channels">
                 <ChannelsPanel channel={channel} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />

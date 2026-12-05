@@ -17,9 +17,14 @@ export async function GET(request: Request) {
     const includeArchived = params.get("include_archived") === "true";
     if (wantsPage(params)) {
       const page = parsePageParams(params);
+      const options = {
+        q: (params.get("q") ?? "").slice(0, 100),
+        sort: params.get("sort") ?? undefined,
+        dir: params.get("dir") ?? undefined,
+      };
       const [items, total] = await Promise.all([
-        listCustomers(shopId, includeArchived, page),
-        countCustomers(shopId, includeArchived),
+        listCustomers(shopId, includeArchived, page, options),
+        countCustomers(shopId, includeArchived, options),
       ]);
       return NextResponse.json({ customers: items, ...pageResult(items, total, page) });
     }

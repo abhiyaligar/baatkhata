@@ -5,6 +5,7 @@ import {
 import { phonesMatch } from "./customer-contact";
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
+import { likePattern } from "./pagination";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -52,13 +53,34 @@ export async function loadCustomerProfile(customerId: string, shopId: string): P
   };
 }
 
-export async function countCustomers(shopId: string, includeArchived = false): Promise<number> {
+export type CustomerListOptions = { q?: string; sort?: string; dir?: string };
+
+const CUSTOMER_SORTS: Record<string, string> = {
+  name: "lower(name)",
+  phone: "phone",
+  email: "lower(email)",
+};
+
+function customerWhere(includeArchived: boolean, q: string | undefined, args: unknown[]): string {
+  let sql = `shop_id = $1 AND merged_into IS NULL${includeArchived ? "" : " AND archived_at IS NULL"}`;
+  const term = q?.trim();
+  if (term) {
+    args.push(likePattern(term));
+    const n = args.length;
+    sql += ` AND (name ILIKE $${n} OR phone ILIKE $${n} OR email ILIKE $${n})`;
+  }
+  return sql;
+}
+
+export async function countCustomers(
+  shopId: string,
+  includeArchived = false,
+  options: CustomerListOptions = {},
+): Promise<number> {
   assertUuid(shopId, "shop_id");
-  const result = await getPool().query(
-    `SELECT count(*)::int AS total FROM customers
-     WHERE shop_id = $1 AND merged_into IS NULL ${includeArchived ? "" : "AND archived_at IS NULL"}`,
-    [shopId],
-  );
+  const args: unknown[] = [shopId];
+  const where = customerWhere(includeArchived, options.q, args);
+  const result = await getPool().query(`SELECT count(*)::int AS total FROM customers WHERE ${where}`, args);
   return Number(result.rows[0]?.total ?? 0);
 }
 
@@ -66,14 +88,25 @@ export async function listCustomers(
   shopId: string,
   includeArchived = false,
   page?: { limit: number; offset: number },
+  options: CustomerListOptions = {},
 ): Promise<OwnerCustomerRow[]> {
   assertUuid(shopId, "shop_id");
+  const args: unknown[] = [shopId];
+  const where = customerWhere(includeArchived, options.q, args);
+  // Sort column comes from a whitelist, never from the request text.
+  const column = CUSTOMER_SORTS[options.sort ?? ""] ?? CUSTOMER_SORTS.name;
+  const dir = options.dir === "desc" ? "DESC" : "ASC";
+  let limitSql = "";
+  if (page) {
+    args.push(page.limit, page.offset);
+    limitSql = ` LIMIT $${args.length - 1} OFFSET $${args.length}`;
+  }
   const result = await getPool().query(
     `SELECT id, name, phone, email, created_at, archived_at
      FROM customers
-     WHERE shop_id = $1 AND merged_into IS NULL ${includeArchived ? "" : "AND archived_at IS NULL"}
-     ORDER BY lower(name) ASC, created_at DESC${page ? " LIMIT $2 OFFSET $3" : ""}`,
-    page ? [shopId, page.limit, page.offset] : [shopId],
+     WHERE ${where}
+     ORDER BY ${column} ${dir} NULLS LAST, lower(name) ASC, created_at DESC, id ASC${limitSql}`,
+    args,
   );
   return result.rows.map((row) => ({
     id: String(row.id),
