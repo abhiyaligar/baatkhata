@@ -134,7 +134,8 @@ async function cancelLocked(client: PoolClient, order: OrderRow, reason: string,
   const released = holdsStock(order.status) ? await releaseStock(client, order) : 0;
   if (order.status === "on_credit") await reverseOrderCredit(order.shop_id, order.id, { client, createdBy: actor });
   await client.query(
-    `UPDATE orders SET status = 'cancelled', cancelled_at = clock_timestamp(), cancel_reason = $2 WHERE id = $1`,
+    // orders_upi_link_check allows upi_link only while status is upi_draft, so clear it on the way out.
+    `UPDATE orders SET status = 'cancelled', upi_link = NULL, cancelled_at = clock_timestamp(), cancel_reason = $2 WHERE id = $1`,
     [order.id, reason],
   );
   await logAction(client, order.shop_id, "order_cancelled", { order_id: order.id, from: order.status, reason, released_lines: released }, actor);
@@ -182,11 +183,11 @@ export async function applyOwnerOrderAction(
           createdBy: "owner",
         });
       }
-      await client.query(`UPDATE orders SET status = 'paid', paid_at = clock_timestamp() WHERE id = $1`, [order.id]);
+      await client.query(`UPDATE orders SET status = 'paid', upi_link = NULL, paid_at = clock_timestamp() WHERE id = $1`, [order.id]);
       await logAction(client, order.shop_id, "order_marked_paid", { order_id: order.id, from: order.status }, "owner");
       notice = "Payment received. Thank you!";
     } else {
-      await client.query(`UPDATE orders SET status = 'confirmed' WHERE id = $1`, [order.id]);
+      await client.query(`UPDATE orders SET status = 'confirmed', upi_link = NULL WHERE id = $1`, [order.id]);
       await logAction(client, order.shop_id, "order_confirmed", { order_id: order.id }, "owner");
       notice = "Your order is confirmed and being packed.";
     }

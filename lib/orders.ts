@@ -191,6 +191,13 @@ export function httpFailure(err: unknown): { status: number; body: { error: stri
     return { status: err instanceof SieConfigError ? 500 : 502, body: { error: SIE_PUBLIC_ERROR } };
   }
   const message = err instanceof Error ? err.message : "Internal error";
+  // Unexpected failure: the real error goes to the server log with its Postgres code.
+  const code = typeof (err as { code?: unknown } | null)?.code === "string" ? (err as { code: string }).code : "";
+  console.error(`[api] unexpected failure${code ? ` (${code})` : ""}:`, scrub(message));
+  // SQLSTATE class 23 is an integrity or check violation. The request hit a state it cannot apply to, so say so.
+  if (code.startsWith("23")) {
+    return { status: 409, body: { error: "This could not be completed because of a data conflict. Nothing was changed. Refresh and try again." } };
+  }
   return { status: 500, body: { error: scrub(message) } };
 }
 
