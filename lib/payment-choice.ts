@@ -290,6 +290,11 @@ export function isFinishPhrase(text: string): boolean {
   return FINISH_PHRASES.has(normalizeCloseText(text));
 }
 
+/** Bare yes/no style rejection ("no", "nahi") that carries no "bas"/"bill" finish cue. */
+export function isBareNegation(text: string): boolean {
+  return ["no", "nope", "nah", "nahi", "nahin", "नहीं"].includes(normalizeCloseText(text));
+}
+
 /** Customer drops the line being asked about ("cancel", "skip", "rehne do"). */
 export function isAbandonPhrase(text: string): boolean {
   return ABANDON_PHRASES.has(normalizeCloseText(text));

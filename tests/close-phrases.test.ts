@@ -97,3 +97,34 @@ describe("finish phrases are never customer names", () => {
     expect(resolveOrderCustomerName(text, null)).toBe(text);
   });
 });
+
+describe("decideClarificationAction", () => {
+  const items = [
+    { id: "a", decision: "accept" },
+    { id: "p", decision: "ask" },
+  ];
+  it("closes the bill on a finish phrase when items exist and nothing else is pending", async () => {
+    const { decideClarificationAction } = await import("../lib/orders");
+    expect(decideClarificationAction("Nahi Bas.", items, "p")).toEqual({ kind: "close" });
+    expect(decideClarificationAction("Bill", items, "p")).toEqual({ kind: "close" });
+  });
+  it("drops the line without closing when another line is still pending", async () => {
+    const { decideClarificationAction } = await import("../lib/orders");
+    const two = [...items, { id: "q", decision: "no_match" }];
+    expect(decideClarificationAction("nahi bas", two, "p")).toEqual({ kind: "drop" });
+  });
+  it("drops the line without closing when no items remain", async () => {
+    const { decideClarificationAction } = await import("../lib/orders");
+    expect(decideClarificationAction("bill", [{ id: "p", decision: "ask" }], "p")).toEqual({ kind: "drop" });
+  });
+  it("treats a bare no as rejecting the suggestion, not closing", async () => {
+    const { decideClarificationAction } = await import("../lib/orders");
+    expect(decideClarificationAction("no", items, "p")).toEqual({ kind: "drop" });
+    expect(decideClarificationAction("Nahi.", items, "p")).toEqual({ kind: "drop" });
+  });
+  it("abandon drops, product text resolves", async () => {
+    const { decideClarificationAction } = await import("../lib/orders");
+    expect(decideClarificationAction("skip", items, "p")).toEqual({ kind: "drop" });
+    expect(decideClarificationAction("parle g", items, "p")).toEqual({ kind: "resolve" });
+  });
+});

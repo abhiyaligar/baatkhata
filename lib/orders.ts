@@ -45,6 +45,7 @@ import {
   isClearOosText,
   isAbandonPhrase,
   isDoneOrderingText,
+  isBareNegation,
   isFinishPhrase,
   isRemoveLineText,
   isSubstituteText,
@@ -523,12 +524,9 @@ async function continueClarification(
     );
   }
   // Finish / abandon / stop-word-only answers never become a product name.
-  const finish = isFinishPhrase(text);
-  if (finish || isAbandonPhrase(text) || isFillerOnly(text)) {
-    const remaining = drafts.filter((line) => line.id !== pending.id);
-    const stillPending = remaining.some((line) => line.decision === "ask" || line.decision === "no_match");
-    const hasItems = remaining.some((line) => line.decision === "accept" || line.decision === "part_fill");
-    if (finish && hasItems && !stillPending) {
+  const action = decideClarificationAction(text, drafts, String(pending.id));
+  if (action.kind !== "resolve") {
+    if (action.kind === "close") {
       await withTransaction((client) => rowsOf(client, `DELETE FROM order_lines WHERE id = $1`, [pending.id]));
       return closeBillToPayment(shop, order, text, options);
     }
@@ -542,7 +540,7 @@ async function continueClarification(
         language: languageOf(order),
         customerName: null,
         extraction: { customer_name: null, language: languageOf(order), lines: [] },
-        drafts: await applyStockToDrafts(shop.id, remaining),
+        drafts: await applyStockToDrafts(shop.id, drafts.filter((line) => line.id !== pending.id)),
         keepRaw: true,
       },
       options,
@@ -853,6 +851,27 @@ async function draftsFromExtraction(
   options: InboundOptions = {},
 ): Promise<DraftLine[]> {
   return draftsFromLines(shopId, extraction.lines, options);
+}
+
+/**
+ * What a clarification answer means for the pending line.
+ * close: customer is done, items exist and nothing else is pending, so bill.
+ * drop: remove the pending line and keep going (abandon, filler, or a bare "no" rejecting the suggestion).
+ * resolve: treat the text as a product answer.
+ */
+export function decideClarificationAction(
+  text: string,
+  drafts: Array<{ id?: unknown; decision: string }>,
+  pendingId: string,
+): { kind: "close" | "drop" | "resolve" } {
+  const finish = isFinishPhrase(text);
+  if (!finish && !isAbandonPhrase(text) && !isFillerOnly(text)) return { kind: "resolve" };
+  const remaining = drafts.filter((line) => String(line.id) !== pendingId);
+  const stillPending = remaining.some((line) => line.decision === "ask" || line.decision === "no_match");
+  const hasItems = remaining.some((line) => line.decision === "accept" || line.decision === "part_fill");
+  // A bare "no" answers "did you mean X?"; it rejects the suggestion and must not close the bill.
+  if (finish && !isBareNegation(text) && hasItems && !stillPending) return { kind: "close" };
+  return { kind: "drop" };
 }
 
 /** Phrase is a finish/abandon phrase or only qty/unit stop words, so it cannot name a product. */
