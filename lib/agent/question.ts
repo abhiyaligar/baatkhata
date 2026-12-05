@@ -52,16 +52,26 @@ const STOCK_STRONG = M(
 /** Only a question with a '?' or a "kya": the same word is a plain statement otherwise. */
 const STOCK_WEAK = M("hai|hain|है|हैं|ide|ಇದೆ|irukku|irukkum|இருக்கு|இருக்கும்|undi|ఉంది|undu|ഉണ്ട്|stock|स्टॉक|ಸ್ಟಾಕ್|ஸ்டாக்|స్టాక్|സ്റ്റോക്ക്");
 
-const PRICE = M(
+/** Unambiguous how-much forms: multi-word phrases, native script and transliterations that are not everyday words. */
+const PRICE_STRONG = M(
   [
-    "kitne ka|kitne ki|kitne ke|kitne mein|kitne me|kitna|kitni|kitne|rate|price|cost|how much|bhav|bhaav|dam|daam|kimat|keemat",
+    "kitne ka|kitne ki|kitne ke|kitne mein|kitne me|kitna|kitni|kitne|how much",
     "कितने का|कितने की|कितना|कितनी|कीमत|क़ीमत|दाम|भाव|रेट",
-    "ಎಷ್ಟು|ಎಷ್ಟಕ್ಕೆ|ದರ|ಬೆಲೆ|eshtu|estu|yeshtu|bele|dara",
+    "ಎಷ್ಟು|ಎಷ್ಟಕ್ಕೆ|ದರ|ಬೆಲೆ|eshtu|estu|yeshtu",
     "எவ்வளவு|விலை|எத்தனை ரூபாய்|evvalavu|evlo|evvalo|evalavu|vilai|ethana rupai|ethanai rupai|ethana rubai",
-    "ఎంత|ధర|enta|entha|dhara",
+    "ఎంత|ధర|enta|entha",
     "എത്ര|വില|ethra|vila",
   ].join("|"),
 );
+
+/**
+ * Latin single words that are also order words or names: rate wala atta, dam aloo, togari bele (dal),
+ * Dara Singh, 2 cost cutter. A price question only with a '?', "kya", or a linking word (atta ka rate, price of atta).
+ */
+const PRICE_WEAK = M("rate|price|cost|dam|daam|bhav|bhaav|kimat|keemat|bele|dara|dhara");
+/** These may also close a short "dove soap price" without a '?'. dam, bele and dara never do: they are dishes, dal and names. */
+const PRICE_TRAILING = new Set(["rate", "price", "cost", "bhav", "bhaav", "kimat", "keemat", "daam"]);
+const PRICE_LINKERS = new Set(["ka", "ki", "ke", "of", "for", "kya", "what", "whats", "tell", "batao", "bata", "bataiye", "pata"]);
 
 const BILL_WORDS = new Set([
   "bill", "total", "बिल", "टोटल", "ಬಿಲ್", "ಒಟ್ಟು", "பில்", "மொத்தம்", "బిల్", "మొత్తం", "ബിൽ", "മൊത്തം", "bil", "motham", "mottam", "ottu",
@@ -189,7 +199,8 @@ type Detected = { intent: QuestionIntent; strong: boolean; consumed: Set<number>
 function detectIntent(tokens: string[], hasQ: boolean): Detected | null {
   const consumed = new Set<number>();
   const has = (set: Set<string>) => tokens.some((token) => set.has(token));
-  const price = findMarker(tokens, PRICE);
+  const weakPriceOk = !startsWithQty(tokens) && (hasQ || tokens.some((token) => PRICE_LINKERS.has(token)) || (tokens.length > 1 && PRICE_TRAILING.has(tokens[tokens.length - 1]!)));
+  const price = findMarker(tokens, PRICE_STRONG) ?? (weakPriceOk ? findMarker(tokens, PRICE_WEAK) : null);
 
   // 1. Order status: an order word plus where / when / status.
   if (has(ORDER_WORDS)) {

@@ -372,14 +372,15 @@ async function handleInboundScoped(
         mixed = split.questions;
         text = split.orderText;
       }
-      return withMixedAnswers(shop, mixed, await startOrder(shop, read.format, text, read.uploadPath, options));
+      return withMixedAnswers(shop, mixed, () => startOrder(shop, read.format, text, read.uploadPath, options));
     }
     const existing = await loadOrderRow(input.orderId);
     if (!existing || String(existing.shop_id) !== shop.id) throw new HttpError(404, "Order not found");
     await assertOrderInChatScope(existing);
     const status = String(existing.status) as OrderStatus;
     if (isPaymentClaimText(text) && CLAIM_STATES.has(status)) return replyToPaymentClaim(shop, existing, text);
-    const split = await splitCounterQuestions(text);
+    // A name reply is never a question, whatever words it contains ("Dara Singh", "Kitna Ram").
+    const split = status === "needs_name" ? { orderText: text, questions: [] as MixedQuestion[] } : await splitCounterQuestions(text);
     if (split.questions.length > 0 && !split.orderText) return answerCounterQuestions(shop, existing, text, split.questions);
     const offer = await liveAddOffer(shop, existing, text);
     if (offer) return addOfferedProduct(shop, existing, text, offer, options);
@@ -389,15 +390,15 @@ async function handleInboundScoped(
       mixed = split.questions;
       text = split.orderText;
     }
-    if (status === "needs_name") return withMixedAnswers(shop, mixed, await continueName(shop, existing, text, options));
+    if (status === "needs_name") return withMixedAnswers(shop, mixed, () => continueName(shop, existing, text, options));
     if (status === "needs_clarification") {
-      return withMixedAnswers(shop, mixed, await continueClarification(shop, existing, text, options));
+      return withMixedAnswers(shop, mixed, () => continueClarification(shop, existing, text, options));
     }
     if (status === "confirming_done") {
-      return withMixedAnswers(shop, mixed, await continueConfirmingDone(shop, existing, text, options));
+      return withMixedAnswers(shop, mixed, () => continueConfirmingDone(shop, existing, text, options));
     }
     if (status === "awaiting_payment_choice") {
-      return withMixedAnswers(shop, mixed, await continuePaymentChoice(shop, existing, text, options));
+      return withMixedAnswers(shop, mixed, () => continuePaymentChoice(shop, existing, text, options));
     }
     throw new HttpError(409, "This order is not waiting for an answer.");
   } catch (err) {
@@ -415,6 +416,9 @@ const ACTIVE_ORDER_STATES = new Set<string>(["needs_name", "needs_clarification"
 const OFFER_ORDER_STATES = new Set<string>(["confirming_done", "awaiting_payment_choice", "held_for_counter", "paid"]);
 /** States where an accepted offer reopens the same order. Held and paid bills are closed, so those start a new order. */
 const OFFER_REOPEN_STATES = new Set<string>(["confirming_done", "awaiting_payment_choice"]);
+
+/** A bare yes only accepts the add offer this long after it was made. */
+const ADD_OFFER_TTL_MINUTES = 10;
 
 type AddOffer = { productId: string; sku: string; name: string; qty: number; language: LanguageId | null };
 
@@ -445,12 +449,14 @@ async function questionAnswers(
   const parts: string[] = [];
   let offer: AddOffer | null = null;
   for (const question of questions) {
-    // Order status is the customer's own latest order. Without a signed-in scope only the checked order id is read.
+    // Order status is this chat's order when there is one, else the customer's latest order. Without a signed-in scope only the checked order id is read.
     const orderScope =
       question.intent === "order_status"
-        ? scope
-          ? { customerId: scope.customerId }
-          : { orderId: order ? String(order.id) : null }
+        ? order
+          ? { customerId: scope?.customerId ?? null, orderId: String(order.id) }
+          : scope
+            ? { customerId: scope.customerId }
+            : { orderId: null }
         : { customerId: scope?.customerId ?? null, orderId: order ? String(order.id) : null };
     let facts: QuestionFacts = await answerQuestion({
       shopId: shop.id,
@@ -526,23 +532,28 @@ async function answerCounterQuestions(
 async function withMixedAnswers(
   shop: ShopRow,
   questions: MixedQuestion[],
-  result: Record<string, unknown>,
+  runOrder: () => Promise<Record<string, unknown>>,
 ): Promise<Record<string, unknown>> {
-  if (questions.length === 0) return result;
+  if (questions.length === 0) return runOrder();
+  const startedAt = (await query(`SELECT clock_timestamp() AS now`))[0]?.now;
+  const result = await runOrder();
   const orderId = typeof result.order_id === "string" ? result.order_id : null;
   const order = orderId ? await loadOrderRow(orderId) : null;
   const language = isLanguageId(String(result.language)) ? (result.language as LanguageId) : replyLanguageFor(order, "", null);
   const answers = await questionAnswers(shop, order, language, questions, false);
   if (!answers.body) return result;
-  if (orderId) {
+  const scope = currentChatScope();
+  if (orderId && scope) {
+    // Only a reply written by this turn is edited. A blocked order reply leaves older messages alone.
     await query(
       `UPDATE messages SET body = body || ' ' || $2, payload = payload || $3::jsonb
        WHERE id = (
          SELECT id FROM messages
-         WHERE order_id = $1 AND direction = 'out' AND audience = 'customer' AND blocked = false
+         WHERE order_id = $1 AND chat_thread_id = $4 AND direction = 'out' AND audience = 'customer'
+           AND blocked = false AND created_at >= $5
          ORDER BY created_at DESC, id DESC LIMIT 1
        )`,
-      [orderId, answers.body, JSON.stringify({ question: { intent: questions[0]!.intent } })],
+      [orderId, answers.body, JSON.stringify({ question: { intent: questions[0]!.intent } }), scope.chatThreadId, startedAt],
     );
   }
   return { ...result, message: `${String(result.message ?? "")} ${answers.body}`.trim(), question: { intent: questions[0]!.intent } };
@@ -559,10 +570,15 @@ async function liveAddOffer(shop: ShopRow, order: Row | null, text: string): Pro
   if (!scope) return null;
   if (order && !OFFER_ORDER_STATES.has(String(order.status))) return null;
   const rows = await query(
-    `SELECT payload, language FROM messages
+    `SELECT payload, language FROM messages o
      WHERE chat_thread_id = $1 AND shop_id = $2 AND direction = 'out' AND audience = 'customer' AND blocked = false
+       AND created_at > clock_timestamp() - make_interval(mins => $3::int)
+       AND NOT EXISTS (
+         SELECT 1 FROM messages i
+         WHERE i.chat_thread_id = o.chat_thread_id AND i.direction = 'in' AND i.created_at > o.created_at
+       )
      ORDER BY created_at DESC, id DESC LIMIT 1`,
-    [scope.chatThreadId, shop.id],
+    [scope.chatThreadId, shop.id, ADD_OFFER_TTL_MINUTES],
   );
   const payload = rows[0]?.payload as { offer_add?: { product_id?: unknown; sku?: unknown; qty?: unknown } } | null | undefined;
   const raw = payload?.offer_add;

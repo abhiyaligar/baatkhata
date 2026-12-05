@@ -215,6 +215,24 @@ describe("Owner AI search_products", () => {
     expect(Number(after[0]!.price_paise)).toBe(25000);
   });
 
+  it("a write on a SKU from an ambiguous search is rejected in code, with no pending action", async () => {
+    const start = await sql(`SELECT price_paise FROM products WHERE sku = 'ATTA-FORTUNE'`);
+    script = [
+      () => ({ content: "", tool: { name: "search_products", args: { query: "atta" } } }),
+      (messages) => {
+        const found = lastTool(messages) as { ambiguous: boolean; results: Array<{ sku: string }> };
+        expect(found.ambiguous).toBe(true);
+        return { content: "", tool: { name: "update_sku", args: { sku: found.results[0]!.sku, price_rupees: 1 } } };
+      },
+      () => ({ content: "Which atta, ATTA-5 or ATTA-FORTUNE?" }),
+    ];
+    const result = await runOwnerAssistant(SHOP_ID, [], "atta ka price 1 kar do", null, { preferred_language: "hinglish" });
+    expect(result.pending_action).toBeNull();
+    expect(lastTool(seen[2]!)).toMatchObject({ error: expect.stringMatching(/ambiguous/) });
+    const row = await sql(`SELECT price_paise FROM products WHERE sku = 'ATTA-FORTUNE'`);
+    expect(row[0]!.price_paise).toEqual(start[0]!.price_paise);
+  });
+
   it("with the embedding model down the tool still answers and flags degraded", async () => {
     sieDown = true;
     script = [

@@ -669,7 +669,11 @@ type ToolRunResult = {
   activity_line?: string | null;
   session_patch?: Partial<OwnerSessionMemory>;
   cards?: OwnerReplyCard[];
+  /** search_products only: the SKUs of an ambiguous result, or [] when the search was clear. */
+  ambiguous_skus?: string[];
 };
+
+const SKU_WRITE_TOOLS = new Set(["update_sku", "adjust_stock", "restock_sku", "link_vendor_sku"]);
 
 /** The model must quote list_skus.count. If its reply states a different SKU total, the tool's number replaces it. */
 export function correctSkuCount(body: string, count: number): string {
@@ -752,6 +756,7 @@ async function runTool(
             results: found.results,
           }),
           summary: found.count === 0 ? `No match for "${query}"` : `Found ${found.count} for "${query}"`,
+          ambiguous_skus: found.ambiguous && found.results.length > 1 ? found.results.map((row) => row.sku) : [],
           ...(found.results.length > 0 && (found.results.length === 1 || !found.ambiguous)
             ? { session_patch: { last_sku: found.results[0]!.sku } }
             : {}),
@@ -1140,6 +1145,28 @@ function hasConfirmedMutation(trace: OwnerAssistantResult["tool_trace"]): boolea
   );
 }
 
+/** True when a write names a SKU that came from an ambiguous search in this same turn, before the owner chose. */
+function writesAmbiguousSku(call: ChatToolCall, ambiguous: string[]): boolean {
+  if (ambiguous.length === 0) return false;
+  let sku: unknown;
+  try {
+    sku = parseArgs(call.function.arguments).sku;
+  } catch {
+    return false;
+  }
+  return typeof sku === "string" && ambiguous.some((row) => row.toLowerCase() === sku.trim().toLowerCase());
+}
+
+function ambiguousWriteRejected(): ToolRunResult {
+  return {
+    ok: false,
+    content: JSON.stringify({
+      error: "That SKU came from an ambiguous search and the owner has not chosen it. List the top 2 or 3 matches (name, price, stock) and ask which one. Do not write yet.",
+    }),
+    summary: "Blocked: SKU not chosen after an ambiguous search",
+  };
+}
+
 export async function runOwnerAssistant(
   shopId: string,
   history: OwnerChatTurn[],
@@ -1294,6 +1321,7 @@ export async function runOwnerAssistant(
   let recoveredHallucination = false;
   let cards: OwnerReplyCard[] = [];
   let listedSkuCount: number | null = null;
+  let ambiguousSkus: string[] = [];
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     const completion = await chat(
@@ -1347,7 +1375,11 @@ export async function runOwnerAssistant(
     recoveredHallucination = false;
     messages.push(completion.message);
     for (const call of completion.toolCalls) {
-      const result = await runTool(shopId, call, session);
+      const result =
+        SKU_WRITE_TOOLS.has(call.function.name) && writesAmbiguousSku(call, ambiguousSkus)
+          ? ambiguousWriteRejected()
+          : await runTool(shopId, call, session);
+      if (call.function.name === "search_products" && result.ok && result.ambiguous_skus) ambiguousSkus = result.ambiguous_skus;
       toolTrace.push({ name: call.function.name, ok: result.ok, summary: result.summary });
       session = mergeSessionMemory(session, result.session_patch);
       if (call.function.name === "list_skus" && result.ok && typeof result.count === "number") listedSkuCount = result.count;
