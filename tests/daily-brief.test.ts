@@ -117,6 +117,34 @@ describe("buildBriefData", () => {
     expect(renderBrief(again, "hinglish")).toContain("Payment ka intezaar karte order: 2");
   });
 
+  it("flags margin built on placeholder costs as an estimate", async () => {
+    await seedYesterdayOrders();
+    const [prod] = (await sql(`SELECT id FROM products WHERE shop_id = $1 ORDER BY sku LIMIT 1`, [SHOP_ID])) as Array<{ id: string }>;
+    await sql(`UPDATE products SET cost_is_placeholder = true WHERE id = $1`, [prod!.id]);
+    const data = await buildBriefData(SHOP_ID, { now: NOW });
+    expect(data.margin.estimated_cost_skus).toBe(1);
+    expect(renderBrief(data, "en")).toContain("estimated cost");
+    await sql(`UPDATE products SET cost_is_placeholder = false WHERE id = $1`, [prod!.id]);
+    const real = await buildBriefData(SHOP_ID, { now: NOW });
+    expect(real.margin.estimated_cost_skus).toBe(0);
+    expect(renderBrief(real, "en")).not.toContain("estimated cost");
+  });
+
+  it("takes units from orders and margin from sales_daily, and the two can differ", async () => {
+    await seedYesterdayOrders();
+    const [prod] = (await sql(`SELECT id FROM products WHERE shop_id = $1 ORDER BY sku LIMIT 1`, [SHOP_ID])) as Array<{ id: string }>;
+    const before = await buildBriefData(SHOP_ID, { now: NOW });
+    await sql(`UPDATE sales_daily SET qty = 1 WHERE shop_id = $1 AND product_id = $2 AND day = '2026-05-10'`, [SHOP_ID, prod!.id]);
+    const after = await buildBriefData(SHOP_ID, { now: NOW });
+    expect(after.sales.units).toBe(before.sales.units);
+    expect(after.sales.units).toBe(6);
+    expect(after.margin.margin_paise).not.toBe(before.margin.margin_paise);
+    await sql(`DELETE FROM sales_daily WHERE shop_id = $1 AND day = '2026-05-10'`, [SHOP_ID]);
+    const none = await buildBriefData(SHOP_ID, { now: NOW });
+    expect(none.sales.units).toBe(6);
+    expect(none.margin.margin_paise).toBeNull();
+  });
+
   it("reports udhaar, vendor dues, out of stock and drafts, and counts SKUs without cost", async () => {
     const [prod] = (await sql(`SELECT id, sku FROM products WHERE shop_id = $1 ORDER BY sku LIMIT 1`, [SHOP_ID])) as Array<{ id: string; sku: string }>;
     await sql(`UPDATE products SET on_hand = 0 WHERE id = $1`, [prod!.id]);
@@ -149,7 +177,7 @@ function sample(overrides: Partial<BriefData> = {}): BriefData {
     day: DAY,
     today: TODAY,
     sales: { order_count: 12, units: 40, value_paise: 123400, paid_paise: 100000, paid_count: 9, held_paise: 13400, held_count: 2, credit_paise: 10000, credit_count: 1 },
-    margin: { margin_paise: 20000, margin_percent: 16.2, skus_without_cost: 7 },
+    margin: { margin_paise: 20000, margin_percent: 16.2, skus_without_cost: 7, estimated_cost_skus: 2 },
     low_stock: [{ name: "Atta", on_hand: 2 }, { name: "Dal", on_hand: 1 }],
     low_stock_count: 5,
     out_of_stock: [{ name: "Salt" }],
@@ -183,7 +211,7 @@ describe("renderBrief", () => {
   it("omits empty sections and says so when nothing needs attention", () => {
     const empty = sample({
       sales: { order_count: 0, units: 0, value_paise: 0, paid_paise: 0, paid_count: 0, held_paise: 0, held_count: 0, credit_paise: 0, credit_count: 0 },
-      margin: { margin_paise: null, margin_percent: null, skus_without_cost: 0 },
+      margin: { margin_paise: null, margin_percent: null, skus_without_cost: 0, estimated_cost_skus: 0 },
       low_stock: [], low_stock_count: 0, out_of_stock: [], out_of_stock_count: 0,
       reorder_drafts_waiting: 0, purchase_orders_open: 0, waiting_payment: { count: 0, value_paise: 0 },
       udhaar: { total_paise: 0, customers: 0, overdue_customers: 0, top: [] },

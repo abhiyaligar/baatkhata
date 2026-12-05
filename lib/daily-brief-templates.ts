@@ -17,6 +17,7 @@ export type BriefTexts = {
   credit: string;
   margin: (value: string, percent: string) => string;
   marginMissing: (n: number) => string;
+  marginEstimated: (n: number) => string;
   lowStock: (n: number, names: string) => string;
   outOfStock: (n: number, names: string) => string;
   reorderDrafts: (n: number) => string;
@@ -41,6 +42,7 @@ const en: BriefTexts = {
   credit: "On credit",
   margin: (value, percent) => `Margin: ${value} (${percent}%) where cost is set.`,
   marginMissing: (n) => `${n} SKU${n === 1 ? "" : "s"} have no cost price, so margin is partial.`,
+  marginEstimated: (n) => `${n} SKU${n === 1 ? "" : "s"} use an estimated cost (85% of price), so margin is an estimate.`,
   lowStock: (n, names) => `Low stock (${n}): ${names}.`,
   outOfStock: (n, names) => `Out of stock (${n}): ${names}.`,
   reorderDrafts: (n) => `Reorder drafts waiting for your approval: ${n}.`,
@@ -65,6 +67,7 @@ const hinglish: BriefTexts = {
   credit: "Udhaar par",
   margin: (value, percent) => `Margin: ${value} (${percent}%), jahan cost set hai.`,
   marginMissing: (n) => `${n} SKU ka cost price nahi hai, isliye margin adhoora hai.`,
+  marginEstimated: (n) => `${n} SKU ka cost estimate hai (price ka 85%), isliye margin andaza hai.`,
   lowStock: (n, names) => `Stock kam (${n}): ${names}.`,
   outOfStock: (n, names) => `Stock khatam (${n}): ${names}.`,
   reorderDrafts: (n) => `Aapki approval ke liye reorder draft: ${n}.`,
@@ -89,6 +92,7 @@ const hi: BriefTexts = {
   credit: "उधार पर",
   margin: (value, percent) => `मार्जिन: ${value} (${percent}%), जहाँ कॉस्ट दर्ज है।`,
   marginMissing: (n) => `${n} SKU की कॉस्ट कीमत नहीं है, इसलिए मार्जिन अधूरा है।`,
+  marginEstimated: (n) => `${n} SKU की कॉस्ट अनुमानित है (कीमत का 85%), इसलिए मार्जिन अंदाज़ा है।`,
   lowStock: (n, names) => `स्टॉक कम (${n}): ${names}।`,
   outOfStock: (n, names) => `स्टॉक खत्म (${n}): ${names}।`,
   reorderDrafts: (n) => `आपकी मंज़ूरी के लिए रीऑर्डर ड्राफ्ट: ${n}।`,
@@ -113,6 +117,7 @@ const kn: BriefTexts = {
   credit: "ಸಾಲದಲ್ಲಿ",
   margin: (value, percent) => `ಮಾರ್ಜಿನ್: ${value} (${percent}%), ಕಾಸ್ಟ್ ಇರುವ ಕಡೆ.`,
   marginMissing: (n) => `${n} SKU ಗೆ ಕಾಸ್ಟ್ ಬೆಲೆ ಇಲ್ಲ, ಹಾಗಾಗಿ ಮಾರ್ಜಿನ್ ಅಪೂರ್ಣ.`,
+  marginEstimated: (n) => `${n} SKU ಗೆ ಅಂದಾಜು ಕಾಸ್ಟ್ ಬಳಸಲಾಗಿದೆ (ಬೆಲೆಯ 85%), ಹಾಗಾಗಿ ಮಾರ್ಜಿನ್ ಅಂದಾಜು.`,
   lowStock: (n, names) => `ಸ್ಟಾಕ್ ಕಡಿಮೆ (${n}): ${names}.`,
   outOfStock: (n, names) => `ಸ್ಟಾಕ್ ಖಾಲಿ (${n}): ${names}.`,
   reorderDrafts: (n) => `ನಿಮ್ಮ ಅನುಮೋದನೆಗಾಗಿ ರೀಆರ್ಡರ್ ಡ್ರಾಫ್ಟ್: ${n}.`,
@@ -137,6 +142,7 @@ const kanglish: BriefTexts = {
   credit: "Saalada mele",
   margin: (value, percent) => `Margin: ${value} (${percent}%), cost ittiruva kade.`,
   marginMissing: (n) => `${n} SKU ge cost price illa, aagi margin apoorna.`,
+  marginEstimated: (n) => `${n} SKU ge andaaju cost balasalaagide (belege 85%), aagi margin andaaju.`,
   lowStock: (n, names) => `Stock kadime (${n}): ${names}.`,
   outOfStock: (n, names) => `Stock khaali (${n}): ${names}.`,
   reorderDrafts: (n) => `Nimma approval gaagi reorder draft: ${n}.`,
@@ -161,6 +167,7 @@ const ta: BriefTexts = {
   credit: "கடனில்",
   margin: (value, percent) => `மார்ஜின்: ${value} (${percent}%), செலவு பதிவான இடங்களில்.`,
   marginMissing: (n) => `${n} SKU க்கு செலவு விலை இல்லை, அதனால் மார்ஜின் முழுமையற்றது.`,
+  marginEstimated: (n) => `${n} SKU க்கு மதிப்பீட்டு செலவு (விலையின் 85%), அதனால் மார்ஜின் மதிப்பீடு.`,
   lowStock: (n, names) => `ஸ்டாக் குறைவு (${n}): ${names}.`,
   outOfStock: (n, names) => `ஸ்டாக் இல்லை (${n}): ${names}.`,
   reorderDrafts: (n) => `உங்கள் ஒப்புதலுக்கு காத்திருக்கும் ரீஆர்டர் வரைவு: ${n}.`,
@@ -185,6 +192,7 @@ const tanglish: BriefTexts = {
   credit: "Kadanil",
   margin: (value, percent) => `Margin: ${value} (${percent}%), cost irukkura idathil.`,
   marginMissing: (n) => `${n} SKU-kku cost price illa, so margin muzhusu illa.`,
+  marginEstimated: (n) => `${n} SKU-kku mathippu cost (price-il 85%), so margin oru andhaasam.`,
   lowStock: (n, names) => `Stock kuraivu (${n}): ${names}.`,
   outOfStock: (n, names) => `Stock illa (${n}): ${names}.`,
   reorderDrafts: (n) => `Ungal approval-ukku kaathirukkum reorder draft: ${n}.`,
@@ -209,6 +217,7 @@ const te: BriefTexts = {
   credit: "అప్పుపై",
   margin: (value, percent) => `మార్జిన్: ${value} (${percent}%), కాస్ట్ ఉన్న చోట.`,
   marginMissing: (n) => `${n} SKU కి కాస్ట్ ధర లేదు, కాబట్టి మార్జిన్ అసంపూర్ణం.`,
+  marginEstimated: (n) => `${n} SKU కి అంచనా కాస్ట్ వాడారు (ధరలో 85%), కాబట్టి మార్జిన్ అంచనా.`,
   lowStock: (n, names) => `స్టాక్ తక్కువ (${n}): ${names}.`,
   outOfStock: (n, names) => `స్టాక్ లేదు (${n}): ${names}.`,
   reorderDrafts: (n) => `మీ ఆమోదం కోసం వేచి ఉన్న రీఆర్డర్ డ్రాఫ్ట్: ${n}.`,
@@ -233,6 +242,7 @@ const telgish: BriefTexts = {
   credit: "Appu meeda",
   margin: (value, percent) => `Margin: ${value} (${percent}%), cost unna chota.`,
   marginMissing: (n) => `${n} SKU ki cost price ledu, kabatti margin sampoornam kaadu.`,
+  marginEstimated: (n) => `${n} SKU ki anchana cost vaadaam (dharalo 85%), kabatti margin anchana.`,
   lowStock: (n, names) => `Stock takkuva (${n}): ${names}.`,
   outOfStock: (n, names) => `Stock ledu (${n}): ${names}.`,
   reorderDrafts: (n) => `Mee approval kosam reorder draft: ${n}.`,
@@ -257,6 +267,7 @@ const ml: BriefTexts = {
   credit: "കടത്തിൽ",
   margin: (value, percent) => `മാർജിൻ: ${value} (${percent}%), കോസ്റ്റ് ഉള്ളിടത്ത്.`,
   marginMissing: (n) => `${n} SKU യ്ക്ക് കോസ്റ്റ് വില ഇല്ല, അതിനാൽ മാർജിൻ അപൂർണ്ണം.`,
+  marginEstimated: (n) => `${n} SKU യ്ക്ക് ഏകദേശ കോസ്റ്റ് ഉപയോഗിച്ചു (വിലയുടെ 85%), അതിനാൽ മാർജിൻ ഏകദേശമാണ്.`,
   lowStock: (n, names) => `സ്റ്റോക്ക് കുറവ് (${n}): ${names}.`,
   outOfStock: (n, names) => `സ്റ്റോക്ക് തീർന്നു (${n}): ${names}.`,
   reorderDrafts: (n) => `നിങ്ങളുടെ അംഗീകാരത്തിനായുള്ള റീഓർഡർ ഡ്രാഫ്റ്റ്: ${n}.`,
@@ -281,6 +292,7 @@ const malayalish: BriefTexts = {
   credit: "Kadathil",
   margin: (value, percent) => `Margin: ${value} (${percent}%), cost ulla idathu.`,
   marginMissing: (n) => `${n} SKU-kku cost price illa, athinaal margin purnnamalla.`,
+  marginEstimated: (n) => `${n} SKU-kku ekadesha cost upayogichu (vilayude 85%), athinaal margin ekadesham aanu.`,
   lowStock: (n, names) => `Stock kuravu (${n}): ${names}.`,
   outOfStock: (n, names) => `Stock theernnu (${n}): ${names}.`,
   reorderDrafts: (n) => `Ningalude approval-nu vendi reorder draft: ${n}.`,

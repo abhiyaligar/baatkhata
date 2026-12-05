@@ -116,7 +116,7 @@ export type AnalyticsView = {
   paidHeld: { paidDisplay: string; paidCount: number; heldDisplay: string; heldCount: number } | null;
   topCustomers: Array<{ customerId: string; name: string; orderCount: number; valueDisplay: string }>;
   hourlySales: Array<{ hour: number; orderCount: number; valuePaise: number }>;
-  margin: { display: string | null; percent: number | null; coveredShare: number } | null;
+  margin: { display: string | null; percent: number | null; coveredShare: number; placeholderCostSkus: number } | null;
   sales: {
     startDay: string;
     endDay: string;
@@ -1556,6 +1556,9 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
             {analytics.margin?.display ? (
               <p className="hint">
                 {analytics.margin.percent}% on {Math.round(analytics.margin.coveredShare * 100)}% of sales that have a cost price.
+                {analytics.margin.placeholderCostSkus > 0
+                  ? ` ${analytics.margin.placeholderCostSkus} item${analytics.margin.placeholderCostSkus === 1 ? " uses" : "s use"} an estimated cost (85% of price), so those margins are estimates.`
+                  : ""}
               </p>
             ) : (
               <p className="hint">Set a cost price on items to see margin.</p>

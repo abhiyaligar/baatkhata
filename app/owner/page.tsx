@@ -49,6 +49,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CommandPalette, type CommandItem } from "../components/CommandPalette";
 import { badgeLabel, navBadgeCounts } from "../../lib/owner-nav-badges";
 import { applyBkFontScale, readBkFontScale } from "../../lib/font-scale";
+import { clearAllOwnerChats } from "../../lib/owner-ai-chats";
 import { resolveInitialDark } from "../../lib/theme";
 import {
   Activity,
@@ -347,6 +348,7 @@ function mapAnalytics(body: unknown): AnalyticsView | null {
           display: typeof marginRaw.margin_display === "string" ? marginRaw.margin_display : null,
           percent: typeof marginRaw.margin_percent === "number" ? marginRaw.margin_percent : null,
           coveredShare: Number(marginRaw.covered_share ?? 0),
+          placeholderCostSkus: Number(marginRaw.placeholder_cost_skus ?? 0),
         }
       : null,
     sales,
@@ -686,6 +688,8 @@ export default function OwnerPage() {
           return;
         }
         if (!res.ok) {
+          // No valid PIN session (expired or never signed in): drop saved Owner AI chats from this browser.
+          clearAllOwnerChats(window.localStorage);
           setAuth("locked");
           return;
         }

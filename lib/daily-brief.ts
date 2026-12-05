@@ -39,7 +39,7 @@ export type BriefData = {
     credit_paise: number;
     credit_count: number;
   };
-  margin: { margin_paise: number | null; margin_percent: number | null; skus_without_cost: number };
+  margin: { margin_paise: number | null; margin_percent: number | null; skus_without_cost: number; estimated_cost_skus: number };
   low_stock: Array<{ name: string; on_hand: number }>;
   low_stock_count: number;
   out_of_stock: Array<{ name: string }>;
@@ -162,7 +162,7 @@ export async function buildBriefData(shopId: string, options: { now?: Date; day?
       credit_paise: split.creditPaise,
       credit_count: split.creditCount,
     },
-    margin: { margin_paise: margin.marginPaise, margin_percent: margin.marginPercent, skus_without_cost: Number(noCost.rows[0]?.n ?? 0) },
+    margin: { margin_paise: margin.marginPaise, margin_percent: margin.marginPercent, skus_without_cost: Number(noCost.rows[0]?.n ?? 0), estimated_cost_skus: sold.filter((row) => row.cost_paise != null && row.cost_is_placeholder).length },
     low_stock: low.slice(0, TOP_N).map((alert) => ({ name: alert.name, on_hand: alert.on_hand })),
     low_stock_count: low.length,
     out_of_stock: out.rows.slice(0, TOP_N).map((row) => ({ name: String(row.name) })),
@@ -208,6 +208,7 @@ export function renderBrief(data: BriefData, language: ChatLanguagePreference | 
       out.push(t.margin(money(data.margin.margin_paise), String(data.margin.margin_percent)));
     }
     if (data.margin.skus_without_cost > 0) out.push(t.marginMissing(data.margin.skus_without_cost));
+    if (data.margin.estimated_cost_skus > 0) out.push(t.marginEstimated(data.margin.estimated_cost_skus));
   }
   const names = (rows: Array<{ name: string }>, total: number) =>
     rows.map((row) => row.name).join(", ") + (total > rows.length ? ` +${total - rows.length}` : "");
