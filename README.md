@@ -16,7 +16,7 @@ GitHub Actions runs the same typecheck + unit tests on every PR and on `main`.
 
 ## Database
 
-Set `DATABASE_URL` (and `SIE_API_KEY` when embedding) from the environment. Never commit secrets; `.env` is gitignored.
+SIE is called through the official [`@superlinked/sie-sdk`](https://www.npmjs.com/package/@superlinked/sie-sdk) (Node 22 or newer), wrapped in `lib/sie.ts`. Set `DATABASE_URL` (and `SIE_API_KEY` when embedding) from the environment. `npm run doctor:sie` checks that the configured models are served; add `-- --warm` to pre-load them. Never commit secrets; `.env` is gitignored.
 
 ```bash
 npm run migrate                          # apply db/migrations/*.sql

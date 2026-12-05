@@ -1,8 +1,34 @@
 /**
- * SIE client. Business rules do not live here.
+ * SIE client, built on the official SDK (@superlinked/sie-sdk). Business rules do not live here.
  * Base URL defaults to https://api.superlinked.com. Override with SIE_BASE_URL.
- * Auth is Bearer SIE_API_KEY. A missing key throws before any fetch.
+ * Auth is Bearer SIE_API_KEY. A missing key throws before any network call.
+ *
+ * The exported functions, return shapes and error classes predate the SDK and are kept so
+ * callers do not change. SDK errors are mapped into SieConfigError / SieAuthError /
+ * SieRequestError (see mapSdkError). All five endpoints (extract, encode, score, chat,
+ * generate) go through the SDK; no hand-written fetch remains.
+ *
+ * Timeouts and retries. The SDK has no per-call AbortSignal for encode / score / extract, so
+ * each call builds a short-lived SIEClient configured from the call options:
+ *   - timeoutMs          -> SDK per-attempt read timeout (default 150s).
+ *   - retry !== false    -> SDK waitForCapacity (cold-start / Retry-After / MODEL_LOADING waits),
+ *                           bounded by provisionTimeout = 4 min. retry: false means fail fast and
+ *                           provisionTimeout = timeoutMs, so waits never exceed the caller budget.
+ *   - A hard deadline (4 min with retry, timeoutMs without) races the SDK call, so the total
+ *     never exceeds the budget even if SDK waits stack.
+ * The SDK never re-sends a request after a read timeout, and never re-sends chat / generate
+ * after a connection failure (billable, non-idempotent). The old client retried those up to
+ * three times; this is the one intentional behavior change.
  */
+import {
+  SIEClient,
+  SIEConnectionError,
+  SIEError,
+  RequestError,
+  ServerError,
+  type ChatCompletionRequest,
+  type ExtractItem as SdkExtractItem,
+} from "@superlinked/sie-sdk";
 
 const DEFAULT_SIE_BASE = "https://api.superlinked.com";
 const ATTEMPT_TIMEOUT_MS = 150_000;
@@ -92,117 +118,87 @@ function requireApiKey(): string {
   return key;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function errorText(body: unknown): string {
-  if (!body || typeof body !== "object") return "SIE request failed";
-  const record = body as Json;
-  const detail = record.detail;
-  if (detail && typeof detail === "object") {
-    const message = (detail as Json).message;
-    const code = (detail as Json).code;
-    if (typeof message === "string") {
-      return typeof code === "string" ? `${code}: ${message}` : message;
-    }
+function errorMessage(err: { message: string; code?: string }): string {
+  const message = err.message || "SIE request failed";
+  if (err.code && !message.toLowerCase().includes(err.code.toLowerCase())) {
+    return `${err.code}: ${message}`;
   }
-  const error = record.error;
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object") {
-    const message = (error as Json).message;
-    const code = (error as Json).code;
-    if (typeof message === "string") {
-      return typeof code === "string" ? `${code}: ${message}` : message;
-    }
-  }
-  return "SIE request failed";
+  return message;
 }
 
 function isAuthStatus(status: number): boolean {
   return status === 401 || status === 402 || status === 403;
 }
 
-async function sieFetch(
-  url: string,
-  body: unknown,
-  options: SieCallOptions = {},
-): Promise<unknown> {
-  const key = requireApiKey();
-  const retry = options.retry !== false;
-  const attemptTimeout = options.timeoutMs ?? ATTEMPT_TIMEOUT_MS;
-  const started = Date.now();
-  let networkTries = 0;
-
-  for (;;) {
-    const remaining = DEADLINE_MS - (Date.now() - started);
-    if (remaining <= 0) {
-      throw new SieRequestError("SIE timed out before a response arrived.", 504);
+/** Map an SDK (or already-mapped) error into the SieConfigError / SieAuthError / SieRequestError family. */
+export function mapSdkError(err: unknown): unknown {
+  if (err instanceof SieConfigError || err instanceof SieAuthError || err instanceof SieRequestError) {
+    return err;
+  }
+  if (err instanceof RequestError) {
+    const status = err.statusCode ?? 400;
+    const message = errorMessage(err);
+    if (isAuthStatus(status)) {
+      return new SieAuthError(`SIE rejected the API key (${status}): ${message}`, status);
     }
-    const timeoutMs = Math.min(attemptTimeout, remaining);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${key}`,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-      const raw = await response.text();
-      let parsed: unknown = null;
-      if (raw) {
-        try {
-          parsed = JSON.parse(raw);
-        } catch {
-          parsed = { error: raw.slice(0, 500) };
-        }
-      }
-      if (response.ok) return parsed;
+    return new SieRequestError(message, status);
+  }
+  if (err instanceof ServerError) {
+    return new SieRequestError(errorMessage(err), err.statusCode ?? 503);
+  }
+  if (err instanceof SIEConnectionError) {
+    if (err.kind === "timeout") return new SieRequestError("SIE request timed out.", 504);
+    return new SieRequestError(err.message || "SIE network error", 503);
+  }
+  if (err instanceof SIEError) {
+    // ProvisioningError, ModelLoadingError, LoraLoadingError, PoolError and other capacity signals
+    // that outlived the retry budget are outages. Anything else from the SDK is a bad gateway.
+    const capacity = /^(Provisioning|ModelLoading|LoraLoading|Pool)Error$/.test(err.constructor.name);
+    return new SieRequestError(err.message || "SIE request failed", capacity ? 503 : 502);
+  }
+  return err;
+}
 
-      const message = errorText(parsed);
-      if (isAuthStatus(response.status)) {
-        throw new SieAuthError(`SIE rejected the API key (${response.status}): ${message}`, response.status);
-      }
+type CallConfig = {
+  attemptTimeoutMs: number;
+  budgetMs: number;
+  waitForCapacity: boolean;
+};
 
-      const retryAfter = response.headers.get("retry-after");
-      const fallback = response.headers.get("x-sie-fallback-error");
-      const canRetry =
-        retry &&
-        (response.status === 429 || response.status === 503) &&
-        retryAfter != null &&
-        !fallback;
-      if (canRetry) {
-        const waitSec = Number(retryAfter);
-        const waitMs = (Number.isFinite(waitSec) ? waitSec : 2) * 1000;
-        if (Date.now() - started + waitMs >= DEADLINE_MS) {
-          throw new SieRequestError(message, response.status);
-        }
-        await sleep(waitMs);
-        continue;
-      }
-      throw new SieRequestError(message, response.status);
-    } catch (err) {
-      if (err instanceof SieConfigError || err instanceof SieAuthError || err instanceof SieRequestError) {
-        throw err;
-      }
-      const aborted = err instanceof Error && err.name === "AbortError";
-      if (aborted) {
-        throw new SieRequestError("SIE request timed out.", 504);
-      }
-      networkTries += 1;
-      if (!retry || networkTries > 3 || Date.now() - started > DEADLINE_MS) {
-        const message = err instanceof Error ? err.message : "SIE network error";
-        throw new SieRequestError(message, 503);
-      }
-      await sleep(500 * 2 ** (networkTries - 1));
-    } finally {
-      clearTimeout(timer);
-    }
+/**
+ * Run one SDK call under the call options. Throws SieConfigError before building a client
+ * when the key is missing.
+ */
+async function withClient<T>(
+  options: SieCallOptions | undefined,
+  run: (client: SIEClient, config: CallConfig) => Promise<T>,
+): Promise<T> {
+  const apiKey = requireApiKey();
+  const waitForCapacity = options?.retry !== false;
+  const attemptTimeoutMs = options?.timeoutMs ?? ATTEMPT_TIMEOUT_MS;
+  const budgetMs = waitForCapacity ? DEADLINE_MS : attemptTimeoutMs;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const client = new SIEClient(sieBaseUrl(), {
+      apiKey,
+      timeoutMs: attemptTimeoutMs,
+      waitForCapacity,
+      provisionTimeout: budgetMs,
+    });
+    const work = run(client, { attemptTimeoutMs, budgetMs, waitForCapacity });
+    // The SDK cannot be aborted for encode / score / extract, so race it against the budget.
+    work.catch(() => undefined);
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new SieRequestError("SIE timed out before a response arrived.", 504)),
+        budgetMs,
+      );
+    });
+    return await Promise.race([work, deadline]);
+  } catch (err) {
+    throw mapSdkError(err);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -214,58 +210,76 @@ export function isSieOutage(err: unknown): boolean {
   return false;
 }
 
-/** POST /v1/extract/{model}. Items carry text, base64 audio, or base64 images. */
+function base64Bytes(data: string): Uint8Array {
+  return new Uint8Array(Buffer.from(data, "base64"));
+}
+
+const IMAGE_FORMATS = new Set(["jpeg", "png", "webp"]);
+
+function toSdkExtractItem(item: ExtractItem): SdkExtractItem {
+  const out: SdkExtractItem = {};
+  if (item.id !== undefined) out.id = item.id;
+  if (item.text !== undefined) out.text = item.text;
+  if (item.images) {
+    out.images = item.images.map((image) => {
+      const lower = image.format.toLowerCase();
+      const format = lower === "jpg" ? "jpeg" : lower;
+      return {
+        data: base64Bytes(image.data),
+        format: (IMAGE_FORMATS.has(format) ? format : "jpeg") as "jpeg" | "png" | "webp",
+      };
+    });
+  }
+  if (item.audio) out.audio = { data: base64Bytes(item.audio.data), format: item.audio.format };
+  return out;
+}
+
+/**
+ * Extract items via the SDK. `params.instruction` maps to the SDK `instruction`; every other
+ * param (for example Whisper `task`) is sent as a runtime option (`params.options` on the wire).
+ */
 export async function extract(
   model: string,
   items: ExtractItem[],
   params?: Record<string, unknown>,
   options?: SieCallOptions,
 ): Promise<{ model?: string; items: Array<Record<string, unknown>> }> {
-  const payload: Json = { items };
-  if (params && Object.keys(params).length > 0) payload.params = params;
-  const result = await sieFetch(
-    `${sieBaseUrl()}/v1/extract/${encodeURIComponent(model)}`,
-    payload,
-    options,
+  const { instruction, ...rest } = params ?? {};
+  const sdkOptions: { instruction?: string; adapterOptions?: Record<string, unknown> } = {};
+  if (typeof instruction === "string") sdkOptions.instruction = instruction;
+  if (Object.keys(rest).length > 0) sdkOptions.adapterOptions = rest;
+  const results = await withClient(options, (client) =>
+    client.extract(model, items.map(toSdkExtractItem), sdkOptions),
   );
-  const record = (result ?? {}) as Json;
-  const list = Array.isArray(record.items) ? (record.items as Array<Record<string, unknown>>) : [];
-  return { model: typeof record.model === "string" ? record.model : model, items: list };
+  const list = results.map((result) => {
+    const row: Record<string, unknown> = { ...result };
+    delete row.request;
+    return row;
+  });
+  return { model: results[0]?.model ?? model, items: list };
 }
 
-/** POST /v1/encode/{model} with dense vectors. */
+/** Dense vectors for each text, as plain number arrays (the SDK returns Float32Array). */
 export async function encode(
   model: string,
   texts: string[],
   options?: SieCallOptions,
 ): Promise<number[][]> {
-  const result = await sieFetch(
-    `${sieBaseUrl()}/v1/encode/${encodeURIComponent(model)}`,
-    {
-      items: texts.map((text) => ({ text })),
-      params: { output_types: ["dense"] },
-    },
-    options,
+  const results = await withClient(options, (client) =>
+    client.encode(
+      model,
+      texts.map((text) => ({ text })),
+      { outputTypes: ["dense"] },
+    ),
   );
-  const record = (result ?? {}) as Json;
-  const items = Array.isArray(record.items) ? record.items : [];
-  return items.map((item) => readDense(item));
+  return results.map((result) => readDense(result.dense));
 }
 
-function readDense(item: unknown): number[] {
-  if (!item || typeof item !== "object") {
+function readDense(dense: ArrayLike<number> | undefined): number[] {
+  if (!dense || dense.length === 0) {
     throw new SieRequestError("SIE encode response did not include a dense vector.", 502);
   }
-  const dense = (item as Json).dense;
-  const values = Array.isArray(dense)
-    ? dense
-    : dense && typeof dense === "object" && Array.isArray((dense as Json).values)
-      ? ((dense as Json).values as unknown[])
-      : null;
-  if (!values || values.length === 0) {
-    throw new SieRequestError("SIE encode response did not include a dense vector.", 502);
-  }
-  const numbers = values.map((value) => Number(value));
+  const numbers = Array.from(dense, (value) => Number(value));
   if (numbers.some((value) => !Number.isFinite(value))) {
     throw new SieRequestError("SIE encode returned a non-numeric vector.", 502);
   }
@@ -274,31 +288,25 @@ function readDense(item: unknown): number[] {
 
 export type ScoreRow = { itemId: string | null; score: number; rank: number };
 
-/** POST /v1/score/{model}. Higher scores are more relevant. */
+/** Rerank items against a query. Higher scores are more relevant. */
 export async function score(
   model: string,
   query: string,
   items: Array<{ id: string; text: string }>,
   options?: SieCallOptions,
 ): Promise<ScoreRow[]> {
-  const result = await sieFetch(
-    `${sieBaseUrl()}/v1/score/${encodeURIComponent(model)}`,
-    {
-      query: { text: query },
-      items: items.map((item) => ({ id: item.id, text: item.text })),
-    },
-    options,
+  const result = await withClient(options, (client) =>
+    client.score(
+      model,
+      { text: query },
+      items.map((item) => ({ id: item.id, text: item.text })),
+    ),
   );
-  const record = (result ?? {}) as Json;
-  const rows = Array.isArray(record.scores) ? record.scores : [];
-  return rows.map((row, index) => {
-    const entry = (row ?? {}) as Json;
-    return {
-      itemId: typeof entry.item_id === "string" ? entry.item_id : typeof entry.id === "string" ? entry.id : null,
-      score: Number(entry.score),
-      rank: Number.isFinite(Number(entry.rank)) ? Number(entry.rank) : index,
-    };
-  });
+  return result.scores.map((row, index) => ({
+    itemId: typeof row.itemId === "string" ? row.itemId : null,
+    score: Number(row.score),
+    rank: Number.isFinite(Number(row.rank)) ? Number(row.rank) : index,
+  }));
 }
 
 export type ChatCompletion = {
@@ -324,7 +332,11 @@ function readToolCalls(message: Json): ChatToolCall[] {
   });
 }
 
-/** POST /v1/chat/completions. Returns the assistant text and any tool calls. */
+/**
+ * Chat completion through the SDK (/v1/chat/completions). The body is forwarded as-is, so
+ * json_schema response_format, tools and tool_choice pass through unchanged, and a model id
+ * with a ":" profile suffix stays in the JSON body. Returns the assistant text and tool calls.
+ */
 export async function chat(
   body: {
     model: string;
@@ -346,8 +358,14 @@ export async function chat(
   if (body.response_format) payload.response_format = body.response_format;
   if (body.tools && body.tools.length > 0) payload.tools = body.tools;
   if (body.tool_choice) payload.tool_choice = body.tool_choice;
-  const result = await sieFetch(`${sieBaseUrl()}/v1/chat/completions`, payload, options);
-  const record = (result ?? {}) as Json;
+  const result = await withClient(options, (client, config) =>
+    client.chatCompletions(payload as unknown as ChatCompletionRequest, {
+      timeoutMs: config.attemptTimeoutMs,
+      waitForCapacity: config.waitForCapacity,
+      provisionTimeoutMs: config.budgetMs,
+    }),
+  );
+  const record = (result ?? {}) as unknown as Json;
   const choices = Array.isArray(record.choices) ? record.choices : [];
   const choice = (choices[0] ?? {}) as Json;
   const message = (choice.message ?? {}) as Json;
@@ -364,7 +382,7 @@ export async function chat(
 }
 
 /**
- * POST /v1/generate/{model}. The generate route wants slashes replaced by __.
+ * Native text generation (SDK generate). The SDK replaces "/" with "__" in the route itself.
  * Used for MADLAD translation, which is not a chat model.
  */
 export async function generate(
@@ -373,21 +391,72 @@ export async function generate(
   params: { max_new_tokens?: number; temperature?: number } = {},
   options?: SieCallOptions,
 ): Promise<string> {
-  const safeModel = model.replace(/\//g, "__");
-  const result = await sieFetch(
-    `${sieBaseUrl()}/v1/generate/${encodeURIComponent(safeModel)}`,
-    {
-      prompt,
-      max_new_tokens: params.max_new_tokens ?? 256,
+  const result = await withClient(options, (client, config) =>
+    client.generate(model, prompt, {
+      maxNewTokens: params.max_new_tokens ?? 256,
       temperature: params.temperature ?? 0,
-    },
-    options,
+      timeoutMs: config.attemptTimeoutMs,
+      waitForCapacity: config.waitForCapacity,
+    }),
   );
-  const record = (result ?? {}) as Json;
-  const text = typeof record.text === "string" ? record.text : "";
+  const text = typeof result.text === "string" ? result.text : "";
   return stripThink(text).replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
 }
 
 function stripThink(text: string): string {
   return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+}
+
+/**
+ * Compare configured model ids with what SIE lists. Returns ids that are not served.
+ * A ":profile" suffix is ignored when the listing carries only base ids. Never throws,
+ * logs nothing and reads no secret: callers decide how to warn.
+ */
+export async function missingConfiguredModels(
+  configured: string[],
+  options?: SieCallOptions,
+): Promise<{ missing: string[]; checked: boolean }> {
+  try {
+    const listed = await withClient(options ?? { retry: false, timeoutMs: 10_000 }, (client) =>
+      client.listModels(),
+    );
+    const names = new Set(listed.map((model) => model.name));
+    const bases = new Set(listed.map((model) => model.name.split(":")[0]));
+    const missing = configured.filter((id) => !names.has(id) && !bases.has(id.split(":")[0]));
+    return { missing, checked: true };
+  } catch {
+    return { missing: [], checked: false };
+  }
+}
+
+/**
+ * Best-effort warm-up. The TypeScript SDK has no warm_up method (the Python SDK does), so each
+ * model gets one tiny real request, which loads it on a cold deployment. Results are returned
+ * per model, never thrown. Costs a few tokens per model, so callers opt in (scripts/sie-doctor.ts --warm).
+ */
+export async function warmUp(
+  targets: { embed?: string; rerank?: string; chat?: string },
+  options: SieCallOptions = { retry: true, timeoutMs: 120_000 },
+): Promise<Array<{ model: string; ok: boolean; error?: string }>> {
+  const jobs: Array<[string, () => Promise<unknown>]> = [];
+  if (targets.embed) jobs.push([targets.embed, () => encode(targets.embed!, ["warmup"], options)]);
+  if (targets.rerank) {
+    jobs.push([targets.rerank, () => score(targets.rerank!, "warmup", [{ id: "a", text: "warmup" }], options)]);
+  }
+  if (targets.chat) {
+    jobs.push([
+      targets.chat,
+      () => chat({ model: targets.chat!, messages: [{ role: "user", content: "hi" }], max_tokens: 1 }, options),
+    ]);
+  }
+  return Promise.all(
+    jobs.map(async ([model, run]) => {
+      try {
+        await run();
+        return { model, ok: true };
+      } catch (err) {
+        return { model, ok: false, error: err instanceof Error ? err.message.slice(0, 200) : "failed" };
+      }
+    }),
+  );
 }

@@ -13,10 +13,12 @@
     "backfill:variants": "node scripts/backfill-variants.mjs",
     "cases": "tsx scripts/run-cases.ts",
     "doctor:channels": "tsx scripts/channel-doctor.ts",
+    "doctor:sie": "tsx scripts/sie-doctor.ts",
     "e2e:telegram": "tsx scripts/telegram-order-e2e.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
+    "@superlinked/sie-sdk": "^0.11.6",
     "@tailwindcss/postcss": "^4.3.5",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",

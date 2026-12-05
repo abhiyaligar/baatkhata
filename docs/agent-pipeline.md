@@ -1,6 +1,8 @@
 # Agent pipeline
 
-SIE base URL: `https://api.superlinked.com`. Auth header from `SIE_API_KEY`. Model ids live in one module, suggested path `lib/config/models.ts`, so a weak Hindi result is a one-line change.
+SIE is called through the official SDK, [`@superlinked/sie-sdk`](https://www.npmjs.com/package/@superlinked/sie-sdk), wrapped in `lib/sie.ts`. The wrapper keeps the `extract` / `encode` / `score` / `chat` / `generate` signatures and maps SDK errors to `SieConfigError`, `SieAuthError` and `SieRequestError`. Each call's `timeoutMs` is the SDK per-attempt timeout, `retry: false` turns off the SDK capacity wait (`waitForCapacity`), and a hard deadline (4 min with retry, `timeoutMs` without) caps the total. The SDK does not re-send chat or generate after a connection failure. The SDK is bundled into the Next server build and the backfill bundle, so the runner image needs no extra `node_modules`. The TypeScript SDK has no `warm_up`; `npm run doctor:sie -- --warm` sends one small request to the embed, rerank and chat models, and `npm run doctor:sie` warns about configured model ids that SIE does not list.
+
+SIE base URL: `https://api.superlinked.com` (override with `SIE_BASE_URL`). Auth header from `SIE_API_KEY`. Model ids live in one module, suggested path `lib/config/models.ts`, so a weak Hindi result is a one-line change.
 
 The chat model does not pick the SKU and does not decide whether money or stock moves.
 
