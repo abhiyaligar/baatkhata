@@ -1129,8 +1129,9 @@ export default function OwnerPage() {
     confirmAction?: AssistantPendingAction | null;
     cancelPending?: boolean;
     historyText?: string;
-  }) {
-    if (lock.current || !shopId) throw new Error("Owner desk is busy.");
+  }): Promise<boolean> {
+    // Busy is a handled state: the composer keeps the owner's text and shows a status line.
+    if (lock.current || !shopId) return false;
     const text = opts.text ?? "";
     const image = opts.image ?? null;
     const audio = opts.audio ?? null;
@@ -1222,30 +1223,29 @@ export default function OwnerPage() {
         else setNotice("Owner desk updated.");
         await load();
       }
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Assistant request failed.");
-      throw err;
+      return false;
     } finally {
       lock.current = false;
       setBusy(false);
     }
   }
 
-  async function sendAssistant(text: string, image: File | null, audio: File | null = null) {
+  async function sendAssistant(text: string, image: File | null, audio: File | null = null): Promise<boolean> {
     const confirmWords = /^(yes|y|ok|okay|confirm|confirmed|do it|go ahead|send it|haan|ha|han|हाँ|हां|ठीक|sahi)$/i;
     if (assistantPending && confirmWords.test(text.trim()) && !image && !audio) {
-      await postAssistant({
+      return postAssistant({
         text,
         confirmAction: assistantPending,
         historyText: text.trim() || "Confirm",
       });
-      return;
     }
     if (assistantPending && /^(no|n|cancel|stop|nah|mat|नहीं)$/i.test(text.trim()) && !image && !audio) {
-      await postAssistant({ text, cancelPending: true, historyText: text.trim() || "Cancel" });
-      return;
+      return postAssistant({ text, cancelPending: true, historyText: text.trim() || "Cancel" });
     }
-    await postAssistant({ text, image, audio });
+    return postAssistant({ text, image, audio });
   }
 
   async function confirmAssistantPending() {
@@ -1783,7 +1783,9 @@ export default function OwnerPage() {
                   onConfirm={confirmAssistantPending}
                   onCancelPending={cancelAssistantPending}
                   onRetryRecovery={retryAssistantRecovery}
-                  onRunAction={(action, label) => postAssistant({ confirmAction: action, historyText: label })}
+                  onRunAction={async (action, label) => {
+                    await postAssistant({ confirmAction: action, historyText: label });
+                  }}
                   onNewChat={() => {
                     setAssistantTurns([]);
                     setAssistantPending(null);

@@ -9,9 +9,10 @@
 import type { LanguageId } from "../languages";
 import { templatesFor, type QuestionOrderStatus } from "../reply-templates";
 import { formatPaise, formatQty } from "./reply";
-import { matchPhrases, readProduct, type CatalogProduct, type QueryRows } from "./match";
+import { askForGenericWord, matchPhrases, readProduct, type CatalogProduct, type QueryRows } from "./match";
 import { suggestOosSubstitutes } from "./substitutes";
 import type { QuestionIntent } from "./question";
+import { canonicalGenericPhrase } from "./generic-words";
 
 export type ProductFact = { sku: string; name: string; pricePaise: number; onHand: number; unit: string };
 export type OptionFact = { name: string; pricePaise: number; onHand: number };
@@ -77,9 +78,12 @@ async function productFacts(input: AnswerInput): Promise<QuestionFacts> {
   const phrase = (input.phrase ?? "").trim();
   if (!phrase) return { kind: "not_found", phrase };
   const stockIntent = input.intent === "stock";
-  const [match] = await matchPhrases(input.shopId, [phrase], input.query);
-  if (!match || match.kind === "no_match") return { kind: "not_found", phrase };
+  // Generic words in any script ("பால்", "tel", "arisi") become the English word the catalogue knows.
+  const searched = canonicalGenericPhrase(phrase);
+  const [raw] = await matchPhrases(input.shopId, [searched], input.query);
+  if (!raw || raw.kind === "no_match") return { kind: "not_found", phrase };
   const catalogue = await loadCatalogue(input.shopId, input.query);
+  const match = raw.kind === "matched" ? askForGenericWord(searched, raw, catalogue, { listBareMilk: true }) : raw;
   const fresh = (product: CatalogProduct) => catalogue.find((row) => row.id === product.id) ?? product;
 
   let picked: CatalogProduct | null = match.kind === "matched" ? fresh(match.product!) : null;

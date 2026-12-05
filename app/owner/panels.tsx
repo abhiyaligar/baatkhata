@@ -9,6 +9,7 @@ import { approvableDraftIds, draftStatusLabel, draftTone, groupDraftsBySku } fro
 import { ReorderCard } from "../components/ReorderCard";
 import { formatRupees, showValue } from "../components/OrderCard";
 import { htmlLang } from "../../lib/languages";
+import { composerState, shouldClearComposer } from "../../lib/owner-ai-composer";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -2131,7 +2132,8 @@ export function CatalogueAssistantPanel({
   pendingAction?: AssistantPendingAction | null;
   recovery?: AssistantRecovery | null;
   sessionHint?: string | null;
-  onSend: (text: string, image: File | null, audio?: File | null) => Promise<void>;
+  /** Resolves true when the message was sent. False (busy or failed) keeps the composer as it is. */
+  onSend: (text: string, image: File | null, audio?: File | null) => Promise<boolean>;
   onRefresh?: () => void;
   onCheckShelf?: () => void;
   onConfirm?: () => Promise<void>;
@@ -2155,6 +2157,17 @@ export function CatalogueAssistantPanel({
   useEffect(() => {
     setPinnedIds(loadPinnedFavoriteIds());
   }, []);
+
+  const [busyForMs, setBusyForMs] = useState(0);
+  useEffect(() => {
+    if (!busy) {
+      setBusyForMs(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = window.setInterval(() => setBusyForMs(Date.now() - started), 1000);
+    return () => window.clearInterval(timer);
+  }, [busy]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -2223,7 +2236,14 @@ export function CatalogueAssistantPanel({
     event?.preventDefault();
     const next = text.trim();
     if (!next && !image && !audio) return;
-    await onSend(next, image, audio);
+    if (busy) return;
+    let sent = false;
+    try {
+      sent = await onSend(next, image, audio);
+    } catch {
+      sent = false;
+    }
+    if (!shouldClearComposer(sent)) return;
     setText("");
     clearAttachments();
     setCopyNotice(null);
@@ -2248,8 +2268,15 @@ export function CatalogueAssistantPanel({
 
   const empty = turns.length === 0 && !busy && !pendingAction && !recovery;
 
+  const composer$ = composerState({ busy, busyForMs, hasContent: Boolean(text.trim() || image || audio) });
+
   const composer = (
     <form className="od-assistant-form" onSubmit={(event) => void submit(event)}>
+      {composer$.status ? (
+        <p className="od-composer-status" role="status" aria-live="polite">
+          {composer$.status}
+        </p>
+      ) : null}
       {attachment ? (
         <div className="bk-composer-attach">
           <span className="bk-chip">
@@ -2265,7 +2292,7 @@ export function CatalogueAssistantPanel({
           rows={1}
           data-owner-search
           value={text}
-          disabled={busy || Boolean(audio)}
+          disabled={Boolean(audio)}
           placeholder={
             empty
               ? "Ask about stock, sales, or catalogue… (press / to focus)"
@@ -2386,7 +2413,7 @@ export function CatalogueAssistantPanel({
           <button
             type="submit"
             className="bk-btn bk-btn-primary od-composer-send"
-            disabled={busy || (!text.trim() && !image && !audio)}
+            disabled={!composer$.canSend}
             aria-label={busy ? "Sending" : "Send"}
             title={busy ? "Sending…" : "Send"}
           >

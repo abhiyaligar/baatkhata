@@ -83,6 +83,28 @@ function score(tokens: string[], list: string[], skip: Set<string>): number {
   return total;
 }
 
+/**
+ * Question words that only one language's Latin spelling uses ("maggi ideya?", "lux soap evvalavu?").
+ * A short stock or price question carries no other evidence, so each of these decides the language.
+ * Bare "ide" counts only with a '?': on its own it is a weak Kannada word.
+ */
+const QUESTION_MARKERS: Record<string, MessageLanguage> = {
+  ideya: "kanglish", idya: "kanglish", ideyaa: "kanglish", idyaa: "kanglish",
+  evvalavu: "tanglish", evalavu: "tanglish", evlo: "tanglish", evvalo: "tanglish", irukka: "tanglish", iruka: "tanglish", irukkaa: "tanglish",
+  entha: "telgish", enta: "telgish", unnaya: "telgish", unnaaya: "telgish", unda: "telgish",
+  ethra: "malayalish", undo: "malayalish", undoo: "malayalish",
+};
+
+function questionMarkerLanguage(tokens: string[], source: string): MessageLanguage | null {
+  const found = new Set<MessageLanguage>();
+  for (const token of tokens) {
+    const language = QUESTION_MARKERS[token];
+    if (language) found.add(language);
+  }
+  if (found.size === 0 && tokens.includes("ide") && /[?\uff1f]/.test(source)) found.add("kanglish");
+  return found.size === 1 ? [...found][0]! : null;
+}
+
 export function detectMessageLanguage(text: string): MessageLanguageResult {
   const source = String(text ?? "");
   // A bare "yes" ("haan", "sare", "ok") is said in every language of the shop and never decides it.
@@ -102,6 +124,9 @@ export function detectMessageLanguage(text: string): MessageLanguageResult {
 
   const tokens = words(source);
   if (tokens.length === 0) return { language: null, confident: false };
+
+  const marker = questionMarkerLanguage(tokens, source);
+  if (marker) return { language: marker, confident: true };
 
   const knAll = score(tokens, KANGLISH_WORDS, AMBIGUOUS);
   const knStrong = score(tokens, KANGLISH_WORDS, new Set([...AMBIGUOUS, ...KANGLISH_WEAK]));

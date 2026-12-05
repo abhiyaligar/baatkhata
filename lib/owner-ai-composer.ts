@@ -1,0 +1,21 @@
+/**
+ * Owner AI composer rules while an answer is still running. Chosen over queueing: the owner's text stays in the
+ * box, nothing is sent twice or out of order, and a confirm-then-act plan cannot be overtaken by a second message.
+ * Send is disabled and a status line says why. After SLOW_AFTER_MS the line explains the cold model start.
+ */
+export const SLOW_AFTER_MS = 15_000;
+
+export const BUSY_STATUS = "Owner AI is still answering…";
+export const SLOW_STATUS = "Waking up the AI model, this can take a couple of minutes the first time.";
+
+export type ComposerState = { canSend: boolean; status: string | null };
+
+export function composerState(input: { busy: boolean; busyForMs: number; hasContent: boolean }): ComposerState {
+  if (input.busy) return { canSend: false, status: input.busyForMs >= SLOW_AFTER_MS ? SLOW_STATUS : BUSY_STATUS };
+  return { canSend: input.hasContent, status: null };
+}
+
+/** The composer clears only when the message was really sent. */
+export function shouldClearComposer(sent: boolean | void): boolean {
+  return sent === true;
+}

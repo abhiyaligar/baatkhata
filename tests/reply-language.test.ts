@@ -136,3 +136,32 @@ describe("languageMatches prose guard", () => {
     expect(languageMatches("Aur kuch chahiye?", "kn")).toBe(false);
   });
 });
+
+describe("question markers decide the reply language", () => {
+  const cases: Array<[string, string]> = [
+    ["maggi ide na?", "kanglish"],
+    ["maggi ideya?", "kanglish"],
+    ["maggi idya", "kanglish"],
+    ["lux soap evvalavu?", "tanglish"],
+    ["maggi evlo", "tanglish"],
+    ["maggi irukka?", "tanglish"],
+    ["maggi iruka", "tanglish"],
+    ["maggi unnaya?", "telgish"],
+    ["maggi unda?", "telgish"],
+    ["lux soap entha?", "telgish"],
+    ["lux soap enta", "telgish"],
+    ["maggi undo?", "malayalish"],
+    ["lux soap ethra?", "malayalish"],
+  ];
+  for (const [text, language] of cases) {
+    it(`${text} -> ${language}`, async () => {
+      const { detectMessageLanguage } = await import("../lib/reply-language");
+      expect(detectMessageLanguage(text)).toEqual({ language, confident: true });
+    });
+  }
+  it("bare ide without a question mark, and bare yes/no/ok, stay neutral", async () => {
+    const { detectMessageLanguage } = await import("../lib/reply-language");
+    expect(detectMessageLanguage("maggi ide").confident).toBe(false);
+    for (const word of ["yes", "no", "ok", "haan"]) expect(detectMessageLanguage(word).confident).toBe(false);
+  });
+});
