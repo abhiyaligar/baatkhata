@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { models, chatFallbacks, whisperChain } from "../lib/config/models";
 import {
+  getWarmupStatus,
   keepWarmMinutes,
+  resetWarmupStatus,
   keepWarmTargets,
   startWarmUp,
   warmTargets,
@@ -113,5 +115,44 @@ describe("startWarmUp", () => {
     startWarmUp({ ...prodEnv, SIE_KEEP_WARM_MINUTES: "5" }, { warm: vi.fn(), log: vi.fn() }, 10);
     expect(refs).toEqual(["timeout", "interval"]);
     vi.restoreAllMocks();
+  });
+});
+
+describe("warm-up status", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetWarmupStatus();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("is off and empty when keep-warm is unset and nothing ran", () => {
+    const s = getWarmupStatus(prodEnv);
+    expect(s).toMatchObject({ enabled: true, keep_warm: "off", boot: null, last_keep_warm: null, next_keep_warm_at: null });
+  });
+  it("reports why it is disabled with booleans only", () => {
+    expect(getWarmupStatus({ NODE_ENV: "production" } as unknown as NodeJS.ProcessEnv).disabled_reason).toBe("no_api_key");
+    expect(getWarmupStatus({ ...prodEnv, SIE_WARM_UP: "0" }).disabled_reason).toBe("disabled_by_env");
+    expect(getWarmupStatus({ ...prodEnv, NODE_ENV: "test" }).disabled_reason).toBe("test");
+  });
+  it("records the boot run and keep-warm runs, without error text", async () => {
+    const env = { ...prodEnv, SIE_KEEP_WARM_MINUTES: "2" };
+    const warm = vi.fn().mockResolvedValue([{ model: "a", ok: false, ms: 9, error: "secret-boom" }]);
+    const stop = startWarmUp(env, { warm, log: vi.fn() }, 10);
+    expect(getWarmupStatus(env).next_keep_warm_at).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(10);
+    let s = getWarmupStatus(env);
+    expect(s.boot?.models).toEqual([{ model: "a", ok: false, ms: 9 }]);
+    expect(s.last_keep_warm).toBeNull();
+    await vi.advanceTimersByTimeAsync(120_000);
+    s = getWarmupStatus(env);
+    expect(s.keep_warm).toBe("2 min");
+    expect(s.last_keep_warm?.models).toHaveLength(1);
+    expect(JSON.stringify(s)).not.toContain("secret");
+    stop();
+  });
+  it("marks a rejected run as an error", async () => {
+    startWarmUp(prodEnv, { warm: vi.fn().mockRejectedValue(new Error("down")), log: vi.fn() }, 10);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(getWarmupStatus(prodEnv).boot).toMatchObject({ error: true, models: [] });
   });
 });

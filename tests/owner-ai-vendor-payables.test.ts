@@ -77,6 +77,9 @@ describe("reads", () => {
     const names = (overdue.json.vendors as Array<{ name: string }>).map((v) => v.name);
     expect(names).toContain("AIV Sharma Traders");
     expect(names).not.toContain("AIV Gupta Foods");
+    expect(overdue.json.summary_sentence).toMatch(/^\d+ vendors? (has|have) overdue bills: ₹[\d.]+ overdue \(₹[\d.]+ total owed to them\)\.$/);
+    expect(overdue.json.summary_sentence).toContain(`₹${((overdue.json.total_overdue_paise as number) / 100).toFixed(2)} overdue`);
+    expect(overdue.json.summary_sentence).toContain(`(₹${((overdue.json.total_payable_paise as number) / 100).toFixed(2)} total owed to them)`);
     const soon = await run("vendor_dues", { due_within_days: 7, limit: 50 });
     const soonNames = (soon.json.vendors as Array<{ name: string }>).map((v) => v.name);
     expect(soonNames).toContain("AIV Sharma Traders");

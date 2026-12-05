@@ -16,5 +16,9 @@ export const OWNER_AI_DEFAULT_FAVORITES: OwnerAiFavorite[] = [
   { id: "slow-movers", label: "Slow movers", prompt: "which items have not sold in 30 days?", kind: "text" },
   { id: "udhaar", label: "Udhaar", prompt: "who owes me money (udhaar)?", kind: "text" },
   { id: "payables", label: "Payables", prompt: "which vendors do I need to pay, and how much?", kind: "text" },
+  { id: "best-margin", label: "Best margin", prompt: "which items give me the best margin this month?", kind: "text" },
+  { id: "price-suggestion", label: "Price suggestion", prompt: "what price should I keep for atta?", kind: "text" },
+  { id: "clearance", label: "Clearance", prompt: "what should I put on clearance?", kind: "text" },
+  { id: "daily-brief", label: "Daily brief", prompt: "show me my daily brief", kind: "text" },
   { id: "send-summary", label: "Send summary", prompt: "send me today's summary on Telegram", kind: "text" },
 ];

@@ -3,7 +3,7 @@ import { buildReorderPriorities, summarisePriorities } from "../lib/reorder-prio
 import { confidenceLine, demandAdjustment } from "../lib/rules/demand";
 import { planReorder } from "../lib/rules/reorder";
 import { cleanAliasPhrase, groupUnmatchedPhrases } from "../lib/match-corrections";
-import { buildDailySummary } from "../lib/daily-summary";
+import { renderBrief } from "../lib/daily-brief";
 import { cronSecretMatches } from "../lib/cron-auth";
 import { pathRequiresOwnerAuth } from "../lib/owner-auth";
 import { parsePendingAction } from "../lib/owner-assistant-ops";
@@ -118,21 +118,29 @@ describe("20: match corrections and unmatched phrases", () => {
 });
 
 describe("20: daily summary, auth", () => {
-  it("builds a plain summary", () => {
-    const text = buildDailySummary({
-      shopName: "Ravi Stores",
-      day: "2026-05-10",
-      orderCount: 1,
-      orderValueDisplay: "₹120.00",
-      heldCount: 2,
-      heldDisplay: "₹300.00",
-      needsReorder: [{ name: "Atta", on_hand: 2, suggested_qty: 10 }],
-      draftsWaiting: 1,
-      poOpen: 0,
-      unmatched: [{ phrase: "jeera", count: 3 }],
-    });
-    expect(text).toContain("1 order, ₹120.00");
-    expect(text).toContain("- Atta: 2 left, suggest 10");
+  it("renders the daily brief as plain text without em dashes", () => {
+    const text = renderBrief(
+      {
+        shop_name: "Ravi Stores",
+        day: "2026-05-10",
+        today: "2026-05-11",
+        sales: { order_count: 1, units: 3, value_paise: 12000, paid_paise: 12000, paid_count: 1, held_paise: 0, held_count: 0, credit_paise: 0, credit_count: 0 },
+        margin: { margin_paise: null, margin_percent: null, skus_without_cost: 0 },
+        low_stock: [{ name: "Atta", on_hand: 2 }],
+        low_stock_count: 1,
+        out_of_stock: [],
+        out_of_stock_count: 0,
+        reorder_drafts_waiting: 1,
+        purchase_orders_open: 0,
+        waiting_payment: { count: 0, value_paise: 0 },
+        udhaar: { total_paise: 0, customers: 0, overdue_customers: 0, top: [] },
+        vendors: { total_paise: 0, vendors_owed: 0, overdue_paise: 0, due_soon: [] },
+        unmatched: [{ phrase: "jeera", count: 3 }],
+      },
+      "en",
+    );
+    expect(text).toContain("1 order, 3 units, ₹120.00");
+    expect(text).toContain("Low stock (1): Atta");
     expect(text).toContain("waiting for your approval: 1");
     expect(text).toContain('"jeera" x3');
     expect(text).not.toContain("—");

@@ -118,7 +118,7 @@ describe("send_owner_summary", () => {
     expect(done.ok).toBe(true);
     expect(sendTelegramText).toHaveBeenCalledTimes(1);
     expect(sendTelegramText.mock.calls[0]![0]).toBe("12345");
-    expect(sendTelegramText.mock.calls[0]![1]).toContain("summary for");
+    expect(sendTelegramText.mock.calls[0]![1]).toContain("ब्रीफ");
   });
 
   it("surfaces a Telegram failure on confirm", async () => {
@@ -168,6 +168,16 @@ describe("reply number post-check", () => {
     };
     expect(checkReplyNumbers("You had 3 orders.", [orders])).toBe("You had 3 orders.");
     expect(checkReplyNumbers("You had 9 orders.", [orders])).toContain("3 paid orders in 7 days.");
+  });
+
+  it("never appends a summary sentence already in the reply or the same sentence twice", () => {
+    const sentence = '2 customers match "Ramesh".';
+    const find = { name: "customer_udhaar", content: JSON.stringify({ matches: [{}, {}], summary_sentence: sentence }) };
+    const body = "Do kaunse Ramesh hain: Ramesh (phone ending 4604) ya Ramesh (phone ending 7035)?\n2 customers match \u201CRamesh\u201D. Total 9 customers.";
+    const out = checkReplyNumbers(body, [find, find]);
+    expect(out).toBe(body);
+    const bare = checkReplyNumbers("Ramesh ke 9 customers hain.", [find, find]);
+    expect(bare.split(sentence).length - 1).toBe(1);
   });
 
   it("accepts amounts the owner typed and ignores replies without tool results", () => {

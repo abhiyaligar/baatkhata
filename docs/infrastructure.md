@@ -139,19 +139,21 @@ Do not paste connection strings or keys into the repo. Set `DATABASE_URL` and `S
 
 Databases that already had `001_init.sql` applied before tracking existed are bootstrapped: `001_init.sql` is recorded without re-running when `products` already exists. Later files still apply normally.
 
-## Daily owner summary (scheduling)
+## Daily owner brief (scheduling)
 
-`POST /api/cron/daily-summary` builds the owner's summary (sales today, held bills, SKUs that need a reorder, drafts and purchase orders waiting, unmatched phrases) and sends it on the shop's saved channel (Telegram, or WhatsApp when configured). The numbers come from the database, with no model call.
+The owner's daily brief is one message: yesterday's sales (orders, units, value, paid vs held vs credit), margin where cost is set and how many SKUs lack a cost price, out of stock and low stock, reorder drafts and purchase orders waiting, orders waiting for payment, udhaar to collect (total, over 30 days, top 3), vendor dues (total, overdue, due in 3 days) and phrases we could not match. The numbers come from the database, with no model call. Empty sections are left out. The text is rendered from per-language templates in the owner's saved language (`lib/daily-brief-templates.ts`; every non-English table is marked NEEDS NATIVE-SPEAKER REVIEW).
 
-Auth is in the route, not the proxy. Send `Authorization: Bearer $CRON_SECRET`, or call it from a signed-in owner session. With `CRON_SECRET` unset, only the owner session works. Body is optional JSON `{"shop_id": "<uuid>"}`; it defaults to `NEXT_PUBLIC_SHOP_ID`.
+**Built-in scheduler (default).** The web process starts `lib/daily-brief-scheduler.ts` from `instrumentation.ts`. It ticks once a minute (unref'd timer, never started in tests or `next build`, off when `DATABASE_URL` is unset or `DAILY_BRIEF_SCHEDULER=0`). When the Asia/Kolkata clock reaches the shop's send time (default 08:00) it sends once per shop per India day. The day is claimed first with an insert into `shop_daily_brief_log` (primary key `shop_id, brief_day`), so restarts and several instances send at most once. A failed send is retried by a later tick, at least 5 minutes apart, up to 3 attempts a day. A row stuck in `sending` after a crash is not retried, so the owner never gets a duplicate. A shop with no channel gets one `no_channel` row and no message; once a channel is saved the next tick sends.
 
-The app does not schedule itself. Add a Render Cron Job (or any scheduler) that runs once a day, for example at 20:30 IST (`0 15 * * *` UTC):
+The render free plan sleeps when idle, so the in-process timer only fires while the service is awake. Keep the service awake (keep-warm or a paid plan), or use the cron route below.
+
+**What the owner configures** in Owner > Channels: the channel and Telegram chat id (or owner phone for WhatsApp), then the Daily brief card: on or off, send time, and Preview brief (shows the text and sends nothing). Without a channel the card shows "No Telegram chat is set up for this shop".
+
+**Cron route (alternative).** `POST /api/cron/daily-summary` still works and sends the same brief on demand. Auth is in the route: `Authorization: Bearer $CRON_SECRET`, or a signed-in owner session. With `CRON_SECRET` unset, only the owner session works. Body is optional JSON `{"shop_id": "<uuid>"}`; it defaults to `NEXT_PUBLIC_SHOP_ID`. The cron route does not write the daily log, so use it instead of the built-in scheduler (set the shop's brief off, or `DAILY_BRIEF_SCHEDULER=0`), not alongside it, or the owner gets two briefs.
 
 ```
 curl -fsS -X POST "$APP_URL/api/cron/daily-summary" -H "Authorization: Bearer $CRON_SECRET"
 ```
-
-Set `CRON_SECRET` as a secret on both the web service and the cron job. The shop must have a Telegram chat id (or owner phone for WhatsApp) saved in Owner > Channels, otherwise the call returns 400.
 
 ## CI
 
