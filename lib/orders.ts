@@ -52,6 +52,7 @@ import {
 import { loadCustomerEmailForOrder, sendOrderReceiptEmail } from "./trust-email";
 import { ownerReorderResolvedMessage } from "./owner-messages";
 import { pickOpenDraft } from "./rules/reorder-dedupe";
+import { parseShopProfile, type ShopProfileInput } from "./shop-profile";
 import { SHOP_TIMEZONE, sqlShopToday } from "./shop-time";
 import { formatPercent } from "./format";
 import { AsyncLocalStorage } from "async_hooks";
@@ -1486,12 +1487,15 @@ export async function getShop(shopId?: string | null): Promise<Record<string, un
      ORDER BY p.sku ASC`,
     [shop.id],
   );
+  const profileRows = await query(`SELECT hours, gst_number FROM shops WHERE id = $1`, [shop.id]);
   return {
     id: shop.id,
     name: shop.name,
     owner_language: shop.ownerLanguage,
     owner_phone: shop.ownerPhone,
     upi_vpa: shop.upiVpa,
+    hours: profileRows[0]?.hours ? String(profileRows[0].hours) : "",
+    gst_number: profileRows[0]?.gst_number ? String(profileRows[0].gst_number) : "",
     products: products.map((row) => ({
       sku: String(row.sku),
       name: String(row.name),
@@ -1967,6 +1971,38 @@ export async function updateShopOwnerLanguage(
   const shop = shopId ? await loadShop(shopId) : await onlyShop();
   await query(`UPDATE shops SET owner_language = $1 WHERE id = $2`, [language, shop.id]);
   return getShop(shop.id);
+}
+
+/** Settings: shop name, UPI ID, opening hours and GSTIN. */
+export async function updateShopProfile(shopId: string | null, input: ShopProfileInput): Promise<Record<string, unknown>> {
+  const profile = parseShopProfile(input);
+  const shop = shopId ? await loadShop(shopId) : await onlyShop();
+  await query(`UPDATE shops SET name = $2, upi_vpa = $3, hours = $4, gst_number = $5 WHERE id = $1`, [
+    shop.id,
+    profile.name,
+    profile.upiVpa,
+    profile.hours || null,
+    profile.gstNumber || null,
+  ]);
+  await query(`INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'shop_profile_update', $2::jsonb)`, [
+    shop.id,
+    JSON.stringify({ fields: ["name", "upi_vpa", "hours", "gst_number"] }),
+  ]);
+  return getShop(shop.id);
+}
+
+/** Stored PIN hash for the shop, or null when the OWNER_PIN environment value is still the PIN. */
+export async function loadOwnerPinHash(): Promise<string | null> {
+  const shop = await onlyShop();
+  const rows = await query(`SELECT owner_pin_hash FROM shops WHERE id = $1`, [shop.id]);
+  const hash = rows[0]?.owner_pin_hash;
+  return typeof hash === "string" && hash ? hash : null;
+}
+
+export async function storeOwnerPinHash(hash: string): Promise<void> {
+  const shop = await onlyShop();
+  await query(`UPDATE shops SET owner_pin_hash = $2 WHERE id = $1`, [shop.id, hash]);
+  await query(`INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'owner_pin_change', '{}'::jsonb)`, [shop.id]);
 }
 
 async function loadOrderRow(orderId: string): Promise<Row | null> {

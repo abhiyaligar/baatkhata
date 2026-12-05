@@ -95,7 +95,7 @@ export function pathRequiresOwnerAuth(pathname: string, searchParams: URLSearchP
   ) {
     return false;
   }
-  if (pathname === "/api/owner/language") return true;
+  if (pathname === "/api/owner/language" || pathname === "/api/owner/pin") return true;
   if (pathname.startsWith("/api/owner/orders/")) return true;
   if (pathname === "/owner" || pathname.startsWith("/owner/")) return true;
   if (

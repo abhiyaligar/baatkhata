@@ -4,8 +4,9 @@ import {
   OWNER_SESSION_COOKIE,
   ownerPinConfigured,
   ownerSessionCookieOptions,
-  pinMatches,
 } from "../../../../lib/owner-auth";
+import { ownerPinAccepts } from "../../../../lib/owner-login";
+import { httpFailure } from "../../../../lib/orders";
 import {
   assertNotLocked,
   clearKey,
@@ -47,7 +48,14 @@ export async function POST(request: Request) {
       ? (body as { pin: unknown }).pin
       : undefined;
 
-  if (!pinMatches(pin)) {
+  let accepted: boolean;
+  try {
+    accepted = await ownerPinAccepts(pin);
+  } catch (err) {
+    const failure = httpFailure(err);
+    return NextResponse.json(failure.body, { status: failure.status >= 400 ? failure.status : 500 });
+  }
+  if (!accepted) {
     const wait = Math.max(recordHit(ipKey, POLICIES.ownerPin), recordHit(GLOBAL_KEY, POLICIES.ownerPinGlobal));
     if (wait > 0) {
       return rateLimitedResponse(wait, "Too many wrong PINs. Owner login is locked for a while.");
