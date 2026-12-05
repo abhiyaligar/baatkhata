@@ -116,6 +116,11 @@ async function variantFor(
   return { value: null, rejected };
 }
 
+/** Script language of an alias (first matching script), or null for Latin and other text. */
+export function variantLangOf(alias: string): VariantLang | null {
+  return VARIANT_LANGS.find((lang) => SCRIPT_RE[lang].test(alias)) ?? null;
+}
+
 /** Languages whose script is not yet present in the given aliases. */
 export function missingVariantLangs(aliases: readonly string[]): VariantLang[] {
   return VARIANT_LANGS.filter((lang) => !aliases.some((alias) => SCRIPT_RE[lang].test(alias)));
