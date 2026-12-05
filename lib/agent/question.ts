@@ -71,6 +71,7 @@ const PRICE_STRONG = M(
 const PRICE_WEAK = M("rate|price|cost|dam|daam|bhav|bhaav|kimat|keemat|bele|dara|dhara");
 /** These may also close a short "dove soap price" without a '?'. dam, bele and dara never do: they are dishes, dal and names. */
 const PRICE_TRAILING = new Set(["rate", "price", "cost", "bhav", "bhaav", "kimat", "keemat", "daam"]);
+const NAME_LIKE_PRICE = new Set(["bele", "dara", "dhara", "dam"]);
 const PRICE_LINKERS = new Set(["ka", "ki", "ke", "of", "for", "kya", "what", "whats", "tell", "batao", "bata", "bataiye", "pata"]);
 
 const BILL_WORDS = new Set([
@@ -200,7 +201,9 @@ function detectIntent(tokens: string[], hasQ: boolean): Detected | null {
   const consumed = new Set<number>();
   const has = (set: Set<string>) => tokens.some((token) => set.has(token));
   const weakPriceOk = !startsWithQty(tokens) && (hasQ || tokens.some((token) => PRICE_LINKERS.has(token)) || (tokens.length > 1 && PRICE_TRAILING.has(tokens[tokens.length - 1]!)));
-  const price = findMarker(tokens, PRICE_STRONG) ?? (weakPriceOk ? findMarker(tokens, PRICE_WEAK) : null);
+  let price = findMarker(tokens, PRICE_STRONG) ?? (weakPriceOk ? findMarker(tokens, PRICE_WEAK) : null);
+  // "bele hai kya?" asks for dal: bele / dara / dam are product or name words, not how-much words, next to a stock marker.
+  if (price && price.length === 1 && NAME_LIKE_PRICE.has(tokens[price.start]!) && findMarker(tokens, STOCK_STRONG)) price = null;
 
   // 1. Order status: an order word plus where / when / status.
   if (has(ORDER_WORDS)) {

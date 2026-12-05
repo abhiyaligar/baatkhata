@@ -256,14 +256,20 @@ function genericTop(result: PhraseMatch, tokens: string[], catalogue: CatalogPro
   );
 }
 
-export function askForGenericWord(phrase: string, result: PhraseMatch, catalogue: CatalogProduct[]): PhraseMatch {
+export function askForGenericWord(
+  phrase: string,
+  result: PhraseMatch,
+  catalogue: CatalogProduct[],
+  options: { listBareMilk?: boolean } = {},
+): PhraseMatch {
   const tokens = contentTokens(phrase);
   if (tokens.length === 0) return result;
   const top = genericTop(result, tokens, catalogue);
   if (!top || !top.substituteGroup || top.onHand <= 0) return result;
   // Bare milk keeps its default: Amul 1L. Customers say "milk" for the shop's usual packet, and asking
   // every time broke the "2 maggi aur 1 milk" -> "bas" flow. A named brand ("mother dairy milk") still wins by score.
-  if (tokens.every((token) => BARE_MILK_WORDS.has(token))) return result;
+  // A read-only question ("milk hai?") lists both milks instead: nothing is being added, so there is nothing to default.
+  if (!options.listBareMilk && tokens.every((token) => BARE_MILK_WORDS.has(token))) return result;
   const group = catalogue.filter((item) => item.substituteGroup === top.substituteGroup && item.onHand > 0);
   if (group.length < 2) return result;
   const pools = group.map((item) => new Set(poolTokens(item)));

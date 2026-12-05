@@ -3921,3 +3921,9 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   }
   .owner-desk .od-pager { position: static; justify-content: space-between; }
 }
+
+.od-composer-status {
+  margin: 0 0 0.35rem;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground, #6b7280);
+}
