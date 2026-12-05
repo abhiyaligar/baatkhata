@@ -22,7 +22,11 @@ const monoSans = Spline_Sans_Mono({
   weight: ["500"],
 });
 
+const siteUrl =
+  process.env.NEXT_PUBLIC_SITE_URL || process.env.RENDER_EXTERNAL_URL || "https://baatkhata.onrender.com";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
   title: "BaatKhata",
 };
 
