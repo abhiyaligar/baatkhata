@@ -140,10 +140,14 @@ describe("issue 10: templates do not mix languages", () => {
     "try", "when", "not", "was", "is", "are", "still", "can", "also", "tell", "send", "again", "if", "want", "need",
     "each", "asked", "okay", "noted", "got", "it", "out", "of", "found", "right", "now", "there", "this", "that", "for",
     "with", "have", "has", "will", "up", "pick", "nothing", "needs", "here", "bill's",
+    // Read-only counter answers: "available", "price" and "rate" have native words in every table. "stock" and
+    // "order" stay loanwords ("stock alli 6 ide", "Order ge serisala?").
+    "available", "price", "prices", "rate",
   ]);
   const ALLOWED: Partial<Record<TemplateLanguage, string[]>> = {
     // "Item add/remove" is the shop's own wording in Hinglish ("add/remove karo").
-    hinglish: ["add", "remove"],
+    // "rate" is everyday Hindi-in-Latin for a price ("Maggi ka rate").
+    hinglish: ["add", "remove", "rate"],
   };
   const samples = (t: ReturnType<typeof templatesFor>): string[] => [
     ...Object.entries(t)
@@ -162,6 +166,15 @@ describe("issue 10: templates do not mix languages", () => {
     t.lineAccept("2", "NAME", "₹48.00", "₹96.00"),
     t.skippedLine("PHRASE"),
     t.botCancelDone(1),
+    t.qStockIn("NAME", "6", "₹48.00"),
+    t.qStockOut("NAME", ["ALT"]),
+    t.qNotFound("PHRASE"),
+    t.qPrice("NAME", "₹48.00", "kg"),
+    t.qOptions("stock", ["ROW"]),
+    t.qOptions("price", ["ROW"]),
+    t.qOrderStatus("bill", "₹96.00"),
+    t.qUdhaar("₹10.00"),
+    t.qHours("9 to 9"),
   ];
   const words = (text: string) => (text.toLowerCase().match(/[a-z']+/g) ?? []);
 
