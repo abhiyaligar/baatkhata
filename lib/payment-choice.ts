@@ -279,6 +279,16 @@ const FINISH_PHRASES = new Set([
   "हो गया", "और कुछ नहीं", "कुछ नहीं",
   "saaku", "saku", "illa saaku", "illa saku", "bill madi", "bill maadi", "bill madu", "aytu", "ayitu", "illa",
   "ಸಾಕು", "ಬಿಲ್ ಮಾಡಿ", "ಆಯ್ತು", "ಇಲ್ಲ", "ಇಲ್ಲ ಸಾಕು",
+  // Tamil / Tanglish
+  "podhum", "pothum", "poodhum", "porum", "mudinjathu", "mudinjadhu", "mudinchudhu", "illai", "illai podhum",
+  "bill podunga", "bill poduga", "bill podu", "podhum bill",
+  "போதும்", "போதுமானது", "முடிந்தது", "முடிந்தது போதும்", "இல்லை", "இல்லை போதும்", "பில் போடுங்கள்", "பில் போடுங்க",
+  // Telugu / Telgish
+  "chalu", "saripoyindi", "aipoyindi", "ayipoyindi", "ledu", "inka ledu", "inka vaddu", "bill veyyandi", "bill cheyyandi",
+  "చాలు", "అయిపోయింది", "లేదు", "ఇంకా లేదు", "ఇంకా వద్దు", "బిల్ వేయండి", "బిల్ చేయండి",
+  // Malayalam / Malayalish
+  "mathi", "mathiyayi", "mathiyaayi", "mathi bill", "venda", "bill cheyyu", "bill idu", "bill ittu",
+  "മതി", "മതിയായി", "വേണ്ട", "ഇല്ല", "ഇല്ല മതി", "ബിൽ ചെയ്യൂ", "ബിൽ ഇടൂ",
 ]);
 
 const ABANDON_PHRASES = new Set([
@@ -294,7 +304,7 @@ export function isFinishPhrase(text: string): boolean {
 
 /** Bare yes/no style rejection ("no", "nahi") that carries no "bas"/"bill" finish cue. */
 export function isBareNegation(text: string): boolean {
-  return ["no", "nope", "nah", "nahi", "nahin", "नहीं", "illa", "ಇಲ್ಲ"].includes(normalizeCloseText(text));
+  return ["no", "nope", "nah", "nahi", "nahin", "नहीं", "illa", "ಇಲ್ಲ", "illai", "இல்லை", "ledu", "లేదు", "ഇല്ല", "venda", "വേണ്ട"].includes(normalizeCloseText(text));
 }
 
 /** Customer drops the line being asked about ("cancel", "skip", "rehne do"). */

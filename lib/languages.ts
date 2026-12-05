@@ -202,10 +202,10 @@ const LATIN_MIX: Array<{ id: LanguageId; words: string[] }> = [
     id: "kanglish",
     words: ["beku", "nange", "kodthira", "onda", "ondhu", "ondu", "eradu", "maata", "matte", "mattu", "yanni", "yenni", "enne", "yenna"],
   },
-  { id: "telgish", words: ["kavali", "isthara", "cheppandi", "okati", "okka", "inko", "mariyu"] },
+  { id: "telgish", words: ["kavali", "isthara", "cheppandi", "okati", "okka", "inko", "mariyu", "moodu", "nalugu", "chalu", "namaskaram"] },
   // Keep "oru" off both lists — it is shared Dravidian "one" and ties Malayalish vs Tanglish.
-  { id: "malayalish", words: ["venam", "tharamo", "parayu", "pinne", "koode", "kodukku"] },
-  { id: "tanglish", words: ["venum", "venumna", "tharuveengala", "sollunga", "innoru", "rendu", "appuram", "aparam", "illa"] },
+  { id: "malayalish", words: ["venam", "tharamo", "parayu", "pinne", "koode", "kodukku", "onnu", "randu", "moonnu", "anchu", "mathiyayi"] },
+  { id: "tanglish", words: ["venum", "venumna", "tharuveengala", "sollunga", "innoru", "rendu", "appuram", "aparam", "illa", "vanakkam", "podhum", "irandu", "moonu", "anju", "mudinjathu"] },
   { id: "marathish", words: ["pahije", "sanga", "dyal"] },
   { id: "banglish", words: ["lagbe", "bolen", "ekta"] },
   { id: "gujlish", words: ["joie", "aapso", "ane"] },

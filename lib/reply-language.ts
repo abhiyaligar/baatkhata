@@ -5,7 +5,10 @@
  */
 import { isLanguageId, type LanguageId } from "./languages";
 
-export type MessageLanguage = "kn" | "hi" | "kanglish" | "hinglish" | "en";
+export type MessageLanguage =
+  | "kn" | "hi" | "ta" | "te" | "ml"
+  | "kanglish" | "hinglish" | "tanglish" | "telgish" | "malayalish"
+  | "en";
 
 export type MessageLanguageResult = {
   language: MessageLanguage | null;
@@ -20,6 +23,28 @@ const KANGLISH_WORDS = [
 
 /** Kanglish words that are also common names or product words: one alone never decides the language. */
 const KANGLISH_WEAK = new Set(["sari", "kodi", "madi", "ide", "matte", "madana", "innu"]);
+
+/** Tamil in Latin script. "rendu" and "naalu" are shared with Telugu / Malayalam, so they appear on both lists and tie. */
+const TANGLISH_WORDS = [
+  "venum", "venumna", "venumaa", "vendum", "ondru", "irandu", "rendu", "moonu", "moondru", "naalu", "anju", "aindhu",
+  "appuram", "aparam", "aprom", "sollunga", "tharuveengala", "vanakkam", "podhum", "pothum", "poodhum", "porum",
+  "mudinjathu", "mudinjadhu", "mudinchudhu", "innoru", "irukku", "podunga", "poduga",
+];
+
+/** Telugu in Latin script. */
+const TELGISH_WORDS = [
+  "kavali", "kavala", "okati", "okka", "inko", "inka", "mariyu", "cheppandi", "isthara", "rendu", "moodu", "nalugu",
+  "naalugu", "chalu", "saripoyindi", "aipoyindi", "veyyandi", "cheyyandi", "namaskaram", "pampandi", "raayandi",
+];
+
+/** Malayalam in Latin script. */
+const MALAYALISH_WORDS = [
+  "venam", "pinne", "koode", "onnu", "randu", "moonnu", "naalu", "anchu", "mathi", "mathiyayi", "mathiyaayi",
+  "parayu", "tharamo", "ayakku", "cheyyu", "ningal", "njan", "namaskkaram", "venda",
+];
+
+/** Words that are also ordinary product or name words: one alone never decides the language. */
+const SOUTH_WEAK = new Set(["mathi", "chalu", "porum", "inka", "ningal", "irukku", "venda", "naalu", "rendu"]);
 
 const HINGLISH_WORDS = [
   "hai", "hain", "chahiye", "chahie", "aur", "nahi", "nahin", "dena", "dedo", "kuch", "kitna", "kitne", "bhi",
@@ -59,6 +84,14 @@ export function detectMessageLanguage(text: string): MessageLanguageResult {
   const devanagari = (source.match(/\p{Script=Devanagari}/gu) ?? []).length;
   if (kannada >= 2 && kannada >= devanagari) return { language: "kn", confident: true };
   if (devanagari >= 2) return { language: "hi", confident: true };
+  const tamil = (source.match(/\p{Script=Tamil}/gu) ?? []).length;
+  const telugu = (source.match(/\p{Script=Telugu}/gu) ?? []).length;
+  const malayalam = (source.match(/\p{Script=Malayalam}/gu) ?? []).length;
+  const southScript = Math.max(tamil, telugu, malayalam);
+  if (southScript >= 2) {
+    const language = southScript === tamil ? "ta" : southScript === telugu ? "te" : "ml";
+    return { language, confident: true };
+  }
 
   const tokens = words(source);
   if (tokens.length === 0) return { language: null, confident: false };
@@ -69,9 +102,26 @@ export function detectMessageLanguage(text: string): MessageLanguageResult {
   const hi = score(tokens, HINGLISH_WORDS, AMBIGUOUS);
   const en = score(tokens, ENGLISH_WORDS, NEUTRAL);
 
-  if (kn > 0 && kn >= hi && kn >= en) return { language: "kanglish", confident: true };
-  if (hi > 0 && hi > kn && hi >= en) return { language: "hinglish", confident: true };
-  if (en >= 1 && en > kn && en > hi) return { language: "en", confident: true };
+  const south = (list: string[]): number => {
+    const all = score(tokens, list, AMBIGUOUS);
+    const strong = score(tokens, list, new Set([...AMBIGUOUS, ...SOUTH_WEAK]));
+    return strong > 0 || all >= 2 ? all : 0;
+  };
+  const ta = south(TANGLISH_WORDS);
+  const te = south(TELGISH_WORDS);
+  const ml = south(MALAYALISH_WORDS);
+  const topSouth = Math.max(ta, te, ml);
+  // Two southern mixes tied on evidence (shared "rendu"): not confident, keep the last language.
+  const southTied = topSouth > 0 && [ta, te, ml].filter((value) => value === topSouth).length > 1;
+
+  if (southTied && topSouth >= kn && topSouth >= hi && topSouth >= en) return { language: null, confident: false };
+  if (topSouth > 0 && topSouth > kn && topSouth > hi && topSouth >= en) {
+    const language = topSouth === ta ? "tanglish" : topSouth === te ? "telgish" : "malayalish";
+    return { language, confident: true };
+  }
+  if (kn > 0 && kn >= hi && kn >= en && kn >= topSouth) return { language: "kanglish", confident: true };
+  if (hi > 0 && hi > kn && hi >= en && hi > topSouth) return { language: "hinglish", confident: true };
+  if (en >= 1 && en > kn && en > hi && en > topSouth) return { language: "en", confident: true };
   return { language: null, confident: false };
 }
 

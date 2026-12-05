@@ -224,7 +224,10 @@ export function normalizeSpokenList(text: string): string {
       "oru",
       "ondru",
       "ஒரு",
+      "ஒன்று",
       "ഒരു",
+      "ഒന്ന്",
+      "onnu",
       "ek",
       "ekta",
       "ikk",
@@ -243,16 +246,22 @@ export function normalizeSpokenList(text: string): string {
   );
   out = replaceSpokenWord(
     out,
-    ["eradu", "eradhu", "ಎರಡು", "rendu", "ரெண்டு", "இரண்டு", "രണ്ട്", "दो", "দুই", "બે", "be", "ਦੋ"],
+    ["eradu", "eradhu", "ಎರಡು", "rendu", "irandu", "randu", "ரெண்டு", "இரண்டு", "రెండు", "രണ്ട്", "दो", "দুই", "બે", "be", "ਦੋ"],
     "2",
   );
-  out = replaceSpokenWord(out, ["mooru", "ಮೂರು", "moodu", "மூன்று", "മൂന്ന്", "तीन", "teen"], "3");
-  out = replaceSpokenWord(out, ["naalku", "nalku", "ನಾಲ್ಕು", "naalugu", "நாலு", "നാല്", "चार"], "4");
+  out = replaceSpokenWord(out, ["mooru", "ಮೂರು", "moodu", "moonu", "moonnu", "moondru", "மூன்று", "மூணு", "మూడు", "മൂന്ന്", "तीन", "teen"], "3");
+  out = replaceSpokenWord(out, ["naalku", "nalku", "ನಾಲ್ಕು", "naalugu", "nalugu", "naalu", "நாலு", "நான்கு", "నాలుగు", "നാല്", "चार"], "4");
   out = replaceSpokenWord(
     out,
-    ["aidu", "ಐದು", "aidhu", "ஐந்து", "അഞ്ച്", "पांच", "पाँच", "পাঁচ", "paanch", "panch"],
+    ["aidu", "ಐದು", "aidhu", "aindhu", "anju", "anchu", "ஐந்து", "ఐదు", "അഞ്ച്", "पांच", "पाँच", "পাঁচ", "paanch", "panch"],
     "5",
   );
+  // 6-10 in Tamil / Telugu / Malayalam (Latin and native script).
+  out = replaceSpokenWord(out, ["aaru", "ஆறு", "ఆరు", "ആറ്"], "6");
+  out = replaceSpokenWord(out, ["ezhu", "yezhu", "ஏழு", "ఏడు", "ഏഴ്"], "7");
+  out = replaceSpokenWord(out, ["ettu", "enimidi", "எட்டு", "ఎనిమిది", "എട്ട്"], "8");
+  out = replaceSpokenWord(out, ["onbadhu", "onpathu", "tommidi", "ஒன்பது", "తొమ్మిది", "ഒമ്പത്"], "9");
+  out = replaceSpokenWord(out, ["pathu", "padi", "பத்து", "పది", "പത്ത്"], "10");
 
   // "and" / next-item cues → aur
   out = replaceSpokenWord(
@@ -374,8 +383,14 @@ export function normalizeSpokenList(text: string): string {
       "ವೇಣಂ",
       "வேண்டும்",
       "வேணும்",
+      "வேண்டும்மா",
       "కావాలి",
+      "కావాలండి",
       "വേണം",
+      "വേണ്ടത്",
+      "vendum",
+      "kavala",
+      "kaavali",
       "beda",
       "kavali",
       "venam",

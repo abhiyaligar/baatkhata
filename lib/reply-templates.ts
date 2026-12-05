@@ -5,7 +5,7 @@
  */
 import type { LanguageId } from "./languages";
 
-export type TemplateLanguage = "en" | "hinglish" | "hi" | "kn" | "kanglish";
+export type TemplateLanguage = "en" | "hinglish" | "hi" | "kn" | "kanglish" | "ta" | "tanglish" | "te" | "telgish" | "ml" | "malayalish";
 
 export type Templates = {
   needsName: string;
@@ -221,12 +221,240 @@ const kanglish: Templates = {
   botCancelNone: "Yaavude open order irlilla. Ready aadaga list kalisi, beku andre heli.",
 };
 
+// NEEDS NATIVE-SPEAKER REVIEW: Tamil copy below was drafted without a native-speaker check.
+const tamil: Templates = {
+  needsName: "வணக்கம்! ஆர்டருக்கு உங்களை எந்த பெயரில் அழைக்கலாம்?",
+  askListEmpty: "இன்று என்ன வேண்டும்? பட்டியலை எழுதுங்கள், குரல் செய்தி அனுப்புங்கள், அல்லது சீட்டின் புகைப்படம் அனுப்புங்கள்.",
+  askListHints: (hints) => `இன்று என்ன வேண்டும்? உதாரணமாக ${hints.join(", ")} — எத்தனை வேண்டும் என்று சொல்லுங்கள்.`,
+  askQty: (phrase) => `"${phrase}" எத்தனை வேண்டும்?`,
+  askRename: (phrase) => `"${phrase}" க்கு வேறு பெயர் என்ன?`,
+  askWhich: (phrase, options) => `"${phrase}" க்கு ${options.join(" அல்லது ")}? எது வேண்டும்?`,
+  unreadable: "கடையால் இந்த செய்தியை படிக்க முடியவில்லை. தயவுசெய்து மீண்டும் அனுப்புங்கள்.",
+  rejectedStockTail: "கேட்டலாகில் கிடைத்தது, ஆனால் இப்போது ஸ்டாக் இல்லை. ஆர்டர் ஹோல்டில் உள்ளது.",
+  total: "மொத்தம்",
+  confirmUpiNote: "UPI டிராஃப்ட் தயார் (பணம் இன்னும் வாங்கவில்லை):",
+  confirmCounterNote: "ஆர்டர் கவுண்டரில் ஹோல்டில் உள்ளது. எடுக்கும்போது பணம் கொடுங்கள்.",
+  // The native Counter / UPI question is appended by fallbackBody for payment_choice.
+  paymentChoiceNote: "சேர்க்கலாம்/நீக்கலாம், அளவை மாற்றலாம், ஸ்டாக் இல்லாததை விடலாம், அல்லது “அதற்கு பதில் …” என்று எழுதுங்கள்.",
+  itemFallback: "பொருள்",
+  softEmpty: "சரி.",
+  softPrefix: (list) => `சரி — ${list}.`,
+  softHold: (qty, name) => `${qty} ${name} (ஸ்டாக் இல்லை)`,
+  softPart: (fulfilled, name, asked) => `${fulfilled} ${name} (கேட்டது ${asked})`,
+  anythingElse: "வேறு ஏதாவது வேண்டுமா, அல்லது பில் போடலாமா?",
+  lineHold: (qty, name, alts) => {
+    const hint = alts.length > 0 ? ` வேறு விருப்பம்: ${alts.join(" / ")} — “அதற்கு பதில் …” என்று எழுதுங்கள்.` : "";
+    return `${qty} ${name} கிடைத்தது, ஆனால் ஸ்டாக் இல்லை.${hint}`;
+  },
+  linePart: (qty, name, fulfilled, price, total) =>
+    `நீங்கள் ${qty} ${name} கேட்டீர்கள், ${fulfilled} கொடுக்க முடியும். ஒன்றுக்கு ${price}, வரி ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} ஒன்றுக்கு ${price}, வரி ${total}.`,
+  addMore: "இன்னும் பொருட்கள் வேண்டுமானால் சொல்லுங்கள், அல்லது “போதும் / பில் போடுங்கள்” என்று சொல்லுங்கள்.",
+  billStillOpen: "சரி, பில் இன்னும் திறந்திருக்கிறது. பொருளை நீக்கலாம், அளவை மாற்றலாம், அல்லது கவுண்டர் / UPI தேர்வு செய்யுங்கள்.",
+  payAddRemove: "பொருட்களை சேர்க்கலாம்/நீக்கலாம், அளவை மாற்றலாம், அல்லது கவுண்டர் / UPI சொல்லுங்கள்.",
+  botConfirmingDone: "வேறு ஏதாவது வேண்டுமா, அல்லது பில் போடலாமா? “போதும் / பில்” என்று சொல்லுங்கள், அல்லது இன்னும் பொருட்களை சேர்க்கலாம்.",
+  botPayChoice: "கவுண்டரில் தருவீர்களா அல்லது UPI? இன்னும் பொருட்களையும் சேர்க்கலாம்.",
+  botCancelDone: (count) => `சரி — ${count} ஆர்டர் ரத்தானது. தயாரானதும் புதிய பட்டியல் அனுப்புங்கள்.`,
+  botCancelNone: "திறந்த ஆர்டர் எதுவும் இல்லை. தயாரானதும் பட்டியல் அனுப்புங்கள்.",
+};
+
+// NEEDS NATIVE-SPEAKER REVIEW: Tanglish copy below was drafted without a native-speaker check.
+const tanglish: Templates = {
+  needsName: "Vanakkam! Order ku ungala enna peru solli koopidalam?",
+  askListEmpty: "Inniku enna venum? List type pannunga, voice note anuppunga, illa chit photo anuppunga.",
+  askListHints: (hints) => `Inniku enna venum? Namma kitta ${hints.join(", ")} irukku. Ethana venum nu sollunga.`,
+  askQty: (phrase) => `"${phrase}" ethana venum?`,
+  askRename: (phrase) => `"${phrase}" ku vera peru enna?`,
+  askWhich: (phrase, options) => `"${phrase}" ku ${options.join(" illa ")}? Edhu venum?`,
+  unreadable: "Kadai ippo indha message padikka mudiyala. Dayavu senju thirumba anuppunga.",
+  rejectedStockTail: "Catalogue la kedaichuchu, aana ippo stock illa. Order hold la irukku, venum na vera item sollunga.",
+  total: "Total",
+  confirmUpiNote: "UPI draft ready (panam innum vaangala):",
+  confirmCounterNote: "Order counter la hold la irukku, edukkum podhu pay pannunga.",
+  // The native Counter / UPI question is appended by fallbackBody for payment_choice.
+  paymentChoiceNote: 'Add/remove, qty change, stock illadhadhai vittudunga, illa "adhukku badhil …" nu eludhunga.',
+  itemFallback: "item",
+  softEmpty: "Sari.",
+  softPrefix: (list) => `Sari — ${list}.`,
+  softHold: (qty, name) => `${qty} ${name} (stock illa)`,
+  softPart: (fulfilled, name, asked) => `${fulfilled} ${name} (kettadhu ${asked})`,
+  anythingElse: "Vera edhavadhu venuma, illa bill podalama?",
+  lineHold: (qty, name, alts) => {
+    const hint = alts.length > 0 ? ` Vera option: ${alts.join(" / ")} — "adhukku badhil …" nu eludhunga.` : "";
+    return `${qty} ${name} kedaichuchu, aana stock illa.${hint}`;
+  },
+  linePart: (qty, name, fulfilled, price, total) =>
+    `Neenga ${qty} ${name} kettinga, ${fulfilled} kudukka mudiyum. Onnukku ${price}, line ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} onnukku ${price}, line ${total}.`,
+  addMore: "Innum venum na sollunga, illa “podhum / bill podunga” nu sollunga.",
+  billStillOpen: "Sari, bill innum open la irukku. Item eduthudunga, qty maathunga, illa Counter / UPI select pannunga.",
+  payAddRemove: "Item add/remove pannunga, qty maathunga, illa Counter / UPI sollunga.",
+  botConfirmingDone: "Vera edhavadhu venuma, illa bill podalama? “Podhum / bill” nu sollunga, illa innum items serunga.",
+  botPayChoice: "Counter la tharuveengala illa UPI? Innum items kooda serkkalam.",
+  botCancelDone: (count) => `Sari — ${count} open order cancel aachu. Ready aana pinnadi puthu list anuppunga.`,
+  botCancelNone: "Open order edhuvum illa. Ready aana pinnadi list anuppunga.",
+};
+
+// NEEDS NATIVE-SPEAKER REVIEW: Telugu copy below was drafted without a native-speaker check.
+const telugu: Templates = {
+  needsName: "నమస్కారం! ఆర్డర్ కోసం మిమ్మల్ని ఏ పేరుతో పిలవాలి?",
+  askListEmpty: "ఈ రోజు ఏం కావాలి? జాబితా రాయండి, వాయిస్ మెసేజ్ పంపండి, లేదా చీటీ ఫోటో పంపండి.",
+  askListHints: (hints) => `ఈ రోజు ఏం కావాలి? ఉదాహరణకు ${hints.join(", ")} — ఎన్ని కావాలో చెప్పండి.`,
+  askQty: (phrase) => `"${phrase}" ఎన్ని కావాలి?`,
+  askRename: (phrase) => `"${phrase}" కి వేరే పేరు ఏమిటి?`,
+  askWhich: (phrase, options) => `"${phrase}" కి ${options.join(" లేదా ")}? ఏది కావాలి?`,
+  unreadable: "దుకాణం ఈ సందేశాన్ని చదవలేకపోయింది. దయచేసి మళ్లీ పంపండి.",
+  rejectedStockTail: "క్యాటలాగ్‌లో దొరికింది, కానీ ఇప్పుడు స్టాక్ లేదు. ఆర్డర్ హోల్డ్‌లో ఉంది.",
+  total: "మొత్తం",
+  confirmUpiNote: "UPI డ్రాఫ్ట్ సిద్ధం (డబ్బు ఇంకా తీసుకోలేదు):",
+  confirmCounterNote: "ఆర్డర్ కౌంటర్ దగ్గర హోల్డ్‌లో ఉంది. తీసుకునేటప్పుడు డబ్బు ఇవ్వండి.",
+  // The native Counter / UPI question is appended by fallbackBody for payment_choice.
+  paymentChoiceNote: "చేర్చండి/తీసేయండి, పరిమాణం మార్చండి, స్టాక్ లేనిది వదిలేయండి, లేదా “దానికి బదులు …” అని రాయండి.",
+  itemFallback: "సరుకు",
+  softEmpty: "సరే.",
+  softPrefix: (list) => `సరే — ${list}.`,
+  softHold: (qty, name) => `${qty} ${name} (స్టాక్ లేదు)`,
+  softPart: (fulfilled, name, asked) => `${fulfilled} ${name} (అడిగింది ${asked})`,
+  anythingElse: "ఇంకేమైనా కావాలా, లేదా బిల్ వేయమంటారా?",
+  lineHold: (qty, name, alts) => {
+    const hint = alts.length > 0 ? ` వేరే ఎంపిక: ${alts.join(" / ")} — “దానికి బదులు …” అని రాయండి.` : "";
+    return `${qty} ${name} దొరికింది, కానీ స్టాక్ లేదు.${hint}`;
+  },
+  linePart: (qty, name, fulfilled, price, total) =>
+    `మీరు ${qty} ${name} అడిగారు, ${fulfilled} ఇవ్వగలం. ఒక్కోదానికి ${price}, లైన్ ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} ఒక్కోదానికి ${price}, లైన్ ${total}.`,
+  addMore: "ఇంకా సరుకులు కావాలంటే చెప్పండి, లేదా “చాలు / బిల్ వేయండి” అనండి.",
+  billStillOpen: "సరే, బిల్ ఇంకా తెరిచే ఉంది. సరుకు తీసేయండి, పరిమాణం మార్చండి, లేదా కౌంటర్ / UPI ఎంచుకోండి.",
+  payAddRemove: "సరుకులు చేర్చండి/తీసేయండి, పరిమాణం మార్చండి, లేదా కౌంటర్ / UPI చెప్పండి.",
+  botConfirmingDone: "ఇంకేమైనా కావాలా, లేదా బిల్ వేయమంటారా? “చాలు / బిల్” అనండి, లేదా ఇంకా సరుకులు చేర్చండి.",
+  botPayChoice: "కౌంటర్ దగ్గర ఇస్తారా లేక UPI? ఇంకా సరుకులు కూడా చేర్చవచ్చు.",
+  botCancelDone: (count) => `సరే — ${count} ఆర్డర్ రద్దయింది. సిద్ధమైనప్పుడు కొత్త జాబితా పంపండి.`,
+  botCancelNone: "తెరిచిన ఆర్డర్ ఏదీ లేదు. సిద్ధమైనప్పుడు జాబితా పంపండి.",
+};
+
+// NEEDS NATIVE-SPEAKER REVIEW: Telgish copy below was drafted without a native-speaker check.
+const telgish: Templates = {
+  needsName: "Namaskaram! Order kosam mimmalni ye peruto pilavali?",
+  askListEmpty: "Ee roju em kavali? List raayandi, voice note pampandi, leda chit photo pampandi.",
+  askListHints: (hints) => `Ee roju em kavali? Maa daggara ${hints.join(", ")} unnayi. Enni kavalo cheppandi.`,
+  askQty: (phrase) => `"${phrase}" enni kavali?`,
+  askRename: (phrase) => `"${phrase}" ki vere peru emiti?`,
+  askWhich: (phrase, options) => `"${phrase}" ki ${options.join(" leda ")}? Edi kavali?`,
+  unreadable: "Dukanam ee message chadavalekapoyindi. Dayachesi malli pampandi.",
+  rejectedStockTail: "Catalogue lo dorikindi, kani ippudu stock ledu. Order hold lo undi, kavali ante vere item cheppandi.",
+  total: "Total",
+  confirmUpiNote: "UPI draft ready (dabbu inka teesukoledu):",
+  confirmCounterNote: "Order counter daggara hold lo undi, teesukunetappudu pay cheyyandi.",
+  // The native Counter / UPI question is appended by fallbackBody for payment_choice.
+  paymentChoiceNote: 'Add/remove, qty change, stock lenidi vadileyandi, leda "daniki badulu …" ani raayandi.',
+  itemFallback: "item",
+  softEmpty: "Sare.",
+  softPrefix: (list) => `Sare — ${list}.`,
+  softHold: (qty, name) => `${qty} ${name} (stock ledu)`,
+  softPart: (fulfilled, name, asked) => `${fulfilled} ${name} (adigindi ${asked})`,
+  anythingElse: "Inkemaina kavala, leda bill veyyamantara?",
+  lineHold: (qty, name, alts) => {
+    const hint = alts.length > 0 ? ` Vere option: ${alts.join(" / ")} — "daniki badulu …" ani raayandi.` : "";
+    return `${qty} ${name} dorikindi, kani stock ledu.${hint}`;
+  },
+  linePart: (qty, name, fulfilled, price, total) =>
+    `Meeru ${qty} ${name} adigaru, ${fulfilled} ivvagalam. Okkokkatiki ${price}, line ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} okkokkatiki ${price}, line ${total}.`,
+  addMore: "Inka items kavali ante cheppandi, leda “chalu / bill veyyandi” anandi.",
+  billStillOpen: "Sare, bill inka open ne undi. Item teeseyyandi, qty maarchandi, leda Counter / UPI enchukondi.",
+  payAddRemove: "Items add/remove cheyyandi, qty maarchandi, leda Counter / UPI cheppandi.",
+  botConfirmingDone: "Inkemaina kavala, leda bill veyyamantara? “Chalu / bill” anandi, leda inka items cherchandi.",
+  botPayChoice: "Counter daggara isthara leda UPI? Inka items kuda cherchavachu.",
+  botCancelDone: (count) => `Sare — ${count} open order cancel ayyindi. Ready ayyaka kotta list pampandi.`,
+  botCancelNone: "Open order edi ledu. Ready ayyaka list pampandi.",
+};
+
+// NEEDS NATIVE-SPEAKER REVIEW: Malayalam copy below was drafted without a native-speaker check.
+const malayalam: Templates = {
+  needsName: "നമസ്കാരം! ഓർഡറിന് നിങ്ങളെ ഏത് പേരിൽ വിളിക്കണം?",
+  askListEmpty: "ഇന്ന് എന്താണ് വേണ്ടത്? ലിസ്റ്റ് എഴുതൂ, വോയ്സ് മെസേജ് അയക്കൂ, അല്ലെങ്കിൽ ചീട്ടിന്റെ ഫോട്ടോ അയക്കൂ.",
+  askListHints: (hints) => `ഇന്ന് എന്താണ് വേണ്ടത്? ഉദാഹരണത്തിന് ${hints.join(", ")} — എത്ര വേണം എന്ന് പറയൂ.`,
+  askQty: (phrase) => `"${phrase}" എത്ര വേണം?`,
+  askRename: (phrase) => `"${phrase}" ന് വേറെ പേര് എന്താണ്?`,
+  askWhich: (phrase, options) => `"${phrase}" ന് ${options.join(" അല്ലെങ്കിൽ ")}? ഏതാണ് വേണ്ടത്?`,
+  unreadable: "കടയ്ക്ക് ഈ സന്ദേശം വായിക്കാൻ കഴിഞ്ഞില്ല. ദയവായി വീണ്ടും അയക്കൂ.",
+  rejectedStockTail: "കാറ്റലോഗിൽ കിട്ടി, പക്ഷേ ഇപ്പോൾ സ്റ്റോക്ക് ഇല്ല. ഓർഡർ ഹോൾഡിലാണ്.",
+  total: "ആകെ",
+  confirmUpiNote: "UPI ഡ്രാഫ്റ്റ് തയ്യാർ (പണം ഇതുവരെ വാങ്ങിയിട്ടില്ല):",
+  confirmCounterNote: "ഓർഡർ കൗണ്ടറിൽ ഹോൾഡിലാണ്. എടുക്കുമ്പോൾ പണം തരൂ.",
+  // The native Counter / UPI question is appended by fallbackBody for payment_choice.
+  paymentChoiceNote: "ചേർക്കാം/മാറ്റാം, അളവ് മാറ്റാം, സ്റ്റോക്ക് ഇല്ലാത്തത് ഒഴിവാക്കാം, അല്ലെങ്കിൽ “അതിന് പകരം …” എന്ന് എഴുതൂ.",
+  itemFallback: "സാധനം",
+  softEmpty: "ശരി.",
+  softPrefix: (list) => `ശരി — ${list}.`,
+  softHold: (qty, name) => `${qty} ${name} (സ്റ്റോക്ക് ഇല്ല)`,
+  softPart: (fulfilled, name, asked) => `${fulfilled} ${name} (ചോദിച്ചത് ${asked})`,
+  anythingElse: "വേറെ എന്തെങ്കിലും വേണോ, അതോ ബിൽ ചെയ്യട്ടേ?",
+  lineHold: (qty, name, alts) => {
+    const hint = alts.length > 0 ? ` വേറെ ഓപ്ഷൻ: ${alts.join(" / ")} — “അതിന് പകരം …” എന്ന് എഴുതൂ.` : "";
+    return `${qty} ${name} കിട്ടി, പക്ഷേ സ്റ്റോക്ക് ഇല്ല.${hint}`;
+  },
+  linePart: (qty, name, fulfilled, price, total) =>
+    `നിങ്ങൾ ${qty} ${name} ചോദിച്ചു, ${fulfilled} തരാം. ഒന്നിന് ${price}, ലൈൻ ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} ഒന്നിന് ${price}, ലൈൻ ${total}.`,
+  addMore: "ഇനിയും സാധനങ്ങൾ വേണമെങ്കിൽ പറയൂ, അല്ലെങ്കിൽ “മതി / ബിൽ ചെയ്യൂ” എന്ന് പറയൂ.",
+  billStillOpen: "ശരി, ബിൽ ഇപ്പോഴും തുറന്നിരിക്കുന്നു. സാധനം മാറ്റാം, അളവ് മാറ്റാം, അല്ലെങ്കിൽ കൗണ്ടർ / UPI തിരഞ്ഞെടുക്കൂ.",
+  payAddRemove: "സാധനങ്ങൾ ചേർക്കാം/മാറ്റാം, അളവ് മാറ്റാം, അല്ലെങ്കിൽ കൗണ്ടർ / UPI പറയൂ.",
+  botConfirmingDone: "വേറെ എന്തെങ്കിലും വേണോ, അതോ ബിൽ ചെയ്യട്ടേ? “മതി / ബിൽ” എന്ന് പറയൂ, അല്ലെങ്കിൽ ഇനിയും സാധനങ്ങൾ ചേർക്കൂ.",
+  botPayChoice: "കൗണ്ടറിൽ തരുമോ അതോ UPI? ഇനിയും സാധനങ്ങൾ ചേർക്കാം.",
+  botCancelDone: (count) => `ശരി — ${count} ഓർഡർ റദ്ദാക്കി. തയ്യാറാകുമ്പോൾ പുതിയ ലിസ്റ്റ് അയക്കൂ.`,
+  botCancelNone: "തുറന്ന ഓർഡർ ഒന്നുമില്ല. തയ്യാറാകുമ്പോൾ ലിസ്റ്റ് അയക്കൂ.",
+};
+
+// NEEDS NATIVE-SPEAKER REVIEW: Malayalam in Latin script (Manglish) copy below was drafted without a native-speaker check.
+const malayalish: Templates = {
+  needsName: "Namaskaram! Order inu ningale ethu peril vilikkanam?",
+  askListEmpty: "Innu enthaanu venam? List ezhuthu, voice note ayakku, allenkil chit photo ayakku.",
+  askListHints: (hints) => `Innu enthaanu venam? Njangalude kayyil ${hints.join(", ")} und. Ethra venam ennu parayu.`,
+  askQty: (phrase) => `"${phrase}" ethra venam?`,
+  askRename: (phrase) => `"${phrase}" inu vere peru enthaanu?`,
+  askWhich: (phrase, options) => `"${phrase}" inu ${options.join(" allenkil ")}? Ethaanu venam?`,
+  unreadable: "Kadaykku ee message vaayikkan kazhinjilla. Dayavayi veendum ayakku.",
+  rejectedStockTail: "Catalogue il kitti, pakshe ippol stock illa. Order hold il aanu, venam enkil vere item parayu.",
+  total: "Total",
+  confirmUpiNote: "UPI draft ready (panam ithuvare vaangiyittilla):",
+  confirmCounterNote: "Order counter il hold il aanu, edukkumbol pay cheyyu.",
+  // The native Counter / UPI question is appended by fallbackBody for payment_choice.
+  paymentChoiceNote: 'Add/remove, qty maattam, stock illathathu ozhivakkam, allenkil "athinu pakaram …" ennu ezhuthu.',
+  itemFallback: "item",
+  softEmpty: "Sheri.",
+  softPrefix: (list) => `Sheri — ${list}.`,
+  softHold: (qty, name) => `${qty} ${name} (stock illa)`,
+  softPart: (fulfilled, name, asked) => `${fulfilled} ${name} (chodichathu ${asked})`,
+  anythingElse: "Vere enthenkilum venamo, allenkil bill cheyyatte?",
+  lineHold: (qty, name, alts) => {
+    const hint = alts.length > 0 ? ` Vere option: ${alts.join(" / ")} — "athinu pakaram …" ennu ezhuthu.` : "";
+    return `${qty} ${name} kitti, pakshe stock illa.${hint}`;
+  },
+  linePart: (qty, name, fulfilled, price, total) =>
+    `Ningal ${qty} ${name} chodichu, ${fulfilled} tharam. Onninu ${price}, line ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} onninu ${price}, line ${total}.`,
+  addMore: "Iniyum venam enkil parayu, allenkil “mathi / bill cheyyu” ennu parayu.",
+  billStillOpen: "Sheri, bill ippozhum open aanu. Item maattam, qty maattam, allenkil Counter / UPI therthedukku.",
+  payAddRemove: "Items add/remove cheyyu, qty maattu, allenkil Counter / UPI parayu.",
+  botConfirmingDone: "Vere enthenkilum venamo, allenkil bill cheyyatte? “Mathi / bill” ennu parayu, allenkil iniyum items cherkku.",
+  botPayChoice: "Counteril tharamo atho UPI? Iniyum items cherkkam.",
+  botCancelDone: (count) => `Sheri — ${count} open order cancel aayi. Ready aakumbol puthiya list ayakku.`,
+  botCancelNone: "Open order onnum illa. Ready aakumbol list ayakku.",
+};
+
 const TABLE: Record<TemplateLanguage, Templates> = {
   en: english,
   hinglish,
   hi: hindi,
   kn: kannada,
   kanglish,
+  ta: tamil,
+  tanglish,
+  te: telugu,
+  telgish,
+  ml: malayalam,
+  malayalish,
 };
 
 export function isTemplateLanguage(language: LanguageId): language is TemplateLanguage {
