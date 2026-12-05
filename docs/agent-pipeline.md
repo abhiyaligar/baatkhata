@@ -164,3 +164,57 @@ The owner card shows avg daily, days of cover, suggested qty, confidence, and th
 - Yes on a `pending_owner` draft → `confirmed`. This demo does not invent a supplier API. When the vendor has a preferred Telegram or email contact (or legacy WhatsApp) and the matching server secrets, confirm also drafts a plain-text PO. Missing secrets soft-fail. The owner can retry with Send to vendor. Stock alerts can one-tap restock via `POST /api/reorders/restock`.
 - Mark delivered on a `confirmed` or `auto_created` draft → `delivered`, and a positive `stock_ledger` row with reason `delivery`.
 - No → `rejected`.
+
+## Owner AI product search
+
+The Owner AI finds a product from what the owner typed with the `search_products` tool (`lib/agent/search.ts`). The model never types a SKU code of its own: it uses a `sku` the tool returned, and every write still goes through confirm-then-act.
+
+Stages, cheapest first. Results from all stages are merged by product, keeping the best score and the union of `matched_by`.
+
+1. Alias and name ranking over every product (`rankAliasCandidates`). It returns the full ranking, not one decision, so "atta" returns every atta SKU.
+2. Native script: `transliterateIndic` to Latin, then the same alias ranking plus `rankPhoneticCandidates` (sound-alike).
+3. Lexical fallback: every content word of the query appears in the name, SKU or an alias (Latin or native script, case-insensitive). Hinglish chatter such as "ka stock kitna hai" or "wala" is ignored. This needs no model.
+4. Embedding plus rerank (`models.embed`, pgvector top 8, `models.rerank`), only when stages 1 to 3 gave fewer results than `limit` or the best score is below `acceptScore` (0.75). Vector hits below `askScore` (0.55) are dropped. Alias and lexical hits are never dropped for score.
+
+Result fields per SKU: `sku, name, price_display, price_paise, on_hand, unit, supplier_name, active, score, matched_by, why`. The tool wrapper adds `count` (all matches before the limit), `returned`, `summary_sentence`, `ambiguous`, `degraded` and a `note`. `limit` defaults to 5 and is clamped to 10. Retired SKUs are excluded unless `include_inactive` is true.
+
+`ambiguous` is true when two or more SKUs carry every word the owner said ("atta", "dal", a brand with several packs). When one SKU carries all the words and the others only part of them ("fortune atta"), it is not ambiguous. When no SKU carries all the words (fuzzy or semantic hits), it is true if the top two scores are within `acceptGap` (0.12). The prompt tells the model to list the top 2 or 3 and ask before any write when `ambiguous` is true, and to answer for all of them on read-only questions. `session.last_sku` is only set when the top result is not ambiguous.
+
+Degrade behaviour: if the embedding or rerank call fails with a SIE outage (`isSieOutage`) or misses its deadline, the search returns the alias, transliteration and lexical hits with `degraded: true` and a note. Other errors are not swallowed.
+
+### list_skus cap
+
+`list_skus` returns one page sorted by SKU code: `limit` (default 50, max 100) and `offset`. `count` is always the exact total of active SKUs because the SKU count correction (`correctSkuCount`) quotes it. The result adds `returned`, `offset` and `has_more`. Under the cap the `summary_sentence` is unchanged ("You have N active SKUs in your catalogue."). When more rows exist it adds "Showing N of M; call search_products to find a specific product or list_skus with offset for the next page." Reason: dumping the whole catalogue into the model context grows with the shop, and models miss rows in long lists. Finding a product is search's job, counting and browsing is list_skus.
+
+## Customer questions (counter read-only questions)
+
+Customers ask "maggi hai kya?", "atta ka rate", "mera order kahan hai?", "bill kitna hua?" and "kab tak khula?" in any of the 11 chat languages. These are answered from code, never by the chat model. `handleInboundScoped` in `lib/orders.ts` wires the pieces below into the inbound flow.
+
+- `lib/agent/question.ts`: `detectQuestion(text)` returns `question` (intent stock, price, order_status, bill_total or shop_hours, plus the product phrase), `maybe` or `order`. Pure rules, marker tables per intent in Latin and native script. Orders, close phrases, bare yes/no, payment claims, cart edits, "x ka doosra naam" answers and a leading count ("2 maggi hai?") are never questions. `splitMixed` cuts on the rule parser's conjunctions and separates question fragments from the order text ("2 maggi aur dove hai kya?").
+- `lib/agent/question-model.ts`: `classifyQuestionWithModel` runs only for `maybe`, through the same Gemma then Qwen chain with a strict json_schema, under a 4 second budget. It sees the customer text only, never stock, prices or orders, and never returns a SKU or a number. Any failure returns `order`, so the existing order flow runs unchanged. There is no SIE tool calling on the counter: the lookups are deterministic, one round trip is enough, and tool calling would pass numbers through model text.
+- `lib/agent/question-answer.ts`: `answerQuestion` returns structured facts using SELECT statements only. The product comes from the counter matcher (alias, transliteration, embeddings and rerank), so the model does not pick it. A generic word ("atta") returns up to four options instead of asking. Order facts are read only by the customer id (latest order) or by an order id the caller already checked; with neither, nothing is read. `renderQuestionAnswer` turns facts into fixed copy from `lib/reply-templates.ts` (keys `q*`, all 11 tables).
+
+### Wiring in `handleInbound`
+
+Detection order for each text message: unreadable, payment claim (`isPaymentClaimText`, unchanged), then the question rules, then the live add offer, then the normal status dispatch.
+
+1. `splitMixed` runs first (`detectQuestion` returns `order` for a mixed message). All fragments questions: the message is a pure question. Only a single fragment the rules call `maybe` may go to `classifyQuestionWithModel`; an ordinary order has no question marker, so it stays on the pure-rules fast path with no extra network call.
+2. Pure question: answered in any order state (open cart, needs_name, needs_clarification, awaiting_payment_choice, held_for_counter, upi_draft, paid), including with an old order id after a bill was held, so the "not waiting for an answer" 409 is never hit. The inbound message (payload `question`) and the fixed-copy reply are saved with `order_id` of the current order or null. `orders`, `order_lines`, `products` and `stock_ledger` are not written, and the order language is not rewritten.
+3. Mixed message ("2 maggi aur dove hai kya?"): the order fragments go through the normal flow unchanged, then the answers are appended to the reply and to the saved outbound message. Mixed text in a state that takes no order text (held, paid, upi_draft) keeps the existing 409. No add offer is made on a mixed message.
+
+What the model can do: classify an unmarked question into an intent and copy the product words. What it cannot do: see stock, prices or orders, output a SKU or a number, or decide that anything moves. Failures, timeouts and `other` fall through to the order flow.
+
+Order status privacy: with a signed-in chat scope, `order_status` reads the latest order of that customer in this shop (any thread) and `bill_total` reads the current order (checked by `assertOrderInChatScope`, with the customer id in the query). Without scope only the checked order id is read. Otherwise the reply is "no order". Another customer's order is never read.
+
+Latency: no marker means no model call. A `maybe` message adds at most one model round trip under 4 seconds, then falls back to the order flow.
+
+### Add offer ("Order mein add karun?")
+
+A stock answer for exactly one resolved, in-stock product appends `qOfferAdd` and stores `payload.offer_add = {product_id, sku, qty: 1}` on that outbound message. Rules and limits:
+
+- Only when the customer has a name (signed in with a name) and the order is absent or `confirming_done`, `awaiting_payment_choice`, `held_for_counter` or `paid`. Never while the order is `needs_name` or `needs_clarification`, so a bare yes keeps answering the pending question.
+- Only one question in the message, never out of stock, never for price answers, option lists or mixed messages.
+- A bare affirmative honours the offer only if that message is the latest customer-facing outbound message of the chat thread. Any other message, including a no, an item or "bill", makes it no longer the latest, so it lapses. It is single use.
+- The product must still be active and in stock when the customer says yes. Otherwise nothing is added and the usual bare-yes behaviour applies.
+- The add is one pinned line (`pinnedProductId`) through `draftsFromLines` and `saveSettled`, so stock, price and status come from the normal code. If the product is already in the cart, its quantity goes up by one. On `awaiting_payment_choice` the add reopens the bill (status `confirming_done`) like any added item. On held or paid orders it starts a new order; the old order is untouched.
+- Without a live offer the bare affirmative handling in `continueConfirmingDone` and `confirmedSuggestion` is unchanged.

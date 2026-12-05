@@ -53,6 +53,7 @@ import {
   SALES_SYSTEM_ADDON,
   tryRunSalesTool,
 } from "./owner-assistant-sales";
+import { searchProducts } from "./agent/search";
 import { assignSku, listVendors } from "./owner-ops";
 import {
   draftToProductInput,
@@ -108,10 +109,32 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
     type: "function",
     function: {
       name: "list_skus",
-      description: "List active catalogue SKUs for this shop (sku, name, price, on hand, vendor). Retired SKUs are not included.",
+      description:
+        "Count and browse active catalogue SKUs (sku, name, price, on hand, vendor), sorted by SKU code, one page at a time. Use it for counts and browsing, not for finding a product by name: call search_products for that. Retired SKUs are not included.",
       parameters: {
         type: "object",
-        properties: {},
+        properties: {
+          limit: { type: "integer", description: "Rows per page, 1-100 (default 50)" },
+          offset: { type: "integer", description: "Rows to skip, for the next page (default 0)" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "search_products",
+      description:
+        "Find catalogue SKUs from what the owner said: a product name, brand, nickname, messy spelling or native-script word in any supported language (for example atta, fortune atta, ಮ್ಯಾಗಿ, आटा). Returns the matching sku codes with price and stock. Call it before get_sku, update_sku, adjust_stock, restock_sku or link_vendor_sku whenever the owner did not give an exact SKU code.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "The product words the owner used, as they said them" },
+          limit: { type: "integer", description: "Max results, 1-10 (default 5)" },
+          include_inactive: { type: "boolean", description: "Also search retired SKUs (default false)" },
+        },
+        required: ["query"],
         additionalProperties: false,
       },
     },
@@ -459,6 +482,7 @@ const SYSTEM_PROMPT = `You are BaatKhata's owner desk assistant for the kirana c
 You help the owner add or update SKUs, bulk-import lists, link SKUs to vendors, clean up QA junk, refresh staple brand aliases, set substitute groups for OOS alternatives, undo the last catalogue change, check stock alerts and daily sales, restock or adjust stock, list recent orders, draft vendor emails, multi-step restock+email plans, and bulk price changes.
 Prefer calling tools instead of inventing catalogue rows or stock numbers.
 Never count rows yourself. For "how many SKUs", call list_skus and quote its count field or summary_sentence exactly.
+When the owner names a product without an exact SKU code (any of the 11 languages, Latin or native script, messy spelling), call search_products first, then use the returned sku in get_sku, update_sku, adjust_stock, restock_sku, link_vendor_sku and the like. If results has ambiguous=true or several results are close, list the top 2 or 3 (name, price, stock) and ask which one before any write action; never pick silently for writes. For read-only questions ("atta ka stock kitna hai?") with several results, answer for all of them from the tool result. If nothing matches, say so and ask for the name or SKU code. Never type a SKU code that was not returned by a tool. list_skus is for counts and browsing, not for finding a product; it returns one page, so use its has_more and offset to page.
 When details are missing (especially sku, name, or price), ask one clear question. Do not invent prices.
 Pack photos are pre-read into a draft SKU (name, pack, MRP, barcode). Ask only for fields still missing from that draft. Map barcode→sku (or a short slug from name), pack into name/unit, MRP→price_rupees, then call create_sku.
 When the owner sends a photo together with the missing fields, call create_sku (or update_sku) in that same turn.
@@ -645,7 +669,11 @@ type ToolRunResult = {
   activity_line?: string | null;
   session_patch?: Partial<OwnerSessionMemory>;
   cards?: OwnerReplyCard[];
+  /** search_products only: the SKUs of an ambiguous result, or [] when the search was clear. */
+  ambiguous_skus?: string[];
 };
+
+const SKU_WRITE_TOOLS = new Set(["update_sku", "adjust_stock", "restock_sku", "link_vendor_sku"]);
 
 /** The model must quote list_skus.count. If its reply states a different SKU total, the tool's number replaces it. */
 export function correctSkuCount(body: string, count: number): string {
@@ -664,7 +692,10 @@ async function runTool(
     switch (call.function.name) {
       case "list_skus": {
         const products = (await listProducts(shopId)).filter((row) => row.active !== false);
-        const slim = products.map((row) => ({
+        const total = products.length;
+        const limit = Math.min(100, Math.max(1, Math.floor(Number(args.limit)) || 50));
+        const offset = Math.max(0, Math.floor(Number(args.offset)) || 0);
+        const slim = products.slice(offset, offset + limit).map((row) => ({
           sku: row.sku,
           name: row.name,
           price_display: row.price_display,
@@ -673,16 +704,62 @@ async function runTool(
           active: row.active,
           substitute_group: row.substitute_group ?? null,
         }));
+        const hasMore = offset + slim.length < total;
+        const countSentence = `You have ${total} active SKUs in your catalogue.`;
+        const pageNote = `Showing ${slim.length} of ${total}; call search_products to find a specific product or list_skus with offset for the next page.`;
         return {
           ok: true,
           content: JSON.stringify({
-            count: slim.length,
-            summary_sentence: `You have ${slim.length} active SKUs in your catalogue.`,
-            note: "count is the exact number of active SKUs. Quote it; never count the products array yourself.",
+            count: total,
+            returned: slim.length,
+            offset,
+            has_more: hasMore,
+            summary_sentence: hasMore ? `${countSentence} ${pageNote}` : countSentence,
+            note: hasMore
+              ? `count is the exact number of active SKUs. Quote it; never count the products array yourself. ${pageNote}`
+              : "count is the exact number of active SKUs. Quote it; never count the products array yourself.",
             products: slim,
           }),
-          summary: `Listed ${slim.length} active SKUs`,
-          count: slim.length,
+          summary: hasMore || offset > 0 ? `Listed ${slim.length} of ${total} active SKUs` : `Listed ${total} active SKUs`,
+          count: total,
+        };
+      }
+      case "search_products": {
+        const query = typeof args.query === "string" ? args.query.trim() : "";
+        if (!query) {
+          return { ok: false, content: JSON.stringify({ error: "query is required" }), summary: "Missing query" };
+        }
+        const found = await searchProducts(shopId, query, {
+          limit: typeof args.limit === "number" ? args.limit : undefined,
+          includeInactive: args.include_inactive === true,
+        });
+        const note =
+          found.count === 0
+            ? "Nothing matched. Tell the owner nothing matched and ask for the product name or SKU code. Never invent a SKU."
+            : found.ambiguous
+              ? "Several SKUs fit. For a read-only question answer for all of them from results. Before any write, list the top 2 or 3 (name, price, stock) and ask which one. Never pick silently."
+              : "Use the returned sku values exactly; never type a SKU that is not in results.";
+        const sentence =
+          found.count === 0
+            ? `No SKU matches "${query}".`
+            : `Found ${found.count} SKU${found.count === 1 ? "" : "s"} matching "${query}".`;
+        return {
+          ok: true,
+          content: JSON.stringify({
+            query,
+            count: found.count,
+            returned: found.results.length,
+            summary_sentence: sentence,
+            ambiguous: found.ambiguous,
+            degraded: found.degraded,
+            note: found.degraded ? `${note} Smart matching is unavailable right now, so only name and nickname matches were searched.` : note,
+            results: found.results,
+          }),
+          summary: found.count === 0 ? `No match for "${query}"` : `Found ${found.count} for "${query}"`,
+          ambiguous_skus: found.ambiguous && found.results.length > 1 ? found.results.map((row) => row.sku) : [],
+          ...(found.results.length > 0 && (found.results.length === 1 || !found.ambiguous)
+            ? { session_patch: { last_sku: found.results[0]!.sku } }
+            : {}),
         };
       }
       case "get_sku": {
@@ -1068,6 +1145,28 @@ function hasConfirmedMutation(trace: OwnerAssistantResult["tool_trace"]): boolea
   );
 }
 
+/** True when a write names a SKU that came from an ambiguous search in this same turn, before the owner chose. */
+function writesAmbiguousSku(call: ChatToolCall, ambiguous: string[]): boolean {
+  if (ambiguous.length === 0) return false;
+  let sku: unknown;
+  try {
+    sku = parseArgs(call.function.arguments).sku;
+  } catch {
+    return false;
+  }
+  return typeof sku === "string" && ambiguous.some((row) => row.toLowerCase() === sku.trim().toLowerCase());
+}
+
+function ambiguousWriteRejected(): ToolRunResult {
+  return {
+    ok: false,
+    content: JSON.stringify({
+      error: "That SKU came from an ambiguous search and the owner has not chosen it. List the top 2 or 3 matches (name, price, stock) and ask which one. Do not write yet.",
+    }),
+    summary: "Blocked: SKU not chosen after an ambiguous search",
+  };
+}
+
 export async function runOwnerAssistant(
   shopId: string,
   history: OwnerChatTurn[],
@@ -1222,6 +1321,7 @@ export async function runOwnerAssistant(
   let recoveredHallucination = false;
   let cards: OwnerReplyCard[] = [];
   let listedSkuCount: number | null = null;
+  let ambiguousSkus: string[] = [];
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     const completion = await chat(
@@ -1275,7 +1375,11 @@ export async function runOwnerAssistant(
     recoveredHallucination = false;
     messages.push(completion.message);
     for (const call of completion.toolCalls) {
-      const result = await runTool(shopId, call, session);
+      const result =
+        SKU_WRITE_TOOLS.has(call.function.name) && writesAmbiguousSku(call, ambiguousSkus)
+          ? ambiguousWriteRejected()
+          : await runTool(shopId, call, session);
+      if (call.function.name === "search_products" && result.ok && result.ambiguous_skus) ambiguousSkus = result.ambiguous_skus;
       toolTrace.push({ name: call.function.name, ok: result.ok, summary: result.summary });
       session = mergeSessionMemory(session, result.session_patch);
       if (call.function.name === "list_skus" && result.ok && typeof result.count === "number") listedSkuCount = result.count;

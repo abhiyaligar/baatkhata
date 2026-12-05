@@ -9,6 +9,7 @@
 /** Owner-assistant tool names (SKU + sales + pending confirm / vendor send). */
 export const OWNER_ONLY_TOOL_NAMES: readonly string[] = Object.freeze([
   "list_skus",
+  "search_products",
   "get_sku",
   "list_vendors",
   "create_sku",

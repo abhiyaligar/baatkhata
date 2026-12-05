@@ -140,6 +140,7 @@ describe("owner SKU tools", () => {
         "list_vendors",
         "restock_matching",
         "restock_sku",
+        "search_products",
         "undo_last_change",
         "update_sku",
       ].sort(),

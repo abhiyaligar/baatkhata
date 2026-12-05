@@ -9,6 +9,9 @@ import type { LanguageId } from "./languages";
 
 export type TemplateLanguage = "en" | "hinglish" | "hi" | "kn" | "kanglish" | "ta" | "tanglish" | "te" | "telgish" | "ml" | "malayalish";
 
+/** Order state as a customer sees it. open = still being built, bill = waiting for Counter / UPI. */
+export type QuestionOrderStatus = "open" | "bill" | "held" | "upi" | "confirmed" | "paid" | "rejected" | "cancelled";
+
 export type Templates = {
   needsName: string;
   askListEmpty: string;
@@ -53,6 +56,18 @@ export type Templates = {
   botPayChoice: string;
   botCancelDone: (count: number) => string;
   botCancelNone: string;
+  /** Counter read-only questions: facts come from code, this copy is fixed. qty and price are preformatted. */
+  qStockIn: (name: string, qty: string, price: string) => string;
+  qStockOut: (name: string, subs: string[]) => string;
+  qNotFound: (phrase: string) => string;
+  qPrice: (name: string, price: string, unit?: string) => string;
+  /** Heading plus one preformatted row per product. */
+  qOptions: (kind: "stock" | "price", rows: string[]) => string;
+  qOfferAdd: string;
+  qOrderStatus: (status: QuestionOrderStatus, total: string) => string;
+  qNoOrder: string;
+  qHours: (hours: string) => string;
+  qHoursUnknown: string;
 };
 
 const hinglish: Templates = {
@@ -96,6 +111,26 @@ const hinglish: Templates = {
   botPayChoice: "Counter pe doge ya UPI? Aur items bhi add kar sakte ho.",
   botCancelDone: (count) => `Theek hai — ${count} open order cancel ho gaya. Nayi list bhejo jab ready ho.`,
   botCancelNone: "Koi open order nahi tha. Shopping list bhejo jab ready ho.",
+  qStockIn: (name, qty, price) => `${name} hai, ${qty} available, ${price}.`,
+  qStockOut: (name, subs) => `${name} abhi stock mein nahi hai.${subs.length > 0 ? ` Iske badle ${subs.join(" / ")} le sakte ho.` : ""}`,
+  qNotFound: (phrase) => `"${phrase}" hamari list mein nahi mila.`,
+  qPrice: (name, price, unit) => `${name} ka rate ${price}${unit ? ` / ${unit}` : ""} hai.`,
+  qOptions: (kind, rows) => `${kind === "stock" ? "Ye available hain:" : "Ye rate hain:"}\n${rows.join("\n")}`,
+  qOfferAdd: "Order mein add karun?",
+  qOrderStatus: (status, total) =>
+    ({
+      open: `Aapka order abhi open hai, bill nahi bana. Ab tak ${total}.`,
+      bill: `Aapka ${total} ka bill ready hai. Counter ya UPI chuno.`,
+      held: `Aapka ${total} ka order counter pe hold hai. Pickup ke time pay karna.`,
+      upi: `Aapka ${total} ka UPI draft ready hai. Paisa aane ke baad dukaan confirm karegi.`,
+      confirmed: `Dukaan ne aapka ${total} ka order confirm kar diya hai.`,
+      paid: `Aapka ${total} ka order paid hai. Shukriya.`,
+      rejected: `Aapka order accept nahi ho paya. Dukaan se baat kar lo.`,
+      cancelled: `Aapka ${total} ka order cancel ho gaya hai.`,
+    })[status],
+  qNoOrder: "Abhi aapka koi order nahi dikh raha. List bhejo, order shuru kar dete hain.",
+  qHours: (hours) => `Dukaan ka time: ${hours}.`,
+  qHoursUnknown: "Dukaan ne abhi timing nahi batayi. Counter pe puchh lo.",
 };
 
 const hindi: Templates = {
@@ -139,6 +174,26 @@ const hindi: Templates = {
   botPayChoice: "काउंटर पर देंगे या UPI? आप और सामान भी जोड़ सकते हैं।",
   botCancelDone: (count) => `ठीक है — ${count} खुला ऑर्डर रद्द हो गया। तैयार होने पर नई सूची भेजिए।`,
   botCancelNone: "कोई खुला ऑर्डर नहीं था। तैयार होने पर सूची भेजिए।",
+  qStockIn: (name, qty, price) => `${name} है, ${qty} उपलब्ध, ${price}।`,
+  qStockOut: (name, subs) => `${name} अभी स्टॉक में नहीं है।${subs.length > 0 ? ` इसके बदले ${subs.join(" / ")} ले सकते हैं।` : ""}`,
+  qNotFound: (phrase) => `"${phrase}" हमारी सूची में नहीं मिला।`,
+  qPrice: (name, price, unit) => `${name} का दाम ${price}${unit ? ` / ${unit}` : ""} है।`,
+  qOptions: (kind, rows) => `${kind === "stock" ? "ये उपलब्ध हैं:" : "ये दाम हैं:"}\n${rows.join("\n")}`,
+  qOfferAdd: "ऑर्डर में जोड़ दूँ?",
+  qOrderStatus: (status, total) =>
+    ({
+      open: `आपका ऑर्डर अभी खुला है, बिल नहीं बना। अब तक ${total}।`,
+      bill: `आपका ${total} का बिल तैयार है। काउंटर या UPI चुनिए।`,
+      held: `आपका ${total} का ऑर्डर काउंटर पर होल्ड है। पिकअप के समय भुगतान कीजिए।`,
+      upi: `आपका ${total} का UPI ड्राफ्ट तैयार है। पैसे आने के बाद दुकान पुष्टि करेगी।`,
+      confirmed: `दुकान ने आपका ${total} का ऑर्डर पक्का कर दिया है।`,
+      paid: `आपका ${total} का ऑर्डर चुकता है। धन्यवाद।`,
+      rejected: `आपका ऑर्डर स्वीकार नहीं हो पाया। दुकान से बात कर लीजिए।`,
+      cancelled: `आपका ${total} का ऑर्डर रद्द हो गया है।`,
+    })[status],
+  qNoOrder: "अभी आपका कोई ऑर्डर नहीं दिख रहा। सूची भेजिए, ऑर्डर शुरू करते हैं।",
+  qHours: (hours) => `दुकान का समय: ${hours}।`,
+  qHoursUnknown: "दुकान ने अभी समय नहीं बताया। काउंटर पर पूछ लीजिए।",
 };
 
 const english: Templates = {
@@ -181,6 +236,26 @@ const english: Templates = {
   botPayChoice: "Pay at the counter or UPI? You can also add more items.",
   botCancelDone: (count) => `Okay, ${count} open order cancelled. Send a new list when you are ready.`,
   botCancelNone: "There was no open order. Send your list when you are ready.",
+  qStockIn: (name, qty, price) => `${name} is in stock (${qty} available), ${price}.`,
+  qStockOut: (name, subs) => `${name} is out of stock right now.${subs.length > 0 ? ` You could try ${subs.join(" / ")}.` : ""}`,
+  qNotFound: (phrase) => `I could not find "${phrase}" in this shop's list.`,
+  qPrice: (name, price, unit) => `${name} is ${price}${unit ? ` / ${unit}` : ""}.`,
+  qOptions: (kind, rows) => `${kind === "stock" ? "These are available:" : "These are the prices:"}\n${rows.join("\n")}`,
+  qOfferAdd: "Add it to your order?",
+  qOrderStatus: (status, total) =>
+    ({
+      open: `Your order is still open and not billed yet. So far ${total}.`,
+      bill: `Your bill of ${total} is ready. Choose Counter or UPI.`,
+      held: `Your order of ${total} is held at the counter. Pay when you pick it up.`,
+      upi: `Your UPI draft of ${total} is ready. The shop confirms it once the payment arrives.`,
+      confirmed: `The shop has confirmed your order of ${total}.`,
+      paid: `Your order of ${total} is paid. Thank you.`,
+      rejected: `Your order could not be accepted. Please check with the shop.`,
+      cancelled: `Your order of ${total} was cancelled.`,
+    })[status],
+  qNoOrder: "I do not see an order of yours yet. Send your list to start one.",
+  qHours: (hours) => `The shop hours: ${hours}.`,
+  qHoursUnknown: "The shop has not shared its hours yet. Please ask at the counter.",
 };
 
 const kannada: Templates = {
@@ -224,6 +299,26 @@ const kannada: Templates = {
   botPayChoice: "ಕೌಂಟರ್‌ನಲ್ಲಿ ಕೊಡುವಿರಾ ಅಥವಾ UPI? ಇನ್ನೂ ಸಾಮಾನು ಸೇರಿಸಬಹುದು.",
   botCancelDone: (count) => `ಸರಿ — ${count} ಆರ್ಡರ್ ರದ್ದಾಯಿತು. ಸಿದ್ಧವಾದಾಗ ಹೊಸ ಪಟ್ಟಿ ಕಳುಹಿಸಿ.`,
   botCancelNone: "ಯಾವುದೇ ಆರ್ಡರ್ ತೆರೆದಿರಲಿಲ್ಲ. ಸಿದ್ಧವಾದಾಗ ಪಟ್ಟಿ ಕಳುಹಿಸಿ.",
+  qStockIn: (name, qty, price) => `${name} ಇದೆ, ${qty} ಲಭ್ಯ, ${price}.`,
+  qStockOut: (name, subs) => `${name} ಈಗ ಸ್ಟಾಕ್‌ನಲ್ಲಿ ಇಲ್ಲ.${subs.length > 0 ? ` ಬದಲಿಗೆ ${subs.join(" / ")} ತೆಗೆದುಕೊಳ್ಳಬಹುದು.` : ""}`,
+  qNotFound: (phrase) => `"${phrase}" ನಮ್ಮ ಪಟ್ಟಿಯಲ್ಲಿ ಸಿಗಲಿಲ್ಲ.`,
+  qPrice: (name, price, unit) => `${name} ಬೆಲೆ ${price}${unit ? ` / ${unit}` : ""}.`,
+  qOptions: (kind, rows) => `${kind === "stock" ? "ಇವು ಲಭ್ಯವಿವೆ:" : "ಇವು ಬೆಲೆಗಳು:"}\n${rows.join("\n")}`,
+  qOfferAdd: "ಆರ್ಡರ್‌ಗೆ ಸೇರಿಸಲೇ?",
+  qOrderStatus: (status, total) =>
+    ({
+      open: `ನಿಮ್ಮ ಆರ್ಡರ್ ಇನ್ನೂ ತೆರೆದಿದೆ, ಬಿಲ್ ಆಗಿಲ್ಲ. ಇಲ್ಲಿಯವರೆಗೆ ${total}.`,
+      bill: `ನಿಮ್ಮ ${total} ಬಿಲ್ ಸಿದ್ಧವಾಗಿದೆ. ಕೌಂಟರ್ ಅಥವಾ UPI ಆರಿಸಿ.`,
+      held: `ನಿಮ್ಮ ${total} ಆರ್ಡರ್ ಕೌಂಟರ್‌ನಲ್ಲಿ ಹೋಲ್ಡ್‌ನಲ್ಲಿದೆ. ಪಿಕಪ್ ಮಾಡುವಾಗ ಪಾವತಿಸಿ.`,
+      upi: `ನಿಮ್ಮ ${total} UPI ಡ್ರಾಫ್ಟ್ ಸಿದ್ಧವಾಗಿದೆ. ಹಣ ಬಂದ ಮೇಲೆ ಅಂಗಡಿ ದೃಢಪಡಿಸುತ್ತದೆ.`,
+      confirmed: `ಅಂಗಡಿ ನಿಮ್ಮ ${total} ಆರ್ಡರ್ ಅನ್ನು ದೃಢಪಡಿಸಿದೆ.`,
+      paid: `ನಿಮ್ಮ ${total} ಆರ್ಡರ್ ಪಾವತಿಯಾಗಿದೆ. ಧನ್ಯವಾದ.`,
+      rejected: `ನಿಮ್ಮ ಆರ್ಡರ್ ಸ್ವೀಕರಿಸಲಾಗಲಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ ಕೇಳಿ.`,
+      cancelled: `ನಿಮ್ಮ ${total} ಆರ್ಡರ್ ರದ್ದಾಗಿದೆ.`,
+    })[status],
+  qNoOrder: "ಈಗ ನಿಮ್ಮ ಯಾವುದೇ ಆರ್ಡರ್ ಕಾಣಿಸುತ್ತಿಲ್ಲ. ಪಟ್ಟಿ ಕಳುಹಿಸಿ.",
+  qHours: (hours) => `ಅಂಗಡಿಯ ಸಮಯ: ${hours}.`,
+  qHoursUnknown: "ಅಂಗಡಿ ಇನ್ನೂ ಸಮಯ ತಿಳಿಸಿಲ್ಲ. ಕೌಂಟರ್‌ನಲ್ಲಿ ಕೇಳಿ.",
 };
 
 const kanglish: Templates = {
@@ -267,6 +362,26 @@ const kanglish: Templates = {
   botPayChoice: "Counter alli kodthira athava UPI? Innu items kooda serisabahudu.",
   botCancelDone: (count) => `Sari — ${count} open order cancel aaytu. Ready aadaga hosa list kalisi.`,
   botCancelNone: "Yaavude open order irlilla. Ready aadaga list kalisi, beku andre heli.",
+  qStockIn: (name, qty, price) => `${name} ide, ${qty} available, ${price}.`,
+  qStockOut: (name, subs) => `${name} ee time stock alli illa.${subs.length > 0 ? ` Badalu ${subs.join(" / ")} togobahudu.` : ""}`,
+  qNotFound: (phrase) => `"${phrase}" namma list alli sigalilla.`,
+  qPrice: (name, price, unit) => `${name} bele ${price}${unit ? ` / ${unit}` : ""}.`,
+  qOptions: (kind, rows) => `${kind === "stock" ? "Ivu ide:" : "Ivu bele:"}\n${rows.join("\n")}`,
+  qOfferAdd: "Order ge serisala?",
+  qOrderStatus: (status, total) =>
+    ({
+      open: `Nimma order innu open ide, bill aagilla. Ivattu varegu ${total}.`,
+      bill: `Nimma ${total} bill ready ide. Counter athava UPI aaralisi.`,
+      held: `Nimma ${total} order counter alli hold ide. Pickup madodaga pay madi.`,
+      upi: `Nimma ${total} UPI draft ready ide. Hana bandmele angadi confirm madutte.`,
+      confirmed: `Angadi nimma ${total} order confirm madide.`,
+      paid: `Nimma ${total} order paid aagide. Dhanyavadagalu.`,
+      rejected: `Nimma order accept aagalilla. Angadi alli keli.`,
+      cancelled: `Nimma ${total} order cancel aagide.`,
+    })[status],
+  qNoOrder: "Ivaga nimma yaavude order kaanuttilla. List kalisi.",
+  qHours: (hours) => `Angadi samaya: ${hours}.`,
+  qHoursUnknown: "Angadi innu samaya heliilla. Counter alli keli.",
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Tamil copy below was drafted without a native-speaker check.
@@ -310,6 +425,26 @@ const tamil: Templates = {
   botPayChoice: "கவுண்டரில் தருவீர்களா அல்லது UPI? இன்னும் பொருட்களையும் சேர்க்கலாம்.",
   botCancelDone: (count) => `சரி — ${count} ஆர்டர் ரத்தானது. தயாரானதும் புதிய பட்டியல் அனுப்புங்கள்.`,
   botCancelNone: "திறந்த ஆர்டர் எதுவும் இல்லை. தயாரானதும் பட்டியல் அனுப்புங்கள்.",
+  qStockIn: (name, qty, price) => `${name} இருக்கிறது, ${qty} உள்ளது, ${price}.`,
+  qStockOut: (name, subs) => `${name} இப்போது ஸ்டாக்கில் இல்லை.${subs.length > 0 ? ` பதிலாக ${subs.join(" / ")} எடுத்துக்கொள்ளலாம்.` : ""}`,
+  qNotFound: (phrase) => `"${phrase}" எங்கள் பட்டியலில் கிடைக்கவில்லை.`,
+  qPrice: (name, price, unit) => `${name} விலை ${price}${unit ? ` / ${unit}` : ""}.`,
+  qOptions: (kind, rows) => `${kind === "stock" ? "இவை உள்ளன:" : "இவை விலைகள்:"}\n${rows.join("\n")}`,
+  qOfferAdd: "ஆர்டரில் சேர்க்கவா?",
+  qOrderStatus: (status, total) =>
+    ({
+      open: `உங்கள் ஆர்டர் இன்னும் திறந்திருக்கிறது, பில் போடவில்லை. இதுவரை ${total}.`,
+      bill: `உங்கள் ${total} பில் தயார். கவுண்டர் அல்லது UPI தேர்வு செய்யுங்கள்.`,
+      held: `உங்கள் ${total} ஆர்டர் கவுண்டரில் ஹோல்டில் உள்ளது. எடுக்கும்போது பணம் செலுத்துங்கள்.`,
+      upi: `உங்கள் ${total} UPI டிராஃப்ட் தயார். பணம் வந்ததும் கடை உறுதி செய்யும்.`,
+      confirmed: `கடை உங்கள் ${total} ஆர்டரை உறுதி செய்துள்ளது.`,
+      paid: `உங்கள் ${total} ஆர்டர் செலுத்தப்பட்டது. நன்றி.`,
+      rejected: `உங்கள் ஆர்டரை ஏற்க முடியவில்லை. கடையில் கேளுங்கள்.`,
+      cancelled: `உங்கள் ${total} ஆர்டர் ரத்து செய்யப்பட்டது.`,
+    })[status],
+  qNoOrder: "இப்போது உங்கள் ஆர்டர் எதுவும் தெரியவில்லை. பட்டியலை அனுப்புங்கள்.",
+  qHours: (hours) => `கடை நேரம்: ${hours}.`,
+  qHoursUnknown: "கடை இன்னும் நேரத்தை சொல்லவில்லை. கவுண்டரில் கேளுங்கள்.",
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Tanglish copy below was drafted without a native-speaker check.
@@ -353,6 +488,26 @@ const tanglish: Templates = {
   botPayChoice: "Counter la tharuveengala illa UPI? Innum items kooda serkkalam.",
   botCancelDone: (count) => `Sari — ${count} open order cancel aachu. Ready aana pinnadi puthu list anuppunga.`,
   botCancelNone: "Open order edhuvum illa. Ready aana pinnadi list anuppunga.",
+  qStockIn: (name, qty, price) => `${name} irukku, ${qty} available, ${price}.`,
+  qStockOut: (name, subs) => `${name} ippo stock la illa.${subs.length > 0 ? ` Badhilaa ${subs.join(" / ")} edukkalaam.` : ""}`,
+  qNotFound: (phrase) => `"${phrase}" namma list la kidaikkala.`,
+  qPrice: (name, price, unit) => `${name} vilai ${price}${unit ? ` / ${unit}` : ""}.`,
+  qOptions: (kind, rows) => `${kind === "stock" ? "Ivai irukku:" : "Ivai vilai:"}\n${rows.join("\n")}`,
+  qOfferAdd: "Order la serkkavaa?",
+  qOrderStatus: (status, total) =>
+    ({
+      open: `Ungal order innum open la irukku, bill pottaachu illa. Ithuvarai ${total}.`,
+      bill: `Ungal ${total} bill ready. Counter illana UPI select pannunga.`,
+      held: `Ungal ${total} order counter la hold la irukku. Pickup pannum pothu pay pannunga.`,
+      upi: `Ungal ${total} UPI draft ready. Panam vandha pinnaadi kadai confirm pannum.`,
+      confirmed: `Kadai ungal ${total} order ah confirm pannirukku.`,
+      paid: `Ungal ${total} order paid aagiduchu. Nandri.`,
+      rejected: `Ungal order ah accept panna mudiyala. Kadai la kelunga.`,
+      cancelled: `Ungal ${total} order cancel aagiduchu.`,
+    })[status],
+  qNoOrder: "Ippo ungal order edhuvum theriyala. List anuppunga.",
+  qHours: (hours) => `Kadai neram: ${hours}.`,
+  qHoursUnknown: "Kadai innum neram sollala. Counter la kelunga.",
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Telugu copy below was drafted without a native-speaker check.
@@ -396,6 +551,26 @@ const telugu: Templates = {
   botPayChoice: "కౌంటర్ దగ్గర ఇస్తారా లేక UPI? ఇంకా సరుకులు కూడా చేర్చవచ్చు.",
   botCancelDone: (count) => `సరే — ${count} ఆర్డర్ రద్దయింది. సిద్ధమైనప్పుడు కొత్త జాబితా పంపండి.`,
   botCancelNone: "తెరిచిన ఆర్డర్ ఏదీ లేదు. సిద్ధమైనప్పుడు జాబితా పంపండి.",
+  qStockIn: (name, qty, price) => `${name} ఉంది, ${qty} అందుబాటులో ఉన్నాయి, ${price}.`,
+  qStockOut: (name, subs) => `${name} ప్రస్తుతం స్టాక్‌లో లేదు.${subs.length > 0 ? ` బదులుగా ${subs.join(" / ")} తీసుకోవచ్చు.` : ""}`,
+  qNotFound: (phrase) => `"${phrase}" మా జాబితాలో దొరకలేదు.`,
+  qPrice: (name, price, unit) => `${name} ధర ${price}${unit ? ` / ${unit}` : ""}.`,
+  qOptions: (kind, rows) => `${kind === "stock" ? "ఇవి అందుబాటులో ఉన్నాయి:" : "ఇవి ధరలు:"}\n${rows.join("\n")}`,
+  qOfferAdd: "ఆర్డర్‌లో చేర్చమంటారా?",
+  qOrderStatus: (status, total) =>
+    ({
+      open: `మీ ఆర్డర్ ఇంకా తెరిచే ఉంది, బిల్ కాలేదు. ఇప్పటివరకు ${total}.`,
+      bill: `మీ ${total} బిల్ సిద్ధంగా ఉంది. కౌంటర్ లేదా UPI ఎంచుకోండి.`,
+      held: `మీ ${total} ఆర్డర్ కౌంటర్‌లో హోల్డ్‌లో ఉంది. తీసుకునేటప్పుడు చెల్లించండి.`,
+      upi: `మీ ${total} UPI డ్రాఫ్ట్ సిద్ధంగా ఉంది. డబ్బు వచ్చాక దుకాణం నిర్ధారిస్తుంది.`,
+      confirmed: `దుకాణం మీ ${total} ఆర్డర్‌ను నిర్ధారించింది.`,
+      paid: `మీ ${total} ఆర్డర్ చెల్లించబడింది. ధన్యవాదాలు.`,
+      rejected: `మీ ఆర్డర్‌ను అంగీకరించలేకపోయాం. దుకాణంలో అడగండి.`,
+      cancelled: `మీ ${total} ఆర్డర్ రద్దయింది.`,
+    })[status],
+  qNoOrder: "ప్రస్తుతం మీ ఆర్డర్ ఏదీ కనిపించడం లేదు. జాబితా పంపండి.",
+  qHours: (hours) => `దుకాణం సమయం: ${hours}.`,
+  qHoursUnknown: "దుకాణం ఇంకా సమయం చెప్పలేదు. కౌంటర్‌లో అడగండి.",
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Telgish copy below was drafted without a native-speaker check.
@@ -439,6 +614,26 @@ const telgish: Templates = {
   botPayChoice: "Counter daggara isthara leda UPI? Inka items kuda cherchavachu.",
   botCancelDone: (count) => `Sare — ${count} open order cancel ayyindi. Ready ayyaka kotta list pampandi.`,
   botCancelNone: "Open order edi ledu. Ready ayyaka list pampandi.",
+  qStockIn: (name, qty, price) => `${name} undi, ${qty} available, ${price}.`,
+  qStockOut: (name, subs) => `${name} ippudu stock lo ledu.${subs.length > 0 ? ` Daaniki baduluga ${subs.join(" / ")} teesukovachu.` : ""}`,
+  qNotFound: (phrase) => `"${phrase}" mana list lo dorakaledu.`,
+  qPrice: (name, price, unit) => `${name} dhara ${price}${unit ? ` / ${unit}` : ""}.`,
+  qOptions: (kind, rows) => `${kind === "stock" ? "Ivi unnayi:" : "Ivi dharalu:"}\n${rows.join("\n")}`,
+  qOfferAdd: "Order lo cherchana?",
+  qOrderStatus: (status, total) =>
+    ({
+      open: `Mee order inka open lo undi, bill kaaledu. Ippativaraku ${total}.`,
+      bill: `Mee ${total} bill ready ga undi. Counter leda UPI enchukondi.`,
+      held: `Mee ${total} order counter lo hold lo undi. Teeskune appudu pay cheyandi.`,
+      upi: `Mee ${total} UPI draft ready ga undi. Dabbulu vachaaka dukanam confirm chestundi.`,
+      confirmed: `Dukanam mee ${total} order ni confirm chesindi.`,
+      paid: `Mee ${total} order paid ayyindi. Dhanyavadalu.`,
+      rejected: `Mee order ni angeekarinchaleka poyam. Dukanam lo adagandi.`,
+      cancelled: `Mee ${total} order cancel ayyindi.`,
+    })[status],
+  qNoOrder: "Ippudu mee order edi kanipinchaledu. List pampandi.",
+  qHours: (hours) => `Dukanam samayam: ${hours}.`,
+  qHoursUnknown: "Dukanam inka samayam cheppaledu. Counter lo adagandi.",
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Malayalam copy below was drafted without a native-speaker check.
@@ -482,6 +677,26 @@ const malayalam: Templates = {
   botPayChoice: "കൗണ്ടറിൽ തരുമോ അതോ UPI? ഇനിയും സാധനങ്ങൾ ചേർക്കാം.",
   botCancelDone: (count) => `ശരി — ${count} ഓർഡർ റദ്ദാക്കി. തയ്യാറാകുമ്പോൾ പുതിയ ലിസ്റ്റ് അയക്കൂ.`,
   botCancelNone: "തുറന്ന ഓർഡർ ഒന്നുമില്ല. തയ്യാറാകുമ്പോൾ ലിസ്റ്റ് അയക്കൂ.",
+  qStockIn: (name, qty, price) => `${name} ഉണ്ട്, ${qty} ലഭ്യമാണ്, ${price}.`,
+  qStockOut: (name, subs) => `${name} ഇപ്പോൾ സ്റ്റോക്കിൽ ഇല്ല.${subs.length > 0 ? ` പകരം ${subs.join(" / ")} എടുക്കാം.` : ""}`,
+  qNotFound: (phrase) => `"${phrase}" ഞങ്ങളുടെ ലിസ്റ്റിൽ കണ്ടില്ല.`,
+  qPrice: (name, price, unit) => `${name} വില ${price}${unit ? ` / ${unit}` : ""}.`,
+  qOptions: (kind, rows) => `${kind === "stock" ? "ഇവ ലഭ്യമാണ്:" : "ഇവയുടെ വില:"}\n${rows.join("\n")}`,
+  qOfferAdd: "ഓർഡറിൽ ചേർക്കട്ടെ?",
+  qOrderStatus: (status, total) =>
+    ({
+      open: `നിങ്ങളുടെ ഓർഡർ ഇപ്പോഴും തുറന്നിരിക്കുന്നു, ബിൽ ആയിട്ടില്ല. ഇതുവരെ ${total}.`,
+      bill: `നിങ്ങളുടെ ${total} ബിൽ തയ്യാറാണ്. കൗണ്ടർ അല്ലെങ്കിൽ UPI തിരഞ്ഞെടുക്കൂ.`,
+      held: `നിങ്ങളുടെ ${total} ഓർഡർ കൗണ്ടറിൽ ഹോൾഡിലാണ്. പിക്കപ്പ് ചെയ്യുമ്പോൾ പണം നൽകൂ.`,
+      upi: `നിങ്ങളുടെ ${total} UPI ഡ്രാഫ്റ്റ് തയ്യാറാണ്. പണം എത്തിയാൽ കട സ്ഥിരീകരിക്കും.`,
+      confirmed: `കട നിങ്ങളുടെ ${total} ഓർഡർ സ്ഥിരീകരിച്ചു.`,
+      paid: `നിങ്ങളുടെ ${total} ഓർഡർ അടച്ചു. നന്ദി.`,
+      rejected: `നിങ്ങളുടെ ഓർഡർ സ്വീകരിക്കാൻ കഴിഞ്ഞില്ല. കടയിൽ ചോദിക്കൂ.`,
+      cancelled: `നിങ്ങളുടെ ${total} ഓർഡർ റദ്ദാക്കി.`,
+    })[status],
+  qNoOrder: "ഇപ്പോൾ നിങ്ങളുടെ ഓർഡർ ഒന്നും കാണുന്നില്ല. ലിസ്റ്റ് അയക്കൂ.",
+  qHours: (hours) => `കടയുടെ സമയം: ${hours}.`,
+  qHoursUnknown: "കട ഇതുവരെ സമയം പറഞ്ഞിട്ടില്ല. കൗണ്ടറിൽ ചോദിക്കൂ.",
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Malayalam in Latin script (Manglish) copy below was drafted without a native-speaker check.
@@ -525,6 +740,26 @@ const malayalish: Templates = {
   botPayChoice: "Counteril tharamo atho UPI? Iniyum items cherkkam.",
   botCancelDone: (count) => `Sheri — ${count} open order cancel aayi. Ready aakumbol puthiya list ayakku.`,
   botCancelNone: "Open order onnum illa. Ready aakumbol list ayakku.",
+  qStockIn: (name, qty, price) => `${name} und, ${qty} available, ${price}.`,
+  qStockOut: (name, subs) => `${name} ippol stock il illa.${subs.length > 0 ? ` Pakaram ${subs.join(" / ")} edukkam.` : ""}`,
+  qNotFound: (phrase) => `"${phrase}" njangalude list il kandilla.`,
+  qPrice: (name, price, unit) => `${name} vila ${price}${unit ? ` / ${unit}` : ""}.`,
+  qOptions: (kind, rows) => `${kind === "stock" ? "Ivayundu:" : "Ivayude vila:"}\n${rows.join("\n")}`,
+  qOfferAdd: "Order il cherkkatte?",
+  qOrderStatus: (status, total) =>
+    ({
+      open: `Ningalude order ippozhum open aanu, bill aayittilla. Ithuvare ${total}.`,
+      bill: `Ningalude ${total} bill ready aanu. Counter allenkil UPI therthedukku.`,
+      held: `Ningalude ${total} order counter il hold aanu. Pickup cheyyumbol pay cheyyu.`,
+      upi: `Ningalude ${total} UPI draft ready aanu. Panam ethiyal kada confirm cheyyum.`,
+      confirmed: `Kada ningalude ${total} order confirm cheythu.`,
+      paid: `Ningalude ${total} order paid aayi. Nanni.`,
+      rejected: `Ningalude order sweekarikkan kazhinjilla. Kadayil chodikku.`,
+      cancelled: `Ningalude ${total} order cancel aayi.`,
+    })[status],
+  qNoOrder: "Ippol ningalude order onnum kaanunnilla. List ayakku.",
+  qHours: (hours) => `Kadayude samayam: ${hours}.`,
+  qHoursUnknown: "Kada ithuvare samayam paranjittilla. Counter il chodikku.",
 };
 
 const TABLE: Record<TemplateLanguage, Templates> = {

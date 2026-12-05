@@ -109,7 +109,7 @@ describe.each(ROWS)("$language", (row) => {
         typeof value === "function"
           ? (value as (...args: never[]) => string)(...([
               ...Array(Math.max(value.length, 1)).fill("X"),
-            ].map((_, i) => (key === "askListHints" || (key === "askWhich" && i === 1) || (key === "lineHold" && i === 2) ? ["A", "B"] : key === "botCancelDone" ? 2 : "X")) as never[]))
+            ].map((_, i) => (key === "askListHints" || (key === "askWhich" && i === 1) || (key === "lineHold" && i === 2) || (key === "qStockOut" && i === 1) || (key === "qOptions" && i === 1) ? ["A", "B"] : key === "botCancelDone" ? 2 : key === "qOptions" && i === 0 ? "stock" : key === "qOrderStatus" && i === 0 ? "open" : "X")) as never[]))
           : value;
       expect(typeof sample, key).toBe("string");
       expect((sample as string).trim().length, key).toBeGreaterThan(0);
