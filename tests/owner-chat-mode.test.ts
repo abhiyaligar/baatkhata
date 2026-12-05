@@ -14,8 +14,10 @@ import { INTERNAL_TOOL_GROUPING, OWNER_TOOL_GROUPS, toolGroupFor } from "../lib/
 import {
   MAX_STORED_CHATS,
   chatStorageKey,
+  clearAllOwnerChats,
   parseChats,
   removeChat,
+  stripCardActions,
   titleFromTurns,
   upsertChat,
   type StoredTurn,
@@ -122,6 +124,32 @@ describe("Owner AI tools panel catalogue", () => {
       expect(group.description.length).toBeGreaterThan(10);
       expect(group.example.trim().length).toBeGreaterThan(5);
     }
+  });
+});
+
+describe("saved chats privacy and stale cards", () => {
+  it("clears every owner chat key on sign-out and leaves other keys", () => {
+    const data = new Map<string, string>([
+      [chatStorageKey("shop-a"), "[]"],
+      [chatStorageKey("shop-b"), "[]"],
+      ["baatkhata.owner-mode", "chat"],
+    ]);
+    const storage = {
+      get length() { return data.size; },
+      key: (i: number) => [...data.keys()][i] ?? null,
+      removeItem: (k: string) => void data.delete(k),
+    };
+    clearAllOwnerChats(storage);
+    expect([...data.keys()]).toEqual(["baatkhata.owner-mode"]);
+  });
+
+  it("saves cards without their action buttons", () => {
+    const card = { kind: "reorder_priorities", title: "T", rows: [{ sku: "A", name: "A", actions: [{ label: "Restock", action: { id: "x" } }] }] };
+    const saved = upsertChat([], "c", [{ id: "a", role: "assistant", content: "hi", cards: [card] }], 1);
+    const rows = (saved[0]!.turns[0]!.cards![0] as { rows: Array<{ sku: string; actions: unknown[] }> }).rows;
+    expect(rows[0]!.sku).toBe("A");
+    expect(rows[0]!.actions).toEqual([]);
+    expect(stripCardActions(undefined)).toBeUndefined();
   });
 });
 

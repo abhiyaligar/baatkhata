@@ -128,6 +128,20 @@ describe("pure helpers", () => {
   });
 });
 
+describe("placeholder cost caveat", () => {
+  it("margin report counts estimated costs and states the revenue basis", () => {
+    const period = { from: "2026-12-01", to: "2026-12-01", label: "today", days: 1 };
+    const report = buildMarginReport(period, [
+      { sku: "A", name: "A", units: 2, revenue_paise: 2000, cost_paise: 850, cost_is_placeholder: true },
+      { sku: "B", name: "B", units: 1, revenue_paise: 500, cost_paise: 300, cost_is_placeholder: false },
+    ]);
+    expect(report.placeholder_cost_skus.map((s) => s.sku)).toEqual(["A"]);
+    expect(report.summary_sentence).toContain("estimated cost");
+    expect(report.summary_sentence).toContain("current price");
+    expect(report.revenue_basis).toBe("units sold x current price");
+  });
+});
+
 describe("report tools on seeded data", () => {
   it("margin_report: revenue, cost, profit, missing cost", async () => {
     // Margin reads sales_daily units x current price (same source as Analytics and best_margin_items).

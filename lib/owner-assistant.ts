@@ -1412,7 +1412,7 @@ export async function runOwnerAssistant(
       if (result.cards) cards = result.cards;
       if (result.pending) pendingAction = mergePendingActions(pendingAction, result.pending);
       if (result.activity_line) activityLines.push(result.activity_line);
-      else if (/"ambiguous":true/.test(result.content)) {
+      else if (call.function.name === "search_products" && (result.ambiguous_skus?.length ?? 0) > 0) {
         /* a "which one?" question is not something that was done, so it is not an activity line */
       } else {
         const line = activityLineForTool(call.function.name, result.ok, result.summary);

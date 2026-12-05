@@ -422,6 +422,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
       margin_percent: margin.marginPercent,
       margin_display: margin.marginDisplay,
       covered_share: margin.coveredShare,
+      placeholder_cost_skus: marginRows.filter((row) => row.cost_paise != null && row.cost_is_placeholder).length,
     },
     sales: {
       window_days: salesSummary.windowDays,

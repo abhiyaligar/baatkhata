@@ -309,6 +309,7 @@ export type MarginSkuLine = {
   units: number;
   revenue_paise: number;
   cost_paise: number | null;
+  cost_is_placeholder?: boolean;
 };
 
 /** Normalize a free-text status or label into an orders.status key, or null when unknown. */
@@ -384,6 +385,7 @@ export function buildMarginReport(period: ReportPeriod, lines: MarginSkuLine[]) 
     .sort((a, b) => b.revenue_paise - a.revenue_paise || a.sku.localeCompare(b.sku))
     .map((line) => ({ sku: line.sku, name: line.name, units: line.units, revenue_paise: line.revenue_paise }));
 
+  const placeholder = covered.filter((line) => line.cost_is_placeholder === true);
   let sentence: string;
   if (lines.length === 0) {
     sentence = `No counted sales in ${period.label}, so there is no margin to report.`;
@@ -394,6 +396,10 @@ export function buildMarginReport(period: ReportPeriod, lines: MarginSkuLine[]) 
     if (missing.length > 0) {
       sentence += ` ${missing.length} sold SKU${missing.length === 1 ? " has" : "s have"} no cost set and ${missing.length === 1 ? "is" : "are"} left out of the margin.`;
     }
+    if (placeholder.length > 0) {
+      sentence += ` ${placeholder.length} SKU${placeholder.length === 1 ? " uses" : "s use"} an estimated cost (85% of price, not entered by the owner), so the margin is an estimate.`;
+    }
+    sentence += " Revenue is units sold times the current price.";
   }
   return {
     period,
@@ -409,6 +415,8 @@ export function buildMarginReport(period: ReportPeriod, lines: MarginSkuLine[]) 
     best_margin_skus: best,
     worst_margin_skus: worst,
     missing_cost_skus: missing,
+    placeholder_cost_skus: placeholder.map((line) => ({ sku: line.sku, name: line.name })),
+    revenue_basis: "units sold x current price",
     summary_sentence: sentence,
   };
 }

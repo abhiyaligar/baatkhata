@@ -270,7 +270,7 @@ const COUNTED = [...COUNTED_ORDER_STATUSES] as string[];
 // ---------------------------------------------------------------------------
 // best_margin_items
 
-export type MarginItemInput = { sku: string; name: string; units: number; revenue_paise: number; cost_paise: number | null };
+export type MarginItemInput = { sku: string; name: string; units: number; revenue_paise: number; cost_paise: number | null; cost_is_placeholder?: boolean };
 
 export function buildBestMargin(period: ReportPeriod, lines: MarginItemInput[], limit: number) {
   const withCost = lines.filter((l) => l.cost_paise != null && l.revenue_paise > 0);
@@ -289,6 +289,7 @@ export function buildBestMargin(period: ReportPeriod, lines: MarginItemInput[], 
   const byPercent = [...ranked].sort((a, b) => b.margin_percent - a.margin_percent || b.profit_paise - a.profit_paise || a.sku.localeCompare(b.sku)).slice(0, limit);
   const byRupees = [...ranked].sort((a, b) => b.profit_paise - a.profit_paise || b.margin_percent - a.margin_percent || a.sku.localeCompare(b.sku)).slice(0, limit);
   const excludedCount = excluded.length;
+  const placeholderCount = withCost.filter((l) => l.cost_is_placeholder === true).length;
   let sentence: string;
   if (lines.length === 0) {
     sentence = `No counted sales in ${period.label}, so there are no margins to rank.`;
@@ -297,12 +298,14 @@ export function buildBestMargin(period: ReportPeriod, lines: MarginItemInput[], 
   } else {
     const top = byPercent[0]!;
     const topRupees = byRupees[0]!;
-    sentence = `Best margin in ${period.label} is ${top.name} at ${top.margin_percent}%. Most profit is ${topRupees.name} with ${formatPaiseDisplay(topRupees.profit_paise)} on ${topRupees.units_sold} units. ${excludedCount} sold SKU${excludedCount === 1 ? "" : "s"} left out for missing cost.`;
+    sentence = `Best margin in ${period.label} is ${top.name} at ${top.margin_percent}%. Most profit is ${topRupees.name} with ${formatPaiseDisplay(topRupees.profit_paise)} on ${topRupees.units_sold} units. ${excludedCount} sold SKU${excludedCount === 1 ? "" : "s"} left out for missing cost.${placeholderCount > 0 ? ` ${placeholderCount} ranked SKU${placeholderCount === 1 ? " uses" : "s use"} an estimated cost (85% of price), so those margins are estimates.` : ""} Revenue is units sold times the current price.`;
   }
   return {
     period,
     ranked_count: ranked.length,
     excluded_missing_cost_count: excludedCount,
+    placeholder_cost_count: placeholderCount,
+    revenue_basis: "units sold x current price",
     excluded_missing_cost: excluded.slice(0, 10).map((l) => ({ sku: l.sku, name: l.name })),
     by_margin_percent: byPercent,
     by_profit: byRupees,

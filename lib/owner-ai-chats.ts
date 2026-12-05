@@ -24,8 +24,34 @@ export const MAX_STORED_CHATS = 30;
 export const MAX_TURNS_PER_CHAT = 80;
 export const CHAT_TITLE_LENGTH = 48;
 
+const CHAT_KEY_PREFIX = "baatkhata.owner-ai.chats.";
+
 export function chatStorageKey(shopId: string): string {
-  return `baatkhata.owner-ai.chats.${shopId}`;
+  return `${CHAT_KEY_PREFIX}${shopId}`;
+}
+
+/** Remove every saved Owner AI chat in this browser (all shops). Called on owner sign-out. */
+export function clearAllOwnerChats(storage: Pick<Storage, "length" | "key" | "removeItem">): void {
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (key && key.startsWith(CHAT_KEY_PREFIX)) keys.push(key);
+  }
+  for (const key of keys) storage.removeItem(key);
+}
+
+/**
+ * Cards carry action buttons built from the data at the time. A restored card would act on stale stock, so saved
+ * cards keep their rows but lose their buttons.
+ */
+export function stripCardActions(cards: unknown[] | undefined): unknown[] | undefined {
+  if (!cards) return cards;
+  return cards.map((card) => {
+    if (!card || typeof card !== "object") return card;
+    const c = card as Record<string, unknown>;
+    if (!Array.isArray(c.rows)) return card;
+    return { ...c, rows: c.rows.map((row) => (row && typeof row === "object" ? { ...(row as Record<string, unknown>), actions: [] } : row)) };
+  });
 }
 
 export function titleFromTurns(turns: readonly { role: string; content: string }[]): string {
@@ -84,7 +110,7 @@ export function upsertChat(
     id,
     title: titleFromTurns(turns),
     updatedAt: now,
-    turns: turns.slice(-MAX_TURNS_PER_CHAT),
+    turns: turns.slice(-MAX_TURNS_PER_CHAT).map((turn) => (turn.cards ? { ...turn, cards: stripCardActions(turn.cards) } : turn)),
   };
   return [record, ...chats.filter((chat) => chat.id !== id)].slice(0, MAX_STORED_CHATS);
 }
