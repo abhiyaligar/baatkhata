@@ -1310,6 +1310,21 @@ export async function executeConfirmedAction(
   };
 }
 
+/**
+ * True when a tool result is a "which one do you mean?" answer (ambiguous=true in its JSON).
+ * Every fuzzy-matching tool sets this flag, so the run loop uses this one check: such a
+ * result is a question for the owner, never an activity line and never appended to the reply.
+ */
+export function isAmbiguousToolContent(content: string): boolean {
+  if (!content || !content.includes("ambiguous")) return false;
+  try {
+    const parsed: unknown = JSON.parse(content);
+    return typeof parsed === "object" && parsed !== null && (parsed as { ambiguous?: unknown }).ambiguous === true;
+  } catch {
+    return false;
+  }
+}
+
 export function activityLineForTool(name: string, ok: boolean, summary: string): string | null {
   if (!ok || !summary.trim()) return null;
   if (summary.startsWith("Awaiting confirm:")) return null;

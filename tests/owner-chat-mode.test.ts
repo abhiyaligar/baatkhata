@@ -206,7 +206,7 @@ describe("owner desk wiring for Normal | Chat", () => {
 
   it("renders a radiogroup toggle with roving tabindex and the chat sidebar items", () => {
     expect(chat).toMatch(/role="radiogroup"/);
-    expect(chat).toMatch(/tabIndex=\{mode === item\.id \? 0 : -1\}/);
+    expect(chat).toMatch(/tabIndex=\{state\.tabIndex\}/);
     for (const label of ["New chat", "Tools", "Context", "Scheduled", "Recent chats"]) expect(chat).toContain(label);
     expect(chat).toMatch(/od-chat-skeleton/);
   });

@@ -22,3 +22,30 @@ export const OWNER_AI_DEFAULT_FAVORITES: OwnerAiFavorite[] = [
   { id: "daily-brief", label: "Daily brief", prompt: "show me my daily brief", kind: "text" },
   { id: "send-summary", label: "Send summary", prompt: "send me today's summary on Telegram", kind: "text" },
 ];
+
+/** Chips shown in the empty state before "More". The six most useful when the owner has not customised pins. */
+export const HERO_DEFAULT_IDS: readonly string[] = ["whats-low", "udhaar", "profit", "draft-po", "daily-brief", "add-photo"];
+export const HERO_CHIP_LIMIT = 8;
+/** Follow-up chips under the last reply. */
+export const THREAD_CHIP_LIMIT = 4;
+
+export type FavoriteChips = { chips: OwnerAiFavorite[]; hiddenCount: number };
+
+/**
+ * Which chips to show. With nothing customised (every default pinned) the curated defaults show.
+ * Otherwise the owner's pinned set shows, capped at `limit`. Expanded shows every favourite.
+ * `hiddenCount` is how many more "More" would reveal.
+ */
+export function visibleFavorites(
+  all: readonly OwnerAiFavorite[],
+  pinnedIds: readonly string[],
+  expanded: boolean,
+  limit: number = HERO_CHIP_LIMIT,
+): FavoriteChips {
+  if (expanded) return { chips: [...all], hiddenCount: 0 };
+  const pinned = all.filter((fav) => pinnedIds.includes(fav.id));
+  const customised = pinned.length > 0 && pinned.length < all.length;
+  const base = customised ? pinned : all.filter((fav) => HERO_DEFAULT_IDS.includes(fav.id));
+  const chips = (base.length > 0 ? base : all).slice(0, Math.max(1, limit));
+  return { chips, hiddenCount: Math.max(0, all.length - chips.length) };
+}

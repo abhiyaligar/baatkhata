@@ -1086,8 +1086,8 @@
 }
 
 .owner-desk .od-favorite-star {
-  color: var(--cd-warning, #b45309);
-  font-size: 0.95rem;
+  display: inline-grid;
+  color: var(--od-primary);
   line-height: 1;
 }
 
@@ -1107,8 +1107,8 @@
 }
 
 .owner-desk .od-suggest-icon {
+  display: inline-grid;
   color: var(--od-primary);
-  font-size: 0.95rem;
   line-height: 1;
 }
 
@@ -1125,10 +1125,74 @@
 }
 
 .owner-desk .od-assistant-favorite-pin {
-  border-left: 1px solid var(--od-line);
+  display: inline-grid;
+  place-items: center;
   min-width: 2rem;
-  font-size: 0.95rem;
+  padding: 0;
+  color: var(--od-quiet);
   line-height: 1;
+  /* Out of the way until the chip is hovered or focused; pinned chips keep a faint star. */
+  opacity: 0;
+  width: 0;
+  min-width: 0;
+  overflow: hidden;
+  transition: opacity var(--od-dur) var(--od-ease-state), width var(--od-dur) var(--od-ease-state);
+}
+
+.owner-desk .od-assistant-favorite:hover .od-assistant-favorite-pin,
+.owner-desk .od-assistant-favorite:focus-within .od-assistant-favorite-pin {
+  opacity: 1;
+  width: 2rem;
+  min-width: 2rem;
+  border-left: 1px solid var(--od-line);
+}
+
+.owner-desk .od-assistant-favorite-pin[aria-pressed="true"] {
+  color: var(--cd-warning, #b45309);
+}
+
+@media (hover: none) {
+  .owner-desk .od-assistant-favorite-pin {
+    opacity: 0.7;
+    width: 2rem;
+    min-width: 2rem;
+  }
+}
+
+.owner-desk .od-assistant-more {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.5rem;
+  padding: 0 0.7rem;
+  border: 0;
+  border-radius: var(--od-radius-lg, 12px);
+  background: transparent;
+  color: var(--od-quiet);
+  font: inherit;
+  font-size: var(--bk-chat-chip, 0.8rem);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.owner-desk .od-assistant-more:hover {
+  color: var(--od-ink);
+  background: var(--od-surface-container);
+}
+
+.owner-desk .od-assistant-more[aria-expanded="true"] .od-assistant-more-icon {
+  transform: rotate(180deg);
+}
+
+.owner-desk .od-assistant-more-icon {
+  display: inline-grid;
+  transition: transform var(--od-dur) var(--od-ease-state);
+}
+
+.owner-desk .od-assistant-more:focus-visible {
+  outline: 2px solid var(--od-primary);
+  outline-offset: 2px;
 }
 
 .owner-desk .od-assistant-chip-hint {
@@ -2093,7 +2157,7 @@
 }
 
 /* Only bare action buttons — never Cmd+K, KPI tiles, nav chrome, or filters */
-.owner-desk button:not([data-slot]):not(.od-pill):not(.od-icon-btn):not(.od-nav-btn):not(.linkish):not(.od-kpi-button):not(.bk-cmdk-scrim):not(.bk-cmdk-item):not(.bk-btn):not(.bk-icon-btn):not(.bk-cmdk-trigger):not(.bk-alert-btn):not(.od-nav-search):not(.od-nav-collapse):not(.od-nav-close):not(.od-nav-backdrop):not(.od-row-btn):not(.od-undo-btn):not(.od-assistant-favorite-run):not(.od-assistant-favorite-pin):not(.od-assistant-suggest):not(.od-assistant-new-chat):not(.od-composer-tool):not(.od-composer-more-trigger) {
+.owner-desk button:not([data-slot]):not(.od-chat-ui):not(.od-pill):not(.od-icon-btn):not(.od-nav-btn):not(.linkish):not(.od-kpi-button):not(.bk-cmdk-scrim):not(.bk-cmdk-item):not(.bk-btn):not(.bk-icon-btn):not(.bk-cmdk-trigger):not(.bk-alert-btn):not(.od-nav-search):not(.od-nav-collapse):not(.od-nav-close):not(.od-nav-backdrop):not(.od-row-btn):not(.od-undo-btn):not(.od-assistant-favorite-run):not(.od-assistant-favorite-pin):not(.od-assistant-suggest):not(.od-assistant-new-chat):not(.od-composer-tool):not(.od-composer-more-trigger) {
   background: var(--od-pill);
   color: var(--od-pill-text);
   border: 1px solid transparent;
@@ -3944,7 +4008,7 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   padding: 3px;
   border: 1px solid var(--od-rail-line);
   border-radius: 999px;
-  background: var(--od-surface-container);
+  background: color-mix(in srgb, var(--od-surface-container) 70%, var(--od-line));
   flex-shrink: 0;
 }
 
@@ -3971,7 +4035,19 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 .owner-desk .od-mode-segment[data-selected="true"] {
   background: var(--od-surface-solid);
   color: var(--od-rail-ink);
+  font-weight: 700;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), 0 0 0 1px var(--od-rail-line);
+}
+
+.owner-desk .od-mode-segment[data-selected="false"] {
+  background: transparent;
+  box-shadow: none;
+  font-weight: 500;
+}
+
+.owner-desk .od-mode-toggle.is-compact .od-mode-segment {
+  min-height: 1.75rem;
+  padding: 0 0.6rem;
 }
 
 .owner-desk .od-mode-segment:focus-visible,
@@ -4030,9 +4106,29 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   display: inline-grid;
   place-items: center;
   width: 1rem;
-  font-size: 1.05rem;
   line-height: 1;
   color: var(--od-rail-muted);
+}
+
+.owner-desk .od-chat-menu-item[data-active="true"] .od-chat-menu-icon,
+.owner-desk .od-chat-menu-item:hover:not(:disabled) .od-chat-menu-icon {
+  color: var(--od-rail-ink);
+}
+
+/* New chat: primary, but an outlined row rather than a filled button. */
+.owner-desk .od-chat-menu-item.od-chat-new {
+  margin-bottom: 0.35rem;
+  border: 1px solid var(--od-rail-line);
+  color: var(--od-primary);
+  font-weight: 600;
+}
+
+.owner-desk .od-chat-menu-item.od-chat-new .od-chat-menu-icon {
+  color: var(--od-primary);
+}
+
+.owner-desk .od-chat-menu-item.od-chat-new:hover:not(:disabled) {
+  background: var(--od-primary-container);
 }
 
 .owner-desk .od-chat-recent-label {
@@ -4080,6 +4176,9 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 
 .owner-desk .od-chat-recent-delete {
   appearance: none;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
   flex: 0 0 auto;
   width: 1.7rem;
   height: 1.7rem;

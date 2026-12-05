@@ -2,6 +2,7 @@
 
 import { textAfterSend } from "../../lib/owner-ai-composer";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { ArrowUpIcon, ImageIcon, MicIcon } from "./icons";
 
 export type ComposerPart =
   | { kind: "text"; text: string }
@@ -232,7 +233,7 @@ export function Composer({
                 }}
               >
                 <span className="bk-composer-tool-icon" aria-hidden="true">
-                  ◈
+                  <MicIcon />
                 </span>
                 <span className="bk-composer-tool-label">Voice</span>
               </button>
@@ -249,7 +250,7 @@ export function Composer({
                 }}
               >
                 <span className="bk-composer-tool-icon" aria-hidden="true">
-                  ▤
+                  <ImageIcon />
                 </span>
                 <span className="bk-composer-tool-label">Photo</span>
               </button>
@@ -263,7 +264,7 @@ export function Composer({
             title={inFlight ? "Sending…" : "Send"}
           >
             <span className="bk-send-arrow" aria-hidden="true">
-              {inFlight ? "…" : "↑"}
+              {inFlight ? "…" : <ArrowUpIcon size={16} />}
             </span>
           </button>
         </div>

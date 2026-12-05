@@ -166,7 +166,7 @@ describe("Active Catalogue / Counter message interface", () => {
 
     expect(panels).toMatch(/rows=\{1\}/);
     expect(panels).toMatch(/od-composer-more-menu/);
-    expect(panels).toMatch(/\{busy \? "…" : "↑"\}/);
+    expect(panels).toMatch(/\{busy \? "…" : <ArrowUpIcon/);
     expect(panels).not.toMatch(/>\s*\{busy \? "Sending…" : "Send"\}/);
 
     expect(counterCss).toMatch(/\.bk-app \.bk-composer-bar textarea[\s\S]*?min-height:\s*2\.1rem/);

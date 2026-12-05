@@ -5,6 +5,7 @@ import type { DeskOrder } from "./OrdersDesk";
 import { onboardingProgress, onboardingSteps } from "../../lib/onboarding";
 import { UnmatchedPhrases } from "./UnmatchedPhrases";
 import type { AnalyticsView, ChannelView, DraftView, StockAlertView, VendorView } from "./panels";
+import { SparkleIcon } from "../components/icons";
 
 type Props = {
   shopName: string | null;
@@ -221,7 +222,7 @@ export function Overview({
           </div>
 
           <div className="od-glass-input" role="search">
-            <span aria-hidden="true">✦</span>
+            <span aria-hidden="true"><SparkleIcon size={14} /></span>
             <input
               readOnly
               value={exploreHint}

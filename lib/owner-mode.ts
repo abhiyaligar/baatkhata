@@ -43,6 +43,12 @@ export function modeForKey(current: OwnerMode, key: string): OwnerMode | null {
   }
 }
 
+/** State of one segment of the Normal | Chat pill. Exactly one segment is selected; it alone is the tab stop. */
+export function modeSegmentState(current: OwnerMode, id: OwnerMode): { selected: boolean; tabIndex: 0 | -1; dataSelected: "true" | "false" } {
+  const selected = current === id;
+  return { selected, tabIndex: selected ? 0 : -1, dataSelected: selected ? "true" : "false" };
+}
+
 /** Search string for the URL after a mode change. Normal drops the param so the default URL stays clean. */
 export function searchWithMode(search: string, mode: OwnerMode): string {
   const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);

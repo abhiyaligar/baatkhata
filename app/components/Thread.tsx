@@ -1,6 +1,7 @@
 "use client";
 
 import { htmlLang, readingDirection } from "../../lib/languages";
+import { SparkleIcon } from "./icons";
 
 export type ThreadMessage = {
   id: string;
@@ -165,7 +166,7 @@ export function Thread({
         return (
           <div key={`${message.id}-${index}`} className="bk-assistant-row">
             <div className="bk-assistant-avatar" aria-hidden="true">
-              ✦
+              <SparkleIcon size={14} />
             </div>
             <div className="bk-assistant-stack">
               {bubble}

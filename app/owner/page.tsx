@@ -7,6 +7,7 @@ import { VendorPayablesPanel } from "./VendorPayablesPanel";
 import { Overview } from "./Overview";
 import { OWNER_AREAS, areaIdForTab, tabBlurb, tabTitle } from "./desk-areas";
 import { DailyBriefCard } from "./DailyBriefCard";
+import { CloseIcon } from "../components/icons";
 import { ChatSidebarNav, ContextPanel, ModeToggle, ScheduledPanel, ToolsPanel } from "./ChatMode";
 import { useOwnerChats } from "./use-owner-chats";
 import {
@@ -1775,7 +1776,9 @@ export default function OwnerPage() {
                     aria-label="Close desk menu"
                     onClick={() => setNavMobileOpen(false)}
                   >
-                    <span aria-hidden="true">✕</span>
+                    <span aria-hidden="true">
+                      <CloseIcon size={14} />
+                    </span>
                   </button>
                 </div>
               </div>
@@ -1885,6 +1888,7 @@ export default function OwnerPage() {
                 >
                   <span aria-hidden="true">&gt;&gt;</span>
                 </button>
+                {navCollapsed && !navMobileOpen ? <ModeToggle mode={mode} onChange={changeMode} compact /> : null}
               </div>
               {chatMode ? (
                 chatView === "chat" ? (
