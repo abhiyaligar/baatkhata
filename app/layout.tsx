@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 import { Instrument_Sans, Spline_Sans_Mono, Wix_Madefor_Display } from "next/font/google";
@@ -24,10 +24,10 @@ const monoSans = Spline_Sans_Mono({
 
 export const metadata: Metadata = {
   title: "BaatKhata",
-  icons: {
-    icon: [{ url: "/favicon.ico" }, { url: "/icon.svg", type: "image/svg+xml" }],
-    shortcut: "/favicon.ico",
-  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#005c55",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
