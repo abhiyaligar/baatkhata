@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// No database in unit tests: no stored PIN hash, so OWNER_PIN is the PIN.
+vi.mock("../lib/orders", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/orders")>()),
+  loadOwnerPinHash: async () => null,
+}));
+
 import { POST as ownerLogin } from "../app/api/owner/login/route";
 import { POST as resetPost } from "../app/api/auth/reset-password/route";
 import {

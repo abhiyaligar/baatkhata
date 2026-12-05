@@ -1,5 +1,7 @@
 "use client";
 
+import { FulfillmentChoice } from "../components/FulfillmentChoice";
+import type { Fulfillment } from "../../lib/customer-orders";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Composer, type ComposerPart } from "../components/Composer";
 import { OrderCard } from "../components/OrderCard";
@@ -75,6 +77,8 @@ type OrderFields = {
   lines: unknown[];
   totalPaise: unknown;
   upiLink: string | null;
+  fulfillment: Fulfillment;
+  deliveryNote: string | null;
 };
 
 type Customer = {
@@ -209,6 +213,8 @@ function orderFields(value: unknown): OrderFields | null {
     lines: Array.isArray(record.lines) ? record.lines : [],
     totalPaise: "total_paise" in record ? record.total_paise : null,
     upiLink: typeof record.upi_link === "string" && record.upi_link ? record.upi_link : null,
+    fulfillment: record.fulfillment === "delivery" ? "delivery" : "pickup",
+    deliveryNote: typeof record.delivery_note === "string" && record.delivery_note ? record.delivery_note : null,
   };
 }
 
@@ -945,6 +951,46 @@ export default function CounterPage() {
     }
   }
 
+  async function saveFulfillment(fulfillment: Fulfillment, note: string) {
+    const fields = orderFields(order);
+    if (busy.current || paying || !shopId || !activeChatId || !fields?.id) return;
+    busy.current = true;
+    setPaying(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(fields.id)}/fulfillment`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ fulfillment, delivery_note: note }),
+      });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      await refreshThread(shopId, activeChatId, fields.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save pickup or delivery.");
+    } finally {
+      busy.current = false;
+      setPaying(false);
+    }
+  }
+
+  /** Repeat the last placed order through the normal order parser, so today's prices and stock apply. */
+  async function reorderLast() {
+    if (busy.current || sending || paying) return;
+    setError(null);
+    try {
+      const res = await fetch("/api/orders/last", { cache: "no-store" });
+      const data = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      const text = typeof asRecord(data)?.text === "string" ? (asRecord(data)!.text as string) : "";
+      if (!text) throw new Error("No earlier order to repeat.");
+      await send({ kind: "text", text });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not repeat the last order.");
+    }
+  }
+
   const current = orderFields(order);
   const activeChatTitle = chats.find((chat) => chat.id === activeChatId)?.title ?? "Chat";
   const canPayActions = current?.status === "awaiting_payment_choice" && !sending && !paying;
@@ -1219,8 +1265,21 @@ export default function CounterPage() {
                             totalPaise={current?.totalPaise}
                             onChoose={(method) => void choosePayment(method)}
                           />
+                          {current?.id ? (
+                            <FulfillmentChoice
+                              key={`${current.id}-${current.fulfillment}`}
+                              status={current.status}
+                              fulfillment={current.fulfillment}
+                              deliveryNote={current.deliveryNote}
+                              disabled={sending || paying}
+                              onSave={saveFulfillment}
+                            />
+                          ) : null}
                           {!sending && !paying && current?.status !== "awaiting_payment_choice" ? (
                             <div className="bk-catalogue-suggestions">
+                              <button type="button" className="bk-chip" onClick={() => void reorderLast()}>
+                                Reorder my last order
+                              </button>
                               <SuggestionChips
                                 options={skuOptions.slice(0, 8)}
                                 label="Quick staples"

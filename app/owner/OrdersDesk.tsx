@@ -17,6 +17,8 @@ export type DeskOrder = {
   lineCount: number;
   rawText: string;
   createdAt: string;
+  fulfillment?: string;
+  deliveryNote?: string | null;
 };
 
 function statusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
@@ -226,6 +228,9 @@ export function OrdersDesk({
                       <TableCell>{order.customerName ?? "No name yet"}</TableCell>
                       <TableCell>
                         <Badge variant={statusVariant(order.status)}>{orderStatusLabel(order.status)}</Badge>
+                        {order.fulfillment === "delivery" ? (
+                          <p className="hint whitespace-normal">Delivery{order.deliveryNote ? `: ${order.deliveryNote}` : ""}</p>
+                        ) : null}
                       </TableCell>
                       <TableCell>{order.lineCount}</TableCell>
                       <TableCell className="whitespace-nowrap">{order.totalDisplay}</TableCell>

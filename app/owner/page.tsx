@@ -211,6 +211,8 @@ function mapOrder(raw: Record<string, unknown>): DeskOrder {
     lineCount: typeof raw.line_count === "number" ? raw.line_count : Number(raw.line_count ?? 0),
     rawText: typeof raw.raw_text === "string" ? raw.raw_text : "",
     createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
+    fulfillment: raw.fulfillment === "delivery" ? "delivery" : "pickup",
+    deliveryNote: typeof raw.delivery_note === "string" ? raw.delivery_note : null,
   };
 }
 

@@ -187,7 +187,23 @@ Each item:
 
 ## GET /api/shop
 
-Shop name, owner language, and products: sku, name, aliases, unit, `price_paise`, `on_hand`, `safety_days`, `substitute_group`. No embeddings in this response.
+Shop name, owner language, and products: sku, name, aliases, unit, `price_paise`, `on_hand`, `safety_days`, `substitute_group`. No embeddings in this response. Also `upi_vpa`, `hours` and `gst_number`.
+
+## PUT /api/shop
+
+Owner session required. Body: `shop_id` (optional), `name`, `upi_vpa`, `hours` (optional), `gst_number` (optional 15 character GSTIN). Returns `{ shop }`.
+
+## POST /api/owner/pin
+
+Owner session required. Body `{ "current_pin": "...", "new_pin": "4 to 12 digits" }`. The new PIN is stored as a scrypt hash and then replaces `OWNER_PIN` for login. Wrong current PINs share the login lockout (429 with `Retry-After`). PINs are never logged.
+
+## GET /api/orders/last
+
+Customer session. The last placed order as `{ order_id, text, lines }`. Counter sends `text` through the normal order parser (Reorder my last order). 404 when there is none.
+
+## PUT /api/orders/:id/fulfillment
+
+Customer session, own order only. Body `{ "fulfillment": "pickup" | "delivery", "delivery_note": "address" }`. Delivery needs a note. 409 once the order is paid or closed. Order JSON and the owner orders list include `fulfillment` and `delivery_note`.
 
 ## GET /api/products?shop_id=
 
@@ -288,15 +304,17 @@ Drafts with `explanation`, `confidence`, `suggested_qty`, `status`, sku, and lin
   "enabled": false,
   "supplier_id": null,
   "max_paise": 20000,
-  "min_confidence": 0.9
+  "min_confidence": 0.9,
+  "daily_cap_paise": 100000,
+  "sku_rules": [{ "sku": "MAGGI-70", "blocked": false, "max_paise": 5000 }]
 }
 ```
 
-Updates the seeded rule. Default remains off until the owner enables it. `supplier_id` null means any supplier. The shelf demo turns it on only for the cheap-SKU case, then the case script can turn it off again.
+`daily_cap_paise` (optional, null for no cap) limits the total line cost auto-created per shop day. `sku_rules` (optional) replaces the per-item rules: `blocked: true` always asks the owner, `max_paise` tightens the cap for that item. Block reasons `sku_blocked` and `daily_cap` appear in the action log. Updates the seeded rule. Default remains off until the owner enables it. `supplier_id` null means any supplier. The shelf demo turns it on only for the cheap-SKU case, then the case script can turn it off again.
 
 ## GET /api/autonomy?shop_id=
 
-The seeded rule: `enabled`, `supplier_id`, `max_paise`, `min_confidence`.
+The seeded rule: `enabled`, `supplier_id`, `max_paise`, `min_confidence`, `daily_cap_paise`, `sku_rules`.
 
 ## GET /api/suppliers?shop_id=
 
@@ -339,6 +357,10 @@ Seven-day owner desk stats aligned with the shelf check window, plus a daily sna
 
 - `sales` — units from `sales_daily`, held/UPI order count and value, window ending at `max(latest sales day, shop today)` in Asia/Kolkata
 - `daily` — shop-today (Asia/Kolkata) units from `sales_daily`, held/UPI order count and value (Owner desk snapshot). Payments upsert `sales_daily` so units stay accurate.
+- `paid_held` — 7 day value split: `paid_*` (status paid) against `held_*` (held, UPI draft, confirmed, not yet paid)
+- `top_customers` — top 5 customers by counted order value
+- `hourly_sales` — 24 buckets of order count and value by shop-local hour
+- `margin` — margin over sold lines whose product has `cost_paise`; null when none do
 - `top_skus` — highest week qty
 - `cover` — on hand, average daily, days of cover, horizon (lead + safety), suggested qty
 - `stock_alerts` — out of stock or days of cover below horizon, with `suggested_qty` for one-tap restock

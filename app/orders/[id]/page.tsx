@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { JsonPane } from "../../components/JsonPane";
 import { Thread, type ThreadMessage } from "../../components/Thread";
+import { FULFILLMENT_LABEL, orderProgress } from "../../../lib/customer-orders";
+import { orderStatusLabel } from "../../../lib/order-labels";
 import { resolveInitialDark, writeBkTheme } from "../../../lib/theme";
 import "../../glass-theme.css";
 
@@ -243,6 +245,14 @@ export default function OrderPage() {
     return () => controller.abort();
   }, [orderId]);
 
+  const orderRecord = asRecord(payload);
+  const status = typeof orderRecord?.status === "string" ? orderRecord.status : "";
+  const fulfillment = orderRecord?.fulfillment === "delivery" ? "delivery" : "pickup";
+  const deliveryNote = typeof orderRecord?.delivery_note === "string" ? orderRecord.delivery_note : null;
+  const totalDisplay = typeof orderRecord?.total_display === "string" ? orderRecord.total_display : null;
+  const orderLines = recordsFrom(orderRecord?.lines).filter((line) => Number(line.fulfilled_qty ?? 0) > 0 || Number(line.qty ?? 0) > 0);
+  const steps = status ? orderProgress(status) : [];
+
   const showPayloads = messages.some((message) => message.payload !== null && message.payload !== undefined);
 
   return (
@@ -260,6 +270,34 @@ export default function OrderPage() {
           <p className="error" role="alert">
             {error}
           </p>
+        ) : null}
+        {ready && status ? (
+          <section className="pane" aria-label="Order status">
+            <h2>{orderStatusLabel(status)}</h2>
+            <ol className="bk-order-steps">
+              {steps.map((step) => (
+                <li key={step.id} aria-current={step.state === "current" ? "step" : undefined} data-state={step.state}>
+                  {step.state === "done" ? "Done: " : step.state === "current" ? "Now: " : "Next: "}
+                  {step.label}
+                </li>
+              ))}
+            </ol>
+            <p className="muted">
+              {FULFILLMENT_LABEL[fulfillment]}
+              {fulfillment === "delivery" && deliveryNote ? ` to ${deliveryNote}` : ""}
+            </p>
+            {orderLines.length > 0 ? (
+              <ul>
+                {orderLines.map((line, index) => (
+                  <li key={index}>
+                    {String(line.fulfilled_qty ?? line.qty)} x {typeof line.name === "string" && line.name ? line.name : String(line.raw_phrase ?? "Item")}
+                    {typeof line.line_total_display === "string" ? ` · ${line.line_total_display}` : ""}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {totalDisplay ? <p><strong>Total {totalDisplay}</strong></p> : null}
+          </section>
         ) : null}
         <div className="order-panes">
           <section className="pane" aria-label="Messages">

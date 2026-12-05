@@ -147,6 +147,9 @@ type OrderDto = {
   total_paise: number;
   total_display: string;
   upi_link: string | null;
+  fulfillment: "pickup" | "delivery";
+  delivery_note: string | null;
+  created_at: string | null;
   lines: Array<Record<string, unknown>>;
 };
 
@@ -1365,7 +1368,8 @@ export function buildUpiLink(vpa: string, totalPaise: number, orderId: string): 
 export async function getOrder(orderId: string): Promise<OrderDto | null> {
   if (!UUID_RE.test(orderId)) return null;
   const rows = await query(
-    `SELECT id, shop_id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link
+    `SELECT id, shop_id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link,
+            fulfillment, delivery_note, created_at
      FROM orders WHERE id = $1`,
     [orderId],
   );
@@ -1449,7 +1453,7 @@ export async function listOrders(shopId: string): Promise<Array<Record<string, u
   assertUuid(shopId, "shop_id");
   const rows = await query(
     `SELECT o.id, o.status, o.pay_method, o.language, o.total_paise, o.input_format, o.raw_text, o.created_at,
-            c.name AS customer_name,
+            o.fulfillment, o.delivery_note, c.name AS customer_name,
             (SELECT count(*)::int FROM order_lines l WHERE l.order_id = o.id) AS line_count
      FROM orders o
      LEFT JOIN customers c ON c.id = o.customer_id
@@ -1471,6 +1475,8 @@ export async function listOrders(shopId: string): Promise<Array<Record<string, u
       line_count: Number(row.line_count ?? 0),
       input_format: String(row.input_format),
       raw_text: String(row.raw_text ?? ""),
+      fulfillment: row.fulfillment === "delivery" ? "delivery" : "pickup",
+      delivery_note: row.delivery_note ? String(row.delivery_note) : null,
       created_at: iso(row.created_at),
     };
   });
@@ -2387,6 +2393,9 @@ function orderDtoFrom(
     total_paise: totals.total,
     total_display: formatPaise(totals.total),
     upi_link: null,
+    fulfillment: "pickup",
+    delivery_note: null,
+    created_at: null,
     lines: lines.map(lineJson),
   };
 }
@@ -2394,7 +2403,7 @@ function orderDtoFrom(
 async function orderDtoIn(client: Querier, orderId: string): Promise<OrderDto | null> {
   const rows = await rowsOf(
     client,
-    `SELECT id, shop_id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link FROM orders WHERE id = $1`,
+    `SELECT id, shop_id, status, pay_method, language, raw_text, upload_path, subtotal_paise, total_paise, upi_link, fulfillment, delivery_note, created_at FROM orders WHERE id = $1`,
     [orderId],
   );
   if (rows.length === 0) return null;
@@ -2424,6 +2433,9 @@ function dtoFromRow(row: Row, lines: DraftLine[]): OrderDto {
     total_paise: total,
     total_display: formatPaise(total),
     upi_link: row.upi_link ? String(row.upi_link) : null,
+    fulfillment: row.fulfillment === "delivery" ? "delivery" : "pickup",
+    delivery_note: row.delivery_note ? String(row.delivery_note) : null,
+    created_at: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at ? String(row.created_at) : null,
     lines: lines.map(lineJson),
   };
 }
