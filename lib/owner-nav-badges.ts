@@ -8,6 +8,10 @@ export type NavBadgeInput = {
   pendingOrders?: number | null;
   /** Customers with an unpaid udhaar balance, from the owner udhaar API. */
   udhaarOwing?: number | null;
+  /** Vendors the shop owes money to, from the owner vendor payables API. */
+  payablesOwed?: number | null;
+  /** Vendors with an overdue amount. Shown instead of the owed count when above zero. */
+  payablesOverdue?: number | null;
 };
 
 /** Order statuses that need the owner or the counter to act. */
@@ -25,6 +29,7 @@ export function navBadgeCounts(input: NavBadgeInput): Record<string, number> {
     stock: input.alerts.length,
   };
   if (input.udhaarOwing != null) counts.udhaar = input.udhaarOwing;
+  if (input.payablesOwed != null) counts.payables = input.payablesOverdue != null && input.payablesOverdue > 0 ? input.payablesOverdue : input.payablesOwed;
   return counts;
 }
 

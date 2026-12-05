@@ -46,6 +46,11 @@ export const OWNER_ONLY_TOOL_NAMES: readonly string[] = Object.freeze([
   "add_udhaar",
   "record_udhaar_payment",
   "send_udhaar_reminder",
+  "vendor_dues",
+  "vendor_account",
+  "add_vendor_bill",
+  "record_vendor_payment",
+  "payables_vs_receivables",
   "confirm_pending_action",
   "send_vendor_email",
 ]);

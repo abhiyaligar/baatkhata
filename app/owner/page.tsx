@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { OrdersDesk, mapOrder, type DeskOrder } from "./OrdersDesk";
 import { UdhaarPanel } from "./UdhaarPanel";
+import { VendorPayablesPanel } from "./VendorPayablesPanel";
 import { Overview } from "./Overview";
 import { OWNER_AREAS, areaIdForTab, tabBlurb, tabTitle } from "./desk-areas";
 import {
@@ -50,6 +51,7 @@ import {
   Truck,
   Users,
   HandCoins,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import type { OwnerIconKey } from "./desk-areas";
@@ -371,6 +373,7 @@ const OWNER_NAV_ICONS: Record<OwnerIconKey, LucideIcon> = {
   activity: Activity,
   customers: Users,
   udhaar: HandCoins,
+  payables: Wallet,
   channels: Radio,
   autonomy: SlidersHorizontal,
 };
@@ -394,6 +397,8 @@ export default function OwnerPage() {
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
   const [pendingOrders, setPendingOrders] = useState<number | null>(null);
   const [udhaarOwing, setUdhaarOwing] = useState<number | null>(null);
+  const [payablesOwed, setPayablesOwed] = useState<number | null>(null);
+  const [payablesOverdue, setPayablesOverdue] = useState<number | null>(null);
   // Bumped after every desk reload so the self-paging Orders, Customers and Audit tabs refetch their page.
   const [refreshKey, setRefreshKey] = useState(0);
   const [alerts, setAlerts] = useState<StockAlertView[]>([]);
@@ -560,6 +565,15 @@ export default function OwnerPage() {
       .then((res) => (res.ok ? res.json() : null))
       .then((body: { total?: unknown } | null) => {
         if (!signal?.aborted) setUdhaarOwing(typeof body?.total === "number" ? body.total : null);
+      })
+      .catch(() => undefined);
+    void fetch(`/api/owner/vendor-payables?${reorderParams.toString()}&limit=1&offset=0`, { cache: "no-store", signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { shop_totals?: { vendors_owed?: unknown; vendors_overdue?: unknown } } | null) => {
+        if (signal?.aborted) return;
+        const totals = body?.shop_totals;
+        setPayablesOwed(typeof totals?.vendors_owed === "number" ? totals.vendors_owed : null);
+        setPayablesOverdue(typeof totals?.vendors_overdue === "number" ? totals.vendors_overdue : null);
       })
       .catch(() => undefined);
     setVendors(listFrom(vendorBody, ["vendors"]).map(mapVendor));
@@ -1495,7 +1509,7 @@ export default function OwnerPage() {
     }
   }
 
-  const navBadges = navBadgeCounts({ drafts, orders: orders.filter((order) => order.id), alerts, pendingOrders, udhaarOwing });
+  const navBadges = navBadgeCounts({ drafts, orders: orders.filter((order) => order.id), alerts, pendingOrders, udhaarOwing, payablesOwed, payablesOverdue });
 
   return (
     <div className={`bk-app owner-desk${dark ? " dark" : ""}`}>
@@ -1671,7 +1685,13 @@ export default function OwnerPage() {
                         {badgeLabel(navBadges[item.value] ?? 0) ? (
                           <span
                             className="od-nav-badge"
-                            aria-label={item.value === "udhaar" ? `${navBadges[item.value]} customers owe money` : `${navBadges[item.value]} need attention`}
+                            aria-label={
+                              item.value === "udhaar"
+                                ? `${navBadges[item.value]} customers owe money`
+                                : item.value === "payables"
+                                  ? `${navBadges[item.value]} vendors to pay`
+                                  : `${navBadges[item.value]} need attention`
+                            }
                           >
                             {badgeLabel(navBadges[item.value] ?? 0)}
                           </span>
@@ -1772,6 +1792,9 @@ export default function OwnerPage() {
               <TabsContent value="udhaar" data-owner-panel="udhaar">
                 <UdhaarPanel shopId={shopId} refreshKey={refreshKey} onChanged={() => void load()} />
               </TabsContent>
+              <TabsContent value="payables" data-owner-panel="payables">
+                <VendorPayablesPanel shopId={shopId} refreshKey={refreshKey} onChanged={() => void load()} />
+              </TabsContent>
               <TabsContent value="stock" data-owner-panel="stock">
                 <StockPanel
                   products={products}
@@ -1829,7 +1852,9 @@ export default function OwnerPage() {
               </TabsContent>
               <TabsContent value="vendors" data-owner-panel="vendors">
                 <VendorsPanel
-                  vendors={vendors.filter((vendor) => vendor.id)}
+                  shopId={shopId}
+                  refreshKey={refreshKey}
+                  mapVendor={mapVendor}
                   products={products}
                   busy={busy}
                   onCreate={createVendor}

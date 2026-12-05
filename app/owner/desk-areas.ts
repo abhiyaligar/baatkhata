@@ -2,7 +2,7 @@
 
 export type OwnerIconKey =
   | "overview" | "stock" | "shelf" | "catalogue" | "vendors" | "analytics"
-  | "orders" | "messages" | "activity" | "customers" | "udhaar" | "channels" | "autonomy";
+  | "orders" | "messages" | "activity" | "customers" | "udhaar" | "payables" | "channels" | "autonomy";
 
 export type OwnerTab = {
   value: string;
@@ -111,6 +111,19 @@ export const OWNER_AREAS: readonly OwnerArea[] = [
         label: "Udhaar",
         icon: "udhaar",
         blurb: "Who owes you money: ledger, payments, and reminders.",
+      },
+    ],
+  },
+  {
+    id: "payables",
+    label: "Payables",
+    icon: "payables",
+    tabs: [
+      {
+        value: "payables",
+        label: "Vendor dues",
+        icon: "payables",
+        blurb: "What you owe vendors: bills, payments, and what is overdue.",
       },
     ],
   },

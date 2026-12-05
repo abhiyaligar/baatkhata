@@ -119,6 +119,9 @@ describe("owner udhaar API", () => {
   it("nav badge counts customers who owe", () => {
     const base = { drafts: [], orders: [], alerts: [] };
     expect(navBadgeCounts({ ...base, udhaarOwing: 7 }).udhaar).toBe(7);
+    expect(navBadgeCounts({ ...base, payablesOwed: 4, payablesOverdue: 0 }).payables).toBe(4);
+    expect(navBadgeCounts({ ...base, payablesOwed: 4, payablesOverdue: 2 }).payables).toBe(2);
+    expect(navBadgeCounts(base).payables).toBeUndefined();
     expect(navBadgeCounts(base).udhaar).toBeUndefined();
     expect(badgeLabel(0)).toBe("");
   });

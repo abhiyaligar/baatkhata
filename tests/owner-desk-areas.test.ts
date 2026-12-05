@@ -15,8 +15,10 @@ describe("owner desk areas", () => {
       "stock",
       "orders",
       "customers",
+      "payables",
       "channels",
     ]);
+    expect(OWNER_TABS.map((tab) => tab.value)).toContain("payables");
     expect(OWNER_TABS.map((tab) => tab.value)).toContain("stock");
     expect(OWNER_TABS.map((tab) => tab.value)).toContain("orders");
     expect(OWNER_TABS.map((tab) => tab.value)).toContain("customers");
@@ -31,6 +33,8 @@ describe("owner desk areas", () => {
     expect(areaIdForTab("autonomy")).toBe("channels");
     expect(areaIdForTab("udhaar")).toBe("customers");
     expect(tabTitle("udhaar")).toBe("Udhaar");
+    expect(areaIdForTab("payables")).toBe("payables");
+    expect(tabTitle("payables")).toBe("Vendor dues");
     expect(defaultTabForArea("stock")).toBe("stock");
     expect(tabTitle("catalogue")).toBe("Catalogue AI");
     expect(tabBlurb("orders")).toMatch(/filter/i);

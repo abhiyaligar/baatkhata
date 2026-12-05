@@ -1083,14 +1083,18 @@ function VendorFormFields({
 }
 
 export function VendorsPanel({
-  vendors,
+  shopId,
+  refreshKey = 0,
+  mapVendor,
   products,
   busy,
   onCreate,
   onSave,
   onAssign,
 }: {
-  vendors: VendorView[];
+  shopId: string | null;
+  refreshKey?: number;
+  mapVendor: (raw: Record<string, unknown>) => VendorView;
   products: Record<string, unknown>[];
   busy: boolean;
   onCreate: (fields: VendorFields) => Promise<void>;
@@ -1102,6 +1106,9 @@ export function VendorsPanel({
   const [assignId, setAssignId] = useState<string | null>(null);
   const [fields, setFields] = useState<VendorFields>(emptyVendorFields);
   const [sku, setSku] = useState("");
+  const [query, setQuery] = useState("");
+  const list = useServerPage({ url: "/api/suppliers", shopId, listKey: "vendors", map: mapVendor, query, refreshKey });
+  const vendors = list.rows.filter((vendor) => vendor.id);
   const editing = vendors.find((vendor) => vendor.id === editId) ?? null;
   const assigning = vendors.find((vendor) => vendor.id === assignId) ?? null;
 
@@ -1135,8 +1142,28 @@ export function VendorsPanel({
           </CardAction>
         </CardHeader>
         <CardContent className="grid gap-3">
-          {vendors.length === 0 ? (
-            <EmptyNext title="No vendors" next="Add a vendor so Restock can draft Telegram/email POs." />
+          <label className="od-filter-field">
+            <span>Search</span>
+            <input
+              type="search"
+              data-owner-search
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Vendor name or phone"
+              aria-label="Search vendors"
+            />
+          </label>
+          {list.error ? (
+            <p className="error" role="alert">
+              {list.error}
+            </p>
+          ) : null}
+          {vendors.length === 0 && !list.loading ? (
+            query.trim() ? (
+              <EmptyNext title="No vendors match" next="Clear search to see every vendor." />
+            ) : (
+              <EmptyNext title="No vendors" next="Add a vendor so Restock can draft Telegram/email POs." />
+            )
           ) : null}
           {vendors.map((vendor) => (
             <article key={vendor.id} className="reorder-card">
@@ -1174,6 +1201,7 @@ export function VendorsPanel({
               </div>
             </article>
           ))}
+          <Pager page={list.page} onPage={list.setPage} pageSize={list.pageSize} onPageSize={list.setPageSize} label="Vendor pages" />
         </CardContent>
       </Card>
 
