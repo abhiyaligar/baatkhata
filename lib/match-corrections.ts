@@ -12,7 +12,13 @@ export function cleanAliasPhrase(raw: unknown, existing: readonly string[] = [])
   return phrase;
 }
 
-export type UnmatchedRow = { phrase: string; at: string | Date; decision: string };
+export type UnmatchedRow = {
+  phrase: string;
+  at: string | Date;
+  decision: string;
+  /** Occurrences this row stands for (pre-aggregated rows); defaults to 1. */
+  count?: number;
+};
 
 export type UnmatchedPhrase = {
   phrase: string;
@@ -31,6 +37,7 @@ export function groupUnmatchedPhrases(
   const known = new Set(knownAliases.map((alias) => normalizeMatchPhrase(alias)));
   const groups = new Map<string, UnmatchedPhrase & { ms: number }>();
   for (const row of rows) {
+    const weight = row.count && row.count > 0 ? row.count : 1;
     const display = row.phrase.replace(/\s+/g, " ").trim();
     if (!display) continue;
     const key = normalizeMatchPhrase(display);
@@ -40,10 +47,10 @@ export function groupUnmatchedPhrases(
     const kind = row.decision === "no_match" ? "no_match" : "ask";
     const found = groups.get(key);
     if (!found) {
-      groups.set(key, { phrase: key, count: 1, last_seen: new Date(time).toISOString(), kind, ms: time });
+      groups.set(key, { phrase: key, count: weight, last_seen: new Date(time).toISOString(), kind, ms: time });
       continue;
     }
-    found.count += 1;
+    found.count += weight;
     if (kind === "no_match") found.kind = "no_match";
     if (time > found.ms) {
       found.ms = time;

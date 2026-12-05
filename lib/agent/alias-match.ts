@@ -112,12 +112,23 @@ export function contentTokens(text: string): string[] {
     .filter((token) => token.length > 0 && !isMatchStopword(token) && !/^\d+$/.test(token));
 }
 
+const PRICE_WORD =
+  "(?:\\d+|ek|do|teen|char|paanch|panch|chhe|saat|aath|nau|das|dus|bees|pachees|pachas|sau)";
+
+/** "das rupee ka" / "10 rs wala" is a price hint on the product, not part of its name. */
+export function stripPriceHint(text: string): string {
+  const stripped = text
+    .replace(new RegExp(`\\s+${PRICE_WORD}\\s*(?:rupee|rupees|rupaye|rupay|rupaya|rs\\.?|₹)(?:\\s+(?:ka|ki|ke|wala|wali|wale|ke\\s+liye))?\\s*$`, "iu"), "")
+    .trim();
+  return stripped.length > 0 ? stripped : text;
+}
+
 /**
  * Strip leading buy-counts and pack/unit filler when a real product token remains
  * so "One pack milk" / "1 litre milk" score as "milk", not as Maggi/pins via "pack".
  */
 export function normalizeMatchPhrase(text: string): string {
-  let out = softNorm(text).replace(/^\d+\s+/, "").trim();
+  let out = softNorm(stripPriceHint(text)).replace(/^\d+\s+/, "").trim();
   let tokens = out
     .split(" ")
     .filter(Boolean)

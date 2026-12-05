@@ -14,7 +14,7 @@ import {
   type Extraction,
 } from "./agent/extract";
 import { isLanguageId, toAsciiDigits, type LanguageId } from "./languages";
-import { normalizeMatchPhrase } from "./agent/alias-match";
+import { isMatchStopword, normalizeMatchPhrase } from "./agent/alias-match";
 import { CatalogueError, matchPhrase, matchPhrases, type MatchCandidate, type PhraseMatch } from "./agent/match";
 import { demandAdjustment } from "./rules/demand";
 import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
@@ -38,14 +38,19 @@ import {
   parseChatLanguagePreference,
   type ChatLanguagePreference,
 } from "./chat-language-preference";
-import { resolveOrderCustomerName } from "./customer-contact";
+import { isNonNameAnswer, resolveOrderCustomerName } from "./customer-contact";
 import { loadCustomerProfile } from "./customers";
 import { HttpError } from "./http-error";
+import { likePattern } from "./pagination";
 import {
   isClearOosText,
+  isAbandonPhrase,
   isDoneOrderingText,
+  isBareNegation,
+  isFinishPhrase,
   isRemoveLineText,
   isSubstituteText,
+  normalizeCloseText,
   payMethodFromChoice,
   paymentMethodFromText,
   resolvePayStepTextIntent,
@@ -425,7 +430,10 @@ async function continueName(
 ): Promise<Record<string, unknown>> {
   const sessionProfile = await scopedCustomerProfile(shop.id);
   let extraction: Extraction;
-  try {
+  if (isNonNameAnswer(text) && !sessionProfile?.name) {
+    // "bill" / "nahi bas" is not a name: skip the model and ask again.
+    extraction = { customer_name: null, language: languageOf(order), lines: [] };
+  } else try {
     extraction = await extractOrder(text, {
       allowBareName: true,
       onStatus: options.onStatus,
@@ -511,6 +519,29 @@ async function continueClarification(
         customerName: null,
         extraction: { customer_name: null, language: languageOf(order), lines: [] },
         drafts,
+        keepRaw: true,
+      },
+      options,
+    );
+  }
+  // Finish / abandon / stop-word-only answers never become a product name.
+  const action = decideClarificationAction(text, drafts, String(pending.id));
+  if (action.kind !== "resolve") {
+    if (action.kind === "close") {
+      await withTransaction((client) => rowsOf(client, `DELETE FROM order_lines WHERE id = $1`, [pending.id]));
+      return closeBillToPayment(shop, order, text, options);
+    }
+    return saveSettled(
+      shop,
+      {
+        orderId: String(order.id),
+        format: "text",
+        text,
+        uploadPath: null,
+        language: languageOf(order),
+        customerName: null,
+        extraction: { customer_name: null, language: languageOf(order), lines: [] },
+        drafts: await applyStockToDrafts(shop.id, drafts.filter((line) => line.id !== pending.id)),
         keepRaw: true,
       },
       options,
@@ -823,11 +854,41 @@ async function draftsFromExtraction(
   return draftsFromLines(shopId, extraction.lines, options);
 }
 
+/**
+ * What a clarification answer means for the pending line.
+ * close: customer is done, items exist and nothing else is pending, so bill.
+ * drop: remove the pending line and keep going (abandon, filler, or a bare "no" rejecting the suggestion).
+ * resolve: treat the text as a product answer.
+ */
+export function decideClarificationAction(
+  text: string,
+  drafts: Array<{ id?: unknown; decision: string }>,
+  pendingId: string,
+): { kind: "close" | "drop" | "resolve" } {
+  const finish = isFinishPhrase(text);
+  if (!finish && !isAbandonPhrase(text) && !isFillerOnly(text)) return { kind: "resolve" };
+  const remaining = drafts.filter((line) => String(line.id) !== pendingId);
+  const stillPending = remaining.some((line) => line.decision === "ask" || line.decision === "no_match");
+  const hasItems = remaining.some((line) => line.decision === "accept" || line.decision === "part_fill");
+  // A bare "no" answers "did you mean X?"; it rejects the suggestion and must not close the bill.
+  if (finish && !isBareNegation(text) && hasItems && !stillPending) return { kind: "close" };
+  return { kind: "drop" };
+}
+
+/** Phrase is a finish/abandon phrase or only qty/unit stop words, so it cannot name a product. */
+export function isFillerOnly(phrase: string): boolean {
+  if (isFinishPhrase(phrase) || isAbandonPhrase(phrase)) return true;
+  const tokens = normalizeCloseText(phrase).split(" ").filter(Boolean);
+  return tokens.length > 0 && tokens.every((token) => /^\d+$/.test(token) || isMatchStopword(token));
+}
+
 async function draftsFromLines(
   shopId: string,
   lines: ExtractedLine[],
   options: InboundOptions = {},
 ): Promise<DraftLine[]> {
+  // Finish words / pure qty-unit filler are never product names.
+  lines = lines.filter((line) => !isFillerOnly(line.phrase));
   options.onStatus?.(MATCHING_STATUS);
   const pending: Array<{ index: number; line: ExtractedLine; phrase: string }> = [];
   const drafts: Array<DraftLine | null> = lines.map((line, index) => {
@@ -1456,18 +1517,68 @@ function mapMessageRow(row: Row): Record<string, unknown> {
   };
 }
 
-export async function listOrders(shopId: string): Promise<Array<Record<string, unknown>>> {
+export type OrderListFilter = { q?: string; status?: string };
+
+const PENDING_STATUSES = ["needs_name", "needs_clarification", "awaiting_payment_choice", "held_for_counter"];
+
+/** WHERE fragment for the orders list. Status is matched exactly; q is a literal substring search. */
+function orderFilterSql(filter: OrderListFilter | undefined, args: unknown[]): string {
+  let sql = "";
+  const status = filter?.status?.trim();
+  if (status && status !== "all") {
+    args.push(status);
+    sql += ` AND o.status = $${args.length}`;
+  }
+  const q = filter?.q?.trim();
+  if (q) {
+    args.push(likePattern(q));
+    const n = args.length;
+    sql += ` AND (c.name ILIKE $${n} OR o.raw_text ILIKE $${n} OR o.status ILIKE $${n} OR o.id::text ILIKE $${n})`;
+  }
+  return sql;
+}
+
+export async function countOrders(shopId: string, filter?: OrderListFilter): Promise<number> {
   assertUuid(shopId, "shop_id");
+  const args: unknown[] = [shopId];
+  const where = orderFilterSql(filter, args);
+  const rows = await query(
+    `SELECT count(*)::int AS total FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
+     WHERE o.shop_id = $1${where}`,
+    args,
+  );
+  return Number(rows[0]?.total ?? 0);
+}
+
+/** Orders waiting on the owner or counter, for the nav badge (not limited to one page). */
+export async function countPendingOrders(shopId: string): Promise<number> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(
+    `SELECT count(*)::int AS total FROM orders WHERE shop_id = $1 AND status = ANY($2::text[])`,
+    [shopId, PENDING_STATUSES],
+  );
+  return Number(rows[0]?.total ?? 0);
+}
+
+export async function listOrders(
+  shopId: string,
+  page: { limit: number; offset: number } = { limit: 50, offset: 0 },
+  filter?: OrderListFilter,
+): Promise<Array<Record<string, unknown>>> {
+  assertUuid(shopId, "shop_id");
+  const args: unknown[] = [shopId];
+  const where = orderFilterSql(filter, args);
+  args.push(page.limit, page.offset);
   const rows = await query(
     `SELECT o.id, o.status, o.pay_method, o.language, o.total_paise, o.input_format, o.raw_text, o.created_at,
             o.fulfillment, o.delivery_note, c.name AS customer_name,
             (SELECT count(*)::int FROM order_lines l WHERE l.order_id = o.id) AS line_count
      FROM orders o
      LEFT JOIN customers c ON c.id = o.customer_id
-     WHERE o.shop_id = $1
+     WHERE o.shop_id = $1${where}
      ORDER BY o.created_at DESC, o.id DESC
-     LIMIT 50`,
-    [shopId],
+     LIMIT $${args.length - 1} OFFSET $${args.length}`,
+    args,
   );
   return rows.map((row) => {
     const total = Number(row.total_paise ?? 0);

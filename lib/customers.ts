@@ -5,6 +5,7 @@ import {
 import { phonesMatch } from "./customer-contact";
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
+import { likePattern } from "./pagination";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -23,6 +24,10 @@ export type OwnerCustomerRow = {
   email: string | null;
   created_at: string;
   archived: boolean;
+  /** Another active customer shares this contact number (last 10 digits). */
+  duplicate_phone: boolean;
+  /** Oldest active customer with the same number that is older than this row, if any. */
+  merge_into: { id: string; name: string } | null;
 };
 
 function assertUuid(value: string, label: string): void {
@@ -52,14 +57,76 @@ export async function loadCustomerProfile(customerId: string, shopId: string): P
   };
 }
 
-export async function listCustomers(shopId: string, includeArchived = false): Promise<OwnerCustomerRow[]> {
+export type CustomerListOptions = { q?: string; sort?: string; dir?: string };
+
+const CUSTOMER_SORTS: Record<string, string> = {
+  name: "lower(name)",
+  phone: "phone",
+  email: "lower(email)",
+};
+
+/** SQL phone key: last 10 digits when the number has 10 to 15 digits, else NULL (matches normalizePhone). */
+const phoneKey = (col: string) =>
+  `(CASE WHEN length(regexp_replace(${col}, '\\D', '', 'g')) BETWEEN 10 AND 15
+         THEN right(regexp_replace(${col}, '\\D', '', 'g'), 10) END)`;
+
+/** Correlated predicate: d is another active customer in the same shop sharing c's number. */
+const DUP_JOIN = `d.shop_id = c.shop_id AND d.merged_into IS NULL AND d.archived_at IS NULL AND d.id <> c.id
+  AND c.phone IS NOT NULL AND d.phone IS NOT NULL AND ${phoneKey("c.phone")} = ${phoneKey("d.phone")}`;
+
+function customerWhere(includeArchived: boolean, q: string | undefined, args: unknown[]): string {
+  let sql = `shop_id = $1 AND merged_into IS NULL${includeArchived ? "" : " AND archived_at IS NULL"}`;
+  const term = q?.trim();
+  if (term) {
+    args.push(likePattern(term));
+    const n = args.length;
+    sql += ` AND (name ILIKE $${n} OR phone ILIKE $${n} OR email ILIKE $${n})`;
+  }
+  return sql;
+}
+
+export async function countCustomers(
+  shopId: string,
+  includeArchived = false,
+  options: CustomerListOptions = {},
+): Promise<number> {
   assertUuid(shopId, "shop_id");
+  const args: unknown[] = [shopId];
+  const where = customerWhere(includeArchived, options.q, args);
+  const result = await getPool().query(`SELECT count(*)::int AS total FROM customers WHERE ${where}`, args);
+  return Number(result.rows[0]?.total ?? 0);
+}
+
+export async function listCustomers(
+  shopId: string,
+  includeArchived = false,
+  page?: { limit: number; offset: number },
+  options: CustomerListOptions = {},
+): Promise<OwnerCustomerRow[]> {
+  assertUuid(shopId, "shop_id");
+  const args: unknown[] = [shopId];
+  const where = customerWhere(includeArchived, options.q, args);
+  // Sort column comes from a whitelist, never from the request text.
+  const column = CUSTOMER_SORTS[options.sort ?? ""] ?? CUSTOMER_SORTS.name;
+  const dir = options.dir === "desc" ? "DESC" : "ASC";
+  let limitSql = "";
+  if (page) {
+    args.push(page.limit, page.offset);
+    limitSql = ` LIMIT $${args.length - 1} OFFSET $${args.length}`;
+  }
   const result = await getPool().query(
-    `SELECT id, name, phone, email, created_at, archived_at
-     FROM customers
-     WHERE shop_id = $1 AND merged_into IS NULL ${includeArchived ? "" : "AND archived_at IS NULL"}
-     ORDER BY lower(name) ASC, created_at DESC`,
-    [shopId],
+    `SELECT c.id, c.name, c.phone, c.email, c.created_at, c.archived_at,
+            EXISTS (SELECT 1 FROM customers d WHERE ${DUP_JOIN}) AS duplicate_phone,
+            (SELECT d.id FROM customers d WHERE ${DUP_JOIN}
+               AND (d.created_at, d.id) < (c.created_at, c.id)
+               ORDER BY d.created_at ASC, d.id ASC LIMIT 1) AS merge_into_id,
+            (SELECT d.name FROM customers d WHERE ${DUP_JOIN}
+               AND (d.created_at, d.id) < (c.created_at, c.id)
+               ORDER BY d.created_at ASC, d.id ASC LIMIT 1) AS merge_into_name
+     FROM customers c
+     WHERE ${where}
+     ORDER BY ${column} ${dir} NULLS LAST, lower(name) ASC, created_at DESC, id ASC${limitSql}`,
+    args,
   );
   return result.rows.map((row) => ({
     id: String(row.id),
@@ -68,6 +135,8 @@ export async function listCustomers(shopId: string, includeArchived = false): Pr
     email: row.email ? String(row.email) : null,
     created_at: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at ?? ""),
     archived: row.archived_at != null,
+    duplicate_phone: row.duplicate_phone === true,
+    merge_into: row.merge_into_id ? { id: String(row.merge_into_id), name: String(row.merge_into_name ?? "") } : null,
   }));
 }
 

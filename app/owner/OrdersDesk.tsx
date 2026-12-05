@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ORDER_STATUS_FILTERS, filterOrders } from "@/lib/analytics";
+import { ORDER_STATUS_FILTERS } from "@/lib/analytics";
 import { orderStatusLabel } from "@/lib/order-labels";
 import { availableOwnerActions, type OwnerOrderAction } from "@/lib/rules/order-lifecycle";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pager } from "./table-view";
+import { useServerPage } from "./use-server-page";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export type DeskOrder = {
@@ -20,6 +22,21 @@ export type DeskOrder = {
   fulfillment?: string;
   deliveryNote?: string | null;
 };
+
+export function mapOrder(raw: Record<string, unknown>): DeskOrder {
+  return {
+    id: typeof raw.id === "string" ? raw.id : "",
+    status: typeof raw.status === "string" ? raw.status : "",
+    customerName: typeof raw.customer_name === "string" ? raw.customer_name : null,
+    totalDisplay: typeof raw.total_display === "string" ? raw.total_display : "₹0.00",
+    totalPaise: typeof raw.total_paise === "number" ? raw.total_paise : Number(raw.total_paise ?? 0),
+    lineCount: typeof raw.line_count === "number" ? raw.line_count : Number(raw.line_count ?? 0),
+    rawText: typeof raw.raw_text === "string" ? raw.raw_text : "",
+    createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
+    fulfillment: raw.fulfillment === "delivery" ? "delivery" : "pickup",
+    deliveryNote: typeof raw.delivery_note === "string" ? raw.delivery_note : null,
+  };
+}
 
 function statusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
   if (status === "rejected") return "destructive";
@@ -41,15 +58,30 @@ const ACTION_LABEL: Record<OwnerOrderAction, string> = {
 };
 
 export function OrdersDesk({
-  orders,
-  loading = false,
+  shopId,
+  loading: deskLoading = false,
   onChanged,
+  refreshKey = 0,
 }: {
-  orders: DeskOrder[];
+  shopId: string | null;
   loading?: boolean;
   onChanged?: () => void;
+  refreshKey?: number;
 }) {
   const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<string>("all");
+  const params = useMemo(() => ({ status }), [status]);
+  const list = useServerPage({
+    url: "/api/orders",
+    shopId,
+    listKey: "orders",
+    map: mapOrder,
+    query,
+    params,
+    refreshKey,
+  });
+  const loading = deskLoading || (list.loading && list.rows.length === 0);
+  const orders = useMemo(() => list.rows.filter((order) => order.id), [list.rows]);
   const [working, setWorking] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [messaging, setMessaging] = useState<{ id: string; text: string } | null>(null);
@@ -66,6 +98,7 @@ export function OrdersDesk({
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
       setNotice(done);
+      list.reload();
       onChanged?.();
       return true;
     } catch (err) {
@@ -97,8 +130,7 @@ export function OrdersDesk({
     if (ok) setMessaging(null);
   }
 
-  const [status, setStatus] = useState<string>("all");
-  const filtered = useMemo(() => filterOrders(orders, { query, status }), [orders, query, status]);
+  const filtered = orders;
   const open = filtered.filter(
     (order) =>
       order.status === "needs_name" ||
@@ -135,7 +167,9 @@ export function OrdersDesk({
       <Card>
         <CardHeader>
           <CardTitle id="orders-heading">Incoming orders</CardTitle>
-          <CardDescription>Newest first. Counts above update to match your active filter.</CardDescription>
+          <CardDescription>
+            {list.total} matching, newest first. The counts above cover the page you are viewing.
+          </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="od-sticky-filters" role="search">
@@ -162,6 +196,11 @@ export function OrdersDesk({
             </label>
           </div>
 
+          {list.error ? (
+            <p className="error" role="alert">
+              {list.error}
+            </p>
+          ) : null}
           {notice ? (
             <p className="hint" role="status">
               {notice}
@@ -197,7 +236,7 @@ export function OrdersDesk({
               <p className="od-empty-title">Loading orders…</p>
               <p className="od-empty-next">Live counter lists appear here next.</p>
             </div>
-          ) : orders.length === 0 ? (
+          ) : list.total === 0 && !query.trim() && status === "all" ? (
             <div className="empty od-next-step" role="status">
               <p className="od-empty-title">No sales today</p>
               <p className="od-empty-next">They show up as soon as a customer sends a list on Counter.</p>
@@ -222,7 +261,7 @@ export function OrdersDesk({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filtered.map((order) => (
+                  {orders.map((order) => (
                     <TableRow key={order.id}>
                       <TableCell className="whitespace-nowrap">{when(order.createdAt)}</TableCell>
                       <TableCell>{order.customerName ?? "No name yet"}</TableCell>
@@ -280,6 +319,13 @@ export function OrdersDesk({
               </Table>
             </div>
           )}
+          <Pager
+            page={list.page}
+            onPage={list.setPage}
+            pageSize={list.pageSize}
+            onPageSize={list.setPageSize}
+            label="Order pages"
+          />
         </CardContent>
       </Card>
     </section>

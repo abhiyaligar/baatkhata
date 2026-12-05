@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { hasValidOwnerSession } from "../../../lib/owner-auth";
-import { listCustomers, mergeCustomers, setCustomerArchived } from "../../../lib/customers";
+import { pageResult, parsePageParams, wantsPage } from "../../../lib/pagination";
+import { countCustomers, listCustomers, mergeCustomers, setCustomerArchived } from "../../../lib/customers";
 import { HttpError } from "../../../lib/http-error";
 import { httpFailure } from "../../../lib/orders";
 
@@ -13,7 +14,21 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const shopId = params.get("shop_id")?.trim() ?? "";
     if (!shopId) return NextResponse.json({ error: "shop_id is required" }, { status: 400 });
-    const customers = await listCustomers(shopId, params.get("include_archived") === "true");
+    const includeArchived = params.get("include_archived") === "true";
+    if (wantsPage(params)) {
+      const page = parsePageParams(params);
+      const options = {
+        q: (params.get("q") ?? "").slice(0, 100),
+        sort: params.get("sort") ?? undefined,
+        dir: params.get("dir") ?? undefined,
+      };
+      const [items, total] = await Promise.all([
+        listCustomers(shopId, includeArchived, page, options),
+        countCustomers(shopId, includeArchived, options),
+      ]);
+      return NextResponse.json({ customers: items, ...pageResult(items, total, page) });
+    }
+    const customers = await listCustomers(shopId, includeArchived);
     return NextResponse.json({ customers });
   } catch (err) {
     const failure = httpFailure(err);

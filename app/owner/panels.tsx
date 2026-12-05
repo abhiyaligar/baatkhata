@@ -3,11 +3,12 @@
 import { whatsappUiVisibility } from "../../lib/channels";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Pager, SortTh, useTableView } from "./table-view";
+import { useServerPage } from "./use-server-page";
+import { nextSort, sortRows, type SortState } from "../../lib/table-view";
 import { approvableDraftIds, draftStatusLabel, draftTone, groupDraftsBySku } from "../../lib/shelf-drafts";
 import { ReorderCard } from "../components/ReorderCard";
 import { formatRupees, showValue } from "../components/OrderCard";
 import { htmlLang } from "../../lib/languages";
-import { duplicatePhoneIds, phonesMatch } from "../../lib/customer-contact";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -265,6 +266,36 @@ function productSortValue(product: Record<string, unknown>, key: string): string
   return Number.isFinite(n) ? n : null;
 }
 
+export function mapActivity(raw: Record<string, unknown>): ActivityRow {
+  const detail = raw.detail;
+  return {
+    id: typeof raw.id === "string" ? raw.id : "",
+    actor: typeof raw.actor === "string" ? raw.actor : "",
+    action: typeof raw.action === "string" ? raw.action : "",
+    detail: detail && typeof detail === "object" ? JSON.stringify(detail) : String(detail ?? ""),
+    createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
+  };
+}
+
+export function mapCustomer(raw: Record<string, unknown>): CustomerRow {
+  return {
+    id: typeof raw.id === "string" ? raw.id : "",
+    name: typeof raw.name === "string" ? raw.name : "",
+    phone: typeof raw.phone === "string" ? raw.phone : null,
+    email: typeof raw.email === "string" ? raw.email : null,
+    createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
+    archived: raw.archived === true,
+    duplicatePhone: raw.duplicate_phone === true,
+    mergeInto:
+      raw.merge_into && typeof raw.merge_into === "object" && typeof (raw.merge_into as { id?: unknown }).id === "string"
+        ? {
+            id: (raw.merge_into as { id: string }).id,
+            name: typeof (raw.merge_into as { name?: unknown }).name === "string" ? (raw.merge_into as { name: string }).name : "",
+          }
+        : null,
+  };
+}
+
 function activitySortValue(row: ActivityRow, key: string): string | number | null {
   if (key === "when") return row.createdAt ? new Date(row.createdAt).getTime() : null;
   if (key === "who") return row.actor;
@@ -492,7 +523,7 @@ export function StockPanel({
                 })}
               </tbody>
             </table>
-            <Pager page={alertView.page} onPage={alertView.setPage} />
+            <Pager page={alertView.page} onPage={alertView.setPage} pageSize={alertView.pageSize} onPageSize={alertView.setPageSize} />
           </div>
         ) : null}
         <Dialog
@@ -614,7 +645,7 @@ export function StockPanel({
                 })}
               </tbody>
             </table>
-            <Pager page={productView.page} onPage={productView.setPage} />
+            <Pager page={productView.page} onPage={productView.setPage} pageSize={productView.pageSize} onPageSize={productView.setPageSize} />
           </div>
         )}
         <Dialog open={open} onOpenChange={setOpen}>
@@ -1730,21 +1761,39 @@ export function AutonomyPanel({
   );
 }
 
-export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
+export function ActivityPanel({ shopId, refreshKey = 0 }: { shopId: string | null; refreshKey?: number }) {
+  const list = useServerPage({
+    url: "/api/activity",
+    shopId,
+    listKey: "activity",
+    map: mapActivity,
+    initialPageSize: 25,
+    refreshKey,
+  });
+  const [sort, setSort] = useState<SortState>(null);
+  const rows = useMemo(
+    () => sortRows(list.rows.filter((row) => row.id), sort, activitySortValue),
+    [list.rows, sort],
+  );
   const catalogueCount = rows.filter((row) => isCatalogueActivity(row.action)).length;
   const trustCount = rows.filter((row) => isTrustEmailActivity(row.action)).length;
   const auditCount = rows.filter((row) => isOpsAuditActivity(row.action)).length;
-  const view = useTableView(rows, activitySortValue, 15);
+  const view = { sort, toggleSort: (key: string) => setSort((current) => nextSort(current, key)) };
   return (
     <section className="panel" aria-labelledby="activity-heading">
       <h2 id="activity-heading">Audit log</h2>
       <p className="hint">
-        Latest {rows.length || 60} rows
+        {list.total} entries, newest first. Sorting and the counts below cover this page only
         {catalogueCount > 0 ? ` · ${catalogueCount} catalogue/stock` : ""}
         {trustCount > 0 ? ` · ${trustCount} mail` : ""}
         {auditCount > 0 ? ` · ${auditCount} highlighted` : ""}
         .
       </p>
+      {list.error ? (
+        <p className="error" role="alert">
+          {list.error}
+        </p>
+      ) : null}
       {rows.length === 0 ? (
         <EmptyNext title="No activity yet" next="Catalogue writes, stock adjusts, and mail soft-fails land here." />
       ) : (
@@ -1759,7 +1808,7 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
               </tr>
             </thead>
             <tbody>
-              {view.page.rows.map((row) => {
+              {rows.map((row) => {
                 const isCatalogue = isCatalogueActivity(row.action);
                 const isTrust = isTrustEmailActivity(row.action);
                 const tone = isCatalogue ? "catalogue" : isTrust ? "trust" : undefined;
@@ -1781,9 +1830,15 @@ export function ActivityPanel({ rows }: { rows: ActivityRow[] }) {
               })}
             </tbody>
           </table>
-          <Pager page={view.page} onPage={view.setPage} />
         </div>
       )}
+      <Pager
+        page={list.page}
+        onPage={list.setPage}
+        pageSize={list.pageSize}
+        onPageSize={list.setPageSize}
+        label="Audit log pages"
+      />
     </section>
   );
 }
@@ -1795,36 +1850,44 @@ export type CustomerRow = {
   email: string | null;
   createdAt: string;
   archived: boolean;
+  duplicatePhone: boolean;
+  mergeInto: { id: string; name: string } | null;
 };
 
 export function CustomersPanel({
-  customers,
   shopId,
   onJump,
   onChanged,
+  refreshKey = 0,
 }: {
-  customers: CustomerRow[];
   shopId?: string | null;
   onJump?: (tab: string) => void;
   onChanged?: () => void;
+  refreshKey?: number;
 }) {
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  const [sort, setSort] = useState<SortState>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
-  const visible = useMemo(
-    () => (showArchived ? customers : customers.filter((customer) => !customer.archived)),
-    [customers, showArchived],
+  const params = useMemo(
+    () => ({
+      include_archived: String(showArchived),
+      ...(sort ? { sort: sort.key, dir: sort.dir } : {}),
+    }),
+    [showArchived, sort],
   );
-  const duplicates = useMemo(() => duplicatePhoneIds(visible), [visible]);
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return visible;
-    return visible.filter((customer) =>
-      `${customer.name} ${customer.phone ?? ""} ${customer.email ?? ""}`.toLowerCase().includes(needle),
-    );
-  }, [visible, query]);
-  const view = useTableView(filtered, customerSortValue);
+  const list = useServerPage({
+    url: "/api/customers",
+    shopId,
+    listKey: "customers",
+    map: mapCustomer,
+    query,
+    params,
+    refreshKey,
+  });
+  const visible = useMemo(() => list.rows.filter((customer) => customer.id), [list.rows]);
+  const view = { sort, toggleSort: (key: string) => setSort((current) => nextSort(current, key)) };
 
   async function post(body: Record<string, unknown>, done: string) {
     if (!shopId) return;
@@ -1839,6 +1902,7 @@ export function CustomersPanel({
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
       setNotice(done);
+      list.reload();
       onChanged?.();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Request failed");
@@ -1847,18 +1911,17 @@ export function CustomersPanel({
     }
   }
 
-  /** Newest duplicate merges into the oldest row that shares its number. */
-  function mergeTarget(customer: CustomerRow): CustomerRow | null {
-    const others = visible
-      .filter((other) => other.id !== customer.id && phonesMatch(other.phone, customer.phone))
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    return others[0] ?? null;
-  }
-
   return (
     <section className="panel" aria-labelledby="customers-heading">
       <h2 id="customers-heading">Customers</h2>
-      <p className="hint">Name, contact number, and email from Counter sign-up and chat peers.</p>
+      <p className="hint">
+        Name, contact number, and email from Counter sign-up and chat peers. {list.total} in total.
+      </p>
+      {list.error ? (
+        <p className="error" role="alert">
+          {list.error}
+        </p>
+      ) : null}
       {notice ? (
         <p className="hint" role="status">
           {notice}
@@ -1886,9 +1949,9 @@ export function CustomersPanel({
           </button>
         ) : null}
       </div>
-      {customers.length === 0 ? (
+      {list.total === 0 && !query.trim() && !showArchived && !list.loading ? (
         <EmptyNext title="No customers yet" next="They appear after Counter sign-up or a chat peer places a list." />
-      ) : filtered.length === 0 ? (
+      ) : visible.length === 0 && !list.loading ? (
         <EmptyNext title="No customers match" next="Clear search to see the full directory." />
       ) : (
         <div className="table-wrap od-dense-table">
@@ -1902,14 +1965,14 @@ export function CustomersPanel({
               </tr>
             </thead>
             <tbody>
-              {view.page.rows.map((customer) => {
-                const target = duplicates.has(customer.id) && !customer.archived ? mergeTarget(customer) : null;
+              {visible.map((customer) => {
+                const target = !customer.archived ? customer.mergeInto : null;
                 return (
                 <tr key={customer.id}>
                   <td data-label="Name">{customer.name || "—"}{customer.archived ? " (archived)" : ""}</td>
                   <td data-label="Contact number">
                     {customer.phone || "—"}
-                    {duplicates.has(customer.id) ? " (duplicate number)" : ""}
+                    {customer.duplicatePhone ? " (duplicate number)" : ""}
                   </td>
                   <td data-label="Email">{customer.email || "—"}</td>
                   <td data-label="Actions">
@@ -1946,9 +2009,15 @@ export function CustomersPanel({
               })}
             </tbody>
           </table>
-          <Pager page={view.page} onPage={view.setPage} />
         </div>
       )}
+      <Pager
+        page={list.page}
+        onPage={list.setPage}
+        pageSize={list.pageSize}
+        onPageSize={list.setPageSize}
+        label="Customer pages"
+      />
     </section>
   );
 }

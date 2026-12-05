@@ -4,6 +4,8 @@ export type NavBadgeInput = {
   drafts: ReadonlyArray<{ status: string }>;
   orders: ReadonlyArray<{ status: string }>;
   alerts: ReadonlyArray<unknown>;
+  /** Exact count of pending orders from the server. Overrides counting the loaded page. */
+  pendingOrders?: number | null;
 };
 
 /** Order statuses that need the owner or the counter to act. */
@@ -17,7 +19,7 @@ export const PENDING_ORDER_STATUSES: readonly string[] = [
 export function navBadgeCounts(input: NavBadgeInput): Record<string, number> {
   return {
     shelf: input.drafts.filter((draft) => draft.status === "pending_owner").length,
-    orders: input.orders.filter((order) => PENDING_ORDER_STATUSES.includes(order.status)).length,
+    orders: input.pendingOrders ?? input.orders.filter((order) => PENDING_ORDER_STATUSES.includes(order.status)).length,
     stock: input.alerts.length,
   };
 }
