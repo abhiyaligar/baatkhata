@@ -5,15 +5,33 @@
  * localStorage mirrors the last choice for first-run prefills only.
  */
 
-export type ChatLanguagePreference = "hi" | "hinglish" | "kn" | "kanglish";
+export type ChatLanguagePreference =
+  | "hinglish"
+  | "hi"
+  | "en"
+  | "kn"
+  | "kanglish"
+  | "ta"
+  | "tanglish"
+  | "te"
+  | "telgish"
+  | "ml"
+  | "malayalish";
 
 export const DEFAULT_CHAT_LANGUAGE: ChatLanguagePreference = "hinglish";
 
 export const CHAT_LANGUAGE_PREFERENCE_IDS = [
   "hinglish",
   "hi",
+  "en",
   "kn",
   "kanglish",
+  "ta",
+  "tanglish",
+  "te",
+  "telgish",
+  "ml",
+  "malayalish",
 ] as const satisfies readonly ChatLanguagePreference[];
 
 /** Short labels for signup + Settings (Clean Desk). */
@@ -21,11 +39,21 @@ export const CHAT_LANGUAGE_PREFERENCE_OPTIONS: ReadonlyArray<{
   id: ChatLanguagePreference;
   label: string;
 }> = [
-  { id: "hinglish", label: "Hinglish" },
+  { id: "hinglish", label: "Hinglish (Hindi in English letters)" },
   { id: "hi", label: "Hindi" },
+  { id: "en", label: "English" },
   { id: "kn", label: "Kannada" },
-  { id: "kanglish", label: "Kanglish" },
+  { id: "kanglish", label: "Kanglish (Kannada in English letters)" },
+  { id: "ta", label: "Tamil" },
+  { id: "tanglish", label: "Tanglish (Tamil in English letters)" },
+  { id: "te", label: "Telugu" },
+  { id: "telgish", label: "Telgish (Telugu in English letters)" },
+  { id: "ml", label: "Malayalam" },
+  { id: "malayalish", label: "Manglish / Malayalish (Malayalam in English letters)" },
 ];
+
+/** Shown in 400 responses so every route lists the same set. */
+export const CHAT_LANGUAGE_PREFERENCE_ERROR = `language must be one of: ${CHAT_LANGUAGE_PREFERENCE_IDS.join(", ")}`;
 
 export const BK_CHAT_LANGUAGE_KEY = "baatkhata-chat-language";
 

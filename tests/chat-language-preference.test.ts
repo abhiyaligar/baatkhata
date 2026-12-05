@@ -23,8 +23,15 @@ describe("chat language preference", () => {
     expect(CHAT_LANGUAGE_PREFERENCE_OPTIONS.map((row) => row.id)).toEqual([
       "hinglish",
       "hi",
+      "en",
       "kn",
       "kanglish",
+      "ta",
+      "tanglish",
+      "te",
+      "telgish",
+      "ml",
+      "malayalish",
     ]);
   });
 

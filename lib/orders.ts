@@ -37,6 +37,7 @@ import {
 } from "./agent/reply";
 import { isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "./sie";
 import {
+  CHAT_LANGUAGE_PREFERENCE_ERROR,
   isChatLanguagePreference,
   parseChatLanguagePreference,
   type ChatLanguagePreference,
@@ -2425,7 +2426,7 @@ export async function updateShopOwnerLanguage(
   language: ChatLanguagePreference,
 ): Promise<Record<string, unknown>> {
   if (!isChatLanguagePreference(language)) {
-    throw new HttpError(400, "language must be hinglish, hi, kn, or kanglish");
+    throw new HttpError(400, CHAT_LANGUAGE_PREFERENCE_ERROR);
   }
   const shop = shopId ? await loadShop(shopId) : await onlyShop();
   await query(`UPDATE shops SET owner_language = $1 WHERE id = $2`, [language, shop.id]);

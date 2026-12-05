@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { isChatLanguagePreference } from "../../../../lib/chat-language-preference";
+import { CHAT_LANGUAGE_PREFERENCE_ERROR, isChatLanguagePreference } from "../../../../lib/chat-language-preference";
 import { hasValidOwnerSession } from "../../../../lib/owner-auth";
 import { httpFailure, updateShopOwnerLanguage } from "../../../../lib/orders";
 
@@ -17,7 +17,7 @@ export async function PUT(request: Request) {
     const record = body !== null && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
     if (!isChatLanguagePreference(record.language)) {
       return NextResponse.json(
-        { error: "language must be hinglish, hi, kn, or kanglish" },
+        { error: CHAT_LANGUAGE_PREFERENCE_ERROR },
         { status: 400 },
       );
     }

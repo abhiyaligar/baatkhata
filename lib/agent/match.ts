@@ -181,7 +181,8 @@ export async function matchPhrases(
         throw new CatalogueError("The embedding model returned an empty vector.");
       }
       try {
-        results[row.index] = await matchFromVector(shopId, row.phrase, vector, query);
+        const viaVector = await matchFromVector(shopId, row.phrase, vector, query);
+        results[row.index] = viaVector.kind === "matched" ? askForGenericWord(row.phrase, viaVector, catalogue) : viaVector;
       } catch (err) {
         if (isSieOutage(err) || err instanceof DeadlineError) return;
         throw err;
@@ -249,9 +250,13 @@ function askForGenericWord(phrase: string, result: PhraseMatch, catalogue: Catal
   const group = catalogue.filter((item) => item.substituteGroup === top.substituteGroup && item.onHand > 0);
   if (group.length < 2) return result;
   const pools = group.map((item) => new Set(poolTokens(item)));
-  const generic = tokens.every((token) => pools.filter((pool) => pool.has(token)).length >= 2);
-  if (!generic) return result;
-  const sharing = group.filter((_, index) => tokens.every((token) => pools[index]!.has(token)));
+  // The group's own name ("atta", "dal", "soap") is a category word even when only one SKU carries it as an alias.
+  const groupWords = new Set(contentTokens(top.substituteGroup));
+  const isCategory = (token: string) => groupWords.has(token) || pools.filter((pool) => pool.has(token)).length >= 2;
+  if (!tokens.every(isCategory)) return result;
+  const sharing = tokens.every((token) => groupWords.has(token))
+    ? group
+    : group.filter((_, index) => tokens.every((token) => pools[index]!.has(token)));
   if (sharing.length < 2) return result;
   const ordered = [top, ...sharing.filter((item) => item.id !== top.id)];
   const base = result.confidence ?? thresholds.acceptScore;
@@ -288,13 +293,13 @@ function classifyTransliterated(phrase: string, catalogue: CatalogProduct[]): Ph
   // A short skeleton ("mk", "pn") is too coarse to pick a product silently: confirm with the customer.
   const shortKey = phoneticKey(latin).length < MIN_CONFIDENT_PHONETIC_KEY;
   if (!close && !shortKey) {
-    return {
+    return askForGenericWord(latin, {
       kind: "matched",
       product: top.product,
       confidence: top.score,
       reason: `sounds like ${top.product.name}`,
       candidates: ranked,
-    };
+    }, catalogue);
   }
   return {
     kind: "ask",
