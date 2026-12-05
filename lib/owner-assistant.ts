@@ -53,6 +53,9 @@ import {
   SALES_SYSTEM_ADDON,
   tryRunSalesTool,
 } from "./owner-assistant-sales";
+import { ACTION_SYSTEM_ADDON, OWNER_ACTION_TOOLS, tryRunActionTool } from "./owner-assistant-actions";
+import { checkReplyNumbers, type VerifiedToolResult } from "./owner-money-check";
+import { OWNER_REPORT_TOOLS, REPORT_SYSTEM_ADDON, tryRunReportTool } from "./owner-assistant-reports";
 import { searchProducts } from "./agent/search";
 import { assignSku, listVendors } from "./owner-ops";
 import {
@@ -492,7 +495,7 @@ For catalogue cleanup, prefer bulk_retire_skus for QA/duplicate junk and bulk_up
 When adding brand depth, put real brand aliases on primary SKUs and add alternate brand SKUs with brand-specific aliases only (avoid bare rice/brush/biscuit on alts). Then call bulk_set_substitute_groups so OOS holds can suggest in-stock brands.
 When the owner asks to undo or revert, call undo_last_change.
 For "what's low", "reorder", or cover questions, call list_stock_alerts and answer from live on_hand / suggested_qty / reason. It already checks open drafts and purchase orders: only list SKUs marked needs_draft as still to reorder, mention draft_pending (waiting for the owner) and po_open (already ordered) separately, and give confidence as a percent with its one-line reason. The panel shows one-tap buttons, so do not ask the owner to type a confirmation for those.
-For today's sales, call daily_sales. For recent bills, call list_recent_orders.
+For today's sales, call daily_sales. For recent bills, call list_recent_orders and say each bill's status_label as given. confirming_done means the customer is at "Anything else?" and is NOT waiting for payment; only waiting_for_payment=true bills (awaiting_payment_choice, upi_draft) are waiting on payment.
 Stock adjusts use adjust_stock. Restock one SKU with restock_sku. Restock all low matches (e.g. Maggi) with restock_matching; set include_vendor_email or send_email when they also want a vendor PO draft/send — that becomes ONE multi-step plan with a single Confirm.
 Bulk price moves use bulk_price_change (query + percent or amount_rupees), e.g. raise all oils +5%. Single SKU price via update_sku still confirm-then-act.
 Vendor PO emails: draft_vendor_email for preview; only pass send=true after they ask to send, and still wait for confirm.
@@ -502,7 +505,11 @@ Use session memory for short follow-ups like "make it 50" (last SKU) without re-
 Keep replies short and practical. Plain text only — no markdown.
 Confirm create/update/import/link/retire/alias/substitute/undo only after a successful matching tool result in this turn.
 Never claim a SKU was created, updated, imported, linked, retired, or undone from earlier chat history alone.
-${SALES_SYSTEM_ADDON}`;
+${SALES_SYSTEM_ADDON}
+${REPORT_SYSTEM_ADDON}
+${ACTION_SYSTEM_ADDON}
+Money and counts: quote the tool's summary_sentence and its rupee amounts exactly. Never add, multiply or total numbers yourself (selling prices are not costs). If you need a total, call the tool that computes it (estimate_reorder_cost, margin_report, sales_period).
+Triggers: profit, margin, kamaai, munafa, "kitna kamaya" -> margin_report; best customer, top customer -> top_customers; kis time, busiest hour, peak -> sales_by_hour; slow movers, dead stock, "nahi bike" -> slow_movers; lead time, vendor details -> get_vendor; "summary bhejo", send summary -> send_owner_summary; reorder cost, "kitna lagega" -> estimate_reorder_cost.`;
 
 /** Tools that actually mutate after a successful (non-pending) result. */
 const WRITE_TOOLS = new Set([
@@ -1084,6 +1091,10 @@ async function runTool(
       default: {
         const sales = await tryRunSalesTool(shopId, call);
         if (sales) return sales;
+        const report = await tryRunReportTool(shopId, call);
+        if (report) return report;
+        const action = await tryRunActionTool(shopId, call);
+        if (action) return action;
         return {
           ok: false,
           content: JSON.stringify({ error: `Unknown tool ${call.function.name}` }),
@@ -1322,6 +1333,7 @@ export async function runOwnerAssistant(
   let cards: OwnerReplyCard[] = [];
   let listedSkuCount: number | null = null;
   let ambiguousSkus: string[] = [];
+  const verifiedResults: VerifiedToolResult[] = [];
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     const completion = await chat(
@@ -1330,7 +1342,7 @@ export async function runOwnerAssistant(
         temperature: 0.2,
         max_tokens: 700,
         messages,
-        tools: [...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS],
+        tools: [...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS, ...OWNER_REPORT_TOOLS, ...OWNER_ACTION_TOOLS],
         tool_choice: "auto",
       },
       { timeoutMs: 90_000, retry: true },
@@ -1339,6 +1351,7 @@ export async function runOwnerAssistant(
     if (completion.toolCalls.length === 0) {
       let body = stripAssistantMarkdown(completion.content.trim());
       if (listedSkuCount !== null) body = correctSkuCount(body, listedSkuCount);
+      body = checkReplyNumbers(body, verifiedResults, userText);
       if (claimsWriteSuccess(body) && !hasSuccessfulWrite(toolTrace) && !pendingAction) {
         if (!recoveredHallucination) {
           recoveredHallucination = true;
@@ -1381,6 +1394,7 @@ export async function runOwnerAssistant(
           : await runTool(shopId, call, session);
       if (call.function.name === "search_products" && result.ok && result.ambiguous_skus) ambiguousSkus = result.ambiguous_skus;
       toolTrace.push({ name: call.function.name, ok: result.ok, summary: result.summary });
+      if (result.ok) verifiedResults.push({ name: call.function.name, content: result.content });
       session = mergeSessionMemory(session, result.session_patch);
       if (call.function.name === "list_skus" && result.ok && typeof result.count === "number") listedSkuCount = result.count;
       if (result.cards) cards = result.cards;

@@ -1,0 +1,28 @@
+{
+ "id": "FEAT-002",
+ "type": "feat",
+ "description": "Add Tier 1 read tools: margin_report, top_customers, customer_history, sales_by_hour, sales_period (group_by day|sku, plus slow_movers/no_sales(days)), get_vendor, list_orders. Reuse Analytics queries from lib/owner-ops.ts / analytics code; do not duplicate.",
+ "status": "completed",
+ "steps": [
+  "Add tool definitions + handlers in lib/owner-assistant-ops.ts / owner-assistant-sales.ts following compare_sales_days pattern, each returning a ready summary_sentence.",
+  "margin_report(period today|yesterday|7d|30d|custom from/to): revenue, cost via cost_paise, profit, margin %, best/worst margin SKUs, list SKUs with missing cost.",
+  "top_customers(period, limit), customer_history(name or phone) with fuzzy match and ambiguity question; owner-only, never exposed to counter tools.",
+  "sales_by_hour(period); sales_period(from,to,group_by) and slow_movers(days) so '30 din se nahi bike' works, consistent with FEAT-001.",
+  "get_vendor(name or id): lead time, phone/email/channel, products supplied, open POs, fuzzy match.",
+  "list_orders(status or label, period) using labels from FEAT-001 with counts.",
+  "Register tools in the tool list/dispatcher in lib/owner-assistant.ts; unit + PGlite transcript tests per tool."
+ ],
+ "acceptance_criteria": [
+  "Each tool returns correct values on seeded PGlite data",
+  "Counter tools do not include customer tools",
+  "Ambiguous customer/vendor names produce a clarification result"
+ ],
+ "verification": [
+  "npx tsc --noEmit",
+  "npx vitest run",
+  "rm -rf .next && npm run build",
+  "npm run build:backfill"
+ ],
+ "blocked_reason": null,
+ "findings": "Tools live in new lib/owner-assistant-reports.ts (OWNER_REPORT_TOOLS, tryRunReportTool, REPORT_SYSTEM_ADDON); wired into owner-assistant.ts tool list, dispatcher default branch and system prompt; names added to OWNER_ONLY_TOOL_NAMES. OWNER_SALES_TOOLS unchanged (existing test pins its 3 names). Reuses analytics.ts pure helpers (summarizeMargin, rankTopCustomers, bucketHourlySales, splitPaidHeld) with period-parameterised SQL; windows end at shop today (getOwnerAnalytics ends at max sales_daily day). Open POs = reorder_drafts status confirmed/auto_created. slow_movers(days) is the no-sales option. tsc, vitest (1541), build, build:backfill green. Tests: tests/owner-ai-reports.test.ts."
+}

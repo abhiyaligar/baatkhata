@@ -14,6 +14,7 @@ vi.mock("../lib/db", async () => (await import("./helpers/transcript")).dbMock()
 vi.mock("../lib/sie", async (orig) => (await import("./helpers/transcript")).sieMock(await orig()));
 
 const MIGRATION = readFileSync(path.join(__dirname, "..", "db", "migrations", "022_catalogue_expansion_150.sql"), "utf8");
+const REBASE = readFileSync(path.join(__dirname, "..", "db", "migrations", "023_rebase_catalogue_sales_history.sql"), "utf8");
 const SEED_SKUS = [
   "ATTA-5", "ATTA-FORTUNE", "BISCUIT", "BISCUIT-GD", "BRUSH", "BRUSH-ORALB", "COLGATE-RED", "DAL-1", "DAL-MTR", "MAGGI-12",
   "MILK-1L", "MILK-MD", "NOODLES-YIPPEE", "OIL-MUST", "OIL-SUN", "RICE-1", "RICE-DAAWAT", "SOAP-DOVE", "SOAP-LUX", "SUGAR-1", "TEA-TATA",
@@ -79,6 +80,8 @@ describe("migration 022 data", () => {
     // resetOrders clears customers; applying the migration again restores them and changes nothing else.
     await db.exec(MIGRATION);
     await db.exec(MIGRATION);
+    // Applying 022 again puts its fixed-date history back; 023 moves it forward (the order production ran them).
+    await db.exec(REBASE);
     const after = await sql(
       `SELECT (SELECT count(*) FROM products)::int AS p, (SELECT count(*) FROM stock_ledger)::int AS l,
               (SELECT count(*) FROM sales_daily)::int AS s, (SELECT count(*) FROM suppliers)::int AS v`,
