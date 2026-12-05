@@ -32,3 +32,19 @@ export function resolveOrderCustomerName(
   const session = typeof sessionName === "string" ? sessionName.trim() : "";
   return session || null;
 }
+
+/** Ids of customers that share a contact number (last 10 digits) with another row. */
+export function duplicatePhoneIds(rows: Array<{ id: string; phone: string | null }>): Set<string> {
+  const byTail = new Map<string, string[]>();
+  for (const row of rows) {
+    const digits = normalizePhone(row.phone);
+    if (!digits) continue;
+    const tail = digits.slice(-10);
+    byTail.set(tail, [...(byTail.get(tail) ?? []), row.id]);
+  }
+  const out = new Set<string>();
+  for (const ids of byTail.values()) {
+    if (ids.length > 1) for (const id of ids) out.add(id);
+  }
+  return out;
+}

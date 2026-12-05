@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { ReorderCard } from "../components/ReorderCard";
 import { formatRupees, showValue } from "../components/OrderCard";
 import { htmlLang } from "../../lib/languages";
+import { duplicatePhoneIds, phonesMatch } from "../../lib/customer-contact";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -830,6 +831,7 @@ function VendorFormFields({
       <label>
         Lead time days
         <input type="number" min="0" max="365" step="1" value={lead} onChange={(event) => onLead(event.target.value)} required disabled={busy} />
+        <small className="hint">Reorder drafts cover this lead time plus each product&apos;s safety days.</small>
       </label>
       <label>
         Phone
@@ -1495,28 +1497,75 @@ export type CustomerRow = {
   phone: string | null;
   email: string | null;
   createdAt: string;
+  archived: boolean;
 };
 
 export function CustomersPanel({
   customers,
+  shopId,
   onJump,
+  onChanged,
 }: {
   customers: CustomerRow[];
+  shopId?: string | null;
   onJump?: (tab: string) => void;
+  onChanged?: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+  const visible = useMemo(
+    () => (showArchived ? customers : customers.filter((customer) => !customer.archived)),
+    [customers, showArchived],
+  );
+  const duplicates = useMemo(() => duplicatePhoneIds(visible), [visible]);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return customers;
-    return customers.filter((customer) =>
+    if (!needle) return visible;
+    return visible.filter((customer) =>
       `${customer.name} ${customer.phone ?? ""} ${customer.email ?? ""}`.toLowerCase().includes(needle),
     );
-  }, [customers, query]);
+  }, [visible, query]);
+
+  async function post(body: Record<string, unknown>, done: string) {
+    if (!shopId) return;
+    setWorking(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/customers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ shop_id: shopId, ...body }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
+      setNotice(done);
+      onChanged?.();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Request failed");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  /** Newest duplicate merges into the oldest row that shares its number. */
+  function mergeTarget(customer: CustomerRow): CustomerRow | null {
+    const others = visible
+      .filter((other) => other.id !== customer.id && phonesMatch(other.phone, customer.phone))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return others[0] ?? null;
+  }
 
   return (
     <section className="panel" aria-labelledby="customers-heading">
       <h2 id="customers-heading">Customers</h2>
       <p className="hint">Name, contact number, and email from Counter sign-up and chat peers.</p>
+      {notice ? (
+        <p className="hint" role="status">
+          {notice}
+        </p>
+      ) : null}
       <div className="od-sticky-filters" role="search">
         <label className="od-filter-field">
           <span>Search</span>
@@ -1528,6 +1577,10 @@ export function CustomersPanel({
             placeholder="Name, phone, or email"
             aria-label="Search customers"
           />
+        </label>
+        <label className="od-filter-field od-filter-compact">
+          <span>Archived</span>
+          <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
         </label>
         {onJump ? (
           <button type="button" className="bk-btn od-pill" onClick={() => onJump("orders")}>
@@ -1547,16 +1600,52 @@ export function CustomersPanel({
                 <th scope="col">Name</th>
                 <th scope="col">Contact number</th>
                 <th scope="col">Email</th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((customer) => (
+              {filtered.map((customer) => {
+                const target = duplicates.has(customer.id) && !customer.archived ? mergeTarget(customer) : null;
+                return (
                 <tr key={customer.id}>
-                  <td>{customer.name || "—"}</td>
-                  <td>{customer.phone || "—"}</td>
+                  <td>{customer.name || "—"}{customer.archived ? " (archived)" : ""}</td>
+                  <td>
+                    {customer.phone || "—"}
+                    {duplicates.has(customer.id) ? " (duplicate number)" : ""}
+                  </td>
                   <td>{customer.email || "—"}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="bk-btn od-pill"
+                      disabled={working || !shopId}
+                      onClick={() =>
+                        void post(
+                          { action: customer.archived ? "unarchive" : "archive", id: customer.id },
+                          customer.archived ? "Customer restored." : "Customer hidden from the directory.",
+                        )
+                      }
+                    >
+                      {customer.archived ? "Restore" : "Archive"}
+                    </button>
+                    {target ? (
+                      <button
+                        type="button"
+                        className="bk-btn od-pill"
+                        disabled={working || !shopId}
+                        onClick={() => {
+                          if (window.confirm(`Merge ${customer.name || "this customer"} into ${target.name || "the older record"}?`)) {
+                            void post({ action: "merge", id: customer.id, into: target.id }, "Customers merged.");
+                          }
+                        }}
+                      >
+                        Merge into older
+                      </button>
+                    ) : null}
+                  </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

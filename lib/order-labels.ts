@@ -7,6 +7,9 @@ export const ORDER_STATUS_LABEL: Record<string, string> = {
   awaiting_payment_choice: "Choose payment",
   held_for_counter: "Held at counter",
   upi_draft: "UPI draft ready",
+  confirmed: "Confirmed",
+  paid: "Paid",
+  cancelled: "Cancelled",
   rejected: "Rejected",
   needs_clarification_qty: "Needs quantity",
 };

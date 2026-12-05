@@ -5,6 +5,17 @@ export type { DailyQty, ReorderInput, ReorderPlan } from "./types";
 
 const WINDOW_DAYS = 7;
 
+/** Days of stock a reorder must cover: vendor lead time plus the product's safety days. */
+export function reorderHorizonDays(leadTimeDays: number, safetyDays: number): number {
+  return leadTimeDays + safetyDays;
+}
+
+/** One wording for the horizon, shared by drafts and the vendor screen. */
+export function describeHorizon(leadTimeDays: number, safetyDays: number): string {
+  const total = reorderHorizonDays(leadTimeDays, safetyDays);
+  return `${formatNumber(total)} days (${formatNumber(leadTimeDays)} days vendor lead time plus ${formatNumber(safetyDays)} days safety)`;
+}
+
 /**
  * Plan a supplier reorder from seven days of sales.
  * Reads the input only. Average daily sales of 0 never reorders.
@@ -36,7 +47,7 @@ export function planReorder(input: ReorderInput): ReorderPlan {
 
   const avgDaily = qtySum / WINDOW_DAYS;
   const confidence = observedDays / WINDOW_DAYS;
-  const horizonDays = leadTimeDays + safetyDays;
+  const horizonDays = reorderHorizonDays(leadTimeDays, safetyDays);
 
   if (avgDaily === 0) {
     return {
@@ -51,6 +62,8 @@ export function planReorder(input: ReorderInput): ReorderPlan {
         avgDaily: 0,
         daysCover: null,
         horizonDays,
+        leadTimeDays,
+        safetyDays,
         suggestedQty: 0,
         confidence,
       }),
@@ -74,6 +87,8 @@ export function planReorder(input: ReorderInput): ReorderPlan {
       avgDaily,
       daysCover,
       horizonDays,
+      leadTimeDays,
+      safetyDays,
       suggestedQty,
       confidence,
     }),
@@ -98,6 +113,8 @@ function explainReorder(plan: {
   avgDaily: number;
   daysCover: number | null;
   horizonDays: number;
+  leadTimeDays: number;
+  safetyDays: number;
   suggestedQty: number;
   confidence: number;
 }): string {
@@ -108,8 +125,8 @@ function explainReorder(plan: {
     plan.daysCover === null
       ? "Days of cover are not defined because average daily sales are 0."
       : plan.shouldReorder
-        ? `Days of cover are ${formatNumber(plan.daysCover)}, below ${formatNumber(plan.horizonDays)} days of lead time plus safety.`
-        : `Days of cover are ${formatNumber(plan.daysCover)}, which meets ${formatNumber(plan.horizonDays)} days of lead time plus safety.`;
+        ? `Days of cover are ${formatNumber(plan.daysCover)}, below ${describeHorizon(plan.leadTimeDays, plan.safetyDays)}.`
+        : `Days of cover are ${formatNumber(plan.daysCover)}, which meets ${describeHorizon(plan.leadTimeDays, plan.safetyDays)}.`;
 
   return [
     opening,

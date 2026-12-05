@@ -268,7 +268,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
     `SELECT count(*)::int AS order_count, coalesce(sum(total_paise), 0)::bigint AS order_value_paise
      FROM orders
      WHERE shop_id = $1
-       AND status IN ('held_for_counter', 'upi_draft')
+       AND status IN ('held_for_counter', 'upi_draft', 'confirmed', 'paid')
        AND ${sqlShopDate("created_at")} BETWEEN $2::date AND $3::date`,
     [shopId, days[0], days[6]],
   );
@@ -276,7 +276,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
     `SELECT count(*)::int AS order_count, coalesce(sum(total_paise), 0)::bigint AS order_value_paise
      FROM orders
      WHERE shop_id = $1
-       AND status IN ('held_for_counter', 'upi_draft')
+       AND status IN ('held_for_counter', 'upi_draft', 'confirmed', 'paid')
        AND ${sqlShopDate("created_at")} = $2::date`,
     [shopId, shopToday],
   );

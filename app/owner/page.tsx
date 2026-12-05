@@ -264,6 +264,7 @@ function mapCustomer(raw: Record<string, unknown>): CustomerRow {
     phone: typeof raw.phone === "string" ? raw.phone : null,
     email: typeof raw.email === "string" ? raw.email : null,
     createdAt: typeof raw.created_at === "string" ? raw.created_at : "",
+    archived: raw.archived === true,
   };
 }
 
@@ -518,7 +519,7 @@ export default function OwnerPage() {
         fetch(`/api/reorders?${reorderParams.toString()}`, { cache: "no-store", signal }),
         fetch(`/api/messages?${messageParams.toString()}`, { cache: "no-store", signal }),
         fetch(`/api/orders?${reorderParams.toString()}`, { cache: "no-store", signal }),
-        fetch(`/api/customers?${reorderParams.toString()}`, { cache: "no-store", signal }),
+        fetch(`/api/customers?${reorderParams.toString()}&include_archived=true`, { cache: "no-store", signal }),
         fetch(`/api/suppliers?${reorderParams.toString()}`, { cache: "no-store", signal }),
         fetch(`/api/ledger?${reorderParams.toString()}`, { cache: "no-store", signal }),
         fetch(`/api/activity?${reorderParams.toString()}`, { cache: "no-store", signal }),
@@ -1631,10 +1632,10 @@ export default function OwnerPage() {
                 />
               </TabsContent>
               <TabsContent value="orders" data-owner-panel="orders">
-                <OrdersDesk orders={orders.filter((order) => order.id)} loading={loading} />
+                <OrdersDesk orders={orders.filter((order) => order.id)} loading={loading} onChanged={() => void load()} />
               </TabsContent>
               <TabsContent value="customers" data-owner-panel="customers">
-                <CustomersPanel customers={customers} onJump={jumpTab} />
+                <CustomersPanel customers={customers} shopId={shopId} onJump={jumpTab} onChanged={() => void load()} />
               </TabsContent>
               <TabsContent value="stock" data-owner-panel="stock">
                 <StockPanel

@@ -8,6 +8,9 @@ export const ORDER_STATUS_FILTERS = [
   "awaiting_payment_choice",
   "held_for_counter",
   "upi_draft",
+  "confirmed",
+  "paid",
+  "cancelled",
   "rejected",
 ] as const;
 

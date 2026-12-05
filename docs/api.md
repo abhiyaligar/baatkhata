@@ -14,7 +14,11 @@ Prices in JSON are integers in paise, plus a display string the UI may ignore.
 
 ## GET /api/customers
 
-Owner session required. Query `shop_id`. Returns `{ "customers": [ { "id", "name", "phone", "email", "created_at" } ] }`.
+Owner session required. Query `shop_id`. Optional `include_archived=true`. Returns `{ "customers": [ { "id", "name", "phone", "email", "created_at", "archived" } ] }`. Archived and merged customers are hidden by default.
+
+## POST /api/customers
+
+Owner session required. Body `{ "shop_id", "action": "archive" | "unarchive" | "merge", "id", "into"? }`. `merge` moves the orders, chat threads and messages of `id` onto `into` and archives `id`. Both rows must share a contact number (last 10 digits), otherwise 409. Migration 016.
 
 ## POST /api/auth/login
 
@@ -111,6 +115,16 @@ Requires the customer session that owns the order. Bot peers still pay through T
 `method` is `counter` or `upi`.
 
 Response: the order, the confirmation message, any new reorder drafts, and `receipt_email` (`{ "sent": true, "provider": "resend" }` or `{ "sent": false, "reason": "not_configured" | "no_recipient" | "provider_error" }`). Receipt email soft-fails — payment always completes. See [email-trust.md](email-trust.md).
+
+## POST /api/owner/orders/:id
+
+Owner session required. Body `{ "action": "confirm" | "mark_paid" | "cancel", "reason"? }`. Allowed moves: `confirm` from `held_for_counter`/`upi_draft`; `mark_paid` from `held_for_counter`/`upi_draft`/`confirmed`; `cancel` from any open or held status. Cancelling an order that already took stock returns it through the ledger (`order_cancel`). Other states return 409. The customer gets a chat message. Response `{ "id", "status", "message_sent" }`. Migration 015.
+
+## POST /api/owner/orders/:id/message
+
+Owner session required. Body `{ "message": "string up to 500 chars" }`. Posts into the customer's chat thread for that order. 409 when the order has no customer chat.
+
+`GET /api/orders` also runs a lazy expiry: orders at `awaiting_payment_choice` get a reminder at half of `PAYMENT_CHOICE_TTL_MINUTES` (default 60, range 5 to 10080) and are cancelled at the full TTL. Stock is taken at payment, so these orders hold none to release.
 
 ## GET /api/orders/:id
 

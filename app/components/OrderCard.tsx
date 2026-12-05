@@ -184,7 +184,7 @@ export function OrderCard({
   const views = lines.map(lineView).filter((line): line is LineView => line !== null);
   const statusLabel = orderStatusLabel(status);
   const methodLabel = payMethodLabel(payMethod);
-  const settled = status === "held_for_counter" || status === "upi_draft";
+  const settled = status === "held_for_counter" || status === "upi_draft" || status === "confirmed" || status === "paid";
   const held = status === "held_for_counter";
   const upiReady = status === "upi_draft";
   const canEditCart =
