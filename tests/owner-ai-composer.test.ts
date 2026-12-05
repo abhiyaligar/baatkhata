@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BUSY_STATUS, SLOW_AFTER_MS, SLOW_STATUS, composerState, shouldClearComposer } from "../lib/owner-ai-composer";
+import { BUSY_STATUS, SLOW_AFTER_MS, SLOW_STATUS, composerState, shouldClearComposer, textAfterSend } from "../lib/owner-ai-composer";
 
 describe("Owner AI composer while busy", () => {
   it("idle with text can send, empty cannot", () => {
@@ -32,5 +32,18 @@ describe("Owner AI composer while busy", () => {
     const panels = readFileSync(join(process.cwd(), "app/owner/panels.tsx"), "utf8");
     expect(panels).toMatch(/if \(busy\) return;/);
     expect(panels).toMatch(/shouldClearComposer/);
+  });
+});
+
+describe("draft typed while a send is running", () => {
+  it("keeps newer text B after A resolves, and Send is enabled", () => {
+    const current = textAfterSend({ sent: true, submitted: "Which items are selling slowly this week?", current: "Aaj kitni sale hui?" });
+    expect(current).toBe("Aaj kitni sale hui?");
+    expect(composerState({ busy: false, busyForMs: 0, hasContent: Boolean(current.trim()) }).canSend).toBe(true);
+  });
+
+  it("clears when the box still holds the sent text, keeps it when not sent", () => {
+    expect(textAfterSend({ sent: true, submitted: "hi", current: "hi " })).toBe("");
+    expect(textAfterSend({ sent: false, submitted: "hi", current: "hi" })).toBe("hi");
   });
 });
