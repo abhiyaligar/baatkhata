@@ -3,6 +3,8 @@
  * re-embed them. Idempotent.
  *
  *   npm run backfill:variants -- --dry-run
+ *   npm run backfill:variants -- --revalidate --dry-run   (review removals first)
+ *   npm run backfill:variants -- --revalidate
  *   npm run backfill:variants -- --shop <shop-uuid> --concurrency 3
  *
  * Requires DATABASE_URL and SIE_API_KEY.
@@ -25,6 +27,7 @@ async function main(): Promise<void> {
     const result = await backfillScriptVariants(pool as never, {
       shopId: argValue("--shop"),
       dryRun: process.argv.includes("--dry-run"),
+      revalidate: process.argv.includes("--revalidate"),
       concurrency: Number(argValue("--concurrency") ?? 3),
     });
     console.log(JSON.stringify(result));
