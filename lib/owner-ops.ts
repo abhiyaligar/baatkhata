@@ -432,7 +432,7 @@ export async function listActivity(shopId: string): Promise<Array<Record<string,
 export async function getAutonomy(shopId: string): Promise<Record<string, unknown> | null> {
   assertUuid(shopId, "shop_id");
   const rows = await query(
-    `SELECT id, shop_id, enabled, supplier_id, max_paise, min_confidence
+    `SELECT id, shop_id, enabled, supplier_id, max_paise, min_confidence, daily_cap_paise
      FROM autonomy_rules WHERE shop_id = $1
      ORDER BY supplier_id NULLS FIRST, id
      LIMIT 1`,
@@ -447,6 +447,18 @@ export async function getAutonomy(shopId: string): Promise<Record<string, unknow
     supplier_id: row.supplier_id ? String(row.supplier_id) : null,
     max_paise: Number(row.max_paise),
     min_confidence: Number(row.min_confidence),
+    daily_cap_paise: row.daily_cap_paise == null ? null : Number(row.daily_cap_paise),
+    sku_rules: (
+      await query(
+        `SELECT p.sku, r.blocked, r.max_paise FROM autonomy_sku_rules r
+         JOIN products p ON p.id = r.product_id WHERE r.shop_id = $1 ORDER BY p.sku`,
+        [shopId],
+      )
+    ).map((rule) => ({
+      sku: String(rule.sku),
+      blocked: rule.blocked === true || rule.blocked === "t",
+      max_paise: rule.max_paise == null ? null : Number(rule.max_paise),
+    })),
   };
 }
 

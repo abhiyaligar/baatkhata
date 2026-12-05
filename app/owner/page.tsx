@@ -8,6 +8,7 @@ import {
   ActivityPanel,
   AnalyticsPanel,
   AutonomyPanel,
+  type AutonomySkuRule,
   CatalogueAssistantPanel,
   ChannelsPanel,
   CustomersPanel,
@@ -408,6 +409,8 @@ export default function OwnerPage() {
   const [enabled, setEnabled] = useState(false);
   const [maxRupees, setMaxRupees] = useState("");
   const [minConfidence, setMinConfidence] = useState("");
+  const [dailyCapRupees, setDailyCapRupees] = useState("");
+  const [skuRules, setSkuRules] = useState<AutonomySkuRule[]>([]);
   const [tab, setTab] = useState("overview");
   const [dark, setDark] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
@@ -571,6 +574,20 @@ export default function OwnerPage() {
         setSupplierId(typeof rule.supplier_id === "string" ? rule.supplier_id : "");
         if (typeof rule.max_paise === "number") setMaxRupees(String(rule.max_paise / 100));
         if (typeof rule.min_confidence === "number") setMinConfidence(String(rule.min_confidence));
+        setDailyCapRupees(typeof rule.daily_cap_paise === "number" ? String(rule.daily_cap_paise / 100) : "");
+        setSkuRules(
+          Array.isArray(rule.sku_rules)
+            ? rule.sku_rules.flatMap((item) => {
+                const entry = asRecord(item);
+                if (!entry || typeof entry.sku !== "string") return [];
+                return [{
+                  sku: entry.sku,
+                  blocked: entry.blocked === true,
+                  maxRupees: typeof entry.max_paise === "number" ? String(entry.max_paise / 100) : "",
+                }];
+              })
+            : [],
+        );
       }
     }
   }, []);
@@ -724,6 +741,25 @@ export default function OwnerPage() {
       throw new Error("Enter a minimum confidence.");
     }
 
+    const capText = dailyCapRupees.trim();
+    const capRupees = Number(capText);
+    if (capText !== "" && (!Number.isFinite(capRupees) || capRupees < 0)) {
+      setNotice(null);
+      setError("Enter the daily cap in rupees, or leave it blank.");
+      throw new Error("Enter the daily cap in rupees, or leave it blank.");
+    }
+    const skuPayload: Array<{ sku: string; blocked: boolean; max_paise: number | null }> = [];
+    for (const item of skuRules) {
+      const text = item.maxRupees.trim();
+      const value = Number(text);
+      if (!item.sku || (!item.blocked && text !== "" && (!Number.isFinite(value) || value < 0))) {
+        setNotice(null);
+        setError("Check the per-item rules.");
+        throw new Error("Check the per-item rules.");
+      }
+      skuPayload.push({ sku: item.sku, blocked: item.blocked, max_paise: item.blocked || text === "" ? null : Math.round(value * 100) });
+    }
+
     lock.current = true;
     setBusy(true);
     setError(null);
@@ -739,6 +775,8 @@ export default function OwnerPage() {
           supplier_id: supplierId || null,
           max_paise: Math.round(rupees * 100),
           min_confidence: confidence,
+          daily_cap_paise: capText === "" ? null : Math.round(capRupees * 100),
+          sku_rules: skuPayload,
         }),
       });
       const data = await readBody(res);
@@ -1708,6 +1746,13 @@ export default function OwnerPage() {
                   supplierId={supplierId}
                   maxRupees={maxRupees}
                   minConfidence={minConfidence}
+                  dailyCapRupees={dailyCapRupees}
+                  skuRules={skuRules}
+                  skuOptions={products.flatMap((row) =>
+                    typeof row.sku === "string" ? [{ sku: row.sku, name: String(row.name ?? row.sku) }] : [],
+                  )}
+                  onDailyCap={setDailyCapRupees}
+                  onSkuRules={setSkuRules}
                   busy={busy}
                   onEnabled={setEnabled}
                   onSupplier={setSupplierId}

@@ -44,7 +44,9 @@ export type AutonomyBlockReason =
   | "disabled"
   | "no_sales"
   | "over_cap"
-  | "low_confidence";
+  | "low_confidence"
+  | "sku_blocked"
+  | "daily_cap";
 
 export interface AutonomyInput {
   enabled: boolean;
@@ -53,6 +55,12 @@ export interface AutonomyInput {
   confidence: number;
   minConfidence: number;
   hasSales: boolean;
+  /** Per-SKU override. `blocked` always asks the owner; `maxPaise` tightens the cap for this SKU. */
+  skuRule?: { blocked: boolean; maxPaise: number | null } | null;
+  /** Total auto-created line cost allowed per shop day. Null or undefined means no daily cap. */
+  dailyCapPaise?: number | null;
+  /** Auto-created line cost already used today, not counting this line. */
+  spentTodayPaise?: number;
 }
 
 export interface AutonomyDecision {

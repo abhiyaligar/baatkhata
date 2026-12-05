@@ -1336,19 +1336,31 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
   );
 }
 
+export type AutonomySkuRule = { sku: string; blocked: boolean; maxRupees: string };
+
 export function AutonomyPanel({
   vendors,
   enabled,
   supplierId,
   maxRupees,
   minConfidence,
+  dailyCapRupees,
+  skuRules,
+  skuOptions,
   busy,
   onEnabled,
   onSupplier,
   onMax,
   onMin,
+  onDailyCap,
+  onSkuRules,
   onSubmit,
 }: {
+  dailyCapRupees: string;
+  skuRules: AutonomySkuRule[];
+  skuOptions: Array<{ sku: string; name: string }>;
+  onDailyCap: (value: string) => void;
+  onSkuRules: (rules: AutonomySkuRule[]) => void;
   vendors: VendorView[];
   enabled: boolean;
   supplierId: string;
@@ -1382,6 +1394,16 @@ export function AutonomyPanel({
         <dd>{maxRupees.trim() ? maxRupees : "—"}</dd>
         <dt>Min confidence</dt>
         <dd>{minConfidence.trim() ? minConfidence : "—"}</dd>
+        <dt>Daily cap</dt>
+        <dd>{dailyCapRupees.trim() ? `₹${dailyCapRupees}` : "No cap"}</dd>
+        <dt>Per-item rules</dt>
+        <dd>
+          {skuRules.length === 0
+            ? "None"
+            : skuRules
+                .map((rule) => `${rule.sku}: ${rule.blocked ? "always ask" : rule.maxRupees ? `up to ₹${rule.maxRupees}` : "default"}`)
+                .join(", ")}
+        </dd>
       </dl>
 
       <Dialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
@@ -1420,6 +1442,58 @@ export function AutonomyPanel({
               Min confidence
               <input type="number" min="0" max="1" step="any" inputMode="decimal" value={minConfidence} placeholder="0.9" disabled={busy} onChange={(event) => onMin(event.target.value)} />
             </label>
+            <label>
+              Daily cap in rupees (blank for no cap)
+              <input type="number" min="0" step="0.01" inputMode="decimal" value={dailyCapRupees} placeholder="1000" disabled={busy} onChange={(event) => onDailyCap(event.target.value)} />
+            </label>
+            <fieldset>
+              <legend>Per-item rules</legend>
+              {skuRules.map((rule, index) => (
+                <div key={`${rule.sku}-${index}`} className="row">
+                  <select
+                    aria-label="Item"
+                    value={rule.sku}
+                    disabled={busy}
+                    onChange={(event) => onSkuRules(skuRules.map((r, i) => (i === index ? { ...r, sku: event.target.value } : r)))}
+                  >
+                    {skuOptions.map((option) => (
+                      <option key={option.sku} value={option.sku}>{option.name} ({option.sku})</option>
+                    ))}
+                  </select>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={rule.blocked}
+                      disabled={busy}
+                      onChange={(event) => onSkuRules(skuRules.map((r, i) => (i === index ? { ...r, blocked: event.target.checked } : r)))}
+                    />
+                    Always ask me
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    aria-label="Max rupees for this item"
+                    placeholder="Max ₹"
+                    value={rule.maxRupees}
+                    disabled={busy || rule.blocked}
+                    onChange={(event) => onSkuRules(skuRules.map((r, i) => (i === index ? { ...r, maxRupees: event.target.value } : r)))}
+                  />
+                  <button type="button" className="secondary" disabled={busy} onClick={() => onSkuRules(skuRules.filter((_, i) => i !== index))}>
+                    Remove
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy || skuOptions.length === 0}
+                onClick={() => onSkuRules([...skuRules, { sku: skuOptions[0]?.sku ?? "", blocked: true, maxRupees: "" }])}
+              >
+                Add item rule
+              </button>
+            </fieldset>
             <DialogFooter>
               <button type="button" className="secondary" disabled={busy} onClick={() => setOpen(false)}>
                 Cancel
