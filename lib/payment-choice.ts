@@ -297,6 +297,12 @@ const ABANDON_PHRASES = new Set([
   "छोड़ो", "छोड़ दो", "रहने दो", "कोई नहीं",
 ]);
 
+const AFFIRMATIVES = new Set([
+  "yes", "yeah", "yep", "yup", "ok", "okay", "haan", "ha", "haa", "ji", "हाँ", "हां", "जी",
+  "haudu", "howdu", "ಹೌದು", "ಹಾ", "avunu", "అవును", "sare", "సరే", "aama", "ஆமா", "ஆம்", "amam",
+  "sheri", "അതെ", "athe", "ശരി", "sari", "ಸರಿ", "சரி",
+]);
+
 const BILL_WORDS = new Set(["bill", "బిల్", "ಬಿಲ್", "बिल", "பில்", "ബിൽ"]);
 
 /** Closing verbs / fillers that may sit around "bill" ("bill cheyyi", "చాలు బిల్", "ok bill podu"). */
@@ -328,7 +334,7 @@ function isBillCloser(normalized: string): boolean {
   const tokens = normalized.split(" ").filter(Boolean);
   if (tokens.length < 2 || tokens.length > 5) return false;
   if (tokens.filter((token) => BILL_WORDS.has(token)).length !== 1) return false;
-  return tokens.every((token) => BILL_WORDS.has(token) || BILL_CLOSER_WORDS.has(token));
+  return tokens.every((token) => BILL_WORDS.has(token) || BILL_CLOSER_WORDS.has(token) || AFFIRMATIVES.has(token));
 }
 
 /** Customer says they are finished ("Nahi Bas.", "bill", "ho gaya", "bill cheyyi", ...). Exact phrase only. */
@@ -340,6 +346,17 @@ export function isFinishPhrase(text: string): boolean {
 /** Bare yes/no style rejection ("no", "nahi", ambiguous "chalu") that carries no "bas"/"bill" finish cue. */
 export function isBareNegation(text: string): boolean {
   return ["no", "nope", "nah", "nahi", "nahin", "नहीं", "illa", "ಇಲ್ಲ", "illai", "இல்லை", "ledu", "లేదు", "ഇല്ല", "venda", "വേണ്ട", "chalu"].includes(normalizeCloseText(text));
+}
+
+
+/**
+ * A bare "yes" ("అవును", "ok", "haan ji") with no item in it. At the anything-else prompt it only
+ * means "yes, I want more", so it must not become a product line. "ok bill" / "haan bill" are not bare
+ * (they carry a bill word) and any finish phrase wins.
+ */
+export function isBareAffirmative(text: string): boolean {
+  const normalized = normalizeCloseText(text);
+  return AFFIRMATIVES.has(normalized) && !FINISH_PHRASES.has(normalized);
 }
 
 /** Customer drops the line being asked about ("cancel", "skip", "rehne do"). */
