@@ -19,7 +19,8 @@ ENV RENDER_EXTERNAL_URL=${RENDER_EXTERNAL_URL}
 # Keep these directories in the image even before the other slices add files.
 # fixtures are copied onto the disk at boot; public is served by Next.
 RUN mkdir -p fixtures public \
-  && npm run build
+  && npm run build \
+  && npm run build:backfill
 
 FROM --platform=linux/amd64 node:${NODE_VERSION}-bookworm-slim AS runner
 
@@ -42,6 +43,11 @@ COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 # Migrations run on every boot when DATABASE_URL is set (schema_migrations tracks applied files).
 COPY --from=builder --chown=nextjs:nodejs /app/db/migrations ./db/migrations
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/migrate.mjs ./scripts/migrate.mjs
+# `npm run backfill:variants` (Render shell): a self-contained bundle built above, so the runner needs no tsx.
+# It imports only `pg`, copied below. package.json is copied explicitly rather than relying on standalone.
+COPY --from=builder --chown=nextjs:nodejs /app/package.json ./package.json
+COPY --from=builder --chown=nextjs:nodejs /app/dist/backfill-script-variants.mjs ./dist/backfill-script-variants.mjs
+COPY --from=builder --chown=nextjs:nodejs /app/scripts/backfill-variants.mjs ./scripts/backfill-variants.mjs
 COPY --from=builder --chmod=755 /app/scripts/docker-boot.sh ./scripts/docker-boot.sh
 # migrate.mjs imports `pg`. Standalone tracing usually includes it via lib/db, but copy the
 # full pg tree explicitly so boot migrate never fails with ERR_MODULE_NOT_FOUND.

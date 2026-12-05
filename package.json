@@ -9,7 +9,8 @@
     "test": "vitest run --passWithNoTests",
     "migrate": "node scripts/migrate.mjs",
     "seed": "tsx scripts/seed.ts",
-    "backfill:variants": "tsx scripts/backfill-script-variants.ts",
+    "build:backfill": "esbuild scripts/backfill-script-variants.ts --bundle --platform=node --format=esm --target=node22 --external:pg --outfile=dist/backfill-script-variants.mjs",
+    "backfill:variants": "node scripts/backfill-variants.mjs",
     "cases": "tsx scripts/run-cases.ts",
     "doctor:channels": "tsx scripts/channel-doctor.ts",
     "e2e:telegram": "tsx scripts/telegram-order-e2e.ts"

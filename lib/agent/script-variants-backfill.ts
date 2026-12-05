@@ -17,7 +17,7 @@ export type BackfillOptions = {
   log?: (message: string) => void;
 };
 
-export type BackfillResult = { scanned: number; updated: number; skipped: number; failed: number };
+export type BackfillResult = { scanned: number; updated: number; skipped: number; failed: number; rejected: number };
 
 function meanUnit(vectors: number[][]): number[] {
   const sum = new Array<number>(vectors[0]!.length).fill(0);
@@ -37,7 +37,7 @@ export async function backfillScriptVariants(db: Db, options: BackfillOptions = 
     where += ` AND shop_id = $${params.length}`;
   }
   const { rows } = await db.query(`SELECT id, sku, name, aliases FROM products WHERE ${where} ORDER BY sku`, params);
-  const result: BackfillResult = { scanned: rows.length, updated: 0, skipped: 0, failed: 0 };
+  const result: BackfillResult = { scanned: rows.length, updated: 0, skipped: 0, failed: 0, rejected: 0 };
 
   let cursor = 0;
   async function worker(): Promise<void> {
@@ -47,6 +47,10 @@ export async function backfillScriptVariants(db: Db, options: BackfillOptions = 
       const aliases = Array.isArray(row.aliases) ? row.aliases.map(String) : [];
       try {
         const next = await withScriptVariants(name, aliases, { generate: options.generate, log });
+        for (const miss of next.rejected) {
+          result.rejected += 1;
+          if (options.dryRun) log(`rejected: ${row.sku} ${miss.lang} "${miss.text}" (similarity ${miss.similarity.toFixed(2)}, ${miss.reason})`);
+        }
         if (next.added.length === 0) {
           result.skipped += 1;
           continue;

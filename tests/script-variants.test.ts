@@ -8,20 +8,31 @@ import {
 import { backfillScriptVariants } from "../lib/agent/script-variants-backfill";
 
 const OUT: Record<string, string> = {
-  hi: "चीनी",
-  kn: "ಸಕ್ಕರೆ",
-  ta: "சர்க்கரை",
-  te: "చక్కెర",
-  ml: "പഞ്ചസാര",
+  hi: "लक्स सोप",
+  kn: "ಲಕ್ಸ್ ಸೋಪ್",
+  ta: "லக்ஸ் சோப்",
+  te: "లక్స్ సోప్",
+  ml: "ലക്സ് സോപ്പ്",
 };
-const gen = vi.fn(async (_model: string, prompt: string) => OUT[/^<2(\w+)>/.exec(prompt)![1]!]!);
+const LANG_OF: Record<string, string> = { Hindi: "hi", Kannada: "kn", Tamil: "ta", Telugu: "te", Malayalam: "ml" };
+const gen = vi.fn(async (_model: string, prompt: string) => OUT[LANG_OF[/in (\w+) script/.exec(prompt)![1]!]!]!);
 
 describe("script variants", () => {
-  it("generates one variant per language with the MADLAD prompt", async () => {
+  it("spells the name with the chat model and strips sizes first", async () => {
     gen.mockClear();
-    const out = await generateScriptVariants("Sugar", { generate: gen });
+    const out = await generateScriptVariants("Lux soap 100g", { generate: gen });
     expect(out).toEqual(OUT);
-    expect(gen).toHaveBeenCalledWith("google/madlad400-3b-mt", "<2kn> Sugar", expect.anything());
+    const [model, prompt] = gen.mock.calls[0]!;
+    expect(model).toBe("google/gemma-4-31B-it");
+    expect(prompt).toContain('"Lux soap"');
+    expect(prompt).not.toContain("100g");
+  });
+
+  it("reports gate rejections and keeps nothing for them", async () => {
+    const translated = async () => "சோப்பு";
+    const res = await withScriptVariants("Lux soap", [], { generate: translated, langs: ["ta"], log: () => {} });
+    expect(res.added).toEqual([]);
+    expect(res.rejected[0]).toMatchObject({ lang: "ta", text: "சோப்பு" });
   });
 
   it("rejects unchanged Latin, empty and wrong-script output", () => {
@@ -29,37 +40,37 @@ describe("script variants", () => {
     expect(cleanVariant("Cheeni", "hi", "Sugar")).toBeNull();
     expect(cleanVariant("", "kn", "Sugar")).toBeNull();
     expect(cleanVariant("चीनी", "kn", "Sugar")).toBeNull();
-    expect(cleanVariant(' "ಸಕ್ಕರೆ" ', "kn", "Sugar")).toBe("ಸಕ್ಕರೆ");
+    expect(cleanVariant(' "ಶುಗರ್" ', "kn", "Sugar")).toBe("ಶುಗರ್");
   });
 
-  it("falls back to the second translator and survives total failure", async () => {
+  it("falls back to the second chat model and survives total failure", async () => {
     const calls: string[] = [];
     const flaky = async (model: string) => {
       calls.push(model);
       if (model.startsWith("google/")) throw new Error("MODEL_NOT_FOUND");
-      return "चीनी";
+      return "लक्स सोप";
     };
-    const out = await generateScriptVariants("Sugar", { generate: flaky, langs: ["hi"], log: () => {} });
-    expect(out.hi).toBe("चीनी");
-    expect(calls).toEqual(["google/madlad400-3b-mt", "tencent/Hy-MT2-1.8B"]);
+    const out = await generateScriptVariants("Lux soap", { generate: flaky, langs: ["hi"], log: () => {} });
+    expect(out.hi).toBe("लक्स सोप");
+    expect(calls).toEqual(["google/gemma-4-31B-it", "Qwen/Qwen3.5-4B"]);
     const down = async () => {
       throw new Error("down");
     };
     expect(await generateScriptVariants("Sugar", { generate: down, log: () => {} })).toEqual({});
     const kept = await withScriptVariants("Sugar", ["cheeni"], { generate: down, log: () => {} });
-    expect(kept).toEqual({ aliases: ["cheeni"], added: [] });
+    expect(kept).toEqual({ aliases: ["cheeni"], added: [], rejected: [] });
   });
 
   it("only generates scripts that are missing", async () => {
-    expect(missingVariantLangs(["Sugar", "चीनी"])).toEqual(["kn", "ta", "te", "ml"]);
-    const res = await withScriptVariants("Sugar", ["चीनी"], { generate: gen });
+    expect(missingVariantLangs(["Lux soap", "लक्स सोप"])).toEqual(["kn", "ta", "te", "ml"]);
+    const res = await withScriptVariants("Lux soap", ["लक्स सोप"], { generate: gen });
     expect(res.added).toHaveLength(4);
   });
 });
 
 describe("backfill", () => {
   it("is idempotent and supports dry-run", async () => {
-    const products = [{ id: "1", sku: "S1", name: "Sugar", aliases: ["cheeni"] }];
+    const products = [{ id: "1", sku: "S1", name: "Lux soap", aliases: ["laks"] }];
     const db = {
       query: vi.fn(async (sql: string, params?: unknown[]) => {
         if (sql.startsWith("SELECT")) return { rows: products.map((p) => ({ ...p })) };
@@ -70,7 +81,12 @@ describe("backfill", () => {
     const encodeFn = vi.fn(async (_m: string, phrases: string[]) => phrases.map(() => [1, 0]));
     const opts = { generate: gen, encodeFn, log: () => {} };
     const dry = await backfillScriptVariants(db, { ...opts, dryRun: true });
+    const lines: string[] = [];
+    const bad = await backfillScriptVariants(db, { ...opts, dryRun: true, generate: async () => "சோப்பு", log: (m) => lines.push(m) });
+    expect(bad.rejected).toBe(1);
+    expect(lines.some((l) => /^rejected: S1 ta "சோப்பு" \(similarity 0\.\d\d/.test(l))).toBe(true);
     expect(dry.updated).toBe(1);
+    expect(dry.rejected).toBe(0);
     expect(db.query.mock.calls.some(([s]) => String(s).startsWith("UPDATE"))).toBe(false);
     expect((await backfillScriptVariants(db, opts)).updated).toBe(1);
     expect(products[0]!.aliases).toHaveLength(6);
