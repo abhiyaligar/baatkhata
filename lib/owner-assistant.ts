@@ -509,7 +509,7 @@ ${SALES_SYSTEM_ADDON}
 ${REPORT_SYSTEM_ADDON}
 ${ACTION_SYSTEM_ADDON}
 Money and counts: quote the tool's summary_sentence and its rupee amounts exactly. Never add, multiply or total numbers yourself (selling prices are not costs). If you need a total, call the tool that computes it (estimate_reorder_cost, margin_report, sales_period).
-Triggers: profit, margin, kamaai, munafa, "kitna kamaya" -> margin_report; best customer, top customer -> top_customers; kis time, busiest hour, peak -> sales_by_hour; slow movers, dead stock, "nahi bike" -> slow_movers; lead time, vendor details -> get_vendor; "summary bhejo", send summary -> send_owner_summary; reorder cost, "kitna lagega" -> estimate_reorder_cost.`;
+Triggers: profit, margin, kamaai, munafa, "kitna kamaya" -> margin_report; best customer, top customer -> top_customers; kis time, busiest hour, peak -> sales_by_hour; slow movers, dead stock, "nahi bike" -> slow_movers; lead time, vendor details -> get_vendor; "summary bhejo", send summary -> send_owner_summary; reorder cost, "kitna lagega" -> estimate_reorder_cost; udhaar, udhar, khata, credit, baaki, "dena hai", "paisa lena hai", saala, kadan, appu, kadam -> udhaar_balances (who owes) or customer_udhaar (one customer); "udhaar likho" -> add_udhaar; "ne paise diye" -> record_udhaar_payment; "reminder bhejo" -> send_udhaar_reminder.`;
 
 /** Tools that actually mutate after a successful (non-pending) result. */
 const WRITE_TOOLS = new Set([

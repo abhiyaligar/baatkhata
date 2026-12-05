@@ -17,6 +17,7 @@ import {
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
 import { orderStatusLabel } from "./order-labels";
+import { getCustomerLedger, listBalances } from "./udhaar";
 import { SHOP_TIMEZONE, sqlShopDate, sqlShopToday } from "./shop-time";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -163,11 +164,44 @@ export const OWNER_REPORT_TOOLS: ChatToolDefinition[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "udhaar_balances",
+      description:
+        "Who owes the shop money (udhaar / udhar / khata / baaki). Customers with a balance, biggest first, with total outstanding. Filter with min_amount_rupees or older_than_days (oldest unpaid credit). Read-only. Quote summary_sentence; never add amounts yourself.",
+      parameters: {
+        type: "object",
+        properties: {
+          limit: { type: "number", description: "Max customers listed (default 10, max 50)" },
+          min_amount_rupees: { type: "number", description: "Only balances of at least this many rupees" },
+          older_than_days: { type: "number", description: "Only customers whose oldest unpaid credit is older than this many days" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "customer_udhaar",
+      description:
+        "One customer's udhaar: balance, oldest unpaid age and the latest ledger entries. Pass name (fuzzy) or phone. If several customers match, the result is ambiguous: ask which one. Read-only.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Customer name (fuzzy)" },
+          phone: { type: "string", description: "Customer phone, at least the last 6 digits" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
 ];
 
 export const REPORT_TOOL_NAMES: readonly string[] = OWNER_REPORT_TOOLS.map((tool) => tool.function.name);
 
-export const REPORT_SYSTEM_ADDON = `Report tools (read-only): margin_report for profit and margin (say which SKUs have no cost set); top_customers; customer_history; sales_by_hour; sales_period (group_by day or sku); slow_movers(days) for "30 din se nahi bike"; get_vendor; list_orders (say status_label as given, use the counts).
+export const REPORT_SYSTEM_ADDON = `Report tools (read-only): margin_report for profit and margin (say which SKUs have no cost set); top_customers; customer_history; sales_by_hour; sales_period (group_by day or sku); slow_movers(days) for "30 din se nahi bike"; get_vendor; list_orders (say status_label as given, use the counts); udhaar_balances and customer_udhaar for who owes money.
 Quote each result's summary_sentence and its numbers exactly. Never compute your own totals. If a result has ambiguous=true, ask the owner which candidate they mean and do not guess.`;
 
 // ---------------------------------------------------------------------------
@@ -853,6 +887,120 @@ export async function listOrdersTool(shopId: string, args: Record<string, unknow
   });
 }
 
+// ---------------------------------------------------------------------------
+// Udhaar (customer credit) reads
+
+export type UdhaarCustomer = { id: string; name: string; phone: string | null; email: string | null; language: string };
+
+export type UdhaarCustomerLookup =
+  | { kind: "none" }
+  | { kind: "one"; customer: UdhaarCustomer }
+  | { kind: "ambiguous"; customers: UdhaarCustomer[] };
+
+/** Find one active (not archived, not merged away) customer by fuzzy name or phone. Never guesses between several. */
+export async function findUdhaarCustomer(shopId: string, args: { name?: unknown; phone?: unknown }): Promise<UdhaarCustomerLookup> {
+  const name = typeof args.name === "string" ? args.name.trim() : "";
+  const phone = typeof args.phone === "string" ? args.phone.trim() : "";
+  const rows = await query(
+    `SELECT id, name, phone, email, language FROM customers
+     WHERE shop_id = $1 AND archived_at IS NULL AND merged_into IS NULL ORDER BY name ASC LIMIT 5000`,
+    [shopId],
+  );
+  const items: UdhaarCustomer[] = rows.map((row) => ({
+    id: String(row.id),
+    name: String(row.name),
+    phone: row.phone ? String(row.phone) : null,
+    email: row.email ? String(row.email) : null,
+    language: String(row.language ?? ""),
+  }));
+  const digits = (phone || name).replace(/\D/g, "");
+  if (digits.length >= 6 && (phone || digits.length === name.replace(/[\s+-]/g, "").length)) {
+    const hits = items.filter((c) => c.phone && c.phone.replace(/\D/g, "").endsWith(digits));
+    if (hits.length === 0) return { kind: "none" };
+    return hits.length === 1 ? { kind: "one", customer: hits[0]! } : { kind: "ambiguous", customers: hits.slice(0, 6) };
+  }
+  const match = matchByName(name, items);
+  if (match.kind === "none") return { kind: "none" };
+  if (match.kind === "one") return { kind: "one", customer: match.item };
+  return { kind: "ambiguous", customers: match.items };
+}
+
+export function ambiguousCustomerResult(needle: string, customers: UdhaarCustomer[]): ReportToolResult {
+  const candidates = customers.map((c) => ({
+    name: c.name,
+    phone_last4: c.phone ? c.phone.replace(/\D/g, "").slice(-4) : null,
+  }));
+  return result({
+    ambiguous: true,
+    candidates,
+    question: `Which customer do you mean: ${candidates.map((c) => c.name + (c.phone_last4 ? ` (phone ending ${c.phone_last4})` : "")).join(", ")}?`,
+    summary_sentence: `${candidates.length} customers match "${needle}". Ask the owner which one.`,
+  });
+}
+
+export async function udhaarBalancesTool(shopId: string, args: Record<string, unknown>): Promise<ReportToolResult> {
+  const limit = clampInt(args.limit, 10, 1, 50);
+  const minRupees = Number(args.min_amount_rupees);
+  const olderThan = Number(args.older_than_days);
+  const minAmountPaise = Number.isFinite(minRupees) && minRupees > 0 ? Math.round(minRupees * 100) : undefined;
+  const olderThanDays = Number.isFinite(olderThan) && olderThan > 0 ? Math.floor(olderThan) : undefined;
+  const page = await listBalances(shopId, { limit, minAmountPaise, olderThanDays, sort: "balance", dir: "desc" });
+  const filters: string[] = [];
+  if (minAmountPaise) filters.push(`at least ${formatPaiseDisplay(minAmountPaise)}`);
+  if (olderThanDays) filters.push(`unpaid for more than ${olderThanDays} days`);
+  const filterText = filters.length > 0 ? ` (${filters.join(", ")})` : "";
+  const sentence =
+    page.total === 0
+      ? `No customer owes anything${filterText}.`
+      : `${page.total} customer${page.total === 1 ? " owes" : "s owe"} ${formatPaiseDisplay(page.total_outstanding_paise)} in total${filterText}. Biggest is ${page.items[0]!.name} with ${formatPaiseDisplay(page.items[0]!.balance_paise)}.`;
+  return result({
+    customers: page.items.map((row, i) => ({
+      rank: i + 1,
+      name: row.name,
+      phone_last4: row.phone ? row.phone.replace(/\D/g, "").slice(-4) : null,
+      balance_paise: row.balance_paise,
+      balance_display: formatPaiseDisplay(row.balance_paise),
+      oldest_unpaid_days: row.oldest_unpaid_days,
+    })),
+    customer_count: page.total,
+    shown_count: page.items.length,
+    total_outstanding_paise: page.total_outstanding_paise,
+    total_outstanding_display: formatPaiseDisplay(page.total_outstanding_paise),
+    summary_sentence: sentence,
+  });
+}
+
+export async function customerUdhaarTool(shopId: string, args: Record<string, unknown>): Promise<ReportToolResult> {
+  const needle = String(args.name ?? args.phone ?? "").trim();
+  if (!needle) return fail("Pass the customer's name or phone.");
+  const found = await findUdhaarCustomer(shopId, args);
+  if (found.kind === "none") return result({ found: false, summary_sentence: `No customer matched "${needle}".` }, false);
+  if (found.kind === "ambiguous") return ambiguousCustomerResult(needle, found.customers);
+  const ledger = await getCustomerLedger(shopId, found.customer.id, { limit: 10 });
+  const age = ledger.oldest_unpaid_days != null ? ` The oldest unpaid credit is ${ledger.oldest_unpaid_days} days old.` : "";
+  const sentence =
+    ledger.balance_paise > 0
+      ? `${ledger.name} owes ${formatPaiseDisplay(ledger.balance_paise)}.${age}`
+      : `${ledger.name} owes nothing.`;
+  return result({
+    customer: { name: ledger.name, phone: found.customer.phone },
+    balance_paise: ledger.balance_paise,
+    balance_display: formatPaiseDisplay(ledger.balance_paise),
+    oldest_unpaid_days: ledger.oldest_unpaid_days,
+    entries: ledger.items.map((e) => ({
+      kind: e.kind,
+      amount_paise: e.amount_paise,
+      amount_display: formatPaiseDisplay(e.amount_paise),
+      method: e.method,
+      note: e.note,
+      reversed: e.reversed,
+      at: e.created_at.slice(0, 10),
+    })),
+    entry_count: ledger.total,
+    summary_sentence: sentence,
+  });
+}
+
 /** Run a report tool; return null when the name is not a report tool. */
 export async function tryRunReportTool(shopId: string, call: ChatToolCall): Promise<ReportToolResult | null> {
   const name = call.function.name;
@@ -874,6 +1022,10 @@ export async function tryRunReportTool(shopId: string, call: ChatToolCall): Prom
       return slowMoversTool(shopId, args);
     case "get_vendor":
       return getVendorTool(shopId, args);
+    case "udhaar_balances":
+      return udhaarBalancesTool(shopId, args);
+    case "customer_udhaar":
+      return customerUdhaarTool(shopId, args);
     default:
       return listOrdersTool(shopId, args);
   }

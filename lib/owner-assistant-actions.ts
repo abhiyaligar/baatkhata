@@ -10,6 +10,9 @@ import { getPool } from "./db";
 import { listReorders } from "./orders";
 import { getChannel, getOwnerAnalytics } from "./owner-ops";
 import { planFromSteps, type OpsToolResult } from "./owner-assistant-ops";
+import { ambiguousCustomerResult, findUdhaarCustomer, type UdhaarCustomer } from "./owner-assistant-reports";
+import { getBalance, listBalances, MAX_ENTRY_PAISE } from "./udhaar";
+import { loadReminderTargets, noChannelMessage, pickReminderChannel, reminderSetup } from "./udhaar-reminders";
 
 export const OWNER_ACTION_TOOLS: ChatToolDefinition[] = [
   {
@@ -54,11 +57,69 @@ export const OWNER_ACTION_TOOLS: ChatToolDefinition[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "add_udhaar",
+      description:
+        "Add udhaar (credit given) to a customer: 'Ramesh ko 500 udhaar likho'. Pass name or phone and amount_rupees. Needs the owner's Confirm before anything is written. If several customers match, ask which one.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Customer name (fuzzy)" },
+          phone: { type: "string", description: "Customer phone" },
+          amount_rupees: { type: "number", description: "Amount in rupees, above zero" },
+          note: { type: "string", description: "Optional short note" },
+        },
+        required: ["amount_rupees"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "record_udhaar_payment",
+      description:
+        "Record that a customer paid some of their udhaar: 'Ramesh ne 300 diye'. Pass name or phone, amount_rupees and method cash or upi (ask if the owner did not say). Needs Confirm. Cannot be more than the balance.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Customer name (fuzzy)" },
+          phone: { type: "string", description: "Customer phone" },
+          amount_rupees: { type: "number", description: "Amount in rupees, above zero" },
+          method: { type: "string", enum: ["cash", "upi"] },
+          note: { type: "string", description: "Optional short note" },
+        },
+        required: ["amount_rupees", "method"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "send_udhaar_reminder",
+      description:
+        "Send a payment reminder (in the customer's language) to one customer (name or phone) or to everyone whose udhaar is older than older_than_days ('sabko reminder bhejo jinka 30 din se baaki hai'). Needs the owner's Confirm; never sent before that. Uses the customer's Telegram, WhatsApp (if set up) or email. If nobody can be reached the result says so; tell the owner.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Customer name (fuzzy)" },
+          phone: { type: "string", description: "Customer phone" },
+          older_than_days: { type: "number", description: "Remind everyone whose oldest unpaid credit is older than this many days" },
+          min_amount_rupees: { type: "number", description: "With older_than_days: only balances of at least this many rupees" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
 ];
 
 export const ACTION_TOOL_NAMES: readonly string[] = OWNER_ACTION_TOOLS.map((tool) => tool.function.name);
 
-export const ACTION_SYSTEM_ADDON = `send_owner_summary sends today's summary to the owner's Telegram after Confirm ("summary bhejo"); if the result says no chat is configured, tell the owner how to fix it. estimate_reorder_cost(scope "open drafts" | "alerts" or skus) gives reorder cost per vendor; say which SKUs were priced at selling price because no cost is set.`;
+export const ACTION_SYSTEM_ADDON = `send_owner_summary sends today's summary to the owner's Telegram after Confirm ("summary bhejo"); if the result says no chat is configured, tell the owner how to fix it. estimate_reorder_cost(scope "open drafts" | "alerts" or skus) gives reorder cost per vendor; say which SKUs were priced at selling price because no cost is set.
+Udhaar (customer credit; udhaar, udhar, khata, credit, baaki, dena hai, paisa lena hai, saala, kadan, appu, kadam): udhaar_balances (who owes, optional min_amount_rupees, older_than_days) and customer_udhaar (one customer) are reads. add_udhaar, record_udhaar_payment (ask cash or upi if not said) and send_udhaar_reminder only propose a plan; nothing is written or sent until the owner confirms. If a result is ambiguous, ask which customer. Quote amounts from summary_sentence only. If a reminder result says nobody can be reached, tell the owner why.`;
 
 // ---------------------------------------------------------------------------
 // estimate_reorder_cost
@@ -265,10 +326,127 @@ export async function sendOwnerSummaryTool(shopId: string): Promise<OpsToolResul
   };
 }
 
+// ---------------------------------------------------------------------------
+// Udhaar writes (confirm-then-act, like adjust_stock). Nothing is written or sent here.
+
+function rupeesToPaise(raw: unknown): number | null {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const paise = Math.round(n * 100);
+  return paise > 0 && paise <= MAX_ENTRY_PAISE ? paise : null;
+}
+
+function pendingResult(tool: "add_udhaar" | "record_udhaar_payment" | "send_udhaar_reminder", summary: string, args: Record<string, unknown>, extra: Record<string, unknown> = {}): OpsToolResult {
+  const pending = planFromSteps([{ tool, summary, args }], summary);
+  return {
+    ok: true,
+    content: JSON.stringify({ needs_confirmation: true, plan: pending, summary_sentence: `${summary}. Waiting for your Confirm.`, ...extra }),
+    summary: `Awaiting confirm: ${summary}`,
+    pending,
+  };
+}
+
+async function pickCustomer(shopId: string, args: Record<string, unknown>): Promise<{ customer: UdhaarCustomer } | { result: OpsToolResult }> {
+  const needle = String(args.name ?? args.phone ?? "").trim();
+  if (!needle) return { result: fail("Pass the customer's name or phone.") };
+  const found = await findUdhaarCustomer(shopId, args);
+  if (found.kind === "none") return { result: fail(`No customer matched "${needle}".`) };
+  if (found.kind === "ambiguous") return { result: ambiguousCustomerResult(needle, found.customers) };
+  return { customer: found.customer };
+}
+
+export async function addUdhaarTool(shopId: string, args: Record<string, unknown>): Promise<OpsToolResult> {
+  const amount = rupeesToPaise(args.amount_rupees);
+  if (amount == null) return fail("Give the amount in rupees, above zero.");
+  const picked = await pickCustomer(shopId, args);
+  if ("result" in picked) return picked.result;
+  const { customer } = picked;
+  const note = typeof args.note === "string" ? args.note.trim().slice(0, 200) : "";
+  const summary = `Add ${formatPaiseDisplay(amount)} udhaar for ${customer.name}`;
+  return pendingResult("add_udhaar", summary, { customer_id: customer.id, customer_name: customer.name, amount_paise: amount, ...(note ? { note } : {}) });
+}
+
+export async function recordUdhaarPaymentTool(shopId: string, args: Record<string, unknown>): Promise<OpsToolResult> {
+  const amount = rupeesToPaise(args.amount_rupees);
+  if (amount == null) return fail("Give the amount in rupees, above zero.");
+  const method = typeof args.method === "string" ? args.method.trim().toLowerCase() : "";
+  if (method !== "cash" && method !== "upi") return fail("Ask the owner whether the payment was cash or upi.");
+  const picked = await pickCustomer(shopId, args);
+  if ("result" in picked) return picked.result;
+  const { customer } = picked;
+  const balance = (await getBalance(shopId, customer.id)).balance_paise;
+  if (balance <= 0) return fail(`${customer.name} owes nothing, so there is no udhaar to record a payment against.`);
+  if (amount > balance) return fail(`${customer.name} owes only ${formatPaiseDisplay(balance)}, which is less than ${formatPaiseDisplay(amount)}.`);
+  const note = typeof args.note === "string" ? args.note.trim().slice(0, 200) : "";
+  const summary = `Record ${formatPaiseDisplay(amount)} ${method} payment from ${customer.name} (owes ${formatPaiseDisplay(balance)}, then ${formatPaiseDisplay(balance - amount)})`;
+  return pendingResult("record_udhaar_payment", summary, { customer_id: customer.id, customer_name: customer.name, amount_paise: amount, method, ...(note ? { note } : {}) });
+}
+
+const REMINDER_CAP = 50;
+
+export async function sendUdhaarReminderTool(shopId: string, args: Record<string, unknown>): Promise<OpsToolResult> {
+  const olderThan = Math.floor(Number(args.older_than_days));
+  const bulk = Number.isFinite(olderThan) && olderThan > 0 && !args.name && !args.phone;
+  let ids: string[];
+  let label: string;
+  let totalPaise = 0;
+  if (bulk) {
+    const minRupees = Number(args.min_amount_rupees);
+    const page = await listBalances(shopId, {
+      olderThanDays: olderThan,
+      minAmountPaise: Number.isFinite(minRupees) && minRupees > 0 ? Math.round(minRupees * 100) : undefined,
+      limit: REMINDER_CAP,
+    });
+    if (page.items.length === 0) return fail(`No customer has udhaar unpaid for more than ${olderThan} days.`);
+    ids = page.items.map((row) => row.customer_id);
+    totalPaise = page.items.reduce((sum, row) => sum + row.balance_paise, 0);
+    label = `${page.items.length} customer${page.items.length === 1 ? "" : "s"} whose udhaar is older than ${olderThan} days (${formatPaiseDisplay(totalPaise)})`;
+    if (page.total > page.items.length) label += `, the biggest ${page.items.length} of ${page.total}`;
+  } else {
+    const picked = await pickCustomer(shopId, args);
+    if ("result" in picked) return picked.result;
+    const balance = (await getBalance(shopId, picked.customer.id)).balance_paise;
+    if (balance <= 0) return fail(`${picked.customer.name} owes nothing, so no reminder is needed.`);
+    ids = [picked.customer.id];
+    totalPaise = balance;
+    label = `${picked.customer.name} (${formatPaiseDisplay(balance)})`;
+  }
+  const setup = reminderSetup();
+  const targets = await loadReminderTargets(shopId, ids);
+  const reachable = targets.filter((t) => pickReminderChannel(t, setup));
+  const unreachable = targets.filter((t) => !pickReminderChannel(t, setup));
+  if (reachable.length === 0) {
+    const message = noChannelMessage(targets.map((t) => t.name), setup);
+    return {
+      ok: false,
+      content: JSON.stringify({ sent: false, reachable_count: 0, unreachable: unreachable.map((t) => t.name), error: message, summary_sentence: message }),
+      summary: message,
+    };
+  }
+  const summary = `Send udhaar reminder to ${label}${unreachable.length > 0 ? `; cannot reach ${unreachable.map((t) => t.name).join(", ")}` : ""}`;
+  return pendingResult(
+    "send_udhaar_reminder",
+    summary,
+    { customer_ids: reachable.map((t) => t.id) },
+    { reachable_count: reachable.length, unreachable: unreachable.map((t) => t.name), total_outstanding_paise: totalPaise },
+  );
+}
+
 /** Run an action tool; return null when the name is not one of them. */
 export async function tryRunActionTool(shopId: string, call: ChatToolCall): Promise<OpsToolResult | null> {
   const name = call.function.name;
   if (!ACTION_TOOL_NAMES.includes(name)) return null;
   const args = parseArgs(call.function.arguments);
-  return name === "send_owner_summary" ? sendOwnerSummaryTool(shopId) : estimateReorderCostTool(shopId, args);
+  switch (name) {
+    case "send_owner_summary":
+      return sendOwnerSummaryTool(shopId);
+    case "add_udhaar":
+      return addUdhaarTool(shopId, args);
+    case "record_udhaar_payment":
+      return recordUdhaarPaymentTool(shopId, args);
+    case "send_udhaar_reminder":
+      return sendUdhaarReminderTool(shopId, args);
+    default:
+      return estimateReorderCostTool(shopId, args);
+  }
 }
