@@ -31,6 +31,11 @@ import {
   type ReplyPurpose,
 } from "./agent/reply";
 import { isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "./sie";
+import {
+  isChatLanguagePreference,
+  parseChatLanguagePreference,
+  type ChatLanguagePreference,
+} from "./chat-language-preference";
 import { resolveOrderCustomerName } from "./customer-contact";
 import { loadCustomerProfile } from "./customers";
 import { HttpError } from "./http-error";
@@ -144,7 +149,7 @@ type ShopRow = {
   id: string;
   name: string;
   ownerPhone: string;
-  ownerLanguage: "hi" | "hinglish";
+  ownerLanguage: ChatLanguagePreference;
   upiVpa: string;
 };
 
@@ -365,15 +370,18 @@ async function startOrder(
   uploadPath: string | null,
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
+  const sessionProfile = await scopedCustomerProfile(shop.id);
   let extraction: Extraction;
   try {
-    extraction = await extractOrder(text, { onStatus: options.onStatus });
+    extraction = await extractOrder(text, {
+      onStatus: options.onStatus,
+      preferredLanguage: sessionProfile?.language,
+    });
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
     if (isSieOutage(err)) return saveUnreadable(shop, format, uploadPath, text);
     throw err;
   }
-  const sessionProfile = await scopedCustomerProfile(shop.id);
   const customerName = resolveOrderCustomerName(extraction.customer_name, sessionProfile?.name ?? null);
   if (!customerName) {
     return saveNeedsName(shop, format, text, uploadPath, extraction, options);
@@ -397,9 +405,14 @@ async function continueName(
   text: string,
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
+  const sessionProfile = await scopedCustomerProfile(shop.id);
   let extraction: Extraction;
   try {
-    extraction = await extractOrder(text, { allowBareName: true, onStatus: options.onStatus });
+    extraction = await extractOrder(text, {
+      allowBareName: true,
+      onStatus: options.onStatus,
+      preferredLanguage: sessionProfile?.language ?? languageOf(order),
+    });
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
     if (isSieOutage(err)) return saveUnreadable(shop, "text", null, text, String(order.id));
@@ -407,7 +420,6 @@ async function continueName(
   }
   const stored = await storedExtraction(String(order.id));
   const storedLines = stored?.lines ?? [];
-  const sessionProfile = await scopedCustomerProfile(shop.id);
   const customerName = resolveOrderCustomerName(
     extraction.customer_name ?? spokenName(String(order.raw_text ?? ""), storedLines) ?? spokenName(text, extraction.lines),
     sessionProfile?.name ?? null,
@@ -532,9 +544,13 @@ async function continueConfirmingDone(
   const structuralEdit =
     isClearOosText(text) || isRemoveLineText(text) || isSubstituteText(text);
 
+  const sessionProfile = await scopedCustomerProfile(shop.id);
   let extraction: Extraction;
   try {
-    extraction = await extractOrder(text, { onStatus: options.onStatus });
+    extraction = await extractOrder(text, {
+      onStatus: options.onStatus,
+      preferredLanguage: sessionProfile?.language ?? language,
+    });
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
     if (isSieOutage(err)) return saveUnreadable(shop, "text", null, text, String(order.id));
@@ -697,9 +713,13 @@ async function continuePaymentChoice(
     return inboundBody(await getOrder(String(order.id)), patched);
   }
 
+  const sessionProfile = await scopedCustomerProfile(shop.id);
   let extraction: Extraction;
   try {
-    extraction = await extractOrder(text, { onStatus: options.onStatus });
+    extraction = await extractOrder(text, {
+      onStatus: options.onStatus,
+      preferredLanguage: sessionProfile?.language ?? language,
+    });
   } catch (err) {
     if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
     if (isSieOutage(err)) return saveUnreadable(shop, "text", null, text, String(order.id));
@@ -1854,14 +1874,26 @@ async function onlyShop(): Promise<ShopRow> {
 }
 
 function shopFrom(row: Row): ShopRow {
-  const language = row.owner_language === "hinglish" ? "hinglish" : "hi";
   return {
     id: String(row.id),
     name: String(row.name),
     ownerPhone: String(row.owner_phone ?? ""),
-    ownerLanguage: language,
+    ownerLanguage: parseChatLanguagePreference(row.owner_language, "hi"),
     upiVpa: String(row.upi_vpa ?? ""),
   };
+}
+
+/** Settings: persist Owner Desk / Owner AI default chat language on the shop. */
+export async function updateShopOwnerLanguage(
+  shopId: string | null,
+  language: ChatLanguagePreference,
+): Promise<Record<string, unknown>> {
+  if (!isChatLanguagePreference(language)) {
+    throw new HttpError(400, "language must be hinglish, hi, kn, or kanglish");
+  }
+  const shop = shopId ? await loadShop(shopId) : await onlyShop();
+  await query(`UPDATE shops SET owner_language = $1 WHERE id = $2`, [language, shop.id]);
+  return getShop(shop.id);
 }
 
 async function loadOrderRow(orderId: string): Promise<Row | null> {
@@ -1905,12 +1937,13 @@ async function scopedCustomerProfile(shopId: string) {
 async function customerIdFor(client: Querier, shopId: string, name: string, language: string): Promise<string> {
   const scope = currentChatScope();
   if (scope?.customerId) {
-    // Keep the signed-in Counter profile; only fill a missing name from the list.
+    // Keep the signed-in Counter profile and Settings language preference.
+    // Only fill a missing name; do not overwrite account language from list detection.
     await rowsOf(
       client,
       `UPDATE customers
        SET name = CASE WHEN coalesce(trim(name), '') = '' THEN $2 ELSE name END,
-           language = $3
+           language = CASE WHEN email IS NOT NULL THEN language ELSE $3 END
        WHERE id = $1 AND shop_id = $4`,
       [scope.customerId, name, language, shopId],
     );

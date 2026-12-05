@@ -88,9 +88,14 @@ export function ownerSessionCookieOptions(secure: boolean) {
  * per-order judge routes stay public. Owner-audience messages are gated.
  */
 export function pathRequiresOwnerAuth(pathname: string, searchParams: URLSearchParams): boolean {
-  if (pathname === "/api/owner/login" || pathname === "/api/owner/logout" || pathname === "/api/owner/session") {
+  if (
+    pathname === "/api/owner/login" ||
+    pathname === "/api/owner/logout" ||
+    pathname === "/api/owner/session"
+  ) {
     return false;
   }
+  if (pathname === "/api/owner/language") return true;
   if (pathname === "/owner" || pathname.startsWith("/owner/")) return true;
   if (
     pathname === "/api/ledger" ||

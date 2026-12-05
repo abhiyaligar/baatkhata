@@ -1,4 +1,10 @@
 import { cookies } from "next/headers";
+import {
+  DEFAULT_CHAT_LANGUAGE,
+  isChatLanguagePreference,
+  parseChatLanguagePreference,
+  type ChatLanguagePreference,
+} from "./chat-language-preference";
 import { getPool } from "./db";
 import {
   CUSTOMER_SESSION_COOKIE,
@@ -24,6 +30,7 @@ export type PublicCustomer = {
   email: string;
   name: string;
   phone: string | null;
+  language: ChatLanguagePreference;
 };
 
 function displayNameFromEmail(email: string): string {
@@ -52,6 +59,7 @@ export async function signupCustomer(input: {
   password: unknown;
   name?: unknown;
   phone?: unknown;
+  language?: unknown;
 }): Promise<{ customer: PublicCustomer; token: string }> {
   if (!customerAuthConfigured()) {
     throw new HttpError(503, "SESSION_SECRET is not configured on the server");
@@ -62,6 +70,14 @@ export async function signupCustomer(input: {
   if (!email) throw new HttpError(400, "A valid email is required");
   if (!password) throw new HttpError(400, "Password must be at least 8 characters");
   if (!phone) throw new HttpError(400, "A valid contact number is required");
+  let language = DEFAULT_CHAT_LANGUAGE;
+  if (input.language != null && !(typeof input.language === "string" && !input.language.trim())) {
+    const raw = typeof input.language === "string" ? input.language.trim() : "";
+    if (!isChatLanguagePreference(raw)) {
+      throw new HttpError(400, "language must be hinglish, hi, kn, or kanglish");
+    }
+    language = raw;
+  }
 
   const name =
     typeof input.name === "string" && input.name.trim()
@@ -76,9 +92,9 @@ export async function signupCustomer(input: {
   try {
     const inserted = await getPool().query(
       `INSERT INTO customers (shop_id, name, phone, language, email, password_hash)
-       VALUES ($1, $2, $3, 'hinglish', $4, $5)
+       VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING id`,
-      [shopId, name, phone, email, passwordHash],
+      [shopId, name, phone, language, email, passwordHash],
     );
     customerId = String(inserted.rows[0].id);
   } catch (err) {
@@ -93,7 +109,7 @@ export async function signupCustomer(input: {
   if (!token) throw new HttpError(503, "SESSION_SECRET is not configured on the server");
 
   return {
-    customer: { id: customerId, shop_id: shopId, email, name, phone },
+    customer: { id: customerId, shop_id: shopId, email, name, phone, language },
     token,
   };
 }
@@ -112,7 +128,7 @@ export async function loginCustomer(input: {
   const shop = await getShop(null);
   const shopId = String(shop.id);
   const found = await getPool().query(
-    `SELECT id, name, phone, email, password_hash
+    `SELECT id, name, phone, email, language, password_hash
      FROM customers
      WHERE shop_id = $1 AND lower(email) = $2
      LIMIT 1`,
@@ -138,6 +154,7 @@ export async function loginCustomer(input: {
       email,
       name: String(row.name ?? displayNameFromEmail(email)),
       phone: row.phone ? String(row.phone) : null,
+      language: parseChatLanguagePreference(row.language),
     },
     token,
   };
@@ -166,7 +183,7 @@ export async function resetCustomerPassword(input: {
   const shop = await getShop(null);
   const shopId = String(shop.id);
   const found = await getPool().query(
-    `SELECT id, name, phone, email, password_hash
+    `SELECT id, name, phone, email, language, password_hash
      FROM customers
      WHERE shop_id = $1 AND lower(email) = $2 AND password_hash IS NOT NULL
      LIMIT 1`,
@@ -214,6 +231,7 @@ export async function resetCustomerPassword(input: {
       email,
       name: customerName,
       phone: row.phone ? String(row.phone) : phone,
+      language: parseChatLanguagePreference(row.language),
     },
     token,
     reset_email,
@@ -222,7 +240,7 @@ export async function resetCustomerPassword(input: {
 
 export async function loadSessionCustomer(session: CustomerSession): Promise<PublicCustomer | null> {
   const found = await getPool().query(
-    `SELECT id, shop_id, name, phone, email
+    `SELECT id, shop_id, name, phone, email, language
      FROM customers
      WHERE id = $1 AND shop_id = $2 AND lower(email) = $3
      LIMIT 1`,
@@ -236,6 +254,29 @@ export async function loadSessionCustomer(session: CustomerSession): Promise<Pub
     email: String(row.email),
     name: String(row.name),
     phone: row.phone ? String(row.phone) : null,
+    language: parseChatLanguagePreference(row.language),
+  };
+}
+
+/** Persist the signed-in customer's default chat language (Settings). */
+export async function updateCustomerLanguage(language: ChatLanguagePreference): Promise<PublicCustomer> {
+  const session = await requireCustomerSession();
+  const updated = await getPool().query(
+    `UPDATE customers
+     SET language = $1
+     WHERE id = $2 AND shop_id = $3 AND lower(email) = $4
+     RETURNING id, shop_id, name, phone, email, language`,
+    [language, session.customerId, session.shopId, session.email],
+  );
+  if (updated.rows.length === 0) throw new HttpError(401, "Sign in required");
+  const row = updated.rows[0];
+  return {
+    id: String(row.id),
+    shop_id: String(row.shop_id),
+    email: String(row.email),
+    name: String(row.name),
+    phone: row.phone ? String(row.phone) : null,
+    language: parseChatLanguagePreference(row.language),
   };
 }
 

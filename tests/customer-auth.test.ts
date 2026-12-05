@@ -96,6 +96,7 @@ describe("customer route gate", () => {
     expect(pathRequiresCustomerAuth("/api/auth/login", empty)).toBe(false);
     expect(pathRequiresCustomerAuth("/api/auth/signup", empty)).toBe(false);
     expect(pathRequiresCustomerAuth("/api/auth/reset-password", empty)).toBe(false);
+    expect(pathRequiresCustomerAuth("/api/auth/language", empty)).toBe(true);
     expect(pathRequiresCustomerAuth("/api/shop", empty)).toBe(false);
     expect(pathRequiresCustomerAuth("/api/webhooks/telegram", empty)).toBe(false);
   });
@@ -105,6 +106,7 @@ describe("customer route gate", () => {
     expect(pathRequiresOwnerAuth("/owner", empty)).toBe(true);
     expect(pathRequiresCustomerAuth("/owner", empty)).toBe(false);
     expect(pathRequiresOwnerAuth("/api/products", empty)).toBe(true);
+    expect(pathRequiresOwnerAuth("/api/owner/language", empty)).toBe(true);
     expect(pathRequiresOwnerAuth("/api/products/ATTA-5", empty)).toBe(true);
     expect(pathRequiresOwnerAuth("/api/activity", empty)).toBe(true);
     expect(pathRequiresOwnerAuth("/api/messages", new URLSearchParams("audience=owner"))).toBe(true);

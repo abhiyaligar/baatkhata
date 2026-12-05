@@ -26,6 +26,8 @@ export type Extraction = {
 export type ExtractOptions = {
   allowBareName?: boolean;
   onStatus?: StatusEmitter;
+  /** Account / Settings default when detection cannot decide. */
+  preferredLanguage?: LanguageId | null;
 };
 
 /** Extraction must not sit on the 150s default chat timeout. */
@@ -76,8 +78,12 @@ const ADDRESS = new Set(["bhai", "bhaiya", "yaar", "dost", "bro", "sir", "madam"
 
 export async function extractOrder(rawText: string, options: ExtractOptions = {}): Promise<Extraction> {
   const text = rawText.trim();
+  const preferred =
+    options.preferredLanguage && isLanguageId(options.preferredLanguage)
+      ? options.preferredLanguage
+      : undefined;
   if (!text) {
-    return { customer_name: null, language: "hinglish", lines: [] };
+    return { customer_name: null, language: preferred ?? "hinglish", lines: [] };
   }
   const forModel = toAsciiDigits(normalizeSpokenList(text));
   const body = {
@@ -111,7 +117,7 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
     throw new SieRequestError("The extractor stopped before the JSON was complete.", 502);
   }
   const parsed = parseJson(completion.content);
-  const sanitized = sanitizeExtraction(parsed, text, options.allowBareName === true);
+  const sanitized = sanitizeExtraction(parsed, text, options.allowBareName === true, preferred);
   const heuristic = heuristicListLines(text);
   // Prefer the deterministic Kanglish/Kannada split when the chat model drops or merges items.
   if (heuristic.length > sanitized.lines.length) {
@@ -119,6 +125,7 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
       { customer_name: sanitized.customer_name, lines: heuristic },
       text,
       options.allowBareName === true,
+      preferred,
     );
   }
   return sanitized;
@@ -402,9 +409,14 @@ function parseJson(content: string): unknown {
   }
 }
 
-export function sanitizeExtraction(raw: unknown, source: string, allowBareName: boolean): Extraction {
+export function sanitizeExtraction(
+  raw: unknown,
+  source: string,
+  allowBareName: boolean,
+  preferredLanguage?: LanguageId,
+): Extraction {
   const record = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const language = languageOf(source);
+  const language = languageOf(source, preferredLanguage);
   const linesIn = Array.isArray(record.lines) ? record.lines.slice(0, 30) : [];
   const lines = linesIn
     .map((line) => sanitizeLine(line, source))

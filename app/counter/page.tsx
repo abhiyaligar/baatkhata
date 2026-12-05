@@ -7,6 +7,14 @@ import { PayChoice } from "../components/PayChoice";
 import { ChatThinking } from "../components/ChatThinking";
 import { SuggestionChips, Thread, type ThreadMessage } from "../components/Thread";
 import { READING_STATUS, readInboundStream } from "../../lib/inbound-stream";
+import {
+  CHAT_LANGUAGE_PREFERENCE_OPTIONS,
+  DEFAULT_CHAT_LANGUAGE,
+  parseChatLanguagePreference,
+  readBkChatLanguage,
+  writeBkChatLanguage,
+  type ChatLanguagePreference,
+} from "../../lib/chat-language-preference";
 import { applyBkFontScale, readBkFontScale } from "../../lib/font-scale";
 import { resolveInitialDark } from "../../lib/theme";
 import { formatRupees } from "../components/OrderCard";
@@ -74,6 +82,7 @@ type Customer = {
   email: string;
   name: string;
   phone: string | null;
+  language: ChatLanguagePreference;
 };
 
 type ChatTab = {
@@ -235,7 +244,14 @@ function mapCustomer(raw: unknown): Customer | null {
   const name = stringField(record, "name");
   if (!id || !shopId || !email || !name) return null;
   const phone = stringField(record, "phone");
-  return { id, shop_id: shopId, email, name, phone };
+  return {
+    id,
+    shop_id: shopId,
+    email,
+    name,
+    phone,
+    language: parseChatLanguagePreference(record.language),
+  };
 }
 
 function mapChat(raw: Record<string, unknown>): ChatTab | null {
@@ -285,7 +301,13 @@ function AuthPanel({
 }: {
   mode: "login" | "signup" | "reset";
   onMode: (mode: "login" | "signup" | "reset") => void;
-  onSubmit: (fields: { email: string; password: string; name: string; phone: string }) => Promise<void>;
+  onSubmit: (fields: {
+    email: string;
+    password: string;
+    name: string;
+    phone: string;
+    language: ChatLanguagePreference;
+  }) => Promise<void>;
   busy: boolean;
   error: string | null;
 }) {
@@ -293,10 +315,16 @@ function AuthPanel({
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [language, setLanguage] = useState<ChatLanguagePreference>(DEFAULT_CHAT_LANGUAGE);
+
+  useEffect(() => {
+    const stored = readBkChatLanguage();
+    if (stored) setLanguage(stored);
+  }, []);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    await onSubmit({ email, password, name, phone });
+    await onSubmit({ email, password, name, phone, language });
   }
 
   const title = mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : "Welcome back";
@@ -304,7 +332,7 @@ function AuthPanel({
     mode === "reset"
       ? "Prove the email and contact number from signup, then choose a new password."
       : mode === "signup"
-        ? "Name and contact stay on your account so the counter can skip asking every time."
+        ? "Pick a default chat language — Counter replies in it unless a list is clearly another language."
         : "Sign in to pick up your chats and orders.";
   const submitLabel = mode === "signup" ? "Create account" : mode === "reset" ? "Save new password" : "Log in";
 
@@ -379,6 +407,24 @@ function AuthPanel({
             onChange={(event) => setPassword(event.target.value)}
           />
         </label>
+        {mode === "signup" ? (
+          <label>
+            Default chat language
+            <select
+              name="language"
+              value={language}
+              disabled={busy}
+              required
+              onChange={(event) => setLanguage(parseChatLanguagePreference(event.target.value))}
+            >
+              {CHAT_LANGUAGE_PREFERENCE_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
       </div>
       {error ? (
         <p className="error" role="alert">
@@ -602,7 +648,13 @@ export default function CounterPage() {
     pane.scrollTo({ top: pane.scrollHeight, behavior: "smooth" });
   }, [order, messages.length]);
 
-  async function submitAuth(fields: { email: string; password: string; name: string; phone: string }) {
+  async function submitAuth(fields: {
+    email: string;
+    password: string;
+    name: string;
+    phone: string;
+    language: ChatLanguagePreference;
+  }) {
     setAuthBusy(true);
     setError(null);
     try {
@@ -620,7 +672,7 @@ export default function CounterPage() {
           email: fields.email,
           password: fields.password,
           ...(authMode === "signup"
-            ? { name: fields.name.trim(), phone: fields.phone.trim() }
+            ? { name: fields.name.trim(), phone: fields.phone.trim(), language: fields.language }
             : authMode === "reset"
               ? { phone: fields.phone.trim() }
               : {}),
@@ -632,6 +684,7 @@ export default function CounterPage() {
       if (!nextCustomer) throw new Error("Account response was incomplete.");
       setCustomer(nextCustomer);
       setShopId(nextCustomer.shop_id);
+      writeBkChatLanguage(nextCustomer.language);
       const nextChats = await loadChats();
       setActiveChatId(nextChats[0]?.id ?? null);
       setMessages([]);
