@@ -51,12 +51,16 @@ function skeleton(latin: string, isSource = false, tuneAsCh = false): string {
     .toLowerCase()
     .replace(/[^a-z]/g, "")
     .replace(isSource ? /(?<!g)g(?=[eiy])/g : /$^/g, "j")
+    // English soft c ("rice", "city") is spelled with s in Indic text.
+    .replace(isSource ? /c(?=[eiy])/g : /$^/g, "s")
     // English "-tune/-ture" is spoken with ch (fortune, nature), which Indic text spells with ch.
     .replace(isSource && tuneAsCh ? /t(?=u(?:ne|re)\b)/g : /$^/g, "ch")
     .replace(/chy/g, "t")
     .replace(/sh|ch/g, "s")
     .replace(/([bcdfgkpt])h/g, "$1")
     .replace(/x/g, "ks")
+    // A nasal before p/b is spelled m or n depending on script (Telugu anusvara: sanpanna, sampann).
+    .replace(/[mn](?=[pb])/g, "")
     .replace(/[bf]/g, "p")
     .replace(/[wv]/g, "v")
     .replace(/[zj]/g, "s")
@@ -148,6 +152,11 @@ function bestMatch(token: string, out: string[]): { score: number; used: number[
     if (i + 1 < out.length) {
       const pair = similarity(token, candidate + out[i + 1]!);
       if (pair > best.score) best = { score: pair, used: [i, i + 1] };
+      // "CrissCross" or "toothbrush" written as three script words.
+      if (i + 2 < out.length) {
+        const triple = similarity(token, candidate + out[i + 1]! + out[i + 2]!);
+        if (triple > best.score) best = { score: triple, used: [i, i + 1, i + 2] };
+      }
     }
   });
   return best;
@@ -170,7 +179,9 @@ export function gateVariant(raw: string, name: string): GateResult {
   const source = tokensOf(stripSizes(name));
   if (source.length === 0) return fail("no brand in source");
   const out = tokensOf(transliterateIndic(text));
-  if (out.length > source.length + 1) return fail("longer than the source");
+  // Words missing from the name are caught by the unmatched-token count below; a source word split in
+  // two or three script words ("టూత్ బ్రష్") makes the output longer than the name legitimately.
+  if (out.length > source.length * 2 + 1) return fail("longer than the source");
 
   const needed = source.filter((token) => !CATEGORY_WORDS.has(token));
   const required = needed.length > 0 ? needed : source;
@@ -354,19 +365,28 @@ export function gateExistingAlias(raw: string, name: string, options: AliasGateO
     }
     const word = words[i]!;
     if (TRANSLATED_BRAND_WORDS.has(word)) return fail(`word "${word}" is a translation, not the brand`);
-    const latin = tokensOf(transliterateIndic(word)).join("");
+    // One English word may be written as several script words ("toothbrush" as "టూత్ బ్రష్"): try the
+    // word alone, then joined with the next one or two words.
+    let matched = 0;
     let best = 0;
-    for (const unit of units) best = Math.max(best, similarity(unit, latin));
-    if (best >= SIMILARITY_THRESHOLD) {
-      brandCount += 1;
-      weakestBrand = Math.min(weakestBrand, best);
-      i += 1;
-      continue;
+    let weakest = 1;
+    for (let len = 1; len <= Math.min(3, words.length - i) && !matched; len += 1) {
+      const latin = tokensOf(transliterateIndic(words.slice(i, i + len).join(""))).join("");
+      let unitBest = 0;
+      for (const unit of units) unitBest = Math.max(unitBest, similarity(unit, latin));
+      if (len === 1) best = unitBest;
+      if (unitBest >= SIMILARITY_THRESHOLD) {
+        brandCount += 1;
+        weakest = unitBest;
+        matched = len;
+        break;
+      }
+      // Name tokens that are category words in the name itself ("toothbrush", "rice") also match by sound.
+      if (nameTokens.some((t) => CATEGORY_WORDS.has(t) && similarity(t, latin) >= SIMILARITY_THRESHOLD)) matched = len;
     }
-    // Name tokens that are category words in the name itself ("toothbrush") also match by sound.
-    const nameCategory = nameTokens.some((t) => CATEGORY_WORDS.has(t) && similarity(t, latin) >= SIMILARITY_THRESHOLD);
-    if (nameCategory) {
-      i += 1;
+    if (matched) {
+      weakestBrand = Math.min(weakestBrand, weakest);
+      i += matched;
       continue;
     }
     return fail(`word "${words[i]}" is not in the name`, Math.round(best * 100) / 100);
