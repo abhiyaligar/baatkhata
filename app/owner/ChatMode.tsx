@@ -1,0 +1,349 @@
+"use client";
+
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { OWNER_TOOL_GROUPS } from "../../lib/owner-ai-tools-catalogue";
+import { OWNER_MODES, modeForKey, type OwnerChatView, type OwnerMode } from "../../lib/owner-mode";
+import type { OwnerChatRecord } from "../../lib/owner-ai-chats";
+
+/** Normal | Chat pill. One tab stop (roving tabindex), arrows switch, selected segment is raised. */
+export function ModeToggle({ mode, onChange }: { mode: OwnerMode; onChange: (mode: OwnerMode) => void }) {
+  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const next = modeForKey(mode, event.key);
+    if (!next) return;
+    event.preventDefault();
+    onChange(next);
+    refs.current[next]?.focus();
+  }
+
+  return (
+    <div className="od-mode-toggle" role="radiogroup" aria-label="Desk mode" onKeyDown={onKeyDown}>
+      {OWNER_MODES.map((item) => (
+        <button
+          key={item.id}
+          ref={(node) => {
+            refs.current[item.id] = node;
+          }}
+          type="button"
+          role="radio"
+          aria-checked={mode === item.id}
+          tabIndex={mode === item.id ? 0 : -1}
+          className="od-mode-segment"
+          data-selected={mode === item.id ? "true" : "false"}
+          onClick={() => onChange(item.id)}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const CHAT_MENU: { view: OwnerChatView; label: string; icon: string }[] = [
+  { view: "tools", label: "Tools", icon: "M4 4h8v3H4zM4 9h8v3H4z" },
+  { view: "context", label: "Context", icon: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 7v4M8 5v.1" },
+  { view: "scheduled", label: "Scheduled", icon: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 5v3.2l2 1.3" },
+];
+
+function MenuIcon({ path }: { path: string }) {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
+      <path d={path} fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Chat mode sidebar body: New chat, Tools, Context, Scheduled, then Recent chats. */
+export function ChatSidebarNav({
+  view,
+  busy,
+  chats,
+  chatsLoaded,
+  activeChatId,
+  canNewChat,
+  onView,
+  onNewChat,
+  onOpenChat,
+  onDeleteChat,
+}: {
+  view: OwnerChatView;
+  busy: boolean;
+  chats: OwnerChatRecord[];
+  chatsLoaded: boolean;
+  activeChatId: string | null;
+  canNewChat: boolean;
+  onView: (view: OwnerChatView) => void;
+  onNewChat: () => void;
+  onOpenChat: (id: string) => void;
+  onDeleteChat: (id: string) => void;
+}) {
+  return (
+    <nav className="od-chat-nav" aria-label="Chat">
+      <button type="button" className="od-chat-menu-item od-chat-new" disabled={!canNewChat} onClick={onNewChat}>
+        <span className="od-chat-menu-icon" aria-hidden="true">+</span>
+        <span className="od-nav-label">New chat</span>
+      </button>
+      {CHAT_MENU.map((item) => (
+        <button
+          key={item.view}
+          type="button"
+          className="od-chat-menu-item"
+          aria-current={view === item.view ? "page" : undefined}
+          data-active={view === item.view ? "true" : "false"}
+          onClick={() => onView(item.view)}
+        >
+          <span className="od-chat-menu-icon" aria-hidden="true">
+            <MenuIcon path={item.icon} />
+          </span>
+          <span className="od-nav-label">{item.label}</span>
+        </button>
+      ))}
+      <p className="od-nav-area-label od-chat-recent-label" id="od-chat-recent-label">
+        <span className="od-nav-label">Recent chats</span>
+      </p>
+      {!chatsLoaded ? (
+        <ul className="od-chat-recent" aria-labelledby="od-chat-recent-label" aria-busy="true">
+          {[72, 58, 84, 64].map((width, index) => (
+            <li key={index} className="od-chat-skeleton" aria-hidden="true" style={{ width: `${width}%` }} />
+          ))}
+        </ul>
+      ) : chats.length === 0 ? (
+        <p className="hint od-chat-recent-empty">No chats yet. Ask Owner AI something.</p>
+      ) : (
+        <ul className="od-chat-recent" aria-labelledby="od-chat-recent-label">
+          {chats.map((chat) => (
+            <li key={chat.id} className="od-chat-recent-row" data-active={chat.id === activeChatId ? "true" : "false"}>
+              <button
+                type="button"
+                className="od-chat-recent-open"
+                disabled={busy}
+                aria-current={chat.id === activeChatId && view === "chat" ? "page" : undefined}
+                title={chat.title}
+                onClick={() => onOpenChat(chat.id)}
+              >
+                {chat.title}
+              </button>
+              <button
+                type="button"
+                className="od-chat-recent-delete"
+                disabled={busy}
+                aria-label={`Delete chat: ${chat.title}`}
+                title="Delete chat"
+                onClick={() => onDeleteChat(chat.id)}
+              >
+                <span aria-hidden="true">✕</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </nav>
+  );
+}
+
+/** What the Owner AI can do. Cards come from lib/owner-ai-tools-catalogue.ts (checked against the tool registry in tests). */
+export function ToolsPanel({ busy, onStart }: { busy: boolean; onStart: (prompt: string) => void }) {
+  return (
+    <section className="panel od-chat-panel" aria-labelledby="od-chat-tools-title">
+      <div className="section-head od-section-head">
+        <div>
+          <h2 id="od-chat-tools-title">Tools</h2>
+          <p className="hint">What Owner AI can do. Anything that changes data asks you to confirm first.</p>
+        </div>
+      </div>
+      <ul className="od-chat-tool-list">
+        {OWNER_TOOL_GROUPS.map((group) => (
+          <li key={group.id} className="od-chat-tool-card">
+            <h3>{group.label}</h3>
+            <p>{group.description}</p>
+            <button type="button" className="od-chat-tool-example" disabled={busy} onClick={() => onStart(group.example)}>
+              Try: &ldquo;{group.example}&rdquo;
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export type ChatContextInput = {
+  shopId: string | null;
+  shopName: string | null;
+  language: string | null;
+  skuCount: number;
+  vendorCount: number;
+  stockAlerts: number;
+  channelLabel: string;
+  channelReady: boolean;
+};
+
+type MoneyView = { customers: number | null; owedPaise: number | null; vendorsOwed: number | null; payablesPaise: number | null };
+
+function rupees(paise: number | null): string {
+  if (paise === null) return "unavailable";
+  return `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
+
+/** Read-only summary of what Owner AI can see. */
+export function ContextPanel({ info }: { info: ChatContextInput }) {
+  const [money, setMoney] = useState<MoneyView | null>(null);
+  const shopId = info.shopId;
+
+  useEffect(() => {
+    if (!shopId) return;
+    let live = true;
+    const q = `shop_id=${encodeURIComponent(shopId)}&limit=1&offset=0`;
+    const pick = (url: string) =>
+      fetch(url, { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null);
+    void Promise.all([pick(`/api/owner/udhaar?${q}`), pick(`/api/owner/vendor-payables?${q}`)]).then(([udhaar, payables]) => {
+      if (!live) return;
+      const totals = payables?.shop_totals;
+      setMoney({
+        customers: typeof udhaar?.total === "number" ? udhaar.total : null,
+        owedPaise: typeof udhaar?.total_outstanding_paise === "number" ? udhaar.total_outstanding_paise : null,
+        vendorsOwed: typeof totals?.vendors_owed === "number" ? totals.vendors_owed : null,
+        payablesPaise: typeof totals?.total_outstanding_paise === "number" ? totals.total_outstanding_paise : null,
+      });
+    });
+    return () => {
+      live = false;
+    };
+  }, [shopId]);
+
+  const rows: [string, string][] = [
+    ["Shop", info.shopName ?? "Unnamed shop"],
+    ["Reply language", info.language ?? "Mirrors the language you write in"],
+    ["Active SKUs", String(info.skuCount)],
+    ["Vendors", String(info.vendorCount)],
+    ["Stock alerts", info.stockAlerts === 0 ? "None" : String(info.stockAlerts)],
+    [
+      "Udhaar",
+      money === null
+        ? "Loading…"
+        : money.customers === null
+          ? "unavailable"
+          : `${money.customers} customer${money.customers === 1 ? "" : "s"} owe ${rupees(money.owedPaise)}`,
+    ],
+    [
+      "Vendor payables",
+      money === null
+        ? "Loading…"
+        : money.vendorsOwed === null
+          ? "unavailable"
+          : `${money.vendorsOwed} vendor${money.vendorsOwed === 1 ? "" : "s"} owed ${rupees(money.payablesPaise)}`,
+    ],
+    ["Channel", `${info.channelLabel}${info.channelReady ? "" : " (not fully set up)"}`],
+  ];
+
+  return (
+    <section className="panel od-chat-panel" aria-labelledby="od-chat-context-title">
+      <div className="section-head od-section-head">
+        <div>
+          <h2 id="od-chat-context-title">Context</h2>
+          <p className="hint">What Owner AI can see right now. Read only. Pinned prompts live in the chat composer.</p>
+        </div>
+      </div>
+      <dl className="od-chat-context-list">
+        {rows.map(([label, value]) => (
+          <div key={label} className="od-chat-context-row">
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+type BriefLite = {
+  enabled: boolean;
+  send_time: string;
+  channel: string;
+  last_send: { brief_day: string; status: string; sent_at: string | null } | null;
+};
+type WarmLite = { enabled: boolean; keep_warm: string; next_keep_warm_at: string | null };
+
+/** Read-only schedule status. Editing happens in Normal mode, Channels. */
+export function ScheduledPanel({ shopId, onEditInNormal }: { shopId: string | null; onEditInNormal: () => void }) {
+  const [brief, setBrief] = useState<BriefLite | null>(null);
+  const [warm, setWarm] = useState<WarmLite | null>(null);
+  const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    if (!shopId) return;
+    let live = true;
+    const get = (url: string) =>
+      fetch(url, { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null);
+    void Promise.all([
+      get(`/api/owner/daily-brief?shop_id=${encodeURIComponent(shopId)}`),
+      get("/api/owner/warmup-status"),
+    ]).then(([b, w]) => {
+      if (!live) return;
+      setBrief(b as BriefLite | null);
+      setWarm(w as WarmLite | null);
+      setDone(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [shopId]);
+
+  const channel = brief?.channel === "telegram" ? "Telegram" : brief?.channel === "whatsapp" ? "WhatsApp" : "no channel";
+  const last = brief?.last_send;
+
+  return (
+    <section className="panel od-chat-panel" aria-labelledby="od-chat-scheduled-title">
+      <div className="section-head od-section-head">
+        <div>
+          <h2 id="od-chat-scheduled-title">Scheduled</h2>
+          <p className="hint">Things that run on their own.</p>
+        </div>
+      </div>
+      {!done ? (
+        <div className="od-chat-skeleton-block" aria-busy="true" aria-label="Loading schedule">
+          <span className="od-chat-skeleton" style={{ width: "70%" }} />
+          <span className="od-chat-skeleton" style={{ width: "55%" }} />
+        </div>
+      ) : (
+        <dl className="od-chat-context-list">
+          <div className="od-chat-context-row">
+            <dt>Daily brief</dt>
+            <dd>{brief ? (brief.enabled ? `On, ${brief.send_time} India time, to ${channel}` : "Off") : "unavailable"}</dd>
+          </div>
+          <div className="od-chat-context-row">
+            <dt>Last brief sent</dt>
+            <dd>
+              {!brief
+                ? "unavailable"
+                : last
+                  ? `${last.brief_day}, ${last.status}${last.sent_at ? ` at ${new Date(last.sent_at).toLocaleString()}` : ""}`
+                  : "Not sent yet"}
+            </dd>
+          </div>
+          <div className="od-chat-context-row">
+            <dt>Keep warm</dt>
+            <dd>
+              {!warm
+                ? "unavailable"
+                : warm.enabled
+                  ? `On (${warm.keep_warm})${warm.next_keep_warm_at ? `, next ${new Date(warm.next_keep_warm_at).toLocaleTimeString()}` : ""}`
+                  : "Off"}
+            </dd>
+          </div>
+        </dl>
+      )}
+      <p className="hint">
+        To change these, switch to{" "}
+        <button type="button" className="od-chat-link" onClick={onEditInNormal}>
+          Normal mode, Channels
+        </button>
+        .
+      </p>
+    </section>
+  );
+}

@@ -1,12 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { OrdersDesk, mapOrder, type DeskOrder } from "./OrdersDesk";
 import { UdhaarPanel } from "./UdhaarPanel";
 import { VendorPayablesPanel } from "./VendorPayablesPanel";
 import { Overview } from "./Overview";
 import { OWNER_AREAS, areaIdForTab, tabBlurb, tabTitle } from "./desk-areas";
 import { DailyBriefCard } from "./DailyBriefCard";
+import { ChatSidebarNav, ContextPanel, ModeToggle, ScheduledPanel, ToolsPanel } from "./ChatMode";
+import { useOwnerChats } from "./use-owner-chats";
+import {
+  OWNER_MODE_PARAM,
+  readStoredMode,
+  resolveOwnerMode,
+  searchWithMode,
+  storeMode,
+  type OwnerChatView,
+  type OwnerMode,
+} from "../../lib/owner-mode";
 import {
   ActivityPanel,
   AnalyticsPanel,
@@ -38,6 +49,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CommandPalette, type CommandItem } from "../components/CommandPalette";
 import { badgeLabel, navBadgeCounts } from "../../lib/owner-nav-badges";
 import { applyBkFontScale, readBkFontScale } from "../../lib/font-scale";
+import { clearAllOwnerChats } from "../../lib/owner-ai-chats";
 import { resolveInitialDark } from "../../lib/theme";
 import {
   Activity,
@@ -123,6 +135,14 @@ function shopNameFrom(body: unknown): string | null {
   for (const source of shopParts(body)) {
     const name = stringField(source, "name");
     if (name) return name;
+  }
+  return null;
+}
+
+function ownerLanguageFrom(body: unknown): string | null {
+  for (const source of shopParts(body)) {
+    const language = stringField(source, "owner_language");
+    if (language) return language;
   }
   return null;
 }
@@ -328,6 +348,7 @@ function mapAnalytics(body: unknown): AnalyticsView | null {
           display: typeof marginRaw.margin_display === "string" ? marginRaw.margin_display : null,
           percent: typeof marginRaw.margin_percent === "number" ? marginRaw.margin_percent : null,
           coveredShare: Number(marginRaw.covered_share ?? 0),
+          placeholderCostSkus: Number(marginRaw.placeholder_cost_skus ?? 0),
         }
       : null,
     sales,
@@ -418,6 +439,10 @@ export default function OwnerPage() {
   const [dailyCapRupees, setDailyCapRupees] = useState("");
   const [skuRules, setSkuRules] = useState<AutonomySkuRule[]>([]);
   const [tab, setTab] = useState("overview");
+  const [mode, setMode] = useState<OwnerMode>("normal");
+  const [chatView, setChatView] = useState<OwnerChatView>("chat");
+  const [ownerLanguage, setOwnerLanguage] = useState<string | null>(null);
+  const [startPrompt, setStartPrompt] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [navMobileOpen, setNavMobileOpen] = useState(false);
@@ -436,7 +461,26 @@ export default function OwnerPage() {
     } catch {
       /* ignore */
     }
+    // URL param wins (shared links), then the stored choice, then Normal.
+    setMode(
+      resolveOwnerMode({
+        param: new URLSearchParams(window.location.search).get(OWNER_MODE_PARAM),
+        stored: readStoredMode(window.localStorage),
+      }),
+    );
   }, []);
+
+  function changeMode(next: OwnerMode) {
+    setMode(next);
+    setNavMobileOpen(false);
+    storeMode(window.localStorage, next);
+    try {
+      const search = searchWithMode(window.location.search, next);
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${search}${window.location.hash}`);
+    } catch {
+      /* ignore */
+    }
+  }
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -456,6 +500,8 @@ export default function OwnerPage() {
       if (auth !== "open" || loading || !shopId || typing || event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
+      // "/" and "n" drive Normal-mode panels; Chat mode has its own composer.
+      if (mode === "chat") return;
 
       if (event.key === "/") {
         event.preventDefault();
@@ -486,7 +532,7 @@ export default function OwnerPage() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [auth, loading, shopId, tab]);
+  }, [auth, loading, shopId, tab, mode]);
 
   function toggleNavCollapsed() {
     setNavCollapsed((prev) => {
@@ -501,6 +547,8 @@ export default function OwnerPage() {
   }
 
   function jumpTab(next: string) {
+    // Desk tabs live in Normal mode; picking one from search or a link leaves Chat.
+    if (mode === "chat") changeMode("normal");
     setTab(next);
     setNavMobileOpen(false);
     // Catalogue / Owner chat is whole-screen — hide the desk rail until Desk is tapped.
@@ -555,6 +603,7 @@ export default function OwnerPage() {
 
     setShopId(id);
     setShopName(shopNameFrom(shopBody));
+    setOwnerLanguage(ownerLanguageFrom(shopBody));
     setOwnerPhone(ownerPhoneFrom(shopBody));
     setProducts(productsFrom(shopBody));
     setDrafts(listFrom(reorderBody, ["drafts", "reorders"]).map(mapDraft));
@@ -639,6 +688,8 @@ export default function OwnerPage() {
           return;
         }
         if (!res.ok) {
+          // No valid PIN session (expired or never signed in): drop saved Owner AI chats from this browser.
+          clearAllOwnerChats(window.localStorage);
           setAuth("locked");
           return;
         }
@@ -1434,6 +1485,50 @@ export default function OwnerPage() {
     .filter(Boolean)
     .join(" · ");
   const deskReady = auth === "open" && !loading && Boolean(shopId);
+  const ownerChats = useOwnerChats(shopId, assistantTurns);
+
+  function resetAssistantThread() {
+    setAssistantTurns([]);
+    setAssistantPending(null);
+    setAssistantRecovery(null);
+    setAssistantSession({ last_sku: null, last_vendor_id: null, last_vendor_name: null });
+  }
+
+  function newOwnerChat() {
+    ownerChats.startNew();
+    resetAssistantThread();
+    setChatView("chat");
+    setNavMobileOpen(false);
+  }
+
+  function openOwnerChat(id: string) {
+    const restored = ownerChats.open(id);
+    if (!restored) return;
+    setAssistantTurns(restored as AssistantTurn[]);
+    setAssistantPending(null);
+    setAssistantRecovery(null);
+    setAssistantSession({ last_sku: null, last_vendor_id: null, last_vendor_name: null });
+    setChatView("chat");
+    setNavMobileOpen(false);
+  }
+
+  function deleteOwnerChat(id: string) {
+    if (ownerChats.remove(id)) resetAssistantThread();
+  }
+
+  function startChatWith(prompt: string) {
+    newOwnerChat();
+    setStartPrompt(prompt);
+  }
+
+  // Runs once the reset above has rendered, so the new chat carries no old history.
+  useEffect(() => {
+    if (!startPrompt || assistantTurns.length > 0 || assistantPending || busy || !shopId) return;
+    const prompt = startPrompt;
+    setStartPrompt(null);
+    void sendAssistant(prompt, null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startPrompt, assistantTurns.length, assistantPending, busy, shopId]);
   const activeArea = areaIdForTab(tab);
 
   const commandItems: CommandItem[] = [];
@@ -1511,6 +1606,27 @@ export default function OwnerPage() {
     }
   }
 
+  const assistantPanelProps: ComponentProps<typeof CatalogueAssistantPanel> = {
+    busy,
+    deskLoading: loading,
+    canCheckShelf: Boolean(shopId),
+    turns: assistantTurns,
+    pendingAction: assistantPending,
+    recovery: assistantRecovery,
+    sessionHint: assistantSessionHint || null,
+    onSend: sendAssistant,
+    onRefresh: () => void load(),
+    onCheckShelf: () => void checkShelf(),
+    onConfirm: confirmAssistantPending,
+    onCancelPending: cancelAssistantPending,
+    onRetryRecovery: retryAssistantRecovery,
+    onRunAction: async (action, label) => {
+      await postAssistant({ confirmAction: action, historyText: label });
+    },
+    onNewChat: newOwnerChat,
+  };
+  const chatMode = mode === "chat";
+  const chatFocus = chatMode ? chatView === "chat" : tab === "catalogue";
   const navBadges = navBadgeCounts({ drafts, orders: orders.filter((order) => order.id), alerts, pendingOrders, udhaarOwing, payablesOwed, payablesOverdue });
 
   return (
@@ -1609,12 +1725,13 @@ export default function OwnerPage() {
         ) : null}
         {deskReady ? (
           <Tabs
-            className={`od-tabs od-desk-layout${navCollapsed ? " od-nav-hidden" : ""}${navMobileOpen ? " od-nav-open" : ""}${tab === "catalogue" ? " od-catalogue-focus" : ""}`}
+            className={`od-tabs od-desk-layout${navCollapsed ? " od-nav-hidden" : ""}${navMobileOpen ? " od-nav-open" : ""}${chatFocus ? " od-catalogue-focus" : ""}${chatMode ? " od-chat-mode" : ""}`}
             orientation="vertical"
             value={tab}
             onValueChange={jumpTab}
             data-area={activeArea}
-            data-catalogue-open={tab === "catalogue" ? "true" : "false"}
+            data-catalogue-open={chatFocus ? "true" : "false"}
+            data-mode={mode}
           >
             {navMobileOpen ? (
               <button
@@ -1630,13 +1747,14 @@ export default function OwnerPage() {
               data-collapsed="false"
               data-hidden={navCollapsed ? "true" : "false"}
               data-open={navMobileOpen ? "true" : "false"}
-              data-catalogue-focus={tab === "catalogue" ? "true" : "false"}
-              aria-label="Owner desk areas"
+              data-catalogue-focus={chatFocus ? "true" : "false"}
+              data-mode={mode}
+              aria-label={chatMode ? "Owner AI chat" : "Owner desk areas"}
             >
               <div className="od-sidenav-head">
                 <div className="od-sidenav-brand">
                   <span className="od-sidenav-mark" aria-hidden="true" />
-                  <p className="od-sidenav-title">Desk</p>
+                  <p className="od-sidenav-title">{shopName ?? "Desk"}</p>
                 </div>
                 <div className="od-sidenav-controls">
                   <button
@@ -1670,6 +1788,25 @@ export default function OwnerPage() {
                 <span className="od-nav-search-label">Search</span>
                 <kbd className="bk-cmdk-kbd">Ctrl K</kbd>
               </button>
+              <ModeToggle mode={mode} onChange={changeMode} />
+              {chatMode ? (
+                <ChatSidebarNav
+                  view={chatView}
+                  busy={busy}
+                  chats={ownerChats.chats}
+                  chatsLoaded={ownerChats.loaded}
+                  activeChatId={ownerChats.activeId}
+                  canNewChat={!busy}
+                  onView={(view) => {
+                    setChatView(view);
+                    setNavMobileOpen(false);
+                  }}
+                  onNewChat={newOwnerChat}
+                  onOpenChat={openOwnerChat}
+                  onDeleteChat={deleteOwnerChat}
+                />
+              ) : null}
+              {!chatMode ? (
               <TabsList className="od-sidenav-list" variant="line">
                 {OWNER_AREAS.map((area) => (
                   <div key={area.id} className="od-nav-area" data-area={area.id} data-active={activeArea === area.id ? "true" : "false"}>
@@ -1703,6 +1840,7 @@ export default function OwnerPage() {
                   </div>
                 ))}
               </TabsList>
+              ) : null}
               <div className="od-sidenav-foot">
                 <a href="/settings" className="od-nav-settings od-nav-settings-rail" aria-label="Settings" title="Settings">
                   <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
@@ -1717,9 +1855,11 @@ export default function OwnerPage() {
                   </svg>
                   <span className="od-nav-label">Settings</span>
                 </a>
-                <p className="od-nav-hint od-nav-label">
-                  <kbd>/</kbd> search · <kbd>n</kbd> new SKU · <kbd>Esc</kbd> close
-                </p>
+                {!chatMode ? (
+                  <p className="od-nav-hint od-nav-label">
+                    <kbd>/</kbd> search · <kbd>n</kbd> new SKU · <kbd>Esc</kbd> close
+                  </p>
+                ) : null}
               </div>
             </aside>
             <main className="od-main stack">
@@ -1746,7 +1886,45 @@ export default function OwnerPage() {
                   <span aria-hidden="true">&gt;&gt;</span>
                 </button>
               </div>
-              {tab !== "catalogue" ? (
+              {chatMode ? (
+                chatView === "chat" ? (
+                  <CatalogueAssistantPanel {...assistantPanelProps} />
+                ) : (
+                  <div className="od-chat-panel-wrap">
+                    {chatView === "tools" ? <ToolsPanel busy={busy} onStart={startChatWith} /> : null}
+                    {chatView === "context" ? (
+                      <ContextPanel
+                        info={{
+                          shopId,
+                          shopName,
+                          language: ownerLanguage,
+                          skuCount: products.length,
+                          vendorCount: vendors.filter((vendor) => vendor.id).length,
+                          stockAlerts: alerts.length,
+                          channelLabel:
+                            channel?.channel === "whatsapp" ? "WhatsApp" : channel?.channel === "telegram" ? "Telegram" : "In the app only",
+                          channelReady: channel
+                            ? channel.channel === "whatsapp"
+                              ? channel.whatsappConfigured
+                              : channel.channel === "telegram"
+                                ? channel.telegramConfigured
+                                : true
+                            : false,
+                        }}
+                      />
+                    ) : null}
+                    {chatView === "scheduled" ? (
+                      <ScheduledPanel
+                        shopId={shopId}
+                        onEditInNormal={() => {
+                          jumpTab("channels");
+                        }}
+                      />
+                    ) : null}
+                  </div>
+                )
+              ) : null}
+              {!chatMode && tab !== "catalogue" ? (
                 <div className="bk-hero od-hero">
                   <div>
                     <p className="od-area-eyebrow">{OWNER_AREAS.find((area) => area.id === activeArea)?.label ?? "Desk"}</p>
@@ -1768,6 +1946,8 @@ export default function OwnerPage() {
                   </div>
                 </div>
               ) : null}
+              {!chatMode ? (
+              <>
               <TabsContent value="overview" data-owner-panel="overview">
                 <Overview
                   shopName={shopName}
@@ -1812,30 +1992,7 @@ export default function OwnerPage() {
                 />
               </TabsContent>
               <TabsContent value="catalogue" data-owner-panel="catalogue">
-                <CatalogueAssistantPanel
-                  busy={busy}
-                  deskLoading={loading}
-                  canCheckShelf={Boolean(shopId)}
-                  turns={assistantTurns}
-                  pendingAction={assistantPending}
-                  recovery={assistantRecovery}
-                  sessionHint={assistantSessionHint || null}
-                  onSend={sendAssistant}
-                  onRefresh={() => void load()}
-                  onCheckShelf={() => void checkShelf()}
-                  onConfirm={confirmAssistantPending}
-                  onCancelPending={cancelAssistantPending}
-                  onRetryRecovery={retryAssistantRecovery}
-                  onRunAction={async (action, label) => {
-                    await postAssistant({ confirmAction: action, historyText: label });
-                  }}
-                  onNewChat={() => {
-                    setAssistantTurns([]);
-                    setAssistantPending(null);
-                    setAssistantRecovery(null);
-                    setAssistantSession({ last_sku: null, last_vendor_id: null, last_vendor_name: null });
-                  }}
-                />
+                <CatalogueAssistantPanel {...assistantPanelProps} />
               </TabsContent>
               <TabsContent value="analytics" data-owner-panel="analytics">
                 <AnalyticsPanel analytics={analytics} />
@@ -1897,8 +2054,10 @@ export default function OwnerPage() {
                 <DailyBriefCard shopId={shopId} />
                 <WarmupCard />
               </TabsContent>
+              </>
+              ) : null}
             </main>
-            {tab !== "catalogue" ? (
+            {!chatMode && tab !== "catalogue" ? (
               <button
                 type="button"
                 className="od-ai-fab"

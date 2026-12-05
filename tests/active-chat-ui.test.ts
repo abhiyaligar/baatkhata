@@ -34,11 +34,11 @@ describe("Active Catalogue / Counter message interface", () => {
     const page = readFileSync(join(root, "app/owner/page.tsx"), "utf8");
     const ownerCss = readFileSync(join(root, "app/owner/owner.css"), "utf8");
     const counter = readFileSync(join(root, "app/counter/page.tsx"), "utf8");
-    expect(page).toMatch(/onNewChat=/);
+    expect(page).toMatch(/onNewChat: newOwnerChat/);
     expect(page).toMatch(/setAssistantTurns\(\[\]\)/);
     expect(page).toMatch(/tab !== "catalogue"/);
-    expect(page).toMatch(/onRefresh=\{\(\) => void load\(\)\}/);
-    expect(page).toMatch(/onCheckShelf=\{\(\) => void checkShelf\(\)\}/);
+    expect(page).toMatch(/onRefresh: \(\) => void load\(\)/);
+    expect(page).toMatch(/onCheckShelf: \(\) => void checkShelf\(\)/);
     expect(page).toMatch(/od-catalogue-focus/);
     expect(page).toMatch(/data-catalogue-open/);
     expect(page).toMatch(/od-ai-fab/);

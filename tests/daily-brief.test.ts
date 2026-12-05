@@ -58,6 +58,9 @@ async function seedYesterdayOrders() {
       [order[0]!.id, product[0]!.id, total],
     );
   }
+  // Margin reads sales_daily x price: the three orders sold 6 units that day.
+  await sql(`INSERT INTO sales_daily (shop_id, product_id, day, qty, is_observed) VALUES ($1, $2, '2026-05-10', 6, true)
+             ON CONFLICT (shop_id, product_id, day) DO UPDATE SET qty = 6`, [SHOP_ID, product[0]!.id]);
   // An order from the day before and one today must not count.
   await sql(
     `INSERT INTO orders (shop_id, status, subtotal_paise, total_paise, input_format, raw_text, created_at)
@@ -101,7 +104,45 @@ describe("buildBriefData", () => {
     });
     expect(data.margin.margin_paise).not.toBeNull();
     expect(data.margin.skus_without_cost).toBeGreaterThan(0);
-    expect(data.waiting_payment.count).toBeGreaterThanOrEqual(1);
+    // Held-for-counter and credit orders are not "waiting for payment": only choose-payment and UPI drafts are.
+    expect(data.waiting_payment).toEqual({ count: 0, value_paise: 0 });
+    await sql(
+      `INSERT INTO orders (shop_id, status, subtotal_paise, total_paise, input_format, raw_text, created_at)
+       VALUES ($1, 'upi_draft', 700, 700, 'text', 'x', '2026-04-01T06:00:00Z'), ($1, 'awaiting_payment_choice', 300, 300, 'text', 'x', now()),
+              ($1, 'held_for_counter', 900, 900, 'text', 'x', now())`,
+      [SHOP_ID],
+    );
+    const again = await buildBriefData(SHOP_ID, { now: NOW });
+    expect(again.waiting_payment).toEqual({ count: 2, value_paise: 1000 });
+    expect(renderBrief(again, "hinglish")).toContain("Payment ka intezaar karte order: 2");
+  });
+
+  it("flags margin built on placeholder costs as an estimate", async () => {
+    await seedYesterdayOrders();
+    const [prod] = (await sql(`SELECT id FROM products WHERE shop_id = $1 ORDER BY sku LIMIT 1`, [SHOP_ID])) as Array<{ id: string }>;
+    await sql(`UPDATE products SET cost_is_placeholder = true WHERE id = $1`, [prod!.id]);
+    const data = await buildBriefData(SHOP_ID, { now: NOW });
+    expect(data.margin.estimated_cost_skus).toBe(1);
+    expect(renderBrief(data, "en")).toContain("estimated cost");
+    await sql(`UPDATE products SET cost_is_placeholder = false WHERE id = $1`, [prod!.id]);
+    const real = await buildBriefData(SHOP_ID, { now: NOW });
+    expect(real.margin.estimated_cost_skus).toBe(0);
+    expect(renderBrief(real, "en")).not.toContain("estimated cost");
+  });
+
+  it("takes units from orders and margin from sales_daily, and the two can differ", async () => {
+    await seedYesterdayOrders();
+    const [prod] = (await sql(`SELECT id FROM products WHERE shop_id = $1 ORDER BY sku LIMIT 1`, [SHOP_ID])) as Array<{ id: string }>;
+    const before = await buildBriefData(SHOP_ID, { now: NOW });
+    await sql(`UPDATE sales_daily SET qty = 1 WHERE shop_id = $1 AND product_id = $2 AND day = '2026-05-10'`, [SHOP_ID, prod!.id]);
+    const after = await buildBriefData(SHOP_ID, { now: NOW });
+    expect(after.sales.units).toBe(before.sales.units);
+    expect(after.sales.units).toBe(6);
+    expect(after.margin.margin_paise).not.toBe(before.margin.margin_paise);
+    await sql(`DELETE FROM sales_daily WHERE shop_id = $1 AND day = '2026-05-10'`, [SHOP_ID]);
+    const none = await buildBriefData(SHOP_ID, { now: NOW });
+    expect(none.sales.units).toBe(6);
+    expect(none.margin.margin_paise).toBeNull();
   });
 
   it("reports udhaar, vendor dues, out of stock and drafts, and counts SKUs without cost", async () => {
@@ -136,7 +177,7 @@ function sample(overrides: Partial<BriefData> = {}): BriefData {
     day: DAY,
     today: TODAY,
     sales: { order_count: 12, units: 40, value_paise: 123400, paid_paise: 100000, paid_count: 9, held_paise: 13400, held_count: 2, credit_paise: 10000, credit_count: 1 },
-    margin: { margin_paise: 20000, margin_percent: 16.2, skus_without_cost: 7 },
+    margin: { margin_paise: 20000, margin_percent: 16.2, skus_without_cost: 7, estimated_cost_skus: 2 },
     low_stock: [{ name: "Atta", on_hand: 2 }, { name: "Dal", on_hand: 1 }],
     low_stock_count: 5,
     out_of_stock: [{ name: "Salt" }],
@@ -170,7 +211,7 @@ describe("renderBrief", () => {
   it("omits empty sections and says so when nothing needs attention", () => {
     const empty = sample({
       sales: { order_count: 0, units: 0, value_paise: 0, paid_paise: 0, paid_count: 0, held_paise: 0, held_count: 0, credit_paise: 0, credit_count: 0 },
-      margin: { margin_paise: null, margin_percent: null, skus_without_cost: 0 },
+      margin: { margin_paise: null, margin_percent: null, skus_without_cost: 0, estimated_cost_skus: 0 },
       low_stock: [], low_stock_count: 0, out_of_stock: [], out_of_stock_count: 0,
       reorder_drafts_waiting: 0, purchase_orders_open: 0, waiting_payment: { count: 0, value_paise: 0 },
       udhaar: { total_paise: 0, customers: 0, overdue_customers: 0, top: [] },

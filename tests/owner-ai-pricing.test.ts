@@ -213,9 +213,9 @@ describe("best_margin_items", () => {
     await product("PRC-A", { price: 10_000, cost: 5_000 }); // 2 units * 10000 -> margin 50%, profit 10000
     await product("PRC-B", { price: 20_000, cost: 16_000 }); // 3 units * 20000 -> margin 20%, profit 12000
     await product("PRC-C", { price: 5_000, cost: null });
-    await order("PRC-A", 2, 20_000);
-    await order("PRC-B", 3, 60_000);
-    await order("PRC-C", 4, 20_000);
+    await sell("PRC-A", 0, 2);
+    await sell("PRC-B", 0, 3);
+    await sell("PRC-C", 0, 4);
     const { json } = await run("best_margin_items", { period: "7d", limit: 5 });
     expect(json.ranked_count).toBe(2);
     expect(json.excluded_missing_cost_count).toBe(1);
@@ -232,8 +232,8 @@ describe("best_margin_items", () => {
     expect(empty.json.summary_sentence).toMatch(/No counted sales/);
     await product("PRC-A", { price: 10_000, cost: 5_000 });
     await product("PRC-B", { price: 10_000, cost: 6_000 });
-    await order("PRC-A", 1, 10_000);
-    await order("PRC-B", 1, 10_000);
+    await sell("PRC-A", 0, 1);
+    await sell("PRC-B", 0, 1);
     const one = await run("best_margin_items", { limit: 1 });
     expect(one.json.by_margin_percent).toHaveLength(1);
     expect((await run("best_margin_items", { period: "bogus" })).out.ok).toBe(false);
@@ -241,7 +241,7 @@ describe("best_margin_items", () => {
 
   it("says margins cannot be ranked when every sold SKU lacks cost", async () => {
     await product("PRC-C", { price: 5_000, cost: null });
-    await order("PRC-C", 1, 5_000);
+    await sell("PRC-C", 0, 1);
     const { json } = await run("best_margin_items", {});
     expect(json.ranked_count).toBe(0);
     expect(json.summary_sentence).toContain("no cost set");

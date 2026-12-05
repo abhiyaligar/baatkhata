@@ -15,6 +15,9 @@ export const ORDER_STATUS_LABEL: Record<string, string> = {
   needs_clarification_qty: "Needs quantity",
 };
 
+/** Orders still waiting on the customer to pay (the list_orders "waiting for payment" alias). */
+export const WAITING_FOR_PAYMENT_STATUSES = ["awaiting_payment_choice", "upi_draft"] as const;
+
 export const PAY_METHOD_LABEL: Record<string, string> = {
   counter: "Pay at counter",
   upi: "Contactless UPI",

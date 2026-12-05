@@ -441,6 +441,8 @@ export async function updateProduct(
     if (cost !== null && cost < 0) throw new HttpError(400, "cost_paise must be >= 0");
     add("cost_paise", cost);
     patch.cost_paise = cost;
+    // An owner-saved cost (or an explicit clear) is no longer the migration 027 placeholder.
+    add("cost_is_placeholder", false);
   }
   if (typeof input.safety_days === "number" && Number.isFinite(input.safety_days)) {
     const safety = Math.max(0, Math.round(input.safety_days));

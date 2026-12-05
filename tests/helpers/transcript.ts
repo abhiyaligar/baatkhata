@@ -57,6 +57,8 @@ async function freshDb(): Promise<PGlite> {
   await db.exec(readFileSync(path.join(dir, "024_customer_udhaar.sql"), "utf8"));
   // And the vendor payables demo bills (they join the demo vendors from 022).
   await db.exec(readFileSync(path.join(dir, "025_vendor_payables.sql"), "utf8"));
+  // Placeholder costs (85% of price) for SKUs without a cost, same as production after the seed.
+  await db.exec(readFileSync(path.join(dir, "027_placeholder_costs.sql"), "utf8"));
   await db.query(`UPDATE products SET embedding = $1::vector`, [ZERO_VECTOR]);
   // The ledger is append-only and checked against on_hand at commit. Tests reset and set stock directly.
   await db.exec(`ALTER TABLE stock_ledger DISABLE TRIGGER ALL`);

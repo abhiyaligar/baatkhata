@@ -1,3 +1,4 @@
+import { soldSkuLines } from "./sales-source";
 import {
   bucketHourlySales,
   buildDailySalesSnapshot,
@@ -318,17 +319,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
        AND ${sqlShopDate("o.created_at")} BETWEEN $2::date AND $3::date`,
     [shopId, days[0], days[6], [...COUNTED_ORDER_STATUSES]],
   );
-  const marginRows = await query(
-    `SELECT l.line_total_paise, p.cost_paise,
-            CASE WHEN l.decision = 'part_fill' THEN l.fulfilled_qty ELSE l.qty END AS units
-     FROM order_lines l
-     JOIN orders o ON o.id = l.order_id
-     JOIN products p ON p.id = l.product_id
-     WHERE o.shop_id = $1 AND o.status = ANY($4::text[]) AND l.decision IN ('accept', 'part_fill')
-       AND l.line_total_paise IS NOT NULL
-       AND ${sqlShopDate("o.created_at")} BETWEEN $2::date AND $3::date`,
-    [shopId, days[0], days[6], [...COUNTED_ORDER_STATUSES]],
-  );
+  const marginRows = await soldSkuLines(shopId, days[0]!, days[6]!);
   const dailyUnitsRow = await query(
     `SELECT coalesce(sum(qty), 0)::numeric AS units
      FROM sales_daily
@@ -402,11 +393,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
     })),
   );
   const margin = summarizeMargin(
-    marginRows.map((row) => ({
-      revenuePaise: Number(row.line_total_paise ?? 0),
-      units: Number(row.units ?? 0),
-      costPaise: row.cost_paise == null ? null : Number(row.cost_paise),
-    })),
+    marginRows.map((row) => ({ revenuePaise: row.revenue_paise, units: row.units, costPaise: row.cost_paise })),
   );
 
   return {
@@ -435,6 +422,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
       margin_percent: margin.marginPercent,
       margin_display: margin.marginDisplay,
       covered_share: margin.coveredShare,
+      placeholder_cost_skus: marginRows.filter((row) => row.cost_paise != null && row.cost_is_placeholder).length,
     },
     sales: {
       window_days: salesSummary.windowDays,

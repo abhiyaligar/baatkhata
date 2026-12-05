@@ -17,6 +17,7 @@ import {
   bumpBkFontScale,
   readBkFontScale,
 } from "../../lib/font-scale";
+import { clearAllOwnerChats } from "../../lib/owner-ai-chats";
 import { resolveInitialDark, writeBkTheme } from "../../lib/theme";
 import "../glass-theme.css";
 
@@ -317,6 +318,11 @@ export default function SettingsPage() {
       if (!res.ok) {
         const root = asRecord(body);
         throw new Error(typeof root?.error === "string" ? root.error : `Logout failed (${res.status})`);
+      }
+      try {
+        clearAllOwnerChats(window.localStorage);
+      } catch {
+        /* storage blocked */
       }
       setOwnerOpen(false);
       setNotice("Owner desk locked.");

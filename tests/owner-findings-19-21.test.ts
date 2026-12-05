@@ -125,7 +125,7 @@ describe("20: daily summary, auth", () => {
         day: "2026-05-10",
         today: "2026-05-11",
         sales: { order_count: 1, units: 3, value_paise: 12000, paid_paise: 12000, paid_count: 1, held_paise: 0, held_count: 0, credit_paise: 0, credit_count: 0 },
-        margin: { margin_paise: null, margin_percent: null, skus_without_cost: 0 },
+        margin: { margin_paise: null, margin_percent: null, skus_without_cost: 0, estimated_cost_skus: 0 },
         low_stock: [{ name: "Atta", on_hand: 2 }],
         low_stock_count: 1,
         out_of_stock: [],

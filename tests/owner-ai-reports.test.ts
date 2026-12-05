@@ -128,14 +128,34 @@ describe("pure helpers", () => {
   });
 });
 
+describe("placeholder cost caveat", () => {
+  it("margin report counts estimated costs and states the revenue basis", () => {
+    const period = { from: "2026-12-01", to: "2026-12-01", label: "today", days: 1 };
+    const report = buildMarginReport(period, [
+      { sku: "A", name: "A", units: 2, revenue_paise: 2000, cost_paise: 850, cost_is_placeholder: true },
+      { sku: "B", name: "B", units: 1, revenue_paise: 500, cost_paise: 300, cost_is_placeholder: false },
+    ]);
+    expect(report.placeholder_cost_skus.map((s) => s.sku)).toEqual(["A"]);
+    expect(report.summary_sentence).toContain("estimated cost");
+    expect(report.summary_sentence).toContain("current price");
+    expect(report.revenue_basis).toBe("units sold x current price");
+  });
+});
+
 describe("report tools on seeded data", () => {
   it("margin_report: revenue, cost, profit, missing cost", async () => {
-    const c = await customer("Margin Tester");
-    await order(c, "paid", 10, [
-      { sku: skuA, qty: 2, total: 2000 },
-      { sku: skuB, qty: 1, total: 500 },
-    ]);
-    await order(c, "cancelled", 11, [{ sku: skuA, qty: 5, total: 9999 }]);
+    // Margin reads sales_daily units x current price (same source as Analytics and best_margin_items).
+    await sql(`DELETE FROM sales_daily WHERE shop_id = $1`, [SHOP_ID]);
+    await sql(`UPDATE products SET price_paise = 1000 WHERE shop_id = $1 AND sku = $2`, [SHOP_ID, skuA]);
+    await sql(`UPDATE products SET price_paise = 500 WHERE shop_id = $1 AND sku = $2`, [SHOP_ID, skuB]);
+    for (const [sku, qty] of [[skuA, 2], [skuB, 1]] as const) {
+      await sql(
+        `INSERT INTO sales_daily (shop_id, product_id, day, qty, is_observed)
+         SELECT $1, id, (now() AT TIME ZONE 'Asia/Kolkata')::date, $3, true FROM products WHERE shop_id = $1 AND sku = $2
+         ON CONFLICT (shop_id, product_id, day) DO UPDATE SET qty = $3`,
+        [SHOP_ID, sku, qty],
+      );
+    }
     const out = await run("margin_report", { period: "today" });
     expect(out.revenue_paise).toBe(2500);
     expect(out.cost_paise).toBe(1200);
