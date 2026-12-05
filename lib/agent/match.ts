@@ -234,11 +234,18 @@ function classifyAliasScores(phrase: string, catalogue: CatalogProduct[]): Phras
  * phrase ("maggi", "sunflower oil", "dove soap") names one SKU and is untouched, and an out-of-stock
  * top pick keeps the hold-and-substitute flow.
  */
+const BARE_MILK_WORDS = new Set([
+  "milk", "doodh", "dudh", "dood", "haal", "haalu", "paal", "paalu", "paalum", "palu", "pal", "paal", "paalu",
+]);
+
 function askForGenericWord(phrase: string, result: PhraseMatch, catalogue: CatalogProduct[]): PhraseMatch {
   const top = result.kind === "matched" ? result.product : null;
   if (!top || !top.substituteGroup || top.onHand <= 0) return result;
   const tokens = contentTokens(phrase);
   if (tokens.length === 0) return result;
+  // Bare milk keeps its default: Amul 1L. Customers say "milk" for the shop's usual packet, and asking
+  // every time broke the "2 maggi aur 1 milk" -> "bas" flow. A named brand ("mother dairy milk") still wins by score.
+  if (tokens.every((token) => BARE_MILK_WORDS.has(token))) return result;
   const group = catalogue.filter((item) => item.substituteGroup === top.substituteGroup && item.onHand > 0);
   if (group.length < 2) return result;
   const pools = group.map((item) => new Set(poolTokens(item)));

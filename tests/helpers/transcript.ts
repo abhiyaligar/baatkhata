@@ -156,14 +156,14 @@ type Inbound = (input: Record<string, unknown>, options?: Record<string, unknown
  * for a name, like a logged-in web customer.
  */
 let chats = 0;
-export async function startChat(handleInbound: Inbound, opts: { signedIn?: boolean; language?: string } = {}) {
+export async function startChat(handleInbound: Inbound, opts: { signedIn?: boolean; language?: string; name?: string; email?: boolean } = {}) {
   const signedIn = opts.signedIn !== false;
   let scope: { customerId: string; chatThreadId: string } | null = null;
   if (signedIn) {
     const customer = await sql(
       `INSERT INTO customers (shop_id, name, language, email, password_hash)
-       VALUES ($1, 'Test Customer', $2, $3, 'x') RETURNING id`,
-      [SHOP_ID, opts.language ?? "hinglish", `c${(chats += 1)}@example.com`],
+       VALUES ($1, $4, $2, $3, CASE WHEN $3::text IS NULL THEN NULL ELSE 'x' END) RETURNING id`,
+      [SHOP_ID, opts.language ?? "hinglish", opts.email === false ? null : `c${(chats += 1)}@example.com`, opts.name ?? "Test Customer"],
     );
     const thread = await sql(
       `INSERT INTO chat_threads (shop_id, customer_id) VALUES ($1, $2) RETURNING id`,

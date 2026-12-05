@@ -1,7 +1,9 @@
 /**
  * Customer-facing reply templates, one table per language.
  * Product names are never translated: callers pass them in as-is.
- * Hinglish and Hindi strings are the original Counter copy, unchanged.
+ * Every table stays in one language. English-origin loanwords the shop already uses (bill, counter, UPI, qty,
+ * stock, item, list, total, line, pack, order) are fine in any table; whole English phrases are not.
+ * The bill line is "qty name × unit price = line total" in every language so it reads the same everywhere.
  */
 import type { LanguageId } from "./languages";
 
@@ -55,8 +57,8 @@ export type Templates = {
 
 const hinglish: Templates = {
   needsName: "Namaste! Order ke liye aapko kya naam se bulaun?",
-  askListEmpty: "What would you like to order today? Type a list, send a voice note, or a photo of the chit.",
-  askListHints: (hints) => `What would you like to order today? We have ${hints.join(", ")} — just say how many.`,
+  askListEmpty: "Aaj kya order karna hai? List type karo, voice note bhejo, ya chit ki photo bhejo.",
+  askListHints: (hints) => `Aaj kya order karna hai? Hamare paas ${hints.join(", ")} hai. Kitna chahiye, bata do.`,
   askQty: (phrase) => `"${phrase}" kitne chahiye?`,
   askRename: (phrase) => `"${phrase}" ka doosra naam kya hai?`,
   askWhich: (phrase, options) => `"${phrase}" ke liye ${options.join(" ya ")}? Kaunsa chahiye?`,
@@ -64,34 +66,34 @@ const hinglish: Templates = {
   unreadable: "Dukaan yeh message padh nahi payi. Kripya phir se bhejein.",
   rejectedStockTail: "Catalogue mein mil gaya, lekin abhi stock mein nahi hai — order hold pe hai.",
   total: "Total",
-  confirmUpiNote: "UPI draft ready (payment not collected yet):",
-  confirmCounterNote: "Order counter pe hold hai — pay when you pick up.",
+  confirmUpiNote: "UPI draft ready hai (paisa abhi liya nahi):",
+  confirmCounterNote: "Order counter pe hold hai. Pickup ke time pay kar dena.",
   paymentChoiceNote:
-    'Counter pe doge ya UPI? Add/remove, qty change, OOS skip, ya "uske jagah …" substitute likh do.',
+    'Counter pe doge ya UPI? Item add/remove, qty badalna, ya "uske jagah …" likh do.',
   itemFallback: "item",
   softEmpty: "Theek hai.",
   softPrefix: (list) => `Theek hai — ${list}.`,
-  softHold: (qty, name) => `${qty} ${name} (out of stock)`,
-  softPart: (fulfilled, name, asked) => `${fulfilled} ${name} (asked ${asked})`,
+  softHold: (qty, name) => `${qty} ${name} (stock mein nahi)`,
+  softPart: (fulfilled, name, asked) => `${fulfilled} ${name} (maange ${asked})`,
   anythingElse: "Aur kuch chahiye, ya bill banaun?",
   lineHold: (qty, name, alts) => {
-    const hint = alts.length > 0 ? ` Try ${alts.join(" / ")} instead — bolo "uske jagah …".` : "";
-    return `${qty} ${name} matched, lekin out of stock hai.${hint}`;
+    const hint = alts.length > 0 ? ` Iske badle ${alts.join(" / ")} le sakte ho, bolo "uske jagah …".` : "";
+    return `${qty} ${name} mil gaya, lekin stock mein nahi hai.${hint}`;
   },
   linePart: (qty, name, fulfilled, price, total) =>
-    `Aapne ${qty} ${name} maange, ${fulfilled} denge. ${price} each, line ${total}.`,
-  lineAccept: (qty, name, price, total) => `${qty} ${name} ${price} each, line ${total}.`,
-  addMore: "Add more items, or say “no / make the bill”.",
-  skippedLine: (phrase) => `Noted: ${phrase} was not added. Say it again if you still want it.`,
+    `Aapne ${qty} ${name} maange, ${fulfilled} denge: ${fulfilled} × ${price} = ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} × ${price} = ${total}.`,
+  addMore: "Aur items chahiye to batao, ya “nahi / bill banao” bolo.",
+  skippedLine: (phrase) => `Note: ${phrase} add nahi hua. Chahiye to dobara bolo.`,
   askWhatElse: "Theek hai, aur kya chahiye? Item aur kitna batao, ya “nahi / bill banao” bolo.",
-  billStillOpen: "Got it — bill is still open. Remove an item, change qty, skip OOS, or choose Counter / UPI.",
-  payAddRemove: "Add/remove items, change qty, or reply Counter / UPI.",
+  billStillOpen: "Theek hai, bill abhi open hai. Item hatao, qty badlo, ya Counter / UPI chuno.",
+  payAddRemove: "Item add/remove karo, qty badlo, ya Counter / UPI bolo.",
   // NEEDS NATIVE-SPEAKER REVIEW: payment-claim copy below was drafted without a native-speaker check.
   paymentHeld: "Aapka bill counter pe hold hai. Payment counter pe pickup ke time hota hai, yahan kuch pay karne ki zaroorat nahi.",
   paymentUpiPending: "Shukriya. Dukaan aapka UPI payment confirm karke bill paid mark karegi.",
   paymentNoBill: "Abhi koi open bill nahi hai. Ready hone pe nayi list bhejo.",
-  botConfirmingDone: "Aur kuch chahiye, ya bill banaun? Say no / done, or add more items.",
-  botPayChoice: "Counter pe doge ya UPI? You can also add more items.",
+  botConfirmingDone: "Aur kuch chahiye, ya bill banaun? “Nahi / ho gaya” bolo, ya aur items add karo.",
+  botPayChoice: "Counter pe doge ya UPI? Aur items bhi add kar sakte ho.",
   botCancelDone: (count) => `Theek hai — ${count} open order cancel ho gaya. Nayi list bhejo jab ready ho.`,
   botCancelNone: "Koi open order nahi tha. Shopping list bhejo jab ready ho.",
 };
@@ -119,11 +121,11 @@ const hindi: Templates = {
   anythingElse: "और कुछ चाहिए, या बिल बनाऊँ?",
   lineHold: (qty, name, alts) => {
     const hint = alts.length > 0 ? ` विकल्प: ${alts.join(" / ")} — “उसके जगह …” लिख सकते हैं।` : "";
-    return `${qty} ${name} मैच हो गया, लेकिन स्टॉक में नहीं / out of stock है।${hint}`;
+    return `${qty} ${name} मिल गया, लेकिन स्टॉक में नहीं है।${hint}`;
   },
   linePart: (qty, name, fulfilled, price, total) =>
-    `${qty} ${name} माँगे, ${fulfilled} मिलेंगे। ${price} प्रति, लाइन ${total}।`,
-  lineAccept: (qty, name, price, total) => `${qty} ${name} ${price} प्रति, लाइन ${total}।`,
+    `${qty} ${name} माँगे, ${fulfilled} मिलेंगे: ${fulfilled} × ${price} = ${total}।`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} × ${price} = ${total}।`,
   addMore: "और सामान जोड़ें, या “नहीं / बिल बनाओ” कहें।",
   skippedLine: (phrase) => `नोट: ${phrase} जोड़ा नहीं गया। चाहिए तो फिर से बताइए।`,
   askWhatElse: "ठीक है, और क्या चाहिए? सामान और मात्रा बताइए, या “नहीं / बिल बनाओ” कहें।",
@@ -165,8 +167,8 @@ const english: Templates = {
     return `${qty} ${name} matched, but it is out of stock.${hint}`;
   },
   linePart: (qty, name, fulfilled, price, total) =>
-    `You asked for ${qty} ${name}, we can give ${fulfilled}. ${price} each, line ${total}.`,
-  lineAccept: (qty, name, price, total) => `${qty} ${name} ${price} each, line ${total}.`,
+    `You asked for ${qty} ${name}, we can give ${fulfilled}: ${fulfilled} × ${price} = ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} × ${price} = ${total}.`,
   addMore: "Add more items, or say “no / make the bill”.",
   skippedLine: (phrase) => `Noted: ${phrase} was not added. Say it again if you still want it.`,
   askWhatElse: "Okay, what else would you like? Tell me the item and how many, or say “no / make the bill”.",
@@ -207,8 +209,8 @@ const kannada: Templates = {
     return `${qty} ${name} ಸಿಕ್ಕಿತು, ಆದರೆ ಸ್ಟಾಕ್ ಇಲ್ಲ.${hint}`;
   },
   linePart: (qty, name, fulfilled, price, total) =>
-    `ನೀವು ${qty} ${name} ಕೇಳಿದ್ದೀರಿ, ${fulfilled} ಕೊಡಬಹುದು. ಒಂದಕ್ಕೆ ${price}, ಲೈನ್ ${total}.`,
-  lineAccept: (qty, name, price, total) => `${qty} ${name} ಒಂದಕ್ಕೆ ${price}, ಲೈನ್ ${total}.`,
+    `ನೀವು ${qty} ${name} ಕೇಳಿದ್ದೀರಿ, ${fulfilled} ಕೊಡಬಹುದು. ${fulfilled} × ${price} = ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} × ${price} = ${total}.`,
   addMore: "ಇನ್ನೂ ಸಾಮಾನು ಬೇಕಾದರೆ ಹೇಳಿ, ಅಥವಾ “ಸಾಕು / ಬಿಲ್ ಮಾಡಿ” ಅನ್ನಿ.",
   skippedLine: (phrase) => `ಗಮನಿಸಿ: ${phrase} ಸೇರಿಸಿಲ್ಲ. ಬೇಕಾದರೆ ಮತ್ತೆ ಹೇಳಿ.`,
   askWhatElse: "ಸರಿ, ಇನ್ನೇನು ಬೇಕು? ಸಾಮಾನು ಮತ್ತು ಎಷ್ಟು ಅಂತ ಹೇಳಿ, ಅಥವಾ “ಸಾಕು / ಬಿಲ್ ಮಾಡಿ” ಅನ್ನಿ.",
@@ -238,7 +240,7 @@ const kanglish: Templates = {
   confirmUpiNote: "UPI draft ready (hana innu togondilla, matte beku andre heli):",
   confirmCounterNote: "Order counter alli hold ide, togoloppaga pay madi. Matte beku andre heli.",
   // The native Counter / UPI question is appended by fallbackBody for payment_choice.
-  paymentChoiceNote: 'Add/remove, qty change, stock illadiddu bidi, athava "adara badalu …" antha bareyiri.',
+  paymentChoiceNote: 'Item serisi/tegiri, qty badalisi, stock illadiddu bidi, athava "adara badalu …" antha bareyiri.',
   itemFallback: "item",
   softEmpty: "Sari.",
   softPrefix: (list) => `Sari — ${list}.`,
@@ -250,13 +252,13 @@ const kanglish: Templates = {
     return `${qty} ${name} sikkide, aadre stock illa.${hint}`;
   },
   linePart: (qty, name, fulfilled, price, total) =>
-    `Neevu ${qty} ${name} kelidri, ${fulfilled} kodthivi. Ondakke ${price}, line ${total}.`,
-  lineAccept: (qty, name, price, total) => `${qty} ${name} ondakke ${price}, line ${total}.`,
+    `Neevu ${qty} ${name} kelidri, ${fulfilled} kodthivi. ${fulfilled} × ${price} = ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} × ${price} = ${total}.`,
   addMore: "Innu beku andre heli, athava “saaku / bill madi” anni.",
   skippedLine: (phrase) => `Gamanisi: ${phrase} serisilla. Beku andre matte heli.`,
   askWhatElse: "Sari, innenu beku? Saamaanu mattu eshtu ante heli, athava “saaku / bill madi” anni.",
   billStillOpen: "Sari, bill innu open ide. Item tegiri, qty badalisi, athava Counter / UPI aarisi.",
-  payAddRemove: "Item add/remove madi, qty badalisi, athava Counter / UPI heli.",
+  payAddRemove: "Item serisi/tegiri, qty badalisi, athava Counter / UPI heli.",
   // NEEDS NATIVE-SPEAKER REVIEW: payment-claim copy below was drafted without a native-speaker check.
   paymentHeld: "Nimma bill counter alli hold ide. Pickup madodaga counter alli hana togotheve, illi pay madabeku illa.",
   paymentUpiPending: "Dhanyavada. Angadi nimma UPI payment confirm madi bill paid antha mark madutte.",
@@ -294,8 +296,8 @@ const tamil: Templates = {
     return `${qty} ${name} கிடைத்தது, ஆனால் ஸ்டாக் இல்லை.${hint}`;
   },
   linePart: (qty, name, fulfilled, price, total) =>
-    `நீங்கள் ${qty} ${name} கேட்டீர்கள், ${fulfilled} கொடுக்க முடியும். ஒன்றுக்கு ${price}, வரி ${total}.`,
-  lineAccept: (qty, name, price, total) => `${qty} ${name} ஒன்றுக்கு ${price}, வரி ${total}.`,
+    `நீங்கள் ${qty} ${name} கேட்டீர்கள், ${fulfilled} கொடுக்க முடியும். ${fulfilled} × ${price} = ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} × ${price} = ${total}.`,
   addMore: "இன்னும் பொருட்கள் வேண்டுமானால் சொல்லுங்கள், அல்லது “போதும் / பில் போடுங்கள்” என்று சொல்லுங்கள்.",
   skippedLine: (phrase) => `குறிப்பு: ${phrase} சேர்க்கப்படவில்லை. வேண்டுமானால் மீண்டும் சொல்லுங்கள்.`,
   askWhatElse: "சரி, இன்னும் என்ன வேண்டும்? பொருள் மற்றும் எத்தனை என்று சொல்லுங்கள், அல்லது “போதும் / பில் போடுங்கள்” என்று சொல்லுங்கள்.",
@@ -325,7 +327,7 @@ const tanglish: Templates = {
   confirmUpiNote: "UPI draft ready (panam innum vaangala):",
   confirmCounterNote: "Order counter la hold la irukku, edukkum podhu pay pannunga.",
   // The native Counter / UPI question is appended by fallbackBody for payment_choice.
-  paymentChoiceNote: 'Add/remove, qty change, stock illadhadhai vittudunga, illa "adhukku badhil …" nu eludhunga.',
+  paymentChoiceNote: 'Item serunga/eduthudunga, qty maathunga, stock illadhadhai vittudunga, illa "adhukku badhil …" nu eludhunga.',
   itemFallback: "item",
   softEmpty: "Sari.",
   softPrefix: (list) => `Sari — ${list}.`,
@@ -337,13 +339,13 @@ const tanglish: Templates = {
     return `${qty} ${name} kedaichuchu, aana stock illa.${hint}`;
   },
   linePart: (qty, name, fulfilled, price, total) =>
-    `Neenga ${qty} ${name} kettinga, ${fulfilled} kudukka mudiyum. Onnukku ${price}, line ${total}.`,
-  lineAccept: (qty, name, price, total) => `${qty} ${name} onnukku ${price}, line ${total}.`,
+    `Neenga ${qty} ${name} kettinga, ${fulfilled} kudukka mudiyum. ${fulfilled} × ${price} = ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} × ${price} = ${total}.`,
   addMore: "Innum venum na sollunga, illa “podhum / bill podunga” nu sollunga.",
   skippedLine: (phrase) => `Kurippu: ${phrase} serkkapadala. Venum na marubadiyum sollunga.`,
   askWhatElse: "Sari, innum enna venum? Porul, ethanai nu sollunga, illa “podhum / bill podunga” nu sollunga.",
-  billStillOpen: "Sari, bill innum open la irukku. Item eduthudunga, qty maathunga, illa Counter / UPI select pannunga.",
-  payAddRemove: "Item add/remove pannunga, qty maathunga, illa Counter / UPI sollunga.",
+  billStillOpen: "Sari, bill innum open la irukku. Item eduthudunga, qty maathunga, illa Counter / UPI therndhedunga.",
+  payAddRemove: "Item serunga/eduthudunga, qty maathunga, illa Counter / UPI sollunga.",
   paymentHeld: "Ungal bill counter la hold la irukku. Pickup pannum bodhu counter la panam vaanguvom, inga pay panna thevai illa.",
   paymentUpiPending: "Nandri. Kadai ungal UPI payment confirm panni bill paid nu mark pannum.",
   paymentNoBill: "Ippo open bill edhuvum illa. Ready aanadum pudhu list anuppunga.",
@@ -380,8 +382,8 @@ const telugu: Templates = {
     return `${qty} ${name} దొరికింది, కానీ స్టాక్ లేదు.${hint}`;
   },
   linePart: (qty, name, fulfilled, price, total) =>
-    `మీరు ${qty} ${name} అడిగారు, ${fulfilled} ఇవ్వగలం. ఒక్కోదానికి ${price}, లైన్ ${total}.`,
-  lineAccept: (qty, name, price, total) => `${qty} ${name} ఒక్కోదానికి ${price}, లైన్ ${total}.`,
+    `మీరు ${qty} ${name} అడిగారు, ${fulfilled} ఇవ్వగలం. ${fulfilled} × ${price} = ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} × ${price} = ${total}.`,
   addMore: "ఇంకా సరుకులు కావాలంటే చెప్పండి, లేదా “చాలు / బిల్ వేయండి” అనండి.",
   skippedLine: (phrase) => `గమనిక: ${phrase} చేర్చలేదు. కావాలంటే మళ్లీ చెప్పండి.`,
   askWhatElse: "సరే, ఇంకా ఏమి కావాలి? సరుకు, ఎన్ని అని చెప్పండి, లేదా “చాలు / బిల్ వేయండి” అనండి.",
@@ -411,7 +413,7 @@ const telgish: Templates = {
   confirmUpiNote: "UPI draft ready (dabbu inka teesukoledu):",
   confirmCounterNote: "Order counter daggara hold lo undi, teesukunetappudu pay cheyyandi.",
   // The native Counter / UPI question is appended by fallbackBody for payment_choice.
-  paymentChoiceNote: 'Add/remove, qty change, stock lenidi vadileyandi, leda "daniki badulu …" ani raayandi.',
+  paymentChoiceNote: 'Items cherchandi/teeseyyandi, qty maarchandi, stock lenidi vadileyandi, leda "daniki badulu …" ani raayandi.',
   itemFallback: "item",
   softEmpty: "Sare.",
   softPrefix: (list) => `Sare — ${list}.`,
@@ -423,13 +425,13 @@ const telgish: Templates = {
     return `${qty} ${name} dorikindi, kani stock ledu.${hint}`;
   },
   linePart: (qty, name, fulfilled, price, total) =>
-    `Meeru ${qty} ${name} adigaru, ${fulfilled} ivvagalam. Okkokkatiki ${price}, line ${total}.`,
-  lineAccept: (qty, name, price, total) => `${qty} ${name} okkokkatiki ${price}, line ${total}.`,
+    `Meeru ${qty} ${name} adigaru, ${fulfilled} ivvagalam. ${fulfilled} × ${price} = ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} × ${price} = ${total}.`,
   addMore: "Inka items kavali ante cheppandi, leda “chalu / bill veyyandi” anandi.",
   skippedLine: (phrase) => `Gamanika: ${phrase} cherchaledu. Kavali ante malli cheppandi.`,
   askWhatElse: "Sare, inka emi kavali? Item, enni ani cheppandi, leda “chalu / bill veyyandi” anandi.",
   billStillOpen: "Sare, bill inka open ne undi. Item teeseyyandi, qty maarchandi, leda Counter / UPI enchukondi.",
-  payAddRemove: "Items add/remove cheyyandi, qty maarchandi, leda Counter / UPI cheppandi.",
+  payAddRemove: "Items cherchandi/teeseyyandi, qty maarchandi, leda Counter / UPI cheppandi.",
   paymentHeld: "Mee bill counter daggara hold lo undi. Pickup appudu counter daggara dabbulu teesukuntam, ikkada pay cheyyalsina avasaram ledu.",
   paymentUpiPending: "Dhanyavadalu. Shop mee UPI payment confirm chesi bill paid ani mark chestundi.",
   paymentNoBill: "Ippudu open bill emi ledu. Ready ayyaka kotta list pampandi.",
@@ -466,8 +468,8 @@ const malayalam: Templates = {
     return `${qty} ${name} കിട്ടി, പക്ഷേ സ്റ്റോക്ക് ഇല്ല.${hint}`;
   },
   linePart: (qty, name, fulfilled, price, total) =>
-    `നിങ്ങൾ ${qty} ${name} ചോദിച്ചു, ${fulfilled} തരാം. ഒന്നിന് ${price}, ലൈൻ ${total}.`,
-  lineAccept: (qty, name, price, total) => `${qty} ${name} ഒന്നിന് ${price}, ലൈൻ ${total}.`,
+    `നിങ്ങൾ ${qty} ${name} ചോദിച്ചു, ${fulfilled} തരാം. ${fulfilled} × ${price} = ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} × ${price} = ${total}.`,
   addMore: "ഇനിയും സാധനങ്ങൾ വേണമെങ്കിൽ പറയൂ, അല്ലെങ്കിൽ “മതി / ബിൽ ചെയ്യൂ” എന്ന് പറയൂ.",
   skippedLine: (phrase) => `ശ്രദ്ധിക്കുക: ${phrase} ചേർത്തിട്ടില്ല. വേണമെങ്കിൽ വീണ്ടും പറയൂ.`,
   askWhatElse: "ശരി, ഇനി എന്താണ് വേണ്ടത്? സാധനവും എത്ര വേണമെന്നും പറയൂ, അല്ലെങ്കിൽ “മതി / ബിൽ ചെയ്യൂ” എന്ന് പറയൂ.",
@@ -497,7 +499,7 @@ const malayalish: Templates = {
   confirmUpiNote: "UPI draft ready (panam ithuvare vaangiyittilla):",
   confirmCounterNote: "Order counter il hold il aanu, edukkumbol pay cheyyu.",
   // The native Counter / UPI question is appended by fallbackBody for payment_choice.
-  paymentChoiceNote: 'Add/remove, qty maattam, stock illathathu ozhivakkam, allenkil "athinu pakaram …" ennu ezhuthu.',
+  paymentChoiceNote: 'Items cherkkam/maattam, qty maattam, stock illathathu ozhivakkam, allenkil "athinu pakaram …" ennu ezhuthu.',
   itemFallback: "item",
   softEmpty: "Sheri.",
   softPrefix: (list) => `Sheri — ${list}.`,
@@ -509,13 +511,13 @@ const malayalish: Templates = {
     return `${qty} ${name} kitti, pakshe stock illa.${hint}`;
   },
   linePart: (qty, name, fulfilled, price, total) =>
-    `Ningal ${qty} ${name} chodichu, ${fulfilled} tharam. Onninu ${price}, line ${total}.`,
-  lineAccept: (qty, name, price, total) => `${qty} ${name} onninu ${price}, line ${total}.`,
+    `Ningal ${qty} ${name} chodichu, ${fulfilled} tharam. ${fulfilled} × ${price} = ${total}.`,
+  lineAccept: (qty, name, price, total) => `${qty} ${name} × ${price} = ${total}.`,
   addMore: "Iniyum venam enkil parayu, allenkil “mathi / bill cheyyu” ennu parayu.",
   skippedLine: (phrase) => `Sradhikkuka: ${phrase} cherthittilla. Venamenkil veendum parayu.`,
   askWhatElse: "Sheri, ini enthaanu venam? Saadhanavum ethra venamennum parayu, allenkil “mathi / bill cheyyu” ennu parayu.",
   billStillOpen: "Sheri, bill ippozhum open aanu. Item maattam, qty maattam, allenkil Counter / UPI therthedukku.",
-  payAddRemove: "Items add/remove cheyyu, qty maattu, allenkil Counter / UPI parayu.",
+  payAddRemove: "Items cherkku/maattu, qty maattu, allenkil Counter / UPI parayu.",
   paymentHeld: "Ningalude bill counter il hold aanu. Pickup cheyyumbol counter il panam vangum, ivide pay cheyyendathilla.",
   paymentUpiPending: "Nanni. Kada ningalude UPI payment confirm cheythu bill paid ennu mark cheyyum.",
   paymentNoBill: "Ippol open bill onnum illa. Ready aakumbol puthiya list ayakku.",

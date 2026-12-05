@@ -377,7 +377,7 @@ export function normalizeSpokenList(text: string): string {
   );
   out = replaceSpokenWord(
     out,
-    ["milk", "doodh", "dudh", "दूध", "ಹಾಲು", "haal", "haalu", "பால்", "പാൽ", "పాలు", "দুধ", "દૂધ"],
+    ["milk", "doodh", "dudh", "दूध", "ಹಾಲು", "haal", "haalu", "paal", "paalu", "paalum", "பால்", "പാൽ", "పాలు", "দুধ", "દૂધ"],
     "milk",
   );
   out = replaceSpokenWord(

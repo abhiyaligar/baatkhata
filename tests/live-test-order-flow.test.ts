@@ -58,7 +58,7 @@ describe("issue 1: edits while a which-one question is pending", () => {
     const { handleInbound } = await orders();
     await setStock("BRUSH", 0);
     const chat = await startChat(handleInbound);
-    const first = await chat.say("bhaiya 2 maggi, 1 kg cheeni, do parle g, 1 dudh aur ek toothbrush colgate wala, aur thoda atta bhi");
+    const first = await chat.say("bhaiya 2 maggi, 1 kg cheeni, do parle g, 1 dudh aur ek toothbrush colgate wala, aur ek soap");
     expect(first.status).toBe("needs_clarification");
     const add = await chat.say("ek maggi aur add karo");
     expect(names(add)).toContain("3 x Maggi 12-pack");

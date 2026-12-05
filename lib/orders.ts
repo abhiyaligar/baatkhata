@@ -2496,24 +2496,31 @@ async function storedExtraction(orderId: string): Promise<Extraction | null> {
   return payload?.extraction ?? null;
 }
 
-async function scopedCustomerProfile(shopId: string) {
+/**
+ * The signed-in customer's profile. A customer with no saved name still has a saved default
+ * language (Settings), so it is returned with a null name instead of being dropped.
+ */
+async function scopedCustomerProfile(shopId: string): Promise<{ name: string | null; language: ChatLanguagePreference } | null> {
   const scope = currentChatScope();
   if (!scope?.customerId) return null;
-  return loadCustomerProfile(scope.customerId, shopId);
+  const profile = await loadCustomerProfile(scope.customerId, shopId);
+  if (profile) return profile;
+  const rows = await query(`SELECT language FROM customers WHERE id = $1 AND shop_id = $2`, [scope.customerId, shopId]);
+  return rows[0] ? { name: null, language: parseChatLanguagePreference(rows[0].language) } : null;
 }
 
 async function customerIdFor(client: Querier, shopId: string, name: string, language: string): Promise<string> {
   const scope = currentChatScope();
   if (scope?.customerId) {
     // Keep the signed-in Counter profile and Settings language preference.
-    // Only fill a missing name; do not overwrite account language from list detection.
+    // Only fill a missing name. The customer's default language is changed in Settings only, never by
+    // the language of a message, so a Kanglish list cannot turn the next chat Kanglish.
     await rowsOf(
       client,
       `UPDATE customers
-       SET name = CASE WHEN coalesce(trim(name), '') = '' THEN $2 ELSE name END,
-           language = CASE WHEN email IS NOT NULL THEN language ELSE $3 END
-       WHERE id = $1 AND shop_id = $4`,
-      [scope.customerId, name, language, shopId],
+       SET name = CASE WHEN coalesce(trim(name), '') = '' THEN $2 ELSE name END
+       WHERE id = $1 AND shop_id = $3`,
+      [scope.customerId, name, shopId],
     );
     return scope.customerId;
   }

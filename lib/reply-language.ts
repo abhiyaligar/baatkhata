@@ -51,7 +51,11 @@ const HINGLISH_WORDS = [
   "hai", "hain", "chahiye", "chahie", "aur", "nahi", "nahin", "dena", "dedo", "kuch", "kitna", "kitne", "bhi",
   "bhej", "bhejo", "karo", "kar", "mujhe", "hame", "humein", "aapko", "theek", "haan", "bas", "banao", "banaun",
   "de", "ek", "do", "teen", "char", "paanch", "wala", "mein", "ka", "ki", "ke", "ko", "se",
+  "bhaiya", "bhaiyya", "bhai", "yaar", "chahiyo",
 ];
+
+/** Two-word Hinglish phrases whose parts ("de", "do", "kar") are too short to count alone. */
+const HINGLISH_PHRASES = /\b(?:de|dedo|kar|karo)\s+(?:do|dena|na)\b|\bdo\s+na\b|\bde\s+na\b|\bdedo\b/;
 
 /** Short words shared with English or other languages: they never score. */
 const AMBIGUOUS = new Set(["do", "de", "ek", "ka", "ki", "ke", "ko", "se", "char", "kar", "bas", "mein"]);
@@ -102,7 +106,7 @@ export function detectMessageLanguage(text: string): MessageLanguageResult {
   const knAll = score(tokens, KANGLISH_WORDS, AMBIGUOUS);
   const knStrong = score(tokens, KANGLISH_WORDS, new Set([...AMBIGUOUS, ...KANGLISH_WEAK]));
   const kn = knStrong > 0 || knAll >= 2 ? knAll : 0;
-  const hi = score(tokens, HINGLISH_WORDS, AMBIGUOUS);
+  const hi = score(tokens, HINGLISH_WORDS, AMBIGUOUS) + (HINGLISH_PHRASES.test(source.toLowerCase()) ? 1 : 0);
   const en = score(tokens, ENGLISH_WORDS, NEUTRAL);
 
   const south = (list: string[]): number => {

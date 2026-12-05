@@ -18,7 +18,7 @@ describe("natural counter prompts", () => {
       lines: [],
       totalPaise: 0,
     });
-    expect(plain).toContain("What would you like to order today?");
+    expect(plain).toContain("Aaj kya order karna hai?");
     expect(plain.toLowerCase()).not.toMatch(/^list bhejiye/);
 
     const withHints = fallbackBody({
@@ -56,7 +56,7 @@ describe("natural counter prompts", () => {
         catalogueHints: ["Atta 5kg", "Colgate Red 200g"],
       });
       const orderQuestion: Record<string, string> = {
-        gujlish: "What would you like to order today?",
+        gujlish: "Aaj kya order karna hai?",
         ta: "இன்று என்ன வேண்டும்?",
         tanglish: "Inniku enna venum?",
         malayalish: "Innu enthaanu venam?",

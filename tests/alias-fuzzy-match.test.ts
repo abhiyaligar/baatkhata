@@ -498,8 +498,8 @@ describe("OOS clarity vs extract failure", () => {
       totalPaise: 0,
     };
     const body = fallbackBody(facts);
-    expect(body.toLowerCase()).toContain("out of stock");
-    expect(body.toLowerCase()).toMatch(/catalogue|stock mein nahi|hold/);
+    expect(body.toLowerCase()).toContain("stock mein nahi");
+    expect(body.toLowerCase()).toMatch(/catalogue|hold/);
     expect(body.toLowerCase()).not.toMatch(/doosra naam|padh nahi/);
     expect(proseAgrees(body, facts).ok).toBe(true);
   });

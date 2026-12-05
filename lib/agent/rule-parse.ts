@@ -67,10 +67,36 @@ const PACK_UNIT = /^(?:kg|g|gm|gms|ml|l|ltr|kilo|kilos|किलो|लीटर
 
 const SPLIT = /\s+(?:aur|and|और|plus|tatha|aani|matte|mattu|maata|ಮತ್ತು|pinne|appuram|mariyu|inko)\s+|[,;\n+।]|\.(?=\s|$)|\s&\s/i;
 
+const NOT_A_NEW_ITEM = /^(?:kg|g|gm|gms|ml|l|ltr|kilo|kilos|pack|packs|packet|packets|pcs|pc|piece|pieces|rs|rupees|rupee|rupaye|re|x|minute|min|ka|ki|ke|wala|wali|wale)$/i;
+
+/**
+ * "2 maggi 1 paal" (counts from normalizeSpokenList, no "and" word, as in "rendu maggi oru paal venum")
+ * is two lines. A line that starts with a count and has a second count after a product word is cut
+ * before the second count, unless that number is a pack size, price or weight ("2 maggi 12 pack", "atta 5 kg").
+ */
+function splitAtInnerQty(part: string): string[] {
+  const words = part.trim().split(/\s+/);
+  if (words.length < 4 || !/^\d{1,3}$/.test(words[0]!)) return [part];
+  const out: string[] = [];
+  let start = 0;
+  for (let index = 2; index < words.length - 1; index += 1) {
+    const word = words[index]!;
+    const before = words[index - 1]!;
+    const after = words[index + 1]!;
+    if (!/^\d{1,3}$/.test(word) || /^\d+$/.test(before) || !/^\p{L}/u.test(after) || NOT_A_NEW_ITEM.test(after)) continue;
+    if (/^(?:x|of|no|number|size)$/i.test(before)) continue;
+    out.push(words.slice(start, index).join(" "));
+    start = index;
+  }
+  out.push(words.slice(start).join(" "));
+  return out;
+}
+
 /** `text` should already be through normalizeSpokenList. */
 export function parseListByRules(text: string): RuleParse {
   const parts = toAsciiDigits(text)
     .split(SPLIT)
+    .flatMap(splitAtInnerQty)
     .map((part) => part.trim())
     .filter(Boolean);
   const lines: RuleLine[] = [];
