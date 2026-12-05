@@ -20,7 +20,7 @@ One row in the demo.
 | id | uuid pk | |
 | name | text not null | |
 | owner_phone | text not null | Used in the `wa.me` link. |
-| owner_language | text not null | `hi` or `hinglish`. Default `hi`. |
+| owner_language | text not null | Chat preference for Owner AI: `hi`, `hinglish`, `kn`, or `kanglish`. Default `hi`. |
 | upi_vpa | text not null | Mock VPA only. |
 | created_at | timestamptz | |
 
@@ -71,7 +71,7 @@ Web accounts are created at signup (email + password_hash). Bot peers are create
 | shop_id | uuid not null | fk shops |
 | name | text not null | |
 | phone | text | Nullable. |
-| language | text not null | |
+| language | text not null | Default chat language preference (`hi`, `hinglish`, `kn`, `kanglish`, …). Set at signup / Settings for web accounts. |
 | email | text | Unique per shop when set. Required with password_hash for web auth. |
 | password_hash | text | `scrypt$salt$hash`. Null for bot-only peers. |
 | telegram_chat_id | text | Unique per shop when set. |

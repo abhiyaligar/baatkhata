@@ -1374,9 +1374,32 @@
 }
 
 .bk-app .bk-settings-row > .bk-btn,
-.bk-app .bk-settings-row > .bk-font-scale {
+.bk-app .bk-settings-row > .bk-font-scale,
+.bk-app .bk-settings-row > .bk-settings-select {
   flex: 0 1 auto;
   max-width: 100%;
+}
+
+.bk-app .bk-settings-select {
+  display: block;
+  min-width: 10rem;
+}
+
+.bk-app .bk-settings-select select {
+  width: 100%;
+  min-height: 2.5rem;
+}
+
+.bk-app .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 @media (max-width: 560px) {

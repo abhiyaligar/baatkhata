@@ -3,7 +3,9 @@
  * Vision, sales Q&A, and multilingual replies live in additive modules so
  * parallel PRs can extend tools without rewriting those paths.
  */
+import { parseChatLanguagePreference } from "./chat-language-preference";
 import { models } from "./config/models";
+import { getPool } from "./db";
 import { HttpError } from "./http-error";
 import {
   askMissingDraftFields,
@@ -516,6 +518,8 @@ export type OwnerAssistantOptions = {
   session?: OwnerSessionMemory | null;
   confirm_action?: PendingOwnerAction | null;
   cancel_pending?: boolean;
+  /** Settings default (shops.owner_language). Detection still wins when clear. */
+  preferred_language?: OwnerReplyLanguage | null;
 };
 
 export function hasSuccessfulWrite(trace: OwnerAssistantResult["tool_trace"]): boolean {
@@ -1052,7 +1056,9 @@ export async function runOwnerAssistant(
   const toolTrace: OwnerAssistantResult["tool_trace"] = [];
   let pendingAction: PendingOwnerAction | null = null;
   let recovery: OpsRecovery | null = null;
-  const language = resolveOwnerReplyLanguage(userText, history);
+  const preferred =
+    options.preferred_language ?? (await loadShopChatLanguagePreference(shopId));
+  const language = resolveOwnerReplyLanguage(userText, history, preferred);
   let draft: DraftSku | null = null;
 
   const confirmAction = parsePendingAction(options.confirm_action);
@@ -1271,4 +1277,13 @@ export async function runOwnerAssistant(
     session,
     recovery,
   };
+}
+
+async function loadShopChatLanguagePreference(shopId: string): Promise<OwnerReplyLanguage> {
+  try {
+    const result = await getPool().query(`SELECT owner_language FROM shops WHERE id = $1 LIMIT 1`, [shopId]);
+    return parseChatLanguagePreference(result.rows[0]?.owner_language, "hi");
+  } catch {
+    return "hinglish";
+  }
 }

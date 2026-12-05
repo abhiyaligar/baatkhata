@@ -100,6 +100,8 @@ describe("owner assistant language", () => {
     expect(detectOwnerReplyLanguage("नाम बताइए")).toBe("hi");
     expect(toOwnerReplyLanguage("ta")).toBe("hinglish");
     expect(resolveOwnerReplyLanguage("", [{ role: "user", content: "onda pack size heli" }])).toBe("kanglish");
+    expect(resolveOwnerReplyLanguage("", [], "kn")).toBe("kn");
+    expect(resolveOwnerReplyLanguage("!!!", [], "kanglish")).toBe("kanglish");
   });
 
   it("asks only for missing draft fields in Hinglish / Kannada", () => {

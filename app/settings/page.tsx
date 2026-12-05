@@ -2,6 +2,14 @@
 
 import { useEffect, useState } from "react";
 import {
+  CHAT_LANGUAGE_PREFERENCE_OPTIONS,
+  DEFAULT_CHAT_LANGUAGE,
+  parseChatLanguagePreference,
+  readBkChatLanguage,
+  writeBkChatLanguage,
+  type ChatLanguagePreference,
+} from "../../lib/chat-language-preference";
+import {
   applyBkFontScale,
   BK_FONT_SCALE_MAX,
   BK_FONT_SCALE_MIN,
@@ -16,6 +24,7 @@ type Customer = {
   id: string;
   email: string;
   name: string;
+  language: ChatLanguagePreference;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -40,6 +49,8 @@ export default function SettingsPage() {
   const [fontScale, setFontScale] = useState(1);
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [ownerOpen, setOwnerOpen] = useState(false);
+  const [shopId, setShopId] = useState<string | null>(null);
+  const [chatLanguage, setChatLanguage] = useState<ChatLanguagePreference>(DEFAULT_CHAT_LANGUAGE);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +61,8 @@ export default function SettingsPage() {
     const scale = readBkFontScale();
     setFontScale(scale);
     applyBkFontScale(scale);
+    const stored = readBkChatLanguage();
+    if (stored) setChatLanguage(stored);
   }, []);
 
   useEffect(() => {
@@ -58,28 +71,53 @@ export default function SettingsPage() {
       setLoading(true);
       setError(null);
       try {
-        const [authRes, ownerRes] = await Promise.all([
+        const [authRes, ownerRes, shopRes] = await Promise.all([
           fetch("/api/auth/session", { cache: "no-store" }),
           fetch("/api/owner/session", { cache: "no-store" }),
+          fetch("/api/shop", { cache: "no-store" }),
         ]);
         const authBody = await readBody(authRes);
         const ownerBody = await readBody(ownerRes);
+        const shopBody = await readBody(shopRes);
         if (cancelled) return;
 
         const authRoot = asRecord(authBody);
         const customerRaw = authRoot ? asRecord(authRoot.customer) : null;
+        let nextLanguage: ChatLanguagePreference | null = null;
         if (authRoot?.authenticated === true && customerRaw && typeof customerRaw.id === "string") {
+          const language = parseChatLanguagePreference(customerRaw.language);
           setCustomer({
             id: customerRaw.id,
             email: typeof customerRaw.email === "string" ? customerRaw.email : "",
             name: typeof customerRaw.name === "string" ? customerRaw.name : "",
+            language,
           });
+          nextLanguage = language;
         } else {
           setCustomer(null);
         }
 
         const ownerRoot = asRecord(ownerBody);
-        setOwnerOpen(ownerRes.ok && Boolean(ownerRoot && ownerRoot.ok === true));
+        const ownerUnlocked = ownerRes.ok && Boolean(ownerRoot && ownerRoot.ok === true);
+        setOwnerOpen(ownerUnlocked);
+
+        const shopRoot = asRecord(shopBody);
+        if (shopRes.ok && shopRoot && typeof shopRoot.id === "string") {
+          setShopId(shopRoot.id);
+          if (!nextLanguage && ownerUnlocked) {
+            nextLanguage = parseChatLanguagePreference(shopRoot.owner_language, "hi");
+          }
+        } else {
+          setShopId(null);
+        }
+
+        if (nextLanguage) {
+          setChatLanguage(nextLanguage);
+          writeBkChatLanguage(nextLanguage);
+        } else {
+          const stored = readBkChatLanguage();
+          if (stored) setChatLanguage(stored);
+        }
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Could not load settings.");
@@ -108,6 +146,74 @@ export default function SettingsPage() {
 
   function growFont() {
     setFontScale(bumpBkFontScale(BK_FONT_SCALE_STEP));
+  }
+
+  async function saveChatLanguage(next: ChatLanguagePreference) {
+    if (busy) return;
+    const previous = chatLanguage;
+    setChatLanguage(next);
+    writeBkChatLanguage(next);
+    if (!customer && !ownerOpen) {
+      setNotice("Saved on this device. Sign in or unlock Owner to keep it on the account.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const tasks: Promise<Response>[] = [];
+      if (customer) {
+        tasks.push(
+          fetch("/api/auth/language", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            cache: "no-store",
+            body: JSON.stringify({ language: next }),
+          }),
+        );
+      }
+      if (ownerOpen) {
+        tasks.push(
+          fetch("/api/owner/language", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            cache: "no-store",
+            body: JSON.stringify({ language: next, shop_id: shopId }),
+          }),
+        );
+      }
+      const results = await Promise.all(tasks);
+      for (const res of results) {
+        const body = await readBody(res);
+        if (!res.ok) {
+          const root = asRecord(body);
+          throw new Error(typeof root?.error === "string" ? root.error : `Save failed (${res.status})`);
+        }
+        const root = asRecord(body);
+        const customerRaw = root ? asRecord(root.customer) : null;
+        if (customerRaw && typeof customerRaw.id === "string") {
+          setCustomer({
+            id: customerRaw.id,
+            email: typeof customerRaw.email === "string" ? customerRaw.email : customer?.email ?? "",
+            name: typeof customerRaw.name === "string" ? customerRaw.name : customer?.name ?? "",
+            language: parseChatLanguagePreference(customerRaw.language, next),
+          });
+        }
+      }
+      setNotice(
+        customer && ownerOpen
+          ? "Default chat language saved for Counter and Owner."
+          : customer
+            ? "Default chat language saved to your Counter account."
+            : "Default chat language saved for Owner AI.",
+      );
+    } catch (err) {
+      setChatLanguage(previous);
+      writeBkChatLanguage(previous);
+      setError(err instanceof Error ? err.message : "Could not save chat language.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function logoutCustomer() {
@@ -153,6 +259,13 @@ export default function SettingsPage() {
   }
 
   const scalePct = Math.round(fontScale * 100);
+  const languageHint = customer
+    ? ownerOpen
+      ? "Used as the default for Counter chats and Owner AI replies."
+      : "Used as the default language for your Counter chats."
+    : ownerOpen
+      ? "Used as the default language for Owner AI replies."
+      : "Saved on this device until you sign in or unlock Owner.";
 
   return (
     <div className={`bk-app${dark ? " dark" : ""}`}>
@@ -161,7 +274,7 @@ export default function SettingsPage() {
           <div>
             <p className="bk-settings-kicker">BaatKhata</p>
             <h1>Settings</h1>
-            <p className="hint">Theme, type size, and sign-out. Client prefs stay on this device.</p>
+            <p className="hint">Theme, type size, chat language, and sign-out.</p>
           </div>
           <nav className="bk-settings-nav" aria-label="Back to workspace">
             <a href="/">Home</a>
@@ -224,6 +337,33 @@ export default function SettingsPage() {
                 A+
               </button>
             </div>
+          </div>
+        </section>
+
+        <section className="bk-card bk-settings-card" aria-labelledby="chat-lang-heading">
+          <h2 id="chat-lang-heading">Chat language</h2>
+          <div className="bk-settings-row">
+            <div>
+              <p className="bk-settings-label">Default language</p>
+              <p className="hint">{languageHint}</p>
+            </div>
+            <label className="bk-settings-select">
+              <span className="sr-only">Default chat language</span>
+              <select
+                value={chatLanguage}
+                disabled={busy || loading}
+                aria-label="Default chat language"
+                onChange={(event) => {
+                  void saveChatLanguage(parseChatLanguagePreference(event.target.value));
+                }}
+              >
+                {CHAT_LANGUAGE_PREFERENCE_OPTIONS.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
         </section>
 

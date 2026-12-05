@@ -17,7 +17,7 @@ There are no staff accounts. Customers sign up with email + password (`SESSION_S
 
 ## Counter page `/counter`
 
-- Mandatory signup or login before the thread. No OTP or magic link.
+- Mandatory signup or login before the thread. No OTP or magic link. Signup asks for a default chat language (Hinglish / Hindi / Kannada / Kanglish); change it anytime on `/settings`.
 - Chat tabs: each customer can open **New chat**; history is per tab (`chat_threads`). Switching tabs loads only that thread.
 - Thread of that customer's `audience=customer` messages for the active `chat_id`. Never other customers' or unscoped demo rows.
 - Composer: a text box, an audio file input, an image file input. One send uses one format. Sends include `chat_id`. Placeholder asks what they would like to order today.
@@ -35,7 +35,7 @@ Shared Clean Desk theme (Instrument Sans / Wix Madefor, light/dark via `bk-theme
 - **Orders (area).** Incoming orders with sticky search/status filters; Messages; Activity. Empty copy nudges “No sales today” when the list is clear. Each order row opens `/orders/[id]`.
 - **Home.** Daily sales snapshot (shop-today Asia/Kolkata units from `sales_daily` written at payment + held/UPI value) plus 7d KPIs and stock-alert shortcuts.
 - **Stock (area).** Alerts & SKUs with sticky catalogue search; **Restock** runs inline (`POST /api/reorders/restock`); **Adjust** uses a sheet/dialog (`PATCH /api/products/:sku`) with notice **Undo adjust**; row jumps to Activity/Vendors. Catalogue AI, Shelf, Vendors, Analytics sit under the same area. **Add SKU** (`n` or button) calls `POST /api/products`. Ledger reasons: `order_hold`, `seed`, `delivery`, `owner_adjust`.
-- **Owner AI (Catalogue tab).** Owner chat for catalogue plus ops: create/update SKUs (pack photos, bulk import, vendor link, QA retire, aliases, substitute groups, undo), live stock alerts, daily sales, recent orders, stock adjust/restock, vendor email drafts, multi-step restock+email plans, bulk price changes, pins/favorites, sales day/SKU Q&A, and Counter-style voice notes (Whisper). Tools run via `POST /api/owner/assistant`. Pack photos draft `name` / `pack` / `MRP` / `barcode` first; the assistant asks only for gaps, then creates via catalogue tools. Stock/price/restock/vendor-send are confirm-then-act (UI Confirm or chat “yes”) before mutate. Scoped session memory keeps last SKU/vendor for follow-ups like “make it 50”. Successful tools narrate short Activity lines in chat. Owner replies use Hinglish / Hindi / Kannada / Kanglish paths aligned with Counter language helpers.
+- **Owner AI (Catalogue tab).** Owner chat for catalogue plus ops: create/update SKUs (pack photos, bulk import, vendor link, QA retire, aliases, substitute groups, undo), live stock alerts, daily sales, recent orders, stock adjust/restock, vendor email drafts, multi-step restock+email plans, bulk price changes, pins/favorites, sales day/SKU Q&A, and Counter-style voice notes (Whisper). Tools run via `POST /api/owner/assistant`. Pack photos draft `name` / `pack` / `MRP` / `barcode` first; the assistant asks only for gaps, then creates via catalogue tools. Stock/price/restock/vendor-send are confirm-then-act (UI Confirm or chat “yes”) before mutate. Scoped session memory keeps last SKU/vendor for follow-ups like “make it 50”. Successful tools narrate short Activity lines in chat. Owner replies use Hinglish / Hindi / Kannada / Kanglish paths aligned with Counter language helpers, defaulting to the Settings chat language (`shops.owner_language`) — no separate language control on the Owner Desk.
 - **Analytics.** Daily sales snapshot plus the same seven-day sales window the shelf check uses: units sold, held/UPI order value, top SKUs, and days of cover per product. Data comes from `GET /api/analytics`.
 - **Shelf.** Reorder cards. Each card shows the explanation sentence (average daily sales, days of cover, suggested qty, confidence), the vendor, line cost, and status. `pending_owner` cards have Yes and No. Yes sets `confirmed` and may draft a vendor PO on Telegram or email when contacts are set (soft-fail if secrets are unset). Confirmed and auto-created cards have Send to vendor and Mark delivered; delivery adds a `delivery` ledger row. Button "Check shelf" calls `POST /api/reorders/run`. Destructive reject keeps a confirm dialog.
 - **Vendors.** Name, lead time, phone, email, preferred channel (Telegram/email), Telegram chat id, notes, the SKUs they supply, and open purchases. The owner can add a vendor, edit one, or move a SKU. Forms open in popup dialogs / mobile bottom sheets.
@@ -81,7 +81,7 @@ One column on a narrow screen, thread above the order card. On a wide screen, th
 | `app/page.tsx` | Landing. |
 | `app/counter/page.tsx` | Counter. |
 | `app/owner/page.tsx` | Owner. |
-| `app/settings/page.tsx` | Settings (logout + client prefs). |
+| `app/settings/page.tsx` | Settings (logout, theme, font scale, default chat language). |
 | `app/orders/[id]/page.tsx` | Judge view. |
 | `app/components/` | The components above. |
 | `app/globals.css` | Plain, readable styles. No component library is required. |

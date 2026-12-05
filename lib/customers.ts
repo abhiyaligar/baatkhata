@@ -1,3 +1,7 @@
+import {
+  parseChatLanguagePreference,
+  type ChatLanguagePreference,
+} from "./chat-language-preference";
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
 
@@ -8,6 +12,7 @@ export type CustomerProfile = {
   name: string;
   phone: string | null;
   email: string | null;
+  language: ChatLanguagePreference;
 };
 
 export type OwnerCustomerRow = {
@@ -26,7 +31,7 @@ export async function loadCustomerProfile(customerId: string, shopId: string): P
   assertUuid(customerId, "customer_id");
   assertUuid(shopId, "shop_id");
   const found = await getPool().query(
-    `SELECT id, name, phone, email
+    `SELECT id, name, phone, email, language
      FROM customers
      WHERE id = $1 AND shop_id = $2
      LIMIT 1`,
@@ -41,6 +46,7 @@ export async function loadCustomerProfile(customerId: string, shopId: string): P
     name,
     phone: row.phone ? String(row.phone) : null,
     email: row.email ? String(row.email) : null,
+    language: parseChatLanguagePreference(row.language),
   };
 }
 

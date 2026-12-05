@@ -40,10 +40,11 @@ export function detectOwnerReplyLanguage(text: string): OwnerReplyLanguage {
   return toOwnerReplyLanguage(detectLanguage(text));
 }
 
-/** Prefer the latest user turn; fall back across history. */
+/** Prefer the latest user turn; fall back across history, then the Settings default. */
 export function resolveOwnerReplyLanguage(
   userText: string,
   history: Array<{ role: string; content: string }> = [],
+  preferred: OwnerReplyLanguage | null | undefined = null,
 ): OwnerReplyLanguage {
   const fromUser = detectLanguage(userText);
   if (fromUser !== "unknown" && OWNER_REPLY_IDS.has(toOwnerReplyLanguage(fromUser))) {
@@ -55,6 +56,7 @@ export function resolveOwnerReplyLanguage(
     const detected = detectLanguage(turn.content);
     if (detected !== "unknown") return toOwnerReplyLanguage(detected);
   }
+  if (preferred && OWNER_REPLY_IDS.has(preferred)) return preferred;
   return "hinglish";
 }
 

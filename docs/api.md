@@ -7,10 +7,10 @@ Prices in JSON are integers in paise, plus a display string the UI may ignore.
 ## POST /api/auth/signup
 
 ```json
-{ "email": "ada@shop.example", "password": "at-least-8", "name": "Ada", "phone": "9876543210" }
+{ "email": "ada@shop.example", "password": "at-least-8", "name": "Ada", "phone": "9876543210", "language": "hinglish" }
 ```
 
-`name` and `phone` (contact number) are required for Counter accounts. Sets httpOnly cookie `bk_customer`. Requires `SESSION_SECRET`. The order pipeline uses this session name so logged-in Counter chats skip `needs_name`.
+`name` and `phone` (contact number) are required for Counter accounts. Optional `language` is the default chat preference (`hinglish`, `hi`, `kn`, or `kanglish`; default `hinglish`). Sets httpOnly cookie `bk_customer`. Requires `SESSION_SECRET`. The order pipeline uses this session name so logged-in Counter chats skip `needs_name`, and uses `language` when list detection is unclear.
 
 ## GET /api/customers
 
@@ -39,8 +39,24 @@ Clears `bk_customer`.
 ## GET /api/auth/session
 
 ```json
-{ "authenticated": true, "configured": true, "customer": { "id": "uuid", "shop_id": "uuid", "email": "...", "name": "...", "phone": "..." } }
+{ "authenticated": true, "configured": true, "customer": { "id": "uuid", "shop_id": "uuid", "email": "...", "name": "...", "phone": "...", "language": "hinglish" } }
 ```
+
+## PUT /api/auth/language
+
+```json
+{ "language": "kn" }
+```
+
+Customer session required. Updates `customers.language` (Settings default for Counter chats).
+
+## PUT /api/owner/language
+
+```json
+{ "language": "kanglish", "shop_id": "uuid" }
+```
+
+Owner PIN session required. Updates `shops.owner_language` (Settings default for Owner AI). `shop_id` optional when only one shop exists.
 
 ## GET /api/chats
 
@@ -203,7 +219,7 @@ Owner session required. JSON or `multipart/form-data`.
 Runs Qwen chat with tool calling for catalogue + ops (`list_skus`, `get_sku`, `create_sku`, `update_sku`, `list_vendors`, `bulk_import_skus`, `bulk_retire_skus`, `bulk_update_aliases`, `bulk_set_substitute_groups`, `link_vendor_sku`, `undo_last_change`, `adjust_stock`, `restock_sku`, `list_stock_alerts`, `daily_sales`, `list_recent_orders`, `draft_vendor_email`, `restock_matching`, `bulk_price_change`, plus sales Q&A `compare_sales_days` and `explain_sku_sales`). Response: `{ "message": string, "tool_trace": [ { "name", "ok", "summary" } ], "pending_action": object|null, "activity_lines": string[], "session": { last_sku, last_vendor_id, last_vendor_name }, "transcript"? }`.
 
 - Pack photos are pre-read into a draft SKU (`name`, `pack`, `mrp_rupees`, `barcode`) via `lib/owner-vision-sku.ts`. The assistant asks only for fields still missing, then maps barcode→sku (or a name slug), pack→name/unit, MRP→`price_rupees`, and calls `create_sku`.
-- Replies follow Counter language detection for Hinglish / Hindi / Kannada / Kanglish (`lib/owner-assistant-language.ts`).
+- Replies follow Counter language detection for Hinglish / Hindi / Kannada / Kanglish (`lib/owner-assistant-language.ts`), falling back to the shop’s Settings default (`shops.owner_language`) when the turn is ambiguous.
 - `bulk_import_skus` creates many SKUs in one call (max 40). Incomplete rows are reported; successful creates are one undoable `sku_bulk_import` action.
 - `bulk_retire_skus` hides QA junk (`active=false`); `bulk_update_aliases` refreshes staple brand nicknames in one turn.
 - `bulk_set_substitute_groups` assigns staple families so Counter can suggest in-stock brand alternatives on OOS holds.

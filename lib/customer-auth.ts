@@ -149,6 +149,7 @@ export function pathRequiresCustomerAuth(pathname: string, searchParams: URLSear
   ) {
     return false;
   }
+  if (pathname === "/api/auth/language") return true;
   if (pathname === "/api/inbound") return true;
   if (pathname === "/api/chats" || pathname.startsWith("/api/chats/")) return true;
   // Judge order view may load one order's messages with order_id. The counter thread needs auth.
