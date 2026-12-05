@@ -62,6 +62,38 @@ export function isPaymentDoneText(text: string): boolean {
   );
 }
 
+/**
+ * The customer says they already paid ("payment kar diya", "paid", "paisa de diya", "UPI kar diya",
+ * Indic forms). Wider than isPaymentDoneText, which only drives the pay-step method pick.
+ * Used when the bill is already held / UPI draft, where a claim must never reach the name step,
+ * product matching or a new order. The shop still confirms the money; chat never marks paid.
+ */
+export function isPaymentClaimText(text: string): boolean {
+  const normalized = text.trim().toLowerCase();
+  if (!normalized || normalized.length > 90) return false;
+  if (isPaymentDoneText(normalized)) return true;
+  // "pay later" / "payment kaise" / "not paid" are questions or refusals, not claims.
+  if (/\b(?:later|kaise|kab|how|when|nahi|nhi|not|no|nahin|kya)\b/i.test(normalized)) return false;
+  if (/\b(?:i|we|maine|humne)\s+(?:have\s+)?(?:already\s+)?(?:paid|pay\s+kar|payment\s+kar)/i.test(normalized)) return true;
+  if (/\b(?:already|abhi|maine|humne)\s+(?:paid|pay|payment|paisa|paise|upi|gpay|phonepe|paytm)\b/i.test(normalized)) return true;
+  if (
+    /\b(?:pay|payment|paisa|paise|upi|gpay|phonepe|paytm|scan)\s+(?:kr|kar|kiya|ki)\s*(?:diya|di|dia|diye|dee|liya)?\b/i.test(normalized) &&
+    /\b(?:diya|di|dia|diye|kiya|kardiya|krdiya)\b/i.test(normalized)
+  ) {
+    return true;
+  }
+  if (/\b(?:pay|payment|paisa|paise|upi)\s+(?:ho\s+gya|hogya|hogaya|ho\s+gaya|done|sent|complete(?:d)?)\b/i.test(normalized)) return true;
+  if (/\b(?:sent|made|did|completed?)\s+(?:the\s+|my\s+)?(?:payment|upi|money)\b/i.test(normalized)) return true;
+  if (/\b(?:paisa|paise|money)\s+(?:de|bhej|transfer|send|sent)\s*(?:diya|diye|di|kar\s+diya|ho\s+gaya)?\b/i.test(normalized) && /\b(?:diya|diye|di|sent|gaya)\b/i.test(normalized)) return true;
+  // Native script: payment noun plus a "done / paid" verb.
+  const noun = /(?:पेमेंट|भुगतान|पैसे|पैसा|ಪೇಮೆಂಟ್|ಪಾವತಿ|ಹಣ|பணம்|பேமெண்ட்|கட்டணம்|పేమెంట్|డబ్బు|చెల్లింపు|പേയ്‌?മെന്റ്|പണം)/u;
+  const verb =
+    /(?:हो\s*गया|कर\s*दिया|कर\s*दी|दे\s*दिया|दे\s*दिए|भेज\s*दिया|ಮಾಡಿದ್ದೇನೆ|ಮಾಡಿದೆ|ಆಯಿತು|ಕೊಟ್ಟಿದ್ದೇನೆ|ಕಳುಹಿಸಿದ್ದೇನೆ|செலுத்திவிட்டேன்|கட்டிவிட்டேன்|கொடுத்துவிட்டேன்|அனுப்பிவிட்டேன்|ஆகிவிட்டது|చేశాను|చేసాను|ఇచ్చాను|పంపాను|అయింది|ചെയ്തു|അടച്ചു|കൊടുത്തു|അയച്ചു)/u;
+  if (noun.test(text) && verb.test(text)) return true;
+  // South-Indian Latin forms: "payment madide", "payment cheythu", "payment chesanu", "panam kuduthuten".
+  return /\b(?:payment|pay|paisa|panam|dabbulu|hana)\s+(?:madide|madidini|madidhe|cheythu|cheythirunnu|chesanu|chesaanu|chesa|kattitten|kattiten|kuduthuten|kudutheen|icchanu|ichanu|pampanu|ayyindi|aachu|aayi)\b/i.test(normalized);
+}
+
 /** Map a free-text payment answer to counter or upi (backup when buttons unused). */
 export function paymentMethodFromText(text: string): PayMethod | null {
   const normalized = text.trim().toLowerCase();
@@ -272,6 +304,7 @@ export function normalizeCloseText(text: string): string {
 
 const FINISH_PHRASES = new Set([
   "nahi bas", "nahin bas", "nahi", "nahin", "bas", "bas itna hi", "bas itna", "bas itna hi chahiye",
+  "thats it", "that's it", "that is it", "thats it thanks", "thats everything", "that's everything", "its all", "it's all", "all done",
   "bill", "bill banao", "bill bana do", "bill bana dijiye", "bill bana de", "bill banado", "bill banaiye",
   "ho gaya", "hogaya", "that's all", "thats all", "that is all", "no", "nope", "nah", "done", "ok done",
   "kuch nahi", "ok bill", "okay bill", "ok bill banao", "bas bill", "nahi bas bill", "no bill",

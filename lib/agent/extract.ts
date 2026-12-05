@@ -21,6 +21,11 @@ export type ExtractedLine = {
   qty: number | null;
   unit: string | null;
   qtyUnclear: boolean;
+  /**
+   * Set when the line is a cart line that was already matched. The cart is carried forward as it is:
+   * re-matching the customer's old words ("a dove soap") could pick a different SKU than the one chosen.
+   */
+  pinnedProductId?: string | null;
 };
 
 export type Extraction = {
@@ -918,10 +923,29 @@ function phraseAsLine(phrase: string): ExtractedLine {
   return { phrase, gloss: null, qty: null, unit: null, qtyUnclear: true };
 }
 
+/** Category words shared by many SKUs. Sharing only these ("soap", "milk") does not make two lines the same product. */
+const GENERIC_PRODUCT_WORDS = new Set([
+  "soap", "oil", "atta", "aata", "flour", "rice", "dal", "milk", "tea", "sugar", "biscuit", "biscuits", "noodles", "toothbrush",
+  "brush", "toothpaste", "paste", "chai", "chini", "doodh", "dudh", "sabun",
+]);
+
+function lineWords(line: ExtractedLine): string[] {
+  // A pinned line is its product: the customer's old raw words ("a dove soap") no longer describe it.
+  return productWords(line.pinnedProductId && line.gloss ? line.gloss : `${line.gloss ?? ""} ${line.phrase}`);
+}
+
 export function sharesProductWord(left: ExtractedLine, right: ExtractedLine): boolean {
-  const a = productWords(`${left.gloss ?? ""} ${left.phrase}`);
-  const b = productWords(`${right.gloss ?? ""} ${right.phrase}`);
-  return a.some((word) => b.includes(word));
+  const a = lineWords(left);
+  const b = lineWords(right);
+  const shared = a.filter((word) => b.includes(word));
+  if (shared.length === 0) return false;
+  if (shared.every((word) => GENERIC_PRODUCT_WORDS.has(word))) {
+    // "dove soap" vs "lux soap": same category word, different named products.
+    const onlyA = a.some((word) => !GENERIC_PRODUCT_WORDS.has(word) && !b.includes(word));
+    const onlyB = b.some((word) => !GENERIC_PRODUCT_WORDS.has(word) && !a.includes(word));
+    if (onlyA && onlyB) return false;
+  }
+  return true;
 }
 
 function productWords(text: string): string[] {

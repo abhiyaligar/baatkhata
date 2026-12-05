@@ -70,6 +70,62 @@ const MATCH_STOPWORDS = new Set([
   "size",
   "वाला",
   "वाली",
+  // Short verbs and edit fillers ("2 kar do", "make it 2", "bill madi", "rendu podu"). They are never
+  // product words, and as substrings they hit aliases like "shakkar", so they must not reach matching.
+  "kar",
+  "karo",
+  "kardo",
+  "karna",
+  "kare",
+  "kijiye",
+  "kijie",
+  "de",
+  "dena",
+  "dedo",
+  "dijiye",
+  "dijie",
+  "madi",
+  "maadi",
+  "madu",
+  "maadu",
+  "podu",
+  "poduga",
+  "podunga",
+  "cheyyi",
+  "cheyyandi",
+  "cheyyu",
+  "chey",
+  "aakku",
+  "aakki",
+  "make",
+  "set",
+  "it",
+  "change",
+  "please",
+  "pls",
+  "sirf",
+  "only",
+  "just",
+  "more",
+  "extra",
+  "another",
+  "कर",
+  "करो",
+  "कीजिए",
+  "कीजिये",
+  "दे",
+  "दीजिए",
+  "दीजिये",
+  "ಮಾಡಿ",
+  "ಮಾಡು",
+  "ಹಾಕಿ",
+  "போடு",
+  "போடுங்க",
+  "செய்",
+  "చేయి",
+  "చెయ్యి",
+  "చేయండి",
+  "ചെയ്യൂ",
 ]);
 
 const DAIRY_TOKENS = new Set(["milk", "doodh", "दूध", "dairy", "amul", "taaza", "taza"]);
@@ -306,4 +362,45 @@ export function rankAliasCandidates(phrase: string, products: AliasProduct[]): A
 /** True when the query still names a product token that appears on the SKU. */
 export function sharesContentToken(phrase: string, product: AliasProduct): boolean {
   return hasContentOverlap(normalizeMatchPhrase(phrase), [product.name, product.sku, ...product.aliases].join(" "));
+}
+
+/** Pooled singular tokens of a product's name, sku and aliases (stop words dropped). */
+export function poolTokens(product: AliasProduct & { substituteGroup?: string | null }): string[] {
+  return [...new Set(contentTokens([product.name, product.sku, ...product.aliases].join(" ")))];
+}
+
+/** True when every product word the customer said also appears on this SKU. */
+export function coversPhrase(phrase: string, product: AliasProduct): boolean {
+  const want = contentTokens(normalizeMatchPhrase(phrase));
+  if (want.length === 0) return false;
+  const pool = poolTokens(product).map(compactNorm);
+  return want.every((token) => pool.includes(compactNorm(token)));
+}
+
+/**
+ * Category words that separate look-alike SKUs sharing a brand ("colgate toothbrush" vs "colgate toothpaste").
+ * Latin and Indic forms; a phrase naming one category never matches a SKU that only names another.
+ */
+const CATEGORY_WORDS: Record<string, string[]> = {
+  brush: ["toothbrush", "brush", "brushe", "ब्रश", "टूथब्रश", "ಬ್ರಶ್", "ಟೂತ್ಬ್ರಶ್", "பிரஷ்", "டூத்பிரஷ்", "బ్రష్", "ബ്രഷ്"],
+  paste: ["toothpaste", "paste", "टूथपेस्ट", "पेस्ट", "ಪೇಸ್ಟ್", "ಟೂತ್ಪೇಸ್ಟ್", "பேஸ்ட்", "பற்பசை", "పేస్ట్", "పేస్టు", "പേസ്റ്റ്"],
+};
+
+function categoriesIn(text: string): Set<string> {
+  const found = new Set<string>();
+  const tokens = softNorm(text).split(" ").filter(Boolean);
+  const joined = tokens.map((token) => singularizeToken(token));
+  for (const [category, words] of Object.entries(CATEGORY_WORDS)) {
+    if (joined.some((token) => words.includes(token)) || tokens.some((token) => words.includes(token))) found.add(category);
+  }
+  return found;
+}
+
+/** The customer named a category and this SKU belongs only to other categories. */
+export function categoryConflict(phrase: string, product: AliasProduct & { substituteGroup?: string | null }): boolean {
+  const wanted = categoriesIn(phrase);
+  if (wanted.size === 0) return false;
+  const have = categoriesIn([product.name, product.sku, product.substituteGroup ?? "", ...product.aliases].join(" "));
+  if (have.size === 0) return false;
+  return ![...wanted].some((category) => have.has(category));
 }

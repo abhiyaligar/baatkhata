@@ -41,6 +41,12 @@ export type Templates = {
   billStillOpen: string;
   /** Appended when a payment-choice turn carried no new items. */
   payAddRemove: string;
+  /** Reply when the customer says they paid but the bill is held for counter payment. */
+  paymentHeld: string;
+  /** Reply when the customer says they paid a UPI draft: the shop confirms it, never the chat. */
+  paymentUpiPending: string;
+  /** Reply when the customer says they paid but there is no held or UPI bill to attach it to. */
+  paymentNoBill: string;
   botConfirmingDone: string;
   botPayChoice: string;
   botCancelDone: (count: number) => string;
@@ -80,6 +86,10 @@ const hinglish: Templates = {
   askWhatElse: "Theek hai, aur kya chahiye? Item aur kitna batao, ya “nahi / bill banao” bolo.",
   billStillOpen: "Got it — bill is still open. Remove an item, change qty, skip OOS, or choose Counter / UPI.",
   payAddRemove: "Add/remove items, change qty, or reply Counter / UPI.",
+  // NEEDS NATIVE-SPEAKER REVIEW: payment-claim copy below was drafted without a native-speaker check.
+  paymentHeld: "Aapka bill counter pe hold hai. Payment counter pe pickup ke time hota hai, yahan kuch pay karne ki zaroorat nahi.",
+  paymentUpiPending: "Shukriya. Dukaan aapka UPI payment confirm karke bill paid mark karegi.",
+  paymentNoBill: "Abhi koi open bill nahi hai. Ready hone pe nayi list bhejo.",
   botConfirmingDone: "Aur kuch chahiye, ya bill banaun? Say no / done, or add more items.",
   botPayChoice: "Counter pe doge ya UPI? You can also add more items.",
   botCancelDone: (count) => `Theek hai — ${count} open order cancel ho gaya. Nayi list bhejo jab ready ho.`,
@@ -119,6 +129,10 @@ const hindi: Templates = {
   askWhatElse: "ठीक है, और क्या चाहिए? सामान और मात्रा बताइए, या “नहीं / बिल बनाओ” कहें।",
   billStillOpen: "ठीक है — बिल अभी खुला है। सामान हटाएँ, मात्रा बदलें, आउट-ऑफ़-स्टॉक छोड़ें, या काउंटर/UPI चुनें।",
   payAddRemove: "सामान जोड़ें/हटाएँ, मात्रा बदलें, या काउंटर/UPI बताएँ।",
+  // NEEDS NATIVE-SPEAKER REVIEW: payment-claim copy below was drafted without a native-speaker check.
+  paymentHeld: "आपका बिल काउंटर पर होल्ड है। भुगतान पिकअप के समय काउंटर पर लिया जाता है, यहाँ कुछ देने की ज़रूरत नहीं।",
+  paymentUpiPending: "धन्यवाद। दुकान आपका UPI भुगतान जाँचकर बिल को चुकता दिखाएगी।",
+  paymentNoBill: "अभी कोई खुला बिल नहीं है। तैयार होने पर नई सूची भेजिए।",
   botConfirmingDone: "और कुछ चाहिए, या बिल बनाऊँ? “नहीं / हो गया” कहें, या और सामान जोड़ें।",
   botPayChoice: "काउंटर पर देंगे या UPI? आप और सामान भी जोड़ सकते हैं।",
   botCancelDone: (count) => `ठीक है — ${count} खुला ऑर्डर रद्द हो गया। तैयार होने पर नई सूची भेजिए।`,
@@ -158,6 +172,9 @@ const english: Templates = {
   askWhatElse: "Okay, what else would you like? Tell me the item and how many, or say “no / make the bill”.",
   billStillOpen: "Got it, the bill is still open. Remove an item, change qty, skip out-of-stock, or choose Counter / UPI.",
   payAddRemove: "Add or remove items, change qty, or reply Counter / UPI.",
+  paymentHeld: "Your bill is held at the counter. Payment is taken at the counter when you pick up, so nothing needs to be paid here.",
+  paymentUpiPending: "Thanks. The shop will confirm your UPI payment and mark the bill paid.",
+  paymentNoBill: "There is no open bill to pay right now. Send a new list when you are ready.",
   botConfirmingDone: "Anything else, or shall I make the bill? Say no / done, or add more items.",
   botPayChoice: "Pay at the counter or UPI? You can also add more items.",
   botCancelDone: (count) => `Okay, ${count} open order cancelled. Send a new list when you are ready.`,
@@ -197,6 +214,10 @@ const kannada: Templates = {
   askWhatElse: "ಸರಿ, ಇನ್ನೇನು ಬೇಕು? ಸಾಮಾನು ಮತ್ತು ಎಷ್ಟು ಅಂತ ಹೇಳಿ, ಅಥವಾ “ಸಾಕು / ಬಿಲ್ ಮಾಡಿ” ಅನ್ನಿ.",
   billStillOpen: "ಸರಿ, ಬಿಲ್ ಇನ್ನೂ ತೆರೆದಿದೆ. ಸಾಮಾನು ತೆಗೆಯಿರಿ, ಪ್ರಮಾಣ ಬದಲಿಸಿ, ಅಥವಾ ಕೌಂಟರ್ / UPI ಆರಿಸಿ.",
   payAddRemove: "ಸಾಮಾನು ಸೇರಿಸಿ/ತೆಗೆಯಿರಿ, ಪ್ರಮಾಣ ಬದಲಿಸಿ, ಅಥವಾ ಕೌಂಟರ್ / UPI ಹೇಳಿ.",
+  // NEEDS NATIVE-SPEAKER REVIEW: payment-claim copy below was drafted without a native-speaker check.
+  paymentHeld: "ನಿಮ್ಮ ಬಿಲ್ ಕೌಂಟರ್‌ನಲ್ಲಿ ಹೋಲ್ಡ್‌ನಲ್ಲಿದೆ. ಪಿಕಪ್ ಮಾಡುವಾಗ ಕೌಂಟರ್‌ನಲ್ಲಿ ಹಣ ಪಡೆಯುತ್ತೇವೆ, ಇಲ್ಲಿ ಪಾವತಿಸಬೇಕಾಗಿಲ್ಲ.",
+  paymentUpiPending: "ಧನ್ಯವಾದ. ಅಂಗಡಿ ನಿಮ್ಮ UPI ಪಾವತಿಯನ್ನು ಪರಿಶೀಲಿಸಿ ಬಿಲ್ ಪಾವತಿಯಾಗಿದೆ ಎಂದು ಗುರುತಿಸುತ್ತದೆ.",
+  paymentNoBill: "ಈಗ ಯಾವ ಬಿಲ್ ಕೂಡ ತೆರೆದಿಲ್ಲ. ಸಿದ್ಧವಾದಾಗ ಹೊಸ ಪಟ್ಟಿ ಕಳುಹಿಸಿ.",
   botConfirmingDone: "ಇನ್ನೇನಾದರೂ ಬೇಕಾ, ಅಥವಾ ಬಿಲ್ ಮಾಡಲಾ? “ಸಾಕು / ಬಿಲ್” ಅನ್ನಿ, ಅಥವಾ ಇನ್ನೂ ಸಾಮಾನು ಸೇರಿಸಿ.",
   botPayChoice: "ಕೌಂಟರ್‌ನಲ್ಲಿ ಕೊಡುವಿರಾ ಅಥವಾ UPI? ಇನ್ನೂ ಸಾಮಾನು ಸೇರಿಸಬಹುದು.",
   botCancelDone: (count) => `ಸರಿ — ${count} ಆರ್ಡರ್ ರದ್ದಾಯಿತು. ಸಿದ್ಧವಾದಾಗ ಹೊಸ ಪಟ್ಟಿ ಕಳುಹಿಸಿ.`,
@@ -236,6 +257,10 @@ const kanglish: Templates = {
   askWhatElse: "Sari, innenu beku? Saamaanu mattu eshtu ante heli, athava “saaku / bill madi” anni.",
   billStillOpen: "Sari, bill innu open ide. Item tegiri, qty badalisi, athava Counter / UPI aarisi.",
   payAddRemove: "Item add/remove madi, qty badalisi, athava Counter / UPI heli.",
+  // NEEDS NATIVE-SPEAKER REVIEW: payment-claim copy below was drafted without a native-speaker check.
+  paymentHeld: "Nimma bill counter alli hold ide. Pickup madodaga counter alli hana togotheve, illi pay madabeku illa.",
+  paymentUpiPending: "Dhanyavada. Angadi nimma UPI payment confirm madi bill paid antha mark madutte.",
+  paymentNoBill: "Ega yaava bill open illa. Ready aadaga hosa list kaluhisi.",
   botConfirmingDone: "Innu enadru beku, athava bill madana? “Saaku / bill” anni, athava innu items serisi.",
   botPayChoice: "Counter alli kodthira athava UPI? Innu items kooda serisabahudu.",
   botCancelDone: (count) => `Sari — ${count} open order cancel aaytu. Ready aadaga hosa list kalisi.`,
@@ -276,6 +301,9 @@ const tamil: Templates = {
   askWhatElse: "சரி, இன்னும் என்ன வேண்டும்? பொருள் மற்றும் எத்தனை என்று சொல்லுங்கள், அல்லது “போதும் / பில் போடுங்கள்” என்று சொல்லுங்கள்.",
   billStillOpen: "சரி, பில் இன்னும் திறந்திருக்கிறது. பொருளை நீக்கலாம், அளவை மாற்றலாம், அல்லது கவுண்டர் / UPI தேர்வு செய்யுங்கள்.",
   payAddRemove: "பொருட்களை சேர்க்கலாம்/நீக்கலாம், அளவை மாற்றலாம், அல்லது கவுண்டர் / UPI சொல்லுங்கள்.",
+  paymentHeld: "உங்கள் பில் கவுண்டரில் ஹோல்டில் உள்ளது. பிக்அப் செய்யும்போது கவுண்டரில் பணம் வாங்குவோம், இங்கே செலுத்த வேண்டியதில்லை.",
+  paymentUpiPending: "நன்றி. கடை உங்கள் UPI பணத்தை சரிபார்த்து பில்லை செலுத்தியதாக குறிக்கும்.",
+  paymentNoBill: "இப்போது திறந்த பில் எதுவும் இல்லை. தயாரானதும் புதிய பட்டியல் அனுப்புங்கள்.",
   botConfirmingDone: "வேறு ஏதாவது வேண்டுமா, அல்லது பில் போடலாமா? “போதும் / பில்” என்று சொல்லுங்கள், அல்லது இன்னும் பொருட்களை சேர்க்கலாம்.",
   botPayChoice: "கவுண்டரில் தருவீர்களா அல்லது UPI? இன்னும் பொருட்களையும் சேர்க்கலாம்.",
   botCancelDone: (count) => `சரி — ${count} ஆர்டர் ரத்தானது. தயாரானதும் புதிய பட்டியல் அனுப்புங்கள்.`,
@@ -316,6 +344,9 @@ const tanglish: Templates = {
   askWhatElse: "Sari, innum enna venum? Porul, ethanai nu sollunga, illa “podhum / bill podunga” nu sollunga.",
   billStillOpen: "Sari, bill innum open la irukku. Item eduthudunga, qty maathunga, illa Counter / UPI select pannunga.",
   payAddRemove: "Item add/remove pannunga, qty maathunga, illa Counter / UPI sollunga.",
+  paymentHeld: "Ungal bill counter la hold la irukku. Pickup pannum bodhu counter la panam vaanguvom, inga pay panna thevai illa.",
+  paymentUpiPending: "Nandri. Kadai ungal UPI payment confirm panni bill paid nu mark pannum.",
+  paymentNoBill: "Ippo open bill edhuvum illa. Ready aanadum pudhu list anuppunga.",
   botConfirmingDone: "Vera edhavadhu venuma, illa bill podalama? “Podhum / bill” nu sollunga, illa innum items serunga.",
   botPayChoice: "Counter la tharuveengala illa UPI? Innum items kooda serkkalam.",
   botCancelDone: (count) => `Sari — ${count} open order cancel aachu. Ready aana pinnadi puthu list anuppunga.`,
@@ -356,6 +387,9 @@ const telugu: Templates = {
   askWhatElse: "సరే, ఇంకా ఏమి కావాలి? సరుకు, ఎన్ని అని చెప్పండి, లేదా “చాలు / బిల్ వేయండి” అనండి.",
   billStillOpen: "సరే, బిల్ ఇంకా తెరిచే ఉంది. సరుకు తీసేయండి, పరిమాణం మార్చండి, లేదా కౌంటర్ / UPI ఎంచుకోండి.",
   payAddRemove: "సరుకులు చేర్చండి/తీసేయండి, పరిమాణం మార్చండి, లేదా కౌంటర్ / UPI చెప్పండి.",
+  paymentHeld: "మీ బిల్ కౌంటర్ వద్ద హోల్డ్‌లో ఉంది. పికప్ సమయంలో కౌంటర్ వద్ద డబ్బు తీసుకుంటాం, ఇక్కడ చెల్లించాల్సిన అవసరం లేదు.",
+  paymentUpiPending: "ధన్యవాదాలు. షాప్ మీ UPI చెల్లింపును ధృవీకరించి బిల్‌ను చెల్లించినట్లు గుర్తిస్తుంది.",
+  paymentNoBill: "ఇప్పుడు తెరిచిన బిల్ ఏదీ లేదు. సిద్ధమైనప్పుడు కొత్త జాబితా పంపండి.",
   botConfirmingDone: "ఇంకేమైనా కావాలా, లేదా బిల్ వేయమంటారా? “చాలు / బిల్” అనండి, లేదా ఇంకా సరుకులు చేర్చండి.",
   botPayChoice: "కౌంటర్ దగ్గర ఇస్తారా లేక UPI? ఇంకా సరుకులు కూడా చేర్చవచ్చు.",
   botCancelDone: (count) => `సరే — ${count} ఆర్డర్ రద్దయింది. సిద్ధమైనప్పుడు కొత్త జాబితా పంపండి.`,
@@ -396,6 +430,9 @@ const telgish: Templates = {
   askWhatElse: "Sare, inka emi kavali? Item, enni ani cheppandi, leda “chalu / bill veyyandi” anandi.",
   billStillOpen: "Sare, bill inka open ne undi. Item teeseyyandi, qty maarchandi, leda Counter / UPI enchukondi.",
   payAddRemove: "Items add/remove cheyyandi, qty maarchandi, leda Counter / UPI cheppandi.",
+  paymentHeld: "Mee bill counter daggara hold lo undi. Pickup appudu counter daggara dabbulu teesukuntam, ikkada pay cheyyalsina avasaram ledu.",
+  paymentUpiPending: "Dhanyavadalu. Shop mee UPI payment confirm chesi bill paid ani mark chestundi.",
+  paymentNoBill: "Ippudu open bill emi ledu. Ready ayyaka kotta list pampandi.",
   botConfirmingDone: "Inkemaina kavala, leda bill veyyamantara? “Chalu / bill” anandi, leda inka items cherchandi.",
   botPayChoice: "Counter daggara isthara leda UPI? Inka items kuda cherchavachu.",
   botCancelDone: (count) => `Sare — ${count} open order cancel ayyindi. Ready ayyaka kotta list pampandi.`,
@@ -436,6 +473,9 @@ const malayalam: Templates = {
   askWhatElse: "ശരി, ഇനി എന്താണ് വേണ്ടത്? സാധനവും എത്ര വേണമെന്നും പറയൂ, അല്ലെങ്കിൽ “മതി / ബിൽ ചെയ്യൂ” എന്ന് പറയൂ.",
   billStillOpen: "ശരി, ബിൽ ഇപ്പോഴും തുറന്നിരിക്കുന്നു. സാധനം മാറ്റാം, അളവ് മാറ്റാം, അല്ലെങ്കിൽ കൗണ്ടർ / UPI തിരഞ്ഞെടുക്കൂ.",
   payAddRemove: "സാധനങ്ങൾ ചേർക്കാം/മാറ്റാം, അളവ് മാറ്റാം, അല്ലെങ്കിൽ കൗണ്ടർ / UPI പറയൂ.",
+  paymentHeld: "നിങ്ങളുടെ ബിൽ കൗണ്ടറിൽ ഹോൾഡിലാണ്. പിക്കപ്പ് ചെയ്യുമ്പോൾ കൗണ്ടറിൽ പണം വാങ്ങും, ഇവിടെ അടയ്ക്കേണ്ടതില്ല.",
+  paymentUpiPending: "നന്ദി. കട നിങ്ങളുടെ UPI പേയ്‌മെന്റ് സ്ഥിരീകരിച്ച് ബിൽ അടച്ചതായി രേഖപ്പെടുത്തും.",
+  paymentNoBill: "ഇപ്പോൾ തുറന്ന ബിൽ ഒന്നുമില്ല. തയ്യാറാകുമ്പോൾ പുതിയ ലിസ്റ്റ് അയക്കൂ.",
   botConfirmingDone: "വേറെ എന്തെങ്കിലും വേണോ, അതോ ബിൽ ചെയ്യട്ടേ? “മതി / ബിൽ” എന്ന് പറയൂ, അല്ലെങ്കിൽ ഇനിയും സാധനങ്ങൾ ചേർക്കൂ.",
   botPayChoice: "കൗണ്ടറിൽ തരുമോ അതോ UPI? ഇനിയും സാധനങ്ങൾ ചേർക്കാം.",
   botCancelDone: (count) => `ശരി — ${count} ഓർഡർ റദ്ദാക്കി. തയ്യാറാകുമ്പോൾ പുതിയ ലിസ്റ്റ് അയക്കൂ.`,
@@ -476,6 +516,9 @@ const malayalish: Templates = {
   askWhatElse: "Sheri, ini enthaanu venam? Saadhanavum ethra venamennum parayu, allenkil “mathi / bill cheyyu” ennu parayu.",
   billStillOpen: "Sheri, bill ippozhum open aanu. Item maattam, qty maattam, allenkil Counter / UPI therthedukku.",
   payAddRemove: "Items add/remove cheyyu, qty maattu, allenkil Counter / UPI parayu.",
+  paymentHeld: "Ningalude bill counter il hold aanu. Pickup cheyyumbol counter il panam vangum, ivide pay cheyyendathilla.",
+  paymentUpiPending: "Nanni. Kada ningalude UPI payment confirm cheythu bill paid ennu mark cheyyum.",
+  paymentNoBill: "Ippol open bill onnum illa. Ready aakumbol puthiya list ayakku.",
   botConfirmingDone: "Vere enthenkilum venamo, allenkil bill cheyyatte? “Mathi / bill” ennu parayu, allenkil iniyum items cherkku.",
   botPayChoice: "Counteril tharamo atho UPI? Iniyum items cherkkam.",
   botCancelDone: (count) => `Sheri — ${count} open order cancel aayi. Ready aakumbol puthiya list ayakku.`,

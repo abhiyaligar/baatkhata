@@ -15,7 +15,8 @@ import {
 import { isLanguageId, toAsciiDigits, type LanguageId } from "./languages";
 import { resolveReplyLanguage } from "./reply-language";
 import { templatesFor } from "./reply-templates";
-import { isMatchStopword, normalizeMatchPhrase } from "./agent/alias-match";
+import { bestAliasScore, isMatchStopword, normalizeMatchPhrase } from "./agent/alias-match";
+import { parseQtyEdit, parseRemoveTargets } from "./cart-edit";
 import { CatalogueError, matchPhrase, matchPhraseInputs, rulesMatchConfidently, type MatchCandidate, type PhraseMatch } from "./agent/match";
 import { demandAdjustment } from "./rules/demand";
 import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
@@ -29,6 +30,7 @@ import {
   formatPaise,
   guardFixed,
   type ComposedReply,
+  type GuardVerdict,
   type ReplyFacts,
   type ReplyLine,
   type ReplyPurpose,
@@ -45,11 +47,13 @@ import { HttpError } from "./http-error";
 import { likePattern } from "./pagination";
 import {
   isClearOosText,
+  hasAdditiveCue,
   isAbandonPhrase,
   isDoneOrderingText,
   isBareAffirmative,
   isBareNegation,
   isFinishPhrase,
+  isPaymentClaimText,
   isRemoveLineText,
   isSubstituteText,
   normalizeCloseText,
@@ -351,11 +355,16 @@ async function handleInboundScoped(
   try {
     const read = await readInbound({ text: input.text, audio: input.audio, image: input.image });
     if (!read.text.trim()) return saveUnreadable(shop, read.format, read.uploadPath, "");
-    if (!input.orderId) return startOrder(shop, read.format, read.text, read.uploadPath, options);
+    if (!input.orderId) {
+      // "payment kar diya" after the bill is held is about that bill. It never starts an order or asks a name.
+      if (isPaymentClaimText(read.text)) return replyToPaymentClaim(shop, null, read.text);
+      return startOrder(shop, read.format, read.text, read.uploadPath, options);
+    }
     const existing = await loadOrderRow(input.orderId);
     if (!existing || String(existing.shop_id) !== shop.id) throw new HttpError(404, "Order not found");
     await assertOrderInChatScope(existing);
     const status = String(existing.status) as OrderStatus;
+    if (isPaymentClaimText(read.text) && CLAIM_STATES.has(status)) return replyToPaymentClaim(shop, existing, read.text);
     if (status === "needs_name") return continueName(shop, existing, read.text, options);
     if (status === "needs_clarification") return continueClarification(shop, existing, read.text, options);
     if (status === "confirming_done") {
@@ -373,6 +382,73 @@ async function handleInboundScoped(
     if (isSieOutage(err)) return saveUnreadable(shop, input.audio ? "voice" : input.image ? "image" : "text", null, input.text ?? "");
     throw err;
   }
+}
+
+/** Order states where a "I paid" message is a claim about a bill that is already closed, not an order step. */
+const CLAIM_STATES = new Set<string>(["needs_name", "held_for_counter", "upi_draft", "confirmed", "paid", "rejected"]);
+const CLAIM_BILL_STATES = new Set<string>(["held_for_counter", "upi_draft", "confirmed", "paid"]);
+
+/**
+ * The customer says they paid. Chat never marks anything paid: counter bills are paid at the counter,
+ * UPI drafts are confirmed by the shop. The claim is stored on the inbound message (customer_says_paid)
+ * so the owner can see it. Replies use the language of the bill, not the profile language.
+ */
+async function replyToPaymentClaim(
+  shop: ShopRow,
+  given: Row | null,
+  text: string,
+): Promise<Record<string, unknown>> {
+  let order = given && CLAIM_BILL_STATES.has(String(given.status)) ? given : null;
+  if (!order && !given) {
+    const scope = currentChatScope();
+    if (scope) {
+      const latest = await query(
+        `SELECT * FROM orders WHERE shop_id = $1 AND chat_thread_id = $2 ORDER BY created_at DESC, id DESC LIMIT 1`,
+        [shop.id, scope.chatThreadId],
+      );
+      if (latest[0] && CLAIM_BILL_STATES.has(String(latest[0].status))) order = latest[0];
+    }
+  }
+  const sessionProfile = await scopedCustomerProfile(shop.id);
+  const language = order
+    ? languageOf(order)
+    : resolveReplyLanguage({ latest: text, saved: sessionProfile?.language });
+  const templates = templatesFor(language);
+  const status = order ? String(order.status) : "";
+  const body = !order
+    ? templates.paymentNoBill
+    : status === "held_for_counter" || status === "confirmed"
+      ? templates.paymentHeld
+      : templates.paymentUpiPending;
+  const verdict: GuardVerdict = {
+    label: "unavailable",
+    categories: [],
+    raw: "Fixed payment-claim copy. No model output to check.",
+    numberCheck: { ok: true, reason: "ok" },
+  };
+  const reply: ComposedReply = { sent: { body, blocked: false, verdict }, blocked: [] };
+  const orderId = order ? String(order.id) : null;
+  await withTransaction(async (client) => {
+    await insertMessage(client, {
+      shopId: shop.id,
+      orderId,
+      direction: "in",
+      audience: "customer",
+      language,
+      body: text,
+      blocked: false,
+      payload: { payment_claim: true, customer_says_paid: Boolean(order) },
+      verdict: null,
+    });
+    const dto = orderId ? await orderDtoIn(client, orderId) : null;
+    await saveReply(client, shop.id, orderId, language, reply, {
+      ...(dto ?? { total_paise: 0, lines: [] }),
+      payment_claim: true,
+      customer_says_paid: Boolean(order),
+    });
+  });
+  const dto = orderId ? await getOrder(orderId) : null;
+  return { ...inboundBody(dto, reply), language, payment_claim: true };
 }
 
 async function assertOrderInChatScope(order: Row): Promise<void> {
@@ -504,6 +580,106 @@ async function continueName(
   );
 }
 
+/**
+ * The cart line a customer's words point at. Accepted lines match on their product's name and aliases,
+ * pending lines on what the customer said plus the products offered. Later lines win ties.
+ */
+async function findCartLine(drafts: DraftLine[], target: string): Promise<DraftLine | null> {
+  const ids = [...new Set(drafts.map((line) => line.productId).filter((id): id is string => Boolean(id)))];
+  const rows = ids.length > 0 ? await query(`SELECT id, aliases FROM products WHERE id = ANY($1::uuid[])`, [ids]) : [];
+  const aliasesById = new Map(rows.map((row) => [String(row.id), textArray(row.aliases)]));
+  let best: { line: DraftLine; score: number } | null = null;
+  drafts.forEach((line, index) => {
+    const pending = line.decision === "ask" || line.decision === "no_match";
+    const aliases = line.productId
+      ? aliasesById.get(line.productId) ?? []
+      : [line.rawPhrase, ...line.candidates.flatMap((candidate) => [candidate.name, ...candidate.aliases])];
+    const score = bestAliasScore(target, {
+      id: line.id ?? String(index),
+      sku: line.sku ?? "",
+      name: line.productName ?? (pending ? line.rawPhrase : ""),
+      aliases,
+    });
+    if (score + 1e-9 < 0.55) return;
+    if (!best || score + 1e-9 >= best.score) best = { line, score };
+  });
+  return best ? (best as { line: DraftLine }).line : null;
+}
+
+/**
+ * Plain-word cart edits: "2 kar do", "make it 2", "lux 2 kar do", "ek aur", "aur ek maggi" change a line's
+ * count (the named line, else the pending one, else the newest); during a which-one question "dudh hata do"
+ * removes that line and "remove the soap" drops the pending line with no option chosen. Returns null when the
+ * text is not an edit, or names nothing in the cart, so the normal flow still runs.
+ */
+async function applyCartEdits(
+  shop: ShopRow,
+  order: Row,
+  text: string,
+  language: LanguageId,
+  drafts: DraftLine[],
+  options: InboundOptions,
+  pending?: DraftLine,
+): Promise<Record<string, unknown> | null> {
+  if (drafts.length === 0) return null;
+  let next: DraftLine[] | null = null;
+  const qtyEdit = parseQtyEdit(text);
+  if (qtyEdit) {
+    // "2" answering "kitne chahiye?" is the quantity answer, not an edit.
+    if (pending?.matchReason.includes("quantity unclear") && !qtyEdit.target) return null;
+    const line = qtyEdit.target
+      ? await findCartLine(drafts, qtyEdit.target)
+      : (pending ?? [...drafts].reverse().find((item) => item.decision !== "no_match") ?? null);
+    if (!line && !qtyEdit.target) return null;
+    if (!(qtyEdit.qty > 0 && qtyEdit.qty <= 10000)) return null;
+    if (line) {
+      const qty = qtyEdit.kind === "add" ? Math.max(line.qty, 0) + qtyEdit.qty : qtyEdit.qty;
+      if (!(qty > 0 && qty <= 10000)) return null;
+      next = drafts.map((item) => (item === line ? { ...item, qty } : item));
+    } else {
+      // "maggi 3 kar do" with no maggi in the cart: it is a new line of 3, matched like any other item.
+      const added = await draftsFromLines(
+        shop.id,
+        [{ phrase: qtyEdit.target, gloss: qtyEdit.target, qty: qtyEdit.qty, unit: null, qtyUnclear: false }],
+        options,
+      );
+      next = [...drafts, ...added];
+    }
+  } else if (pending || !hasAdditiveCue(text)) {
+    const targets = parseRemoveTargets(text);
+    if (targets) {
+      let remaining = drafts;
+      if (targets.length === 0) {
+        if (!pending) return null;
+        remaining = drafts.filter((item) => item !== pending);
+      } else {
+        for (const target of targets) {
+          const line = await findCartLine(remaining, target);
+          if (!line) return null;
+          remaining = remaining.filter((item) => item !== line);
+        }
+      }
+      next = remaining;
+    }
+  }
+  if (!next) return null;
+  return saveSettled(
+    shop,
+    {
+      orderId: String(order.id),
+      format: "text",
+      text,
+      uploadPath: null,
+      language,
+      customerName: null,
+      extraction: { customer_name: null, language, lines: [] },
+      drafts: await applyStockToDrafts(shop.id, next),
+      keepRaw: true,
+    },
+    options,
+  );
+}
+
 async function continueClarification(
   shop: ShopRow,
   order: Row,
@@ -512,7 +688,13 @@ async function continueClarification(
 ): Promise<Record<string, unknown>> {
   const language = await turnLanguage(order, text);
   const drafts = await loadDrafts(String(order.id));
-  const pending = drafts.find((line) => line.decision === "ask" || line.decision === "no_match");
+  const pendingLines = drafts.filter((line) => line.decision === "ask" || line.decision === "no_match");
+  let pending = pendingLines[0];
+  // Several open questions: an answer that names one of the offered products answers that question.
+  if (pending && pendingLines.length > 1 && !chooseCandidate(text, pending.candidates)) {
+    const other = pendingLines.find((line) => line !== pending && line.decision === "ask" && chooseCandidate(text, line.candidates));
+    if (other) pending = other;
+  }
   if (!pending) {
     return saveSettled(
       shop,
@@ -530,6 +712,10 @@ async function continueClarification(
       options,
     );
   }
+  // Edits during a pending question ("ek maggi aur add karo", "dudh hata do", "remove the soap") change the
+  // cart, then the question is asked again if it is still open.
+  const edited = await applyCartEdits(shop, order, text, language, drafts, options, pending);
+  if (edited) return edited;
   // "Did you mean Maggi 12-pack?" answered with a bare yes accepts that one suggestion.
   const confirmed = confirmedSuggestion(text, pending);
   if (confirmed) {
@@ -578,7 +764,13 @@ async function continueClarification(
     );
   }
   const resolved = await resolvePending(shop.id, pending, text);
-  const next = drafts.map((line) => (line.id === pending.id ? { ...resolved, id: line.id } : line));
+  const duplicate =
+    resolved.productId != null &&
+    resolved.decision !== "ask" &&
+    resolved.decision !== "no_match" &&
+    drafts.some((line) => line !== pending && line.productId === resolved.productId);
+  // The answer names a product that is already in the cart: never add it twice, ask the question again.
+  const next = duplicate ? drafts : drafts.map((line) => (line.id === pending.id ? { ...resolved, id: line.id } : line));
   const restocked = await applyStockToDrafts(shop.id, next);
   return saveSettled(
     shop,
@@ -626,6 +818,9 @@ async function continueConfirmingDone(
   }
   const structuralEdit =
     isClearOosText(text) || isRemoveLineText(text) || isSubstituteText(text);
+
+  const edited = await applyCartEdits(shop, order, text, language, drafts, options);
+  if (edited) return edited;
 
   const sessionProfile = await scopedCustomerProfile(shop.id);
   let extraction: Extraction;
@@ -814,6 +1009,9 @@ async function continuePaymentChoice(
     return inboundBody(await getOrder(String(order.id)), patched);
   }
 
+  const edited = await applyCartEdits(shop, order, text, language, drafts, options);
+  if (edited) return edited;
+
   const sessionProfile = await scopedCustomerProfile(shop.id);
   let extraction: Extraction;
   try {
@@ -893,6 +1091,9 @@ function draftsAsExtracted(drafts: DraftLine[]): ExtractedLine[] {
     qty: line.qty > 0 ? line.qty : 1,
     unit: null,
     qtyUnclear: false,
+    // A line already matched stays on its product. Re-matching the old raw words after a later edit is how
+    // "a dove soap" (answered Lux) turned back into a Dove-or-Lux question.
+    pinnedProductId: line.productId && line.decision !== "ask" && line.decision !== "no_match" ? line.productId : null,
   }));
 }
 
@@ -962,7 +1163,30 @@ async function draftsFromLines(
   lines = lines.filter((line) => !isFillerOnly(line.phrase));
   options.onStatus?.(MATCHING_STATUS);
   const pending: Array<{ index: number; line: ExtractedLine; phrase: string }> = [];
+  const pinned = new Map<string, NonNullable<Awaited<ReturnType<typeof loadProduct>>>>();
+  for (const line of lines) {
+    if (!line.pinnedProductId || pinned.has(line.pinnedProductId)) continue;
+    const product = await loadProduct(line.pinnedProductId);
+    if (product) pinned.set(line.pinnedProductId, product);
+  }
   const drafts: Array<DraftLine | null> = lines.map((line, index) => {
+    const kept = line.pinnedProductId ? pinned.get(line.pinnedProductId) : undefined;
+    if (kept && line.qty != null && !line.qtyUnclear) {
+      return {
+        rawPhrase: line.phrase,
+        qty: line.qty,
+        fulfilledQty: 0,
+        pricePaise: kept.pricePaise,
+        lineTotalPaise: 0,
+        matchConfidence: 1,
+        matchReason: `kept ${kept.name}`,
+        decision: "accept" as const,
+        productId: kept.id,
+        sku: kept.sku,
+        productName: kept.name,
+        candidates: [],
+      };
+    }
     if (line.qtyUnclear || line.qty == null) {
       return emptyDraft(line.phrase, "ask", "quantity unclear", 0);
     }
