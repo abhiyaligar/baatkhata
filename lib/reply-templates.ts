@@ -72,6 +72,9 @@ export type Templates = {
   qUdhaar: (amount: string) => string;
   qUdhaarClear: string;
   qUdhaarLogin: string;
+  /** Bot message after the customer saves pickup or delivery. NEEDS NATIVE-SPEAKER REVIEW for non-English copy. */
+  fulfilPickup: string;
+  fulfilDelivery: (address: string) => string;
 };
 
 const hinglish: Templates = {
@@ -138,6 +141,9 @@ const hinglish: Templates = {
   qUdhaar: (amount) => `Aapka udhaar abhi ${amount} baaki hai.`,
   qUdhaarClear: "Aapka koi udhaar baaki nahi hai.",
   qUdhaarLogin: "Udhaar dekhne ke liye pehle login karo.",
+  // NEEDS NATIVE-SPEAKER REVIEW.
+  fulfilPickup: "Shop se pickup note kar liya.",
+  fulfilDelivery: (address) => `${address} par delivery note kar li.`,
 };
 
 const hindi: Templates = {
@@ -204,6 +210,9 @@ const hindi: Templates = {
   qUdhaar: (amount) => `आपका उधार अभी ${amount} बाकी है।`,
   qUdhaarClear: "आपका कोई उधार बाकी नहीं है।",
   qUdhaarLogin: "उधार देखने के लिए पहले लॉगिन कीजिए।",
+  // NEEDS NATIVE-SPEAKER REVIEW.
+  fulfilPickup: "दुकान से पिकअप नोट कर लिया गया है।",
+  fulfilDelivery: (address) => `${address} पर डिलीवरी नोट कर ली गई है।`,
 };
 
 const english: Templates = {
@@ -269,6 +278,9 @@ const english: Templates = {
   qUdhaar: (amount) => `Your udhaar balance is ${amount}.`,
   qUdhaarClear: "You have no udhaar due.",
   qUdhaarLogin: "Please log in to see your udhaar balance.",
+  // NEEDS NATIVE-SPEAKER REVIEW.
+  fulfilPickup: "Pickup at the shop noted.",
+  fulfilDelivery: (address) => `Delivery to ${address} noted.`,
 };
 
 const kannada: Templates = {
@@ -335,6 +347,9 @@ const kannada: Templates = {
   qUdhaar: (amount) => `ನಿಮ್ಮ ಉದ್ದಾರ್ ಬಾಕಿ ${amount}.`,
   qUdhaarClear: "ನಿಮ್ಮ ಉದ್ದಾರ್ ಬಾಕಿ ಇಲ್ಲ.",
   qUdhaarLogin: "ಉದ್ದಾರ್ ನೋಡಲು ಮೊದಲು ಲಾಗಿನ್ ಮಾಡಿ.",
+  // NEEDS NATIVE-SPEAKER REVIEW.
+  fulfilPickup: "ಅಂಗಡಿಯಲ್ಲಿ ಪಿಕಪ್ ಎಂದು ನೋಟ್ ಮಾಡಲಾಗಿದೆ.",
+  fulfilDelivery: (address) => `${address} ಗೆ ಡೆಲಿವರಿ ಎಂದು ನೋಟ್ ಮಾಡಲಾಗಿದೆ.`,
 };
 
 const kanglish: Templates = {
@@ -401,6 +416,9 @@ const kanglish: Templates = {
   qUdhaar: (amount) => `Nimma udhaar baaki ${amount} ide.`,
   qUdhaarClear: "Nimma udhaar baaki illa.",
   qUdhaarLogin: "Udhaar nodoke modalu login madi.",
+  // NEEDS NATIVE-SPEAKER REVIEW.
+  fulfilPickup: "Angadi alli pickup anta note madide.",
+  fulfilDelivery: (address) => `${address} ge delivery anta note madide.`,
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Tamil copy below was drafted without a native-speaker check.
@@ -467,6 +485,9 @@ const tamil: Templates = {
   qUdhaar: (amount) => `உங்கள் உதார் பாக்கி ${amount}.`,
   qUdhaarClear: "உங்களுக்கு உதார் பாக்கி இல்லை.",
   qUdhaarLogin: "உதாரை பார்க்க முதலில் உள்நுழையுங்கள்.",
+  // NEEDS NATIVE-SPEAKER REVIEW.
+  fulfilPickup: "கடையில் பிக்அப் என்று குறித்துக்கொண்டோம்.",
+  fulfilDelivery: (address) => `${address} முகவரிக்கு டெலிவரி என்று குறித்துக்கொண்டோம்.`,
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Tanglish copy below was drafted without a native-speaker check.
@@ -533,6 +554,9 @@ const tanglish: Templates = {
   qUdhaar: (amount) => `Ungal udhaar baaki ${amount}.`,
   qUdhaarClear: "Ungalukku udhaar baaki illa.",
   qUdhaarLogin: "Udhaar paarka mudhalil login pannunga.",
+  // NEEDS NATIVE-SPEAKER REVIEW.
+  fulfilPickup: "Kadaila pickup nu note pannitom.",
+  fulfilDelivery: (address) => `${address} ku delivery nu note pannitom.`,
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Telugu copy below was drafted without a native-speaker check.
@@ -599,6 +623,9 @@ const telugu: Templates = {
   qUdhaar: (amount) => `మీ ఉద్దారు బాకీ ${amount}.`,
   qUdhaarClear: "మీకు ఉద్దారు బాకీ లేదు.",
   qUdhaarLogin: "ఉద్దారు చూడటానికి ముందు లాగిన్ అవ్వండి.",
+  // NEEDS NATIVE-SPEAKER REVIEW.
+  fulfilPickup: "షాప్‌లో పికప్ అని నోట్ చేశాము.",
+  fulfilDelivery: (address) => `${address} కి డెలివరీ అని నోట్ చేశాము.`,
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Telgish copy below was drafted without a native-speaker check.
@@ -665,6 +692,9 @@ const telgish: Templates = {
   qUdhaar: (amount) => `Mee udhaar baaki ${amount} undi.`,
   qUdhaarClear: "Meeku udhaar baaki ledu.",
   qUdhaarLogin: "Udhaar chudataniki mundu login avvandi.",
+  // NEEDS NATIVE-SPEAKER REVIEW.
+  fulfilPickup: "Shop lo pickup ani note chesamu.",
+  fulfilDelivery: (address) => `${address} ki delivery ani note chesamu.`,
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Malayalam copy below was drafted without a native-speaker check.
@@ -731,6 +761,9 @@ const malayalam: Templates = {
   qUdhaar: (amount) => `നിങ്ങളുടെ ഉധാർ ബാക്കി ${amount} ആണ്.`,
   qUdhaarClear: "നിങ്ങൾക്ക് ഉധാർ ബാക്കി ഇല്ല.",
   qUdhaarLogin: "ഉധാർ കാണാൻ ആദ്യം ലോഗിൻ ചെയ്യൂ.",
+  // NEEDS NATIVE-SPEAKER REVIEW.
+  fulfilPickup: "കടയിൽ നിന്ന് പിക്കപ്പ് എന്ന് രേഖപ്പെടുത്തി.",
+  fulfilDelivery: (address) => `${address} ലേക്ക് ഡെലിവറി എന്ന് രേഖപ്പെടുത്തി.`,
 };
 
 // NEEDS NATIVE-SPEAKER REVIEW: Malayalam in Latin script (Manglish) copy below was drafted without a native-speaker check.
@@ -797,6 +830,9 @@ const malayalish: Templates = {
   qUdhaar: (amount) => `Ningalude udhaar baaki ${amount} aanu.`,
   qUdhaarClear: "Ningalkku udhaar baaki illa.",
   qUdhaarLogin: "Udhaar kaanan aadyam login cheyyu.",
+  // NEEDS NATIVE-SPEAKER REVIEW.
+  fulfilPickup: "Kadayil ninnu pickup ennu note cheythu.",
+  fulfilDelivery: (address) => `${address} ilekku delivery ennu note cheythu.`,
 };
 
 const TABLE: Record<TemplateLanguage, Templates> = {

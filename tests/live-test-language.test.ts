@@ -175,6 +175,7 @@ describe("issue 10: templates do not mix languages", () => {
     t.qOrderStatus("bill", "₹96.00"),
     t.qUdhaar("₹10.00"),
     t.qHours("9 to 9"),
+    t.fulfilDelivery("ADDR"),
   ];
   const words = (text: string) => (text.toLowerCase().match(/[a-z']+/g) ?? []);
 
