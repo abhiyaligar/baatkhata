@@ -63,6 +63,9 @@ export const WORD_QTY: Record<string, number> = {
   "ಒಂದು": 1, "ಎರಡು": 2, "ಮೂರು": 3, "ನಾಲ್ಕು": 4, "ಐದು": 5,
 };
 
+/** A leading dozen word without a count in front of it. */
+const BARE_PACK_WORD = /^(?:dozen|darjan|darzan|darzen|dzn)$/;
+
 const PACK_UNIT = /^(?:kg|g|gm|gms|ml|l|ltr|kilo|kilos|किलो|लीटर|liter|litre|litres|liters)$/i;
 
 export const SPLIT = /\s+(?:aur|and|और|plus|tatha|aani|matte|mattu|maata|ಮತ್ತು|pinne|appuram|mariyu|inko)\s+|[,;\n+।]|\.(?=\s|$)|\s&\s/i;
@@ -163,6 +166,12 @@ function parsePart(rawWords: string[]): RuleLine | null | "empty" {
   }
   if (qty != null) {
     // already read
+  } else if (BARE_PACK_WORD.test(first) && words.length > 1) {
+    // "dozen ande" is one dozen: the word stays in the phrase so the matcher can pick the 12 pack.
+    qty = 1;
+  } else if (/^\d{1,3}$/.test(first) && /^(?:wala|wale|wali)$/.test(words[1] ?? "") && words.length > 2) {
+    // "12 wala ande": 12 is the pack size, not how many to buy.
+    qty = 1;
   } else if (/^\d{1,3}$/.test(first) && words.length > 1 && !PACK_UNIT.test(words[1]!)) {
     qty = Number(first);
     words = words.slice(1);

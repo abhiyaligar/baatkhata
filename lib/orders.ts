@@ -1,4 +1,5 @@
 import { thresholds } from "./config/thresholds";
+import { pickByPackSize } from "./agent/pack-size";
 import * as dbModule from "./db";
 import * as autonomyRules from "./rules/autonomy";
 import * as reorderRules from "./rules/reorder";
@@ -1451,7 +1452,7 @@ async function draftsFromLines(
       query,
     );
     pending.forEach((row, matchIndex) => {
-      drafts[row.index] = draftFromMatch(row.line, matched[matchIndex]!);
+      drafts[row.index] = draftFromMatch(row.line, withPackSize(row.line.phrase, matched[matchIndex]!));
     });
   }
   return applyStockToDrafts(
@@ -1463,6 +1464,24 @@ async function draftsFromLines(
 async function composeReplyWithStatus(facts: ReplyFacts, options: InboundOptions = {}): Promise<ComposedReply> {
   options.onStatus?.(REPLY_STATUS);
   return composeReply(facts);
+}
+
+/**
+ * A phrase that states a pack size ("dozen ande", "6 wala", "5kg") picks the sibling of that size, so the shop
+ * never asks "6 pack or 12 pack?" for it. Never crosses substitute groups and needs exactly one sibling of that size.
+ */
+function withPackSize(phrase: string, matched: PhraseMatch): PhraseMatch {
+  if (matched.kind === "no_match") return matched;
+  const anchor = matched.product ?? matched.candidates[0]?.product ?? null;
+  const picked = pickByPackSize(phrase, anchor, matched.candidates);
+  if (!picked || picked.id === matched.product?.id) return matched;
+  return {
+    kind: "matched",
+    product: picked,
+    confidence: Math.max(matched.confidence ?? 0, thresholds.acceptScore),
+    reason: `pack size "${phrase}": ${picked.name}`,
+    candidates: matched.candidates,
+  };
 }
 
 function draftFromMatch(line: ExtractedLine, matched: PhraseMatch): DraftLine {
