@@ -57,7 +57,7 @@ import { BRIEF_SYSTEM_ADDON, OWNER_BRIEF_TOOLS, tryRunBriefTool } from "./owner-
 import { OWNER_PRICING_TOOLS, PRICING_SYSTEM_ADDON, tryRunPricingTool } from "./owner-assistant-pricing";
 import { OWNER_VENDOR_PAYABLES_TOOLS, VENDOR_PAYABLES_SYSTEM_ADDON, tryRunVendorPayablesTool } from "./owner-assistant-vendor-payables";
 import { ACTION_SYSTEM_ADDON, OWNER_ACTION_TOOLS, tryRunActionTool } from "./owner-assistant-actions";
-import { checkReplyNumbers, type VerifiedToolResult } from "./owner-money-check";
+import { bodyHasSentence, checkReplyNumbers, type VerifiedToolResult } from "./owner-money-check";
 import { OWNER_REPORT_TOOLS, REPORT_SYSTEM_ADDON, tryRunReportTool } from "./owner-assistant-reports";
 import { searchProducts } from "./agent/search";
 import { assignSku, listVendors } from "./owner-ops";
@@ -1383,8 +1383,8 @@ export async function runOwnerAssistant(
         body = ownerConfirmHint(language, body);
       }
       const withActivity =
-        activityLines.length > 0 && body && !activityLines.some((line) => body.includes(line))
-          ? `${body}\n${activityLines.join("\n")}`
+        activityLines.length > 0 && body && !activityLines.every((line) => bodyHasSentence(body, line))
+          ? `${body}\n${activityLines.filter((line) => !bodyHasSentence(body, line)).join("\n")}`
           : body || activityLines.join("\n") || photoPromptFallback(language);
       return {
         message: withActivity || ownerGenericHelpMessage(language),
@@ -1412,7 +1412,9 @@ export async function runOwnerAssistant(
       if (result.cards) cards = result.cards;
       if (result.pending) pendingAction = mergePendingActions(pendingAction, result.pending);
       if (result.activity_line) activityLines.push(result.activity_line);
-      else {
+      else if (/"ambiguous":true/.test(result.content)) {
+        /* a "which one?" question is not something that was done, so it is not an activity line */
+      } else {
         const line = activityLineForTool(call.function.name, result.ok, result.summary);
         if (line) activityLines.push(line);
       }

@@ -8,9 +8,10 @@
  * expiry_tracking: "not available" and the model must say so instead of inventing expiry dates.
  * Owner-only: names are listed in lib/counter-guardrails.ts.
  */
+import { soldSkuLines } from "./sales-source";
 import type { ChatToolCall, ChatToolDefinition } from "./sie";
 import { COUNTED_ORDER_STATUSES, formatPaiseDisplay } from "./analytics";
-import { searchProducts } from "./agent/search";
+import { nearTieRows, searchProducts } from "./agent/search";
 import { getPool } from "./db";
 import { resolvePeriod, type ReportPeriod } from "./owner-assistant-reports";
 import { sqlShopDate, sqlShopToday } from "./shop-time";
@@ -314,32 +315,8 @@ export async function bestMarginItemsTool(shopId: string, args: Record<string, u
   const period = resolvePeriod(args, today);
   if ("error" in period) return fail(period.error);
   const limit = clampInt(args.limit, 5, 1, 20);
-  const rows = await query(
-    `SELECT p.sku, p.name, p.cost_paise,
-            sum(l.line_total_paise)::bigint AS revenue,
-            sum(CASE WHEN l.decision = 'part_fill' THEN l.fulfilled_qty ELSE l.qty END)::numeric AS units
-     FROM order_lines l
-     JOIN orders o ON o.id = l.order_id
-     JOIN products p ON p.id = l.product_id
-     WHERE o.shop_id = $1 AND o.status = ANY($4::text[]) AND l.decision IN ('accept', 'part_fill')
-       AND l.line_total_paise IS NOT NULL
-       AND ${sqlShopDate("o.created_at")} BETWEEN $2::date AND $3::date
-     GROUP BY p.sku, p.name, p.cost_paise`,
-    [shopId, period.from, period.to, COUNTED],
-  );
-  return ok(
-    buildBestMargin(
-      period,
-      rows.map((r) => ({
-        sku: String(r.sku),
-        name: String(r.name),
-        units: Number(r.units ?? 0),
-        revenue_paise: Number(r.revenue ?? 0),
-        cost_paise: r.cost_paise == null ? null : Number(r.cost_paise),
-      })),
-      limit,
-    ),
-  );
+  // Sales source: sales_daily units x current price (lib/sales-source.ts), the same as Analytics and margin_report.
+  return ok(buildBestMargin(period, await soldSkuLines(shopId, period.from, period.to), limit));
 }
 
 // ---------------------------------------------------------------------------
@@ -357,8 +334,10 @@ async function resolveProduct(shopId: string, args: Record<string, unknown>): Pr
   }
   const found = await searchProducts(shopId, name);
   if (found.count === 0) return { result: fail(`No SKU matches "${name}".`) };
-  if (found.results.length > 1 && found.ambiguous) {
-    const candidates = found.results.slice(0, 4).map((r) => ({ sku: r.sku, name: r.name, price_paise: r.price_paise }));
+  // Same ambiguity rule as search_products, but only near-ties are listed (not the weak tail of the result page).
+  const tied = found.results.length > 1 && found.ambiguous ? nearTieRows(name, found.results) : found.results.slice(0, 1);
+  if (tied.length > 1) {
+    const candidates = tied.slice(0, 4).map((r) => ({ sku: r.sku, name: r.name, price_paise: r.price_paise }));
     return {
       result: ok({
         ambiguous: true,
@@ -367,7 +346,8 @@ async function resolveProduct(shopId: string, args: Record<string, unknown>): Pr
       }),
     };
   }
-  const rows = await query(`${select} AND sku = $2`, [shopId, found.results[0]!.sku]);
+  const chosen = tied[0] ?? found.results[0]!;
+  const rows = await query(`${select} AND sku = $2`, [shopId, chosen.sku]);
   if (!rows[0]) return { result: fail(`No SKU matches "${name}".`) };
   return { row: rows[0] };
 }

@@ -130,12 +130,18 @@ describe("pure helpers", () => {
 
 describe("report tools on seeded data", () => {
   it("margin_report: revenue, cost, profit, missing cost", async () => {
-    const c = await customer("Margin Tester");
-    await order(c, "paid", 10, [
-      { sku: skuA, qty: 2, total: 2000 },
-      { sku: skuB, qty: 1, total: 500 },
-    ]);
-    await order(c, "cancelled", 11, [{ sku: skuA, qty: 5, total: 9999 }]);
+    // Margin reads sales_daily units x current price (same source as Analytics and best_margin_items).
+    await sql(`DELETE FROM sales_daily WHERE shop_id = $1`, [SHOP_ID]);
+    await sql(`UPDATE products SET price_paise = 1000 WHERE shop_id = $1 AND sku = $2`, [SHOP_ID, skuA]);
+    await sql(`UPDATE products SET price_paise = 500 WHERE shop_id = $1 AND sku = $2`, [SHOP_ID, skuB]);
+    for (const [sku, qty] of [[skuA, 2], [skuB, 1]] as const) {
+      await sql(
+        `INSERT INTO sales_daily (shop_id, product_id, day, qty, is_observed)
+         SELECT $1, id, (now() AT TIME ZONE 'Asia/Kolkata')::date, $3, true FROM products WHERE shop_id = $1 AND sku = $2
+         ON CONFLICT (shop_id, product_id, day) DO UPDATE SET qty = $3`,
+        [SHOP_ID, sku, qty],
+      );
+    }
     const out = await run("margin_report", { period: "today" });
     expect(out.revenue_paise).toBe(2500);
     expect(out.cost_paise).toBe(1200);

@@ -278,6 +278,25 @@ function isAmbiguous(query: string, latin: string, ranked: Hit[]): boolean {
   return ranked[0]!.score - ranked[1]!.score + 1e-9 < thresholds.acceptGap;
 }
 
+/**
+ * The rows worth asking about when a search is ambiguous (same rule as isAmbiguous): the SKUs whose name or SKU code
+ * carries every product word (whole words, so "tata" never matches inside another word), or, when none does,
+ * the rows scoring within acceptGap of the best. Weak tail hits (other brands, other products) are left out.
+ */
+export function nearTieRows(query: string, rows: SearchRow[]): SearchRow[] {
+  if (rows.length < 2) return rows;
+  const tokens = contentTokens(query).filter((token) => !QUERY_FILLER.has(token));
+  if (tokens.length > 0) {
+    const covering = rows.filter((row) => {
+      const words = softNorm(`${row.name} ${row.sku}`).split(/\s+/);
+      return tokens.every((token) => words.some((word) => word === token || (token.length >= 3 && word.startsWith(token))));
+    });
+    if (covering.length > 0) return covering;
+  }
+  const best = rows[0]!.score;
+  return rows.filter((row) => best - row.score + 1e-9 < thresholds.acceptGap);
+}
+
 function toRow(hit: Hit): SearchRow {
   const product = hit.product;
   return {

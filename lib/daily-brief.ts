@@ -4,10 +4,12 @@
  * nothing; renderBrief turns the data into short plain text from per-language templates. No model call and no
  * arithmetic beyond what the shared analytics helpers already do: every figure comes from the database.
  */
-import { COUNTED_ORDER_STATUSES, HELD_ORDER_STATUSES, formatPaiseDisplay, splitPaidHeld, summarizeMargin } from "./analytics";
+import { COUNTED_ORDER_STATUSES, formatPaiseDisplay, splitPaidHeld, summarizeMargin } from "./analytics";
 import { parseChatLanguagePreference, type ChatLanguagePreference } from "./chat-language-preference";
 import { BRIEF_TEXTS } from "./daily-brief-templates";
 import { getPool } from "./db";
+import { soldSkuLines } from "./sales-source";
+import { WAITING_FOR_PAYMENT_STATUSES } from "./order-labels";
 import { listUnmatchedPhrases } from "./owner-learning";
 import { getOwnerAnalytics } from "./owner-ops";
 import { listReorders } from "./orders";
@@ -82,24 +84,19 @@ export async function buildBriefData(shopId: string, options: { now?: Date; day?
     [shopId, day, [...COUNTED_ORDER_STATUSES]],
   );
   const split = splitPaidHeld(orders.rows.map((row) => ({ status: String(row.status), totalPaise: Number(row.total_paise ?? 0) })));
+  // The sales line counts the day's orders (units from their lines). Margin uses the shared sales source
+  // (sales_daily x price), the same as Analytics and the margin tools.
   const lines = await pool.query(
-    `SELECT l.line_total_paise, p.cost_paise,
-            CASE WHEN l.decision = 'part_fill' THEN l.fulfilled_qty ELSE l.qty END AS units
+    `SELECT CASE WHEN l.decision = 'part_fill' THEN l.fulfilled_qty ELSE l.qty END AS units
      FROM order_lines l
      JOIN orders o ON o.id = l.order_id
-     JOIN products p ON p.id = l.product_id
      WHERE o.shop_id = $1 AND o.status = ANY($3::text[]) AND l.decision IN ('accept', 'part_fill')
        AND l.line_total_paise IS NOT NULL AND ${sqlShopDate("o.created_at")} = $2::date`,
     [shopId, day, [...COUNTED_ORDER_STATUSES]],
   );
   const units = lines.rows.reduce((sum, row) => sum + Number(row.units ?? 0), 0);
-  const margin = summarizeMargin(
-    lines.rows.map((row) => ({
-      revenuePaise: Number(row.line_total_paise ?? 0),
-      units: Number(row.units ?? 0),
-      costPaise: row.cost_paise == null ? null : Number(row.cost_paise),
-    })),
-  );
+  const sold = await soldSkuLines(shopId, day, day);
+  const margin = summarizeMargin(sold.map((row) => ({ revenuePaise: row.revenue_paise, units: row.units, costPaise: row.cost_paise })));
   const noCost = await pool.query(`SELECT count(*)::int AS n FROM products WHERE shop_id = $1 AND active = true AND cost_paise IS NULL`, [shopId]);
 
   const analytics = await getOwnerAnalytics(shopId);
@@ -129,10 +126,12 @@ export async function buildBriefData(shopId: string, options: { now?: Date; day?
     [shopId],
   );
 
+  // Current state, not a 7-day window: orders at "choose payment" or "UPI draft" right now. Same statuses as the
+  // Owner AI list_orders "waiting for payment" alias. (Held/UPI counts in Analytics are a different metric.)
   const waiting = await pool.query(
     `SELECT count(*)::int AS n, coalesce(sum(total_paise), 0)::bigint AS value
      FROM orders WHERE shop_id = $1 AND status = ANY($2::text[])`,
-    [shopId, [...HELD_ORDER_STATUSES]],
+    [shopId, [...WAITING_FOR_PAYMENT_STATUSES]],
   );
 
   const owed = await listBalances(shopId, { sort: "balance", limit: TOP_N });
@@ -201,12 +200,14 @@ export function renderBrief(data: BriefData, language: ChatLanguagePreference | 
     if (s.held_count > 0) parts.push(`${t.held} ${money(s.held_paise)}`);
     if (s.credit_count > 0) parts.push(`${t.credit} ${money(s.credit_paise)}`);
     if (parts.length > 0) out.push(parts.join(", ") + ".");
+  } else if (s.units === 0) {
+    out.push(t.noSales);
+  }
+  if (s.order_count > 0 || s.units > 0) {
     if (data.margin.margin_paise !== null && data.margin.margin_percent !== null) {
       out.push(t.margin(money(data.margin.margin_paise), String(data.margin.margin_percent)));
     }
     if (data.margin.skus_without_cost > 0) out.push(t.marginMissing(data.margin.skus_without_cost));
-  } else {
-    out.push(t.noSales);
   }
   const names = (rows: Array<{ name: string }>, total: number) =>
     rows.map((row) => row.name).join(", ") + (total > rows.length ? ` +${total - rows.length}` : "");
@@ -231,7 +232,7 @@ export function renderBrief(data: BriefData, language: ChatLanguagePreference | 
   const attention =
     data.out_of_stock_count + data.low_stock_count + data.reorder_drafts_waiting + data.purchase_orders_open + data.waiting_payment.count +
     data.udhaar.customers + data.vendors.vendors_owed;
-  if (s.order_count === 0 && attention === 0 && data.unmatched.length === 0) out.push(t.quiet);
+  if (s.order_count === 0 && s.units === 0 && attention === 0 && data.unmatched.length === 0) out.push(t.quiet);
   return out.join("\n");
 }
 

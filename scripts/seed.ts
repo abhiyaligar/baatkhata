@@ -106,7 +106,7 @@ async function ensureSqlSeed(pool: Pool): Promise<void> {
   }
 }
 
-const CATALOGUE_AFTER_SEED = ["022_catalogue_expansion_150.sql"];
+const CATALOGUE_AFTER_SEED = ["022_catalogue_expansion_150.sql", "027_placeholder_costs.sql"];
 
 async function embedProducts(pool: Pool, force: boolean): Promise<number> {
   const { rows } = await pool.query<ProductRow>(

@@ -67,6 +67,10 @@ Unique `(shop_id, sku)`.
 
 Prices are approximate late-2026 MRPs and `cost_paise` is 85% of price. The owner must check both before trusting margin numbers. New SKUs have a null `embedding` and only Latin, Hindi and Kannada aliases. Run `npm run backfill:variants -- --revalidate` on Render to add Tamil, Telugu and Malayalam aliases and encode the embeddings. Until then these SKUs match through their aliases only.
 
+`db/migrations/027_placeholder_costs.sql` adds `products.cost_is_placeholder` and sets `cost_paise = round(price_paise * 0.85)` only where `cost_paise IS NULL` (the 21 seed SKUs), flagging those rows and writing one `action_log` entry per shop (`placeholder_costs_set`, note "placeholder cost (85% of price)"). It never overwrites an owner-set cost and is idempotent. Saving a cost through `updateProduct` clears the flag. The owner product editor has no cost field yet, so the flag is not shown in the UI.
+
+**Margin sales source.** Margin_report, best_margin_items, Analytics margin and the daily brief margin all use `sales_daily` units x the product's current `price_paise` (`lib/sales-source.ts`), the same table as weekly_sku_sales, slow_movers and clearance_suggestions. This includes the demo history, which exists only in `sales_daily`. Revenue uses today's price, not the price on the day of sale.
+
 ## customers
 
 Web accounts are created at signup (email + password_hash). Bot peers are created when Telegram/WhatsApp first messages (channel id set, email null). A spoken name in a list updates `name` on the scoped customer; it does not invent a second web account.

@@ -23,6 +23,12 @@ function normalizeSentence(text: string): string {
     .trim();
 }
 
+/** True when the body already says this sentence, ignoring case, punctuation and quote style (curly vs straight). */
+export function bodyHasSentence(body: string, sentence: string): boolean {
+  const key = normalizeSentence(sentence);
+  return key.length > 0 && normalizeSentence(body).includes(key);
+}
+
 function collect(value: unknown, key: string, paise: Set<number>, ints: Set<number>): void {
   if (typeof value === "number" && Number.isFinite(value)) {
     if (key.endsWith("_paise")) paise.add(Math.round(value));

@@ -4,6 +4,7 @@
  * Analytics helpers in lib/analytics.ts; every result carries a ready summary_sentence.
  * Owner-only: names are listed in lib/counter-guardrails.ts.
  */
+import { soldSkuLines } from "./sales-source";
 import type { ChatToolCall, ChatToolDefinition } from "./sie";
 import {
   COUNTED_ORDER_STATUSES,
@@ -467,29 +468,8 @@ const COUNTED = [...COUNTED_ORDER_STATUSES] as string[];
 export async function marginReportTool(shopId: string, args: Record<string, unknown>): Promise<ReportToolResult> {
   const p = await periodFrom(args);
   if ("error" in p) return fail(p.error);
-  const rows = await query(
-    `SELECT p.sku, p.name, p.cost_paise,
-            sum(l.line_total_paise)::bigint AS revenue,
-            sum(CASE WHEN l.decision = 'part_fill' THEN l.fulfilled_qty ELSE l.qty END)::numeric AS units
-     FROM order_lines l
-     JOIN orders o ON o.id = l.order_id
-     JOIN products p ON p.id = l.product_id
-     WHERE o.shop_id = $1 AND o.status = ANY($4::text[]) AND l.decision IN ('accept', 'part_fill')
-       AND l.line_total_paise IS NOT NULL
-       AND ${sqlShopDate("o.created_at")} BETWEEN $2::date AND $3::date
-     GROUP BY p.sku, p.name, p.cost_paise`,
-    [shopId, p.period.from, p.period.to, COUNTED],
-  );
-  const report = buildMarginReport(
-    p.period,
-    rows.map((row) => ({
-      sku: String(row.sku),
-      name: String(row.name),
-      units: Number(row.units ?? 0),
-      revenue_paise: Number(row.revenue ?? 0),
-      cost_paise: row.cost_paise == null ? null : Number(row.cost_paise),
-    })),
-  );
+  // Sales source: sales_daily units x current price (lib/sales-source.ts), the same as Analytics and best_margin_items.
+  const report = buildMarginReport(p.period, await soldSkuLines(shopId, p.period.from, p.period.to));
   return result(report);
 }
 

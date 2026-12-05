@@ -58,6 +58,9 @@ async function seedYesterdayOrders() {
       [order[0]!.id, product[0]!.id, total],
     );
   }
+  // Margin reads sales_daily x price: the three orders sold 6 units that day.
+  await sql(`INSERT INTO sales_daily (shop_id, product_id, day, qty, is_observed) VALUES ($1, $2, '2026-05-10', 6, true)
+             ON CONFLICT (shop_id, product_id, day) DO UPDATE SET qty = 6`, [SHOP_ID, product[0]!.id]);
   // An order from the day before and one today must not count.
   await sql(
     `INSERT INTO orders (shop_id, status, subtotal_paise, total_paise, input_format, raw_text, created_at)
@@ -101,7 +104,17 @@ describe("buildBriefData", () => {
     });
     expect(data.margin.margin_paise).not.toBeNull();
     expect(data.margin.skus_without_cost).toBeGreaterThan(0);
-    expect(data.waiting_payment.count).toBeGreaterThanOrEqual(1);
+    // Held-for-counter and credit orders are not "waiting for payment": only choose-payment and UPI drafts are.
+    expect(data.waiting_payment).toEqual({ count: 0, value_paise: 0 });
+    await sql(
+      `INSERT INTO orders (shop_id, status, subtotal_paise, total_paise, input_format, raw_text, created_at)
+       VALUES ($1, 'upi_draft', 700, 700, 'text', 'x', '2026-04-01T06:00:00Z'), ($1, 'awaiting_payment_choice', 300, 300, 'text', 'x', now()),
+              ($1, 'held_for_counter', 900, 900, 'text', 'x', now())`,
+      [SHOP_ID],
+    );
+    const again = await buildBriefData(SHOP_ID, { now: NOW });
+    expect(again.waiting_payment).toEqual({ count: 2, value_paise: 1000 });
+    expect(renderBrief(again, "hinglish")).toContain("Payment ka intezaar karte order: 2");
   });
 
   it("reports udhaar, vendor dues, out of stock and drafts, and counts SKUs without cost", async () => {
