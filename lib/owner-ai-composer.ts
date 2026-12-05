@@ -19,3 +19,12 @@ export function composerState(input: { busy: boolean; busyForMs: number; hasCont
 export function shouldClearComposer(sent: boolean | void): boolean {
   return sent === true;
 }
+
+/**
+ * What the composer should hold after a send finished. Text typed while the request ran is a newer draft and stays;
+ * the box clears only when it still holds exactly what was submitted.
+ */
+export function textAfterSend(input: { sent: boolean | void; submitted: string; current: string }): string {
+  if (!shouldClearComposer(input.sent)) return input.current;
+  return input.current.trim() === input.submitted.trim() ? "" : input.current;
+}

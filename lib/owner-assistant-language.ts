@@ -72,10 +72,25 @@ function isWeakOwnerLatinTurn(text: string, detected: LanguageId | "unknown"): b
   return !/\b(hai|hain|chahiye|kitn[ae]|nahi|karo|bhej|dekho|wala|wali|kripya|please)\b/i.test(trimmed);
 }
 
-/** Plain English wording (the Counter's word-list detector): reply in English, not Hinglish. */
+/** Extra plain-English words owners use when asking about the shop (the Counter list is order-oriented). */
+const OWNER_ENGLISH_WORDS = new Set([
+  "which", "what", "how", "many", "much", "when", "why", "who", "where", "show", "tell", "list", "is", "are", "was",
+  "were", "do", "does", "did", "the", "this", "that", "these", "those", "week", "weeks", "month", "today", "yesterday",
+  "items", "item", "products", "product", "selling", "sold", "sales", "sale", "slow", "slowly", "fast", "stock",
+  "low", "out", "top", "best", "worst", "total", "revenue", "profit", "my", "me", "our", "in", "on", "of", "for",
+  "and", "with", "from", "last", "next", "any", "all", "have", "has", "need", "should", "reorder", "restock",
+  "price", "change", "update", "add", "give", "please", "can", "you", "i", "to", "a", "an", "it",
+]);
+
+/** Plain English wording (Counter word-list detector, plus owner question words): reply in English, not Hinglish. */
 function isClearEnglish(text: string): boolean {
   const result = detectMessageLanguage(text);
-  return result.confident && result.language === "en";
+  if (result.confident) return result.language === "en";
+  if (/[^\x00-\x7f]/.test(text)) return false;
+  const tokens = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  if (tokens.length < 3) return false;
+  const known = tokens.filter((token) => OWNER_ENGLISH_WORDS.has(token)).length;
+  return known >= 3 && known / tokens.length >= 0.6;
 }
 
 /** Prefer the latest clear user turn; fall back across history, then Settings. */

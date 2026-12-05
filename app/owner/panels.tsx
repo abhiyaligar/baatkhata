@@ -9,7 +9,7 @@ import { approvableDraftIds, draftStatusLabel, draftTone, groupDraftsBySku } fro
 import { ReorderCard } from "../components/ReorderCard";
 import { formatRupees, showValue } from "../components/OrderCard";
 import { htmlLang } from "../../lib/languages";
-import { composerState, shouldClearComposer } from "../../lib/owner-ai-composer";
+import { composerState, shouldClearComposer, textAfterSend } from "../../lib/owner-ai-composer";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -2237,6 +2237,8 @@ export function CatalogueAssistantPanel({
     const next = text.trim();
     if (!next && !image && !audio) return;
     if (busy) return;
+    const sentImage = image;
+    const sentAudio = audio;
     let sent = false;
     try {
       sent = await onSend(next, image, audio);
@@ -2244,8 +2246,11 @@ export function CatalogueAssistantPanel({
       sent = false;
     }
     if (!shouldClearComposer(sent)) return;
-    setText("");
-    clearAttachments();
+    setText((current) => textAfterSend({ sent, submitted: next, current }));
+    // Attachments picked while the request ran are newer; only drop the ones that were sent.
+    setImage((current) => (current === sentImage ? null : current));
+    setAudio((current) => (current === sentAudio ? null : current));
+    if (imageRef.current && !imageRef.current.files?.length) imageRef.current.value = "";
     setCopyNotice(null);
     setToolsOpen(false);
   }

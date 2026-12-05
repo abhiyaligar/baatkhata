@@ -1,5 +1,6 @@
 "use client";
 
+import { textAfterSend } from "../../lib/owner-ai-composer";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 export type ComposerPart =
@@ -75,7 +76,7 @@ export function Composer({
     try {
       await onSend(part);
       // Voice and photo come back as a draft to correct; keep it instead of clearing the box.
-      if (part.kind === "text") setText("");
+      if (part.kind === "text") setText((current) => textAfterSend({ sent: true, submitted: part.text, current }));
       setAudio(null);
       setImage(null);
       if (audioRef.current) audioRef.current.value = "";
