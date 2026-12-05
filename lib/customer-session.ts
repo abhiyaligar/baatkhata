@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import {
   DEFAULT_CHAT_LANGUAGE,
+  CHAT_LANGUAGE_PREFERENCE_ERROR,
   isChatLanguagePreference,
   parseChatLanguagePreference,
   type ChatLanguagePreference,
@@ -82,7 +83,7 @@ export async function signupCustomer(input: {
   if (input.language != null && !(typeof input.language === "string" && !input.language.trim())) {
     const raw = typeof input.language === "string" ? input.language.trim() : "";
     if (!isChatLanguagePreference(raw)) {
-      throw new HttpError(400, "language must be hinglish, hi, kn, or kanglish");
+      throw new HttpError(400, CHAT_LANGUAGE_PREFERENCE_ERROR);
     }
     language = raw;
   }

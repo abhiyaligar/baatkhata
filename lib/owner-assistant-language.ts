@@ -3,6 +3,7 @@
  * Reuses Counter detectLanguage / LanguageId paths; keeps Hinglish + Kannada
  * (and Kanglish) copy for ask/confirm/fallback without changing Counter reply.ts.
  */
+import { CHAT_LANGUAGE_PREFERENCE_IDS, type ChatLanguagePreference } from "./chat-language-preference";
 import { detectMessageLanguage } from "./reply-language";
 import {
   detectLanguage,
@@ -11,9 +12,10 @@ import {
 } from "./languages";
 import type { DraftSku, DraftSkuField } from "./owner-vision-sku";
 
-export type OwnerReplyLanguage = "hi" | "hinglish" | "kn" | "kanglish" | "en";
+/** Same list as the Settings select: every language the bot can reply in. */
+export type OwnerReplyLanguage = ChatLanguagePreference;
 
-const OWNER_REPLY_IDS = new Set<OwnerReplyLanguage>(["hi", "hinglish", "kn", "kanglish", "en"]);
+const OWNER_REPLY_IDS = new Set<string>(CHAT_LANGUAGE_PREFERENCE_IDS);
 
 /** Map any detected LanguageId onto the Owner assistant reply set. */
 export function toOwnerReplyLanguage(language: LanguageId | "unknown"): OwnerReplyLanguage {
@@ -22,6 +24,16 @@ export function toOwnerReplyLanguage(language: LanguageId | "unknown"): OwnerRep
   if (language === "kanglish") return "kanglish";
   if (language === "hinglish") return "hinglish";
   if (language === "en") return "en";
+  if (
+    language === "ta" ||
+    language === "tanglish" ||
+    language === "te" ||
+    language === "telgish" ||
+    language === "ml" ||
+    language === "malayalish"
+  ) {
+    return language;
+  }
   // Other Indic scripts → Hindi; Latin mixes → Hinglish (Counter-like default).
   if (language === "unknown") return "hinglish";
   if (
@@ -154,12 +166,24 @@ export function ownerLanguageSystemAddon(language: OwnerReplyLanguage): string {
       return "Reply to the owner in Kanglish (Kannada mixed with English, Latin script). Keep SKU codes and prices as-is.";
     case "en":
       return "Reply to the owner in plain English. Keep SKU codes and prices as-is.";
+    case "ta":
+      return "Reply to the owner in Tamil (Tamil script). Keep SKU codes, prices, and tool field names in Latin/digits.";
+    case "tanglish":
+      return "Reply to the owner in Tanglish (Tamil mixed with English, Latin script). Keep SKU codes and prices as-is.";
+    case "te":
+      return "Reply to the owner in Telugu (Telugu script). Keep SKU codes, prices, and tool field names in Latin/digits.";
+    case "telgish":
+      return "Reply to the owner in Telgish (Telugu mixed with English, Latin script). Keep SKU codes and prices as-is.";
+    case "ml":
+      return "Reply to the owner in Malayalam (Malayalam script). Keep SKU codes, prices, and tool field names in Latin/digits.";
+    case "malayalish":
+      return "Reply to the owner in Manglish (Malayalam mixed with English, Latin script). Keep SKU codes and prices as-is.";
     default:
       return "Reply to the owner in Hinglish (Latin script). Keep SKU codes and prices as-is.";
   }
 }
 
-const FIELD_LABEL: Record<OwnerReplyLanguage, Record<DraftSkuField, string>> = {
+const FIELD_LABEL: Partial<Record<OwnerReplyLanguage, Record<DraftSkuField, string>>> = {
   hinglish: { name: "name", pack: "pack size", mrp: "MRP", barcode: "barcode" },
   hi: { name: "नाम", pack: "पैक साइज़", mrp: "MRP", barcode: "बारकोड" },
   kn: { name: "ಹೆಸರು", pack: "ಪ್ಯಾಕ್ ಗಾತ್ರ", mrp: "MRP", barcode: "ಬಾರ್‌ಕೋಡ್" },
@@ -175,7 +199,7 @@ export function askMissingDraftFields(
   if (missing.length === 0) {
     return confirmDraftReady(draft ?? null, language);
   }
-  const labels = missing.map((field) => FIELD_LABEL[language][field]);
+  const labels = missing.map((field) => (FIELD_LABEL[language] ?? FIELD_LABEL.en!)[field]);
   const andWord =
     language === "hi" ? "और" : language === "kn" ? "ಮತ್ತು" : "aur";
   const joined =
