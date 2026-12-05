@@ -4,7 +4,10 @@ import {
   detectOwnerReplyLanguage,
   encodeDraftMarker,
   honestNoWriteMessage,
+  ownerCancelledMessage,
+  ownerConfirmHint,
   ownerLanguageSystemAddon,
+  ownerNoPendingMessage,
   parseDraftMarker,
   resolveOwnerReplyLanguage,
   toOwnerReplyLanguage,
@@ -104,6 +107,17 @@ describe("owner assistant language", () => {
     expect(resolveOwnerReplyLanguage("!!!", [], "kanglish")).toBe("kanglish");
   });
 
+  it("keeps Kanglish/Kannada threads across weak English confirms (never flip to Hindi)", () => {
+    const history = [{ role: "user", content: "onda lux soap maata beku" }];
+    expect(resolveOwnerReplyLanguage("yes", history, "hi")).toBe("kanglish");
+    expect(resolveOwnerReplyLanguage("make it 50", history, "hi")).toBe("kanglish");
+    expect(resolveOwnerReplyLanguage("onda soap beku", [], "hi")).toBe("kanglish");
+    expect(resolveOwnerReplyLanguage("ಒಂದು ಸೋಪ್", [], "hi")).toBe("kn");
+    expect(resolveOwnerReplyLanguage("नाम बताइए", [{ role: "user", content: "onda soap beku" }], "kanglish")).toBe(
+      "hi",
+    );
+  });
+
   it("asks only for missing draft fields in Hinglish / Kannada", () => {
     const draft = sanitizeDraftSku({
       name: "Parle-G",
@@ -148,5 +162,13 @@ describe("owner assistant language", () => {
     expect(honestNoWriteMessage("kn")).toMatch(/save/);
     expect(ownerLanguageSystemAddon("kanglish").toLowerCase()).toContain("kanglish");
     expect(ownerLanguageSystemAddon("hi")).toMatch(/Hindi|देवनागरी|Devanagari/i);
+  });
+
+  it("localizes cancel / no-pending / confirm hints for kn and kanglish", () => {
+    expect(ownerCancelledMessage("kanglish").toLowerCase()).toMatch(/cancel|agilla/);
+    expect(ownerCancelledMessage("kanglish")).not.toMatch(/दुकान|रद्द/);
+    expect(ownerNoPendingMessage("kn")).toMatch(/pending|Confirm|stock/i);
+    expect(ownerConfirmHint("kanglish", "SOAP-LUX → 12").toLowerCase()).toMatch(/confirm|haan/);
+    expect(ownerConfirmHint("hi", "SKU")).toMatch(/हाँ|Confirm/);
   });
 });

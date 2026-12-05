@@ -278,11 +278,38 @@ function roundCover(value: number): number {
 export function fallbackBody(facts: ReplyFacts): string {
   if (facts.language === "hi") return hindiFallback(facts);
   if (facts.language === "hinglish") return hinglishFallback(facts);
+  // Kannada / Kanglish get native unreadables (and other templates when purpose needs them).
+  // Do not fall through to Hindi — shop Owner language must never leak into Counter copy.
+  if (facts.language === "kn" || facts.language === "kanglish") {
+    if (facts.purpose === "unreadable") return unreadableFallback(facts.language);
+    if (facts.purpose === "needs_name") return needsNameFallback(facts.language);
+  }
   const base = hinglishFallback({ ...facts, language: "hinglish" });
   // Payment / stock tags only — never append "Counter or UPI?" onto ask_list / name / clarify prompts.
   if (!MONEY_PURPOSES.has(facts.purpose) && facts.purpose !== "rejected_stock") return base;
   const tag = nativeTag(facts.language);
   return tag ? `${base} ${tag}` : base;
+}
+
+/** Failure / name prompts that must stay in the customer's script family. */
+export function unreadableFallback(language: LanguageId): string {
+  switch (language) {
+    case "hi":
+      return "दुकान यह संदेश पढ़ नहीं पाई। कृपया फिर से भेजें।";
+    case "kn":
+      return "ದುಕಾನ ಈ ಸಂದೇಶ ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಕಳುಹಿಸಿ.";
+    case "kanglish":
+      return "Dukaan ee message oodakke agilla. Dayavittu matte kalisi.";
+    default:
+      return "Dukaan yeh message padh nahi payi. Kripya phir se bhejein.";
+  }
+}
+
+function needsNameFallback(language: "kn" | "kanglish"): string {
+  if (language === "kn") {
+    return "ನಮಸ್ಕಾರ! ಆರ್ಡರ್‌ಗಾಗಿ ನಿಮ್ಮನ್ನು ಯಾವ ಹೆಸರಿನಿಂದ ಕರೆಯೋಣ?";
+  }
+  return "Namaskara! Order ge nimmannu yaava hesru inda kareyali?";
 }
 
 function hinglishFallback(facts: ReplyFacts): string {
@@ -300,7 +327,7 @@ function hinglishFallback(facts: ReplyFacts): string {
       return `"${facts.ask?.phrase ?? "item"}" ke liye ${options.join(" ya ")}? Kaunsa chahiye?`;
     }
     case "unreadable":
-      return "Dukaan yeh message padh nahi payi. Kripya phir se bhejein.";
+      return unreadableFallback("hinglish");
     case "owner_reorder":
       return ownerSentence(facts, "hinglish");
     case "rejected_stock":
@@ -333,7 +360,7 @@ function hindiFallback(facts: ReplyFacts): string {
       return `"${facts.ask?.phrase ?? "सामान"}" के लिए ${options.join(" या ")}? कौन सा चाहिए?`;
     }
     case "unreadable":
-      return "दुकान यह संदेश पढ़ नहीं पाई। कृपया फिर से भेजें।";
+      return unreadableFallback("hi");
     case "owner_reorder":
       return ownerSentence(facts, "hi");
     case "rejected_stock":

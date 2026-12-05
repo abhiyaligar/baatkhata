@@ -1676,6 +1676,28 @@ export default function OwnerPage() {
                 <ChannelsPanel channel={channel} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />
               </TabsContent>
             </main>
+            {tab !== "catalogue" ? (
+              <button
+                type="button"
+                className="od-ai-fab"
+                aria-label="Open Catalogue AI"
+                title="Catalogue AI"
+                onClick={() => jumpTab("catalogue")}
+              >
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                  <path
+                    d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6A2.5 2.5 0 0 1 16.5 15H13l-3.2 3.2c-.5.5-1.3.1-1.3-.6V15H7.5A2.5 2.5 0 0 1 5 12.5v-6Z"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinejoin="round"
+                  />
+                  <circle cx="9.2" cy="9.4" r="0.9" fill="currentColor" />
+                  <circle cx="12" cy="9.4" r="0.9" fill="currentColor" />
+                  <circle cx="14.8" cy="9.4" r="0.9" fill="currentColor" />
+                </svg>
+              </button>
+            ) : null}
           </Tabs>
         ) : null}
       </div>

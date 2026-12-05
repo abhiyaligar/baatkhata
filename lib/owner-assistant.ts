@@ -10,7 +10,11 @@ import { HttpError } from "./http-error";
 import {
   askMissingDraftFields,
   honestNoWriteMessage,
+  ownerCancelledMessage,
+  ownerConfirmHint,
+  ownerGenericHelpMessage,
   ownerLanguageSystemAddon,
+  ownerNoPendingMessage,
   parseDraftMarker,
   photoPromptFallback,
   replyLimitMessage,
@@ -1064,7 +1068,7 @@ export async function runOwnerAssistant(
   const confirmAction = parsePendingAction(options.confirm_action);
   if (options.cancel_pending || (confirmAction && looksLikeCancellation(userText))) {
     return {
-      message: "Cancelled. Nothing was changed.",
+      message: ownerCancelledMessage(language),
       tool_trace: toolTrace,
       pending_action: null,
       activity_lines: activityLines,
@@ -1117,8 +1121,7 @@ export async function runOwnerAssistant(
   // Chat "yes" without a structured confirm payload cannot safely mutate.
   if (looksLikeConfirmation(userText) && !confirmAction && !imageDataUrl) {
     return {
-      message:
-        "I do not have a pending change to confirm. Ask me to adjust stock, restock, change a price, or send a vendor email first.",
+      message: ownerNoPendingMessage(language),
       tool_trace: toolTrace,
       pending_action: null,
       activity_lines: activityLines,
@@ -1137,7 +1140,7 @@ export async function runOwnerAssistant(
       pendingAction = proposed.pending ?? null;
       return {
         message: proposed.ok
-          ? `${proposed.pending?.summary ?? proposed.summary}. Confirm in the UI or reply yes to apply it.`
+          ? ownerConfirmHint(language, proposed.pending?.summary ?? proposed.summary)
           : proposed.summary,
         tool_trace: toolTrace,
         pending_action: pendingAction,
@@ -1153,7 +1156,7 @@ export async function runOwnerAssistant(
       pendingAction = proposed.pending ?? null;
       return {
         message: proposed.ok
-          ? `${proposed.pending?.summary ?? proposed.summary}. Confirm in the UI or reply yes to apply it.`
+          ? ownerConfirmHint(language, proposed.pending?.summary ?? proposed.summary)
           : proposed.summary,
         tool_trace: toolTrace,
         pending_action: pendingAction,
@@ -1226,19 +1229,17 @@ export async function runOwnerAssistant(
         body = honestNoWriteMessage(language);
       }
       if (pendingAction && claimsMutatingOpsSuccess(body) && !hasConfirmedMutation(toolTrace)) {
-        body = `${pendingAction.summary}. Confirm in the UI or reply yes to apply it.`;
+        body = ownerConfirmHint(language, pendingAction.summary);
       }
-      if (pendingAction && body && !/confirm/i.test(body)) {
-        body = `${body} Confirm in the UI or reply yes to apply it.`;
+      if (pendingAction && body && !/confirm|हाँ|ಹೌದು|haan/i.test(body)) {
+        body = ownerConfirmHint(language, body);
       }
       const withActivity =
         activityLines.length > 0 && body && !activityLines.some((line) => body.includes(line))
           ? `${body}\n${activityLines.join("\n")}`
           : body || activityLines.join("\n") || photoPromptFallback(language);
       return {
-        message:
-          withActivity ||
-          "Tell me the SKU details, ask a sales question, send a voice note, or a product photo.",
+        message: withActivity || ownerGenericHelpMessage(language),
         tool_trace: toolTrace,
         pending_action: pendingAction,
         activity_lines: activityLines,
@@ -1269,7 +1270,7 @@ export async function runOwnerAssistant(
 
   return {
     message: pendingAction
-      ? `${pendingAction.summary}. Confirm in the UI or reply yes to apply it.`
+      ? ownerConfirmHint(language, pendingAction.summary)
       : replyLimitMessage(language, hasSuccessfulWrite(toolTrace)),
     tool_trace: toolTrace,
     pending_action: pendingAction,

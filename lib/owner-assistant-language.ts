@@ -40,24 +40,98 @@ export function detectOwnerReplyLanguage(text: string): OwnerReplyLanguage {
   return toOwnerReplyLanguage(detectLanguage(text));
 }
 
-/** Prefer the latest user turn; fall back across history, then the Settings default. */
+/**
+ * Short English confirm / stock ops ("yes", "make it 50") look like Hinglish to
+ * script detection. Treat them as weak so a Kanglish/Kannada/Hindi thread
+ * (or Settings preference) is not flipped mid-chat — and never answer Kanglish
+ * input with Hindi when the turn itself is clear.
+ */
+const WEAK_OWNER_OPS =
+  /^(yes|y|haan|ha|ok|okay|no|n|nah|cancel|cancelled|confirm|retry|undo|restock(?:\s+it)?|make\s+it\s+\d+)\s*[.!]?$/i;
+
+function isWeakOwnerLatinTurn(text: string, detected: LanguageId | "unknown"): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (WEAK_OWNER_OPS.test(trimmed)) return true;
+  if (detected !== "hinglish") return false;
+  // Generic Latin without Hinglish markers — keep prior kn/kanglish/hi context.
+  return !/\b(hai|hain|chahiye|kitn[ae]|nahi|karo|bhej|dekho|wala|wali|kripya|please)\b/i.test(trimmed);
+}
+
+/** Prefer the latest clear user turn; fall back across history, then Settings. */
 export function resolveOwnerReplyLanguage(
   userText: string,
   history: Array<{ role: string; content: string }> = [],
   preferred: OwnerReplyLanguage | null | undefined = null,
 ): OwnerReplyLanguage {
   const fromUser = detectLanguage(userText);
-  if (fromUser !== "unknown" && OWNER_REPLY_IDS.has(toOwnerReplyLanguage(fromUser))) {
+  if (fromUser !== "unknown" && !isWeakOwnerLatinTurn(userText, fromUser)) {
     return toOwnerReplyLanguage(fromUser);
   }
   for (let i = history.length - 1; i >= 0; i -= 1) {
     const turn = history[i]!;
     if (turn.role !== "user" || !turn.content.trim()) continue;
     const detected = detectLanguage(turn.content);
-    if (detected !== "unknown") return toOwnerReplyLanguage(detected);
+    if (detected !== "unknown" && !isWeakOwnerLatinTurn(turn.content, detected)) {
+      return toOwnerReplyLanguage(detected);
+    }
   }
   if (preferred && OWNER_REPLY_IDS.has(preferred)) return preferred;
+  if (fromUser !== "unknown") return toOwnerReplyLanguage(fromUser);
   return "hinglish";
+}
+
+/** Cancel / confirm / empty-pending copy — keep errors in the owner's language. */
+export function ownerCancelledMessage(language: OwnerReplyLanguage): string {
+  switch (language) {
+    case "hi":
+      return "रद्द। कुछ बदला नहीं।";
+    case "kn":
+      return "ರದ್ದು. ಏನೂ ಬದಲಾಗಿಲ್ಲ.";
+    case "kanglish":
+      return "Cancel aytu. Yenoo change agilla.";
+    default:
+      return "Cancelled. Nothing was changed.";
+  }
+}
+
+export function ownerNoPendingMessage(language: OwnerReplyLanguage): string {
+  switch (language) {
+    case "hi":
+      return "कन्फ़र्म करने के लिए कोई लंबित बदलाव नहीं है। पहले स्टॉक, रीस्टॉक, दाम, या वेंडर ईमेल कहें।";
+    case "kn":
+      return "Confirm ಮಾಡಲು pending change ಇಲ್ಲ. ಮೊದಲು stock, restock, price, ಅಥವಾ vendor email ಹೇಳಿ.";
+    case "kanglish":
+      return "Confirm madoke pending change illa. Mundhe stock, restock, price, athava vendor email heli.";
+    default:
+      return "I do not have a pending change to confirm. Ask me to adjust stock, restock, change a price, or send a vendor email first.";
+  }
+}
+
+export function ownerConfirmHint(language: OwnerReplyLanguage, summary: string): string {
+  switch (language) {
+    case "hi":
+      return `${summary}. UI में Confirm करें या हाँ लिखें।`;
+    case "kn":
+      return `${summary}. UI ನಲ್ಲಿ Confirm ಮಾಡಿ ಅಥವಾ ಹೌದು ಬರೆಯಿರಿ.`;
+    case "kanglish":
+      return `${summary}. UI alli Confirm madi athava haan heli.`;
+    default:
+      return `${summary}. Confirm in the UI or reply yes to apply it.`;
+  }
+}
+
+export function ownerGenericHelpMessage(language: OwnerReplyLanguage): string {
+  switch (language) {
+    case "hi":
+      return "SKU विवरण बताइए, बिक्री पूछिए, आवाज़ भेजिए, या प्रोडक्ट फोटो लगाइए।";
+    case "kn":
+      return "SKU ವಿವರ ಹೇಳಿ, sales ಕೇಳಿ, voice note ಕಳಿಸಿ, ಅಥವಾ product photo ಹಾಕಿ.";
+    case "kanglish":
+      return "SKU details heli, sales keli, voice note kalisi, athava product photo haki.";
+    default:
+      return "Tell me the SKU details, ask a sales question, send a voice note, or a product photo.";
+  }
 }
 
 export function ownerLanguageSystemAddon(language: OwnerReplyLanguage): string {

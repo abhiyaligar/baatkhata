@@ -3722,3 +3722,41 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
     width: 100%;
   }
 }
+
+/* Bottom-right Catalogue AI shortcut — icon only, no card chrome. Hidden on AI tab. */
+.owner-desk .od-ai-fab {
+  appearance: none;
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right, 0px));
+  bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  z-index: 45;
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 1px solid color-mix(in oklab, var(--od-primary) 35%, var(--od-line));
+  border-radius: var(--od-radius);
+  background: var(--od-primary);
+  color: var(--od-on-primary, #fff);
+  box-shadow: var(--od-shadow, 0 1px 2px rgba(24, 28, 28, 0.08));
+  cursor: pointer;
+  transition:
+    background var(--od-dur, 140ms) var(--od-ease, ease),
+    transform var(--od-dur, 140ms) var(--od-ease, ease),
+    box-shadow var(--od-dur, 140ms) var(--od-ease, ease);
+}
+
+.owner-desk .od-ai-fab:hover {
+  background: color-mix(in oklab, var(--od-primary) 88%, #000);
+  transform: translateY(-1px);
+}
+
+.owner-desk .od-ai-fab:focus-visible {
+  outline: 2px solid var(--od-primary);
+  outline-offset: 3px;
+}
+
+.owner-desk .od-desk-layout.od-catalogue-focus .od-ai-fab {
+  display: none;
+}
