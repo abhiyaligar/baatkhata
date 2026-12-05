@@ -45,8 +45,9 @@ services:
       - key: SIE_WARM_UP
         value: "1"
       # Keep-warm interval in minutes. 0 = off. Each run is a few tiny billable calls (10 = ~144 runs a day).
+      # Production keeps the chat, embed and rerank models warm every 10 minutes. A value here overrides the dashboard on sync.
       - key: SIE_KEEP_WARM_MINUTES
-        value: "0"
+        value: "10"
       - key: UPLOAD_DIR
         value: /var/data/uploads
       - key: NEXT_PUBLIC_SITE_URL

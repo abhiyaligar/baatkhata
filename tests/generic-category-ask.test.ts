@@ -48,10 +48,27 @@ describe("generic category words ask which one", () => {
     ["1 dal", /Tata Sampann/, /MTR/],
     ["1 soap", /Dove/, /Lux/],
     ["2 biscuit", /Parle-G/, /Good Day/],
+    ["oil", /Engine Mustard Oil/, /Fortune Sunflower Oil/],
+    ["1 oil", /Engine Mustard Oil/, /Fortune Sunflower Oil/],
   ])("%s", async (text, a, b) => {
     const { handleInbound } = await orders();
     const chat = await startChat(handleInbound);
     asks(await chat.say(text), a, b);
+  });
+
+  it("the photo text 1 atta 5kg, oil, 2 biscuits asks which oil", async () => {
+    const { handleInbound } = await orders();
+    const chat = await startChat(handleInbound);
+    const turn = await chat.say("1 atta 5kg, oil, 2 biscuits");
+    expect(turn.status).toBe("needs_clarification");
+    expect(turn.cart.some((line) => /oil \(ask\)/.test(line))).toBe(true);
+    const seen: string[] = [turn.reply];
+    for (let i = 0; i < 4 && !/Engine Mustard Oil/.test(seen.join("\n")); i += 1) {
+      seen.push((await chat.say("skip")).reply);
+    }
+    const text = seen.join("\n");
+    expect(text).toMatch(/Engine Mustard Oil/);
+    expect(text).toMatch(/Fortune Sunflower Oil/);
   });
 
   it("thoda atta bhi inside the long list", async () => {
@@ -106,5 +123,31 @@ describe("brand words and bare milk match directly", () => {
     const chat = await startChat(handleInbound);
     const turn = await chat.say(text);
     expect(turn.cart).toEqual([line]);
+  });
+});
+
+describe("askForGenericWord on the shapes the live counter returned", () => {
+  const product = (id: string, name: string, aliases: string[]) => ({
+    id, sku: id, name, aliases, unit: "bottle", pricePaise: 100, onHand: 5, supplierId: "s", substituteGroup: "oil",
+  });
+  const mustard = product("OIL-MUST", "Engine Mustard Oil 1L", ["mustard oil"]);
+  const sun = product("OIL-SUN", "Fortune Sunflower Oil 1L", ["sunflower oil"]);
+
+  it("turns a single-candidate ask for oil into a which-one list", async () => {
+    const { askForGenericWord } = await import("../lib/agent/match");
+    const single = {
+      kind: "ask" as const, product: null, confidence: 0.6, reason: "close: Engine Mustard Oil 1L",
+      candidates: [{ product: mustard, score: 0.6 }],
+    };
+    const out = askForGenericWord("oil", single, [mustard, sun]);
+    expect(out.kind).toBe("ask");
+    expect(out.candidates.map((row) => row.product.sku).sort()).toEqual(["OIL-MUST", "OIL-SUN"]);
+  });
+
+  it("turns a no_match for oil into a which-one list, but leaves other words alone", async () => {
+    const { askForGenericWord } = await import("../lib/agent/match");
+    const none = { kind: "no_match" as const, product: null, confidence: null, reason: "x", candidates: [] };
+    expect(askForGenericWord("oil", none, [mustard, sun]).candidates).toHaveLength(2);
+    expect(askForGenericWord("bread", none, [mustard, sun]).kind).toBe("no_match");
   });
 });

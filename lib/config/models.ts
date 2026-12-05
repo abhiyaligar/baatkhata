@@ -9,12 +9,18 @@
  * translate madlad400-3b-mt then Hy-MT2-1.8B. No Sarvam/AI4Bharat model exists on SIE.
  *
  * Voice: prefer full large-v3 when SIE serves it; Serverless currently only lists
- * whisper-large-v3-turbo, so read.ts falls back on MODEL_NOT_FOUND. Turbo gets a
+ * whisper-large-v3-turbo, so read.ts tries turbo first and falls back to large-v3 on MODEL_NOT_FOUND or a 5xx. Turbo gets a
  * Kannada/Tamil kirana prior-context prompt so noisy notes stay on-product.
  */
 export const whisper = "openai/whisper-large-v3";
 /** Used when `whisper` is missing on the SIE deployment. */
 export const whisperFallback = "openai/whisper-large-v3-turbo";
+/**
+ * Whisper models in the order read.ts tries them. Turbo goes first because Serverless serves only
+ * turbo: trying large-v3 first costs a failed round trip on every voice note. Put `whisper` first
+ * here when a deployment serves it and the quality gain matters.
+ */
+export const whisperChain = [whisperFallback, whisper] as const;
 export const ocr = "zai-org/GLM-OCR";
 /**
  * Chat model for extraction (strict json_schema). SIE only: Sarvam and AI4Bharat

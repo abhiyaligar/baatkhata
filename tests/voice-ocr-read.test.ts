@@ -84,3 +84,10 @@ describe("voice/photo preview before building the bill", () => {
     await expect(previewMedia({})).rejects.toBeInstanceOf(ReadInputError);
   });
 });
+
+describe("whisper model chain and fallback", () => {
+  it("tries turbo first, then large-v3", async () => {
+    const { whisperChain } = await import("../lib/config/models");
+    expect([...whisperChain]).toEqual(["openai/whisper-large-v3-turbo", "openai/whisper-large-v3"]);
+  });
+});

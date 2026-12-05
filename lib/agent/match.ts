@@ -182,7 +182,7 @@ export async function matchPhrases(
       }
       try {
         const viaVector = await matchFromVector(shopId, row.phrase, vector, query);
-        results[row.index] = viaVector.kind === "matched" ? askForGenericWord(row.phrase, viaVector, catalogue) : viaVector;
+        results[row.index] = askForGenericWord(row.phrase, viaVector, catalogue);
       } catch (err) {
         if (isSieOutage(err) || err instanceof DeadlineError) return;
         throw err;
@@ -239,11 +239,28 @@ const BARE_MILK_WORDS = new Set([
   "milk", "doodh", "dudh", "dood", "haal", "haalu", "paal", "paalu", "paalum", "palu", "pal", "paal", "paalu",
 ]);
 
-function askForGenericWord(phrase: string, result: PhraseMatch, catalogue: CatalogProduct[]): PhraseMatch {
-  const top = result.kind === "matched" ? result.product : null;
-  if (!top || !top.substituteGroup || top.onHand <= 0) return result;
+/**
+ * The product that anchors the generic check. A match uses its pick. A single-candidate or close "ask"
+ * uses its first candidate (the vector path returns those for "oil"). A no_match only counts when the
+ * phrase is exactly a substitute group's name ("oil"), anchored on that group's first in-stock SKU.
+ */
+function genericTop(result: PhraseMatch, tokens: string[], catalogue: CatalogProduct[]): CatalogProduct | null {
+  if (result.kind === "matched") return result.product;
+  if (result.kind === "ask") return result.product ?? result.candidates[0]?.product ?? null;
+  return (
+    catalogue.find((item) => {
+      if (!item.substituteGroup || item.onHand <= 0) return false;
+      const words = contentTokens(item.substituteGroup);
+      return words.length > 0 && tokens.every((token) => words.includes(token));
+    }) ?? null
+  );
+}
+
+export function askForGenericWord(phrase: string, result: PhraseMatch, catalogue: CatalogProduct[]): PhraseMatch {
   const tokens = contentTokens(phrase);
   if (tokens.length === 0) return result;
+  const top = genericTop(result, tokens, catalogue);
+  if (!top || !top.substituteGroup || top.onHand <= 0) return result;
   // Bare milk keeps its default: Amul 1L. Customers say "milk" for the shop's usual packet, and asking
   // every time broke the "2 maggi aur 1 milk" -> "bas" flow. A named brand ("mother dairy milk") still wins by score.
   if (tokens.every((token) => BARE_MILK_WORDS.has(token))) return result;
