@@ -234,10 +234,13 @@ export async function vendorDuesTool(shopId: string, args: Record<string, unknow
   if (overdueOnly) filters.push("overdue");
   if (withinDays != null) filters.push(`due within ${withinDays} days`);
   const filterText = filters.length > 0 ? ` (${filters.join(", ")})` : "";
+  const overdueSentence = `${dues.count} vendor${dues.count === 1 ? " has" : "s have"} overdue bills: ${formatPaiseDisplay(dues.overdue)} overdue (${formatPaiseDisplay(dues.outstanding)} total owed to them).`;
   const sentence =
     dues.count === 0
       ? `The shop owes no vendor anything${filterText}.`
-      : `The shop owes ${dues.count} vendor${dues.count === 1 ? "" : "s"} ${formatPaiseDisplay(dues.outstanding)} in total${filterText}, of which ${formatPaiseDisplay(dues.overdue)} is overdue. Biggest is ${dues.shown[0]!.name} with ${formatPaiseDisplay(dues.shown[0]!.balance_paise)}.`;
+      : overdueOnly
+        ? overdueSentence
+        : `The shop owes ${dues.count} vendor${dues.count === 1 ? "" : "s"} ${formatPaiseDisplay(dues.outstanding)} in total${filterText}, of which ${formatPaiseDisplay(dues.overdue)} is overdue. Biggest is ${dues.shown[0]!.name} with ${formatPaiseDisplay(dues.shown[0]!.balance_paise)}.`;
   return ok({
     vendors: dues.shown.map((row, i) => ({
       rank: i + 1,

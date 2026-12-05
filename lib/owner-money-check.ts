@@ -15,6 +15,14 @@ function toPaise(raw: string): number {
   return Math.round(Number(raw.replace(/,/g, "")) * 100);
 }
 
+function normalizeSentence(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function collect(value: unknown, key: string, paise: Set<number>, ints: Set<number>): void {
   if (typeof value === "number" && Number.isFinite(value)) {
     if (key.endsWith("_paise")) paise.add(Math.round(value));
@@ -68,7 +76,14 @@ export function checkReplyNumbers(body: string, results: VerifiedToolResult[], u
   }
   const wrongCounts = [...body.matchAll(COUNT_RE)].filter((m) => !ints.has(Number(m[1])));
   if (!fixed && (wrongAmounts.length > 0 || wrongCounts.length > 0)) {
-    const missing = sentences.filter((sentence) => !out.includes(sentence));
+    const seen = new Set<string>();
+    const normalizedBody = normalizeSentence(out);
+    const missing = sentences.filter((sentence) => {
+      const key = normalizeSentence(sentence);
+      if (!key || seen.has(key) || normalizedBody.includes(key)) return false;
+      seen.add(key);
+      return true;
+    });
     if (missing.length > 0) out = `${out}\n${missing.join(" ")}`;
   }
   return out;
