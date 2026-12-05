@@ -4,6 +4,10 @@
  * Swap rerank to "Qwen/Qwen3-Reranker-4B" if the 0.6B reranker is unavailable.
  * Photo fallback to the chat model is applied in lib/agent/read.ts when OCR is empty.
  *
+ * Summary of serverless choices (full table with rejections: docs/agent-pipeline.md):
+ * chat gemma-4-31B-it, embed bge-m3, rerank Qwen3-Reranker-0.6B (4B is the upgrade),
+ * translate madlad400-3b-mt then Hy-MT2-1.8B. No Sarvam/AI4Bharat model exists on SIE.
+ *
  * Voice: prefer full large-v3 when SIE serves it; Serverless currently only lists
  * whisper-large-v3-turbo, so read.ts falls back on MODEL_NOT_FOUND. Turbo gets a
  * Kannada/Tamil kirana prior-context prompt so noisy notes stay on-product.
@@ -30,6 +34,11 @@ export const chatFallbacks = ["Qwen/Qwen3.5-4B"] as const;
 export const embed = "BAAI/bge-m3";
 export const rerank = "Qwen/Qwen3-Reranker-0.6B";
 export const translate = "google/madlad400-3b-mt";
+/**
+ * Tried in order when `translate` fails (script variants, lib/agent/script-variants.ts).
+ * Hy-MT2-1.8B is the other serverless translator. Prompt format is unverified live.
+ */
+export const translateFallbacks = ["tencent/Hy-MT2-1.8B"] as const;
 export const guard = "Qwen/Qwen3Guard-Gen-4B";
 
 export const models = {

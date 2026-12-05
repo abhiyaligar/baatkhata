@@ -5,6 +5,7 @@ import { models } from "./config/models";
 import { getPool } from "./db";
 import { likePattern } from "./pagination";
 import { HttpError } from "./http-error";
+import { withScriptVariants } from "./agent/script-variants";
 import { encode } from "./sie";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -258,7 +259,7 @@ export async function createProduct(
       : "manual";
   const sku = input.sku!.trim().toUpperCase();
   const name = input.name!.trim();
-  const aliases = parseAliases(input, name);
+  const baseAliases = parseAliases(input, name);
   const unit = (input.unit?.trim() || "pcs").slice(0, 32);
   const pricePaise = parsePricePaise(input)!;
   const onHand = Number.isFinite(Number(input.on_hand)) ? Math.max(0, Number(input.on_hand)) : 0;
@@ -268,6 +269,8 @@ export async function createProduct(
   const supplierId = await defaultSupplierId(shopId, input.supplier_id ?? null);
   const substituteGroup =
     input.substitute_group === undefined ? null : normalizeSubstituteGroup(input.substitute_group);
+  // Best-effort: hi/kn/ta/te/ml name variants. Never blocks creation on SIE failure.
+  const aliases = (await withScriptVariants(name, baseAliases)).aliases;
   const embedding = await embedPhrases([name, ...aliases]);
 
   const pool = getPool();
