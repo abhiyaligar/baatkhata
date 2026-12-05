@@ -35,6 +35,9 @@ import {
   type ReplyLine,
   type ReplyPurpose,
 } from "./agent/reply";
+import { detectQuestion, splitMixed, type MixedQuestion } from "./agent/question";
+import { classifyQuestionWithModel } from "./agent/question-model";
+import { answerQuestion, renderQuestionAnswer, type QuestionFacts } from "./agent/question-answer";
 import { isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "./sie";
 import {
   CHAT_LANGUAGE_PREFERENCE_ERROR,
@@ -356,23 +359,45 @@ async function handleInboundScoped(
   try {
     const read = await readInbound({ text: input.text, audio: input.audio, image: input.image });
     if (!read.text.trim()) return saveUnreadable(shop, read.format, read.uploadPath, "");
+    let text = read.text;
+    let mixed: MixedQuestion[] = [];
     if (!input.orderId) {
       // "payment kar diya" after the bill is held is about that bill. It never starts an order or asks a name.
-      if (isPaymentClaimText(read.text)) return replyToPaymentClaim(shop, null, read.text);
-      return startOrder(shop, read.format, read.text, read.uploadPath, options);
+      if (isPaymentClaimText(text)) return replyToPaymentClaim(shop, null, text);
+      const split = await splitCounterQuestions(text);
+      if (split.questions.length > 0 && !split.orderText) return answerCounterQuestions(shop, null, text, split.questions);
+      const offer = await liveAddOffer(shop, null, text);
+      if (offer) return addOfferedProduct(shop, null, text, offer, options);
+      if (split.questions.length > 0) {
+        mixed = split.questions;
+        text = split.orderText;
+      }
+      return withMixedAnswers(shop, mixed, await startOrder(shop, read.format, text, read.uploadPath, options));
     }
     const existing = await loadOrderRow(input.orderId);
     if (!existing || String(existing.shop_id) !== shop.id) throw new HttpError(404, "Order not found");
     await assertOrderInChatScope(existing);
     const status = String(existing.status) as OrderStatus;
-    if (isPaymentClaimText(read.text) && CLAIM_STATES.has(status)) return replyToPaymentClaim(shop, existing, read.text);
-    if (status === "needs_name") return continueName(shop, existing, read.text, options);
-    if (status === "needs_clarification") return continueClarification(shop, existing, read.text, options);
+    if (isPaymentClaimText(text) && CLAIM_STATES.has(status)) return replyToPaymentClaim(shop, existing, text);
+    const split = await splitCounterQuestions(text);
+    if (split.questions.length > 0 && !split.orderText) return answerCounterQuestions(shop, existing, text, split.questions);
+    const offer = await liveAddOffer(shop, existing, text);
+    if (offer) return addOfferedProduct(shop, existing, text, offer, options);
+    // A mixed message runs the order part through the normal flow, then the answers are appended.
+    // States that take no order text keep their existing 409.
+    if (split.questions.length > 0 && ACTIVE_ORDER_STATES.has(status)) {
+      mixed = split.questions;
+      text = split.orderText;
+    }
+    if (status === "needs_name") return withMixedAnswers(shop, mixed, await continueName(shop, existing, text, options));
+    if (status === "needs_clarification") {
+      return withMixedAnswers(shop, mixed, await continueClarification(shop, existing, text, options));
+    }
     if (status === "confirming_done") {
-      return continueConfirmingDone(shop, existing, read.text, options);
+      return withMixedAnswers(shop, mixed, await continueConfirmingDone(shop, existing, text, options));
     }
     if (status === "awaiting_payment_choice") {
-      return continuePaymentChoice(shop, existing, read.text, options);
+      return withMixedAnswers(shop, mixed, await continuePaymentChoice(shop, existing, text, options));
     }
     throw new HttpError(409, "This order is not waiting for an answer.");
   } catch (err) {
@@ -383,6 +408,211 @@ async function handleInboundScoped(
     if (isSieOutage(err)) return saveUnreadable(shop, input.audio ? "voice" : input.image ? "image" : "text", null, input.text ?? "");
     throw err;
   }
+}
+
+const ACTIVE_ORDER_STATES = new Set<string>(["needs_name", "needs_clarification", "confirming_done", "awaiting_payment_choice"]);
+/** Order states in which a stock answer may offer to add the product. needs_name / needs_clarification never do. */
+const OFFER_ORDER_STATES = new Set<string>(["confirming_done", "awaiting_payment_choice", "held_for_counter", "paid"]);
+/** States where an accepted offer reopens the same order. Held and paid bills are closed, so those start a new order. */
+const OFFER_REOPEN_STATES = new Set<string>(["confirming_done", "awaiting_payment_choice"]);
+
+type AddOffer = { productId: string; sku: string; name: string; qty: number; language: LanguageId | null };
+
+/**
+ * Pure rules, no network, for ordinary orders. Mixed messages are cut first (detectQuestion returns
+ * 'order' for them). Only a single fragment the rules call 'maybe' may cost one model call.
+ */
+async function splitCounterQuestions(text: string): Promise<{ orderText: string; questions: MixedQuestion[] }> {
+  const split = splitMixed(text);
+  if (split.questions.length > 0) return split;
+  if (detectQuestion(text).verdict !== "maybe") return split;
+  const verdict = await classifyQuestionWithModel(text);
+  if (verdict.verdict !== "question") return split;
+  return { orderText: "", questions: [{ intent: verdict.intent, phrase: verdict.phrase, fragment: text }] };
+}
+
+/** Facts and fixed copy for each question, read-only. One in-stock stock answer may carry the add offer. */
+async function questionAnswers(
+  shop: ShopRow,
+  order: Row | null,
+  language: LanguageId,
+  questions: MixedQuestion[],
+  allowOffer: boolean,
+): Promise<{ body: string; offer: AddOffer | null }> {
+  const scope = currentChatScope();
+  const profile = allowOffer ? await scopedCustomerProfile(shop.id) : null;
+  const offerStatusOk = !order || OFFER_ORDER_STATES.has(String(order.status));
+  const parts: string[] = [];
+  let offer: AddOffer | null = null;
+  for (const question of questions) {
+    // Order status is the customer's own latest order. Without a signed-in scope only the checked order id is read.
+    const orderScope =
+      question.intent === "order_status"
+        ? scope
+          ? { customerId: scope.customerId }
+          : { orderId: order ? String(order.id) : null }
+        : { customerId: scope?.customerId ?? null, orderId: order ? String(order.id) : null };
+    let facts: QuestionFacts = await answerQuestion({
+      shopId: shop.id,
+      intent: question.intent,
+      phrase: question.phrase,
+      language,
+      scope: orderScope,
+      query,
+    });
+    if (facts.kind === "stock" && facts.offerAdd) {
+      const eligible = allowOffer && questions.length === 1 && Boolean(scope && profile?.name) && offerStatusOk;
+      if (eligible) {
+        offer = { productId: await productIdForSku(shop.id, facts.product.sku), sku: facts.product.sku, name: facts.product.name, qty: 1, language };
+      } else {
+        facts = { ...facts, offerAdd: false };
+      }
+    }
+    parts.push(renderQuestionAnswer(language, facts));
+  }
+  return { body: parts.join(" "), offer };
+}
+
+async function productIdForSku(shopId: string, sku: string): Promise<string> {
+  const rows = await query(`SELECT id FROM products WHERE shop_id = $1 AND sku = $2`, [shopId, sku]);
+  return String(rows[0]?.id ?? "");
+}
+
+/** The customer asked something read-only. Nothing in orders, order_lines, products or stock_ledger changes. */
+async function answerCounterQuestions(
+  shop: ShopRow,
+  order: Row | null,
+  text: string,
+  questions: MixedQuestion[],
+): Promise<Record<string, unknown>> {
+  const sessionProfile = await scopedCustomerProfile(shop.id);
+  const language = replyLanguageFor(order, text, sessionProfile?.language);
+  const answers = await questionAnswers(shop, order, language, questions, true);
+  const verdict: GuardVerdict = {
+    label: "unavailable",
+    categories: [],
+    raw: "Fixed question-answer copy. Facts come from read-only lookups, no model output to check.",
+    numberCheck: { ok: true, reason: "ok" },
+  };
+  const reply: ComposedReply = { sent: { body: answers.body, blocked: false, verdict }, blocked: [] };
+  const orderId = order ? String(order.id) : null;
+  const first = questions[0]!;
+  await withTransaction(async (client) => {
+    await insertMessage(client, {
+      shopId: shop.id,
+      orderId,
+      direction: "in",
+      audience: "customer",
+      language,
+      body: text,
+      blocked: false,
+      payload: { question: { intent: first.intent, phrase: first.phrase } },
+      verdict: null,
+    });
+    const dto = orderId ? await orderDtoIn(client, orderId) : null;
+    await saveReply(client, shop.id, orderId, language, reply, {
+      ...(dto ?? { total_paise: 0, lines: [] }),
+      question: { intent: first.intent },
+      ...(answers.offer
+        ? { offer_add: { product_id: answers.offer.productId, sku: answers.offer.sku, qty: answers.offer.qty } }
+        : {}),
+    });
+  });
+  const dto = orderId ? await getOrder(orderId) : null;
+  return { ...inboundBody(dto, reply), language, question: { intent: first.intent } };
+}
+
+/** Order part already ran. Add the answers to the reply the customer sees and to the saved outbound message. */
+async function withMixedAnswers(
+  shop: ShopRow,
+  questions: MixedQuestion[],
+  result: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (questions.length === 0) return result;
+  const orderId = typeof result.order_id === "string" ? result.order_id : null;
+  const order = orderId ? await loadOrderRow(orderId) : null;
+  const language = isLanguageId(String(result.language)) ? (result.language as LanguageId) : replyLanguageFor(order, "", null);
+  const answers = await questionAnswers(shop, order, language, questions, false);
+  if (!answers.body) return result;
+  if (orderId) {
+    await query(
+      `UPDATE messages SET body = body || ' ' || $2, payload = payload || $3::jsonb
+       WHERE id = (
+         SELECT id FROM messages
+         WHERE order_id = $1 AND direction = 'out' AND audience = 'customer' AND blocked = false
+         ORDER BY created_at DESC, id DESC LIMIT 1
+       )`,
+      [orderId, answers.body, JSON.stringify({ question: { intent: questions[0]!.intent } })],
+    );
+  }
+  return { ...result, message: `${String(result.message ?? "")} ${answers.body}`.trim(), question: { intent: questions[0]!.intent } };
+}
+
+/**
+ * A bare "haan" answers the add offer only when the latest outbound message of this chat thread carries
+ * payload.offer_add. Any other message in between makes that message no longer the latest, so the offer
+ * lapses. Returns null (existing behaviour) when there is no live offer or it can no longer be honoured.
+ */
+async function liveAddOffer(shop: ShopRow, order: Row | null, text: string): Promise<AddOffer | null> {
+  if (!isBareAffirmative(text)) return null;
+  const scope = currentChatScope();
+  if (!scope) return null;
+  if (order && !OFFER_ORDER_STATES.has(String(order.status))) return null;
+  const rows = await query(
+    `SELECT payload, language FROM messages
+     WHERE chat_thread_id = $1 AND shop_id = $2 AND direction = 'out' AND audience = 'customer' AND blocked = false
+     ORDER BY created_at DESC, id DESC LIMIT 1`,
+    [scope.chatThreadId, shop.id],
+  );
+  const payload = rows[0]?.payload as { offer_add?: { product_id?: unknown; sku?: unknown; qty?: unknown } } | null | undefined;
+  const raw = payload?.offer_add;
+  if (!raw || typeof raw.product_id !== "string" || typeof raw.sku !== "string" || !UUID_RE.test(raw.product_id)) return null;
+  const product = await query(
+    `SELECT id, name FROM products WHERE id = $1 AND shop_id = $2 AND active = true AND on_hand > 0`,
+    [raw.product_id, shop.id],
+  );
+  if (product.length === 0) return null;
+  const language = typeof rows[0]?.language === "string" && isLanguageId(rows[0].language) ? rows[0].language : null;
+  return { productId: raw.product_id, sku: raw.sku, name: String(product[0]!.name), qty: 1, language };
+}
+
+/** Add exactly one of the offered product through the normal pinned-line path, so stock, price and status come from the usual code. */
+async function addOfferedProduct(
+  shop: ShopRow,
+  order: Row | null,
+  text: string,
+  offer: AddOffer,
+  options: InboundOptions,
+): Promise<Record<string, unknown>> {
+  const sessionProfile = await scopedCustomerProfile(shop.id);
+  const reopen = order !== null && OFFER_REOPEN_STATES.has(String(order.status));
+  const language = reopen
+    ? await turnLanguage(order, text, sessionProfile?.language)
+    : (offer.language ?? replyLanguageFor(null, text, sessionProfile?.language));
+  const drafts = reopen ? await loadDrafts(String(order.id)) : [];
+  const lines = draftsAsExtracted(drafts);
+  const same = lines.find((line) => line.pinnedProductId === offer.productId);
+  if (same) {
+    same.qty = (same.qty ?? 0) + offer.qty;
+  } else {
+    lines.push({ phrase: offer.name, gloss: offer.name, qty: offer.qty, unit: null, qtyUnclear: false, pinnedProductId: offer.productId });
+  }
+  const nextDrafts = await draftsFromLines(shop.id, lines, options);
+  return saveSettled(
+    shop,
+    {
+      orderId: reopen ? String(order.id) : null,
+      format: "text",
+      text,
+      uploadPath: null,
+      language,
+      customerName: reopen ? null : (sessionProfile?.name ?? null),
+      extraction: { customer_name: null, language, lines },
+      drafts: nextDrafts,
+      keepRaw: reopen,
+    },
+    options,
+  );
 }
 
 /** Order states where a "I paid" message is a claim about a bill that is already closed, not an order step. */

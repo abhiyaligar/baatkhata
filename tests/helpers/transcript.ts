@@ -27,6 +27,17 @@ export function scriptExtraction(text: string, lines: Scripted): void {
   scripts.set(text.trim(), lines);
 }
 
+type QuestionScript = () => { intent: string; product_phrase: string | null };
+let questionScript: QuestionScript | null = null;
+const questionCalls = { count: 0 };
+
+/** Script the counter-question classifier call (json_schema name counter_question). Pass null to make it unreachable (503). */
+export function scriptChat(fn: QuestionScript | null): { count: number } {
+  questionScript = fn;
+  questionCalls.count = 0;
+  return questionCalls;
+}
+
 let dbPromise: Promise<PGlite> | null = null;
 let stock = new Map<string, number>();
 
@@ -113,7 +124,12 @@ export function sieMock(actual: Record<string, unknown>) {
     async score(_model: string, _query: string, items: Array<{ id: string }>) {
       return items.map((item, rank) => ({ itemId: item.id, score: 0.01, rank }));
     },
-    async chat(body: { messages: Array<{ role: string; content: string }> }) {
+    async chat(body: { messages: Array<{ role: string; content: string }>; response_format?: { json_schema?: { name?: string } } }) {
+      if (body.response_format?.json_schema?.name === "counter_question") {
+        questionCalls.count += 1;
+        if (questionScript) return { content: JSON.stringify(questionScript()), finishReason: "stop" };
+        throw new SieRequestError("model unreachable in tests", 503);
+      }
       const user = [...body.messages].reverse().find((m) => m.role === "user")?.content ?? "";
       const lines = scripts.get(user.trim());
       if (lines) {
