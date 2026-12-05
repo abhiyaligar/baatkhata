@@ -532,7 +532,7 @@ async function continueClarification(
   if (action.kind !== "resolve") {
     if (action.kind === "close") {
       await withTransaction((client) => rowsOf(client, `DELETE FROM order_lines WHERE id = $1`, [pending.id]));
-      return closeBillToPayment(shop, order, text, options);
+      return closeBillToPayment(shop, order, text, options, skippedPhraseFor(text, pending.rawPhrase));
     }
     return saveSettled(
       shop,
@@ -546,6 +546,7 @@ async function continueClarification(
         extraction: { customer_name: null, language: language, lines: [] },
         drafts: await applyStockToDrafts(shop.id, drafts.filter((line) => line.id !== pending.id)),
         keepRaw: true,
+        skippedPhrase: skippedPhraseFor(text, pending.rawPhrase),
       },
       options,
     );
@@ -673,6 +674,7 @@ async function closeBillToPayment(
   order: Row,
   text: string,
   options: InboundOptions = {},
+  skippedPhrase: string | null = null,
 ): Promise<Record<string, unknown>> {
   const language = await turnLanguage(order, text);
   const drafts = await loadDrafts(String(order.id));
@@ -683,7 +685,7 @@ async function closeBillToPayment(
     await replyLinesWithSubstitutes(shop.id, drafts),
     totals.total,
   );
-  const reply = await composeReplyWithStatus(facts, options);
+  const reply = withSkippedNotice(await composeReplyWithStatus(facts, options), language, skippedPhrase);
   await withTransaction(async (client) => {
     await rowsOf(
       client,
@@ -867,6 +869,27 @@ export function decideClarificationAction(
   // A bare "no" answers "did you mean X?"; it rejects the suggestion and must not close the bill.
   if (finish && !isBareNegation(text) && hasItems && !stillPending) return { kind: "close" };
   return { kind: "drop" };
+}
+
+/**
+ * A finish phrase ("that is all") answered a pending which-one question. The line is dropped
+ * (re-asking would trap a customer who wants to leave), but the customer is told so, never silently.
+ * Abandon ("skip") and bare "no" are explicit rejections, so they get no notice.
+ */
+export function skippedPhraseFor(text: string, rawPhrase: string): string | null {
+  if (!isFinishPhrase(text) || isBareNegation(text) || isAbandonPhrase(text)) return null;
+  const phrase = rawPhrase.trim();
+  return phrase ? phrase : null;
+}
+
+export function withSkippedNotice<T extends { sent: { body: string } }>(
+  reply: T,
+  language: LanguageId,
+  skippedPhrase: string | null,
+): T {
+  if (!skippedPhrase) return reply;
+  const body = `${reply.sent.body} ${templatesFor(language).skippedLine(skippedPhrase)}`;
+  return { ...reply, sent: { ...reply.sent, body } };
 }
 
 /** Phrase is a finish/abandon phrase or only qty/unit stop words, so it cannot name a product. */
@@ -1115,6 +1138,8 @@ async function saveSettled(
     extraction: Extraction;
     drafts: DraftLine[];
     keepRaw?: boolean;
+    /** Unresolved line dropped by a finish phrase; the reply must say so. */
+    skippedPhrase?: string | null;
   },
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
@@ -1135,7 +1160,7 @@ async function saveSettled(
   if (pending && (purpose === "ask_which" || purpose === "ask_qty" || purpose === "ask_rename")) {
     facts.ask = { phrase: pending.rawPhrase, options: purpose === "ask_which" ? askOptions(pending) : undefined };
   }
-  const reply = await composeReplyWithStatus(facts, options);
+  const reply = withSkippedNotice(await composeReplyWithStatus(facts, options), input.language, input.skippedPhrase ?? null);
   const orderId = await withTransaction(async (client) => {
     let id = input.orderId;
     const customerId = input.customerName

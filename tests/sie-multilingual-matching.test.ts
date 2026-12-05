@@ -157,9 +157,9 @@ describe("matching uses the raw and normalised phrase", () => {
     encode.mockRejectedValue(new SieRequestError("no embeddings in test", 503));
   });
 
-  it("Kannada raw phrase alone does not match, the normalised form does", async () => {
+  it("Kannada raw phrase matches by transliteration even with no model form, the normalised form agrees", async () => {
     const rawOnly = await matchPhraseInputs("s", [{ phrase: "ಪಾರ್ಲೆ-ಜಿ" }], query as never);
-    expect(rawOnly[0]!.kind).toBe("no_match");
+    expect(rawOnly[0]!.product?.sku).toBe("PARLE-G");
     const both = await matchPhraseInputs(
       "s",
       [

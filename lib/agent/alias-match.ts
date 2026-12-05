@@ -3,6 +3,8 @@
  * "rice" / "biscuits" / "brush" / "milk" resolve without waiting on embeddings.
  */
 
+import { phoneticKey } from "./translit";
+
 export type AliasProduct = {
   id: string;
   sku: string;
@@ -262,6 +264,36 @@ export function bestAliasScore(phrase: string, product: AliasProduct): number {
   }
   if (best <= 0) return 0;
   return Math.min(1, best + dairyBoost(phrase, product));
+}
+
+/** Minimum phonetic key length: shorter keys ("l" for "haalu") are too ambiguous to pick a product. */
+const MIN_PHONETIC_KEY = 2;
+
+/**
+ * Sound-alike score for a transliterated native-script phrase against one product.
+ * Whole-name/alias key equal scores 0.92, equal to a leading word of a longer name scores 0.86.
+ * Only used for phrases that were Indic script, never for typed Latin text.
+ */
+export function phoneticScore(latinPhrase: string, product: AliasProduct): number {
+  const want = phoneticKey(latinPhrase);
+  if (want.length < MIN_PHONETIC_KEY) return 0;
+  let best = 0;
+  for (const text of [product.name, ...product.aliases]) {
+    const tokens = text.toLowerCase().split(/[^a-z0-9]+/).filter((token) => token && !/^\d+$/.test(token));
+    if (tokens.length === 0) continue;
+    if (phoneticKey(tokens.join(" ")) === want) return 0.92;
+    for (let n = 1; n < tokens.length; n += 1) {
+      if (phoneticKey(tokens.slice(0, n).join(" ")) === want) best = Math.max(best, 0.86);
+    }
+  }
+  return best;
+}
+
+export function rankPhoneticCandidates(latinPhrase: string, products: AliasProduct[]): AliasCandidate[] {
+  return products
+    .map((product) => ({ product, score: phoneticScore(latinPhrase, product) }))
+    .filter((row) => row.score > 0)
+    .sort((a, b) => b.score - a.score);
 }
 
 export function rankAliasCandidates(phrase: string, products: AliasProduct[]): AliasCandidate[] {

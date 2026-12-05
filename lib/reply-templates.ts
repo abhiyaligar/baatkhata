@@ -31,6 +31,8 @@ export type Templates = {
   lineAccept: (qty: string, name: string, price: string, total: string) => string;
   /** Appended after ask_anything_else. */
   addMore: string;
+  /** Appended when a finish phrase dropped a still-unresolved line. */
+  skippedLine: (phrase: string) => string;
   /** Appended when the customer reopens a bill that is waiting for Counter / UPI. */
   billStillOpen: string;
   /** Appended when a payment-choice turn carried no new items. */
@@ -69,6 +71,7 @@ const hinglish: Templates = {
     `Aapne ${qty} ${name} maange, ${fulfilled} denge. ${price} each, line ${total}.`,
   lineAccept: (qty, name, price, total) => `${qty} ${name} ${price} each, line ${total}.`,
   addMore: "Add more items, or say “no / make the bill”.",
+  skippedLine: (phrase) => `Noted: ${phrase} was not added. Say it again if you still want it.`,
   billStillOpen: "Got it — bill is still open. Remove an item, change qty, skip OOS, or choose Counter / UPI.",
   payAddRemove: "Add/remove items, change qty, or reply Counter / UPI.",
   botConfirmingDone: "Aur kuch chahiye, ya bill banaun? Say no / done, or add more items.",
@@ -105,6 +108,7 @@ const hindi: Templates = {
     `${qty} ${name} माँगे, ${fulfilled} मिलेंगे। ${price} प्रति, लाइन ${total}।`,
   lineAccept: (qty, name, price, total) => `${qty} ${name} ${price} प्रति, लाइन ${total}।`,
   addMore: "और सामान जोड़ें, या “नहीं / बिल बनाओ” कहें।",
+  skippedLine: (phrase) => `नोट: ${phrase} जोड़ा नहीं गया। चाहिए तो फिर से बताइए।`,
   billStillOpen: "ठीक है — बिल अभी खुला है। सामान हटाएँ, मात्रा बदलें, आउट-ऑफ़-स्टॉक छोड़ें, या काउंटर/UPI चुनें।",
   payAddRemove: "सामान जोड़ें/हटाएँ, मात्रा बदलें, या काउंटर/UPI बताएँ।",
   botConfirmingDone: "और कुछ चाहिए, या बिल बनाऊँ? “नहीं / हो गया” कहें, या और सामान जोड़ें।",
@@ -141,6 +145,7 @@ const english: Templates = {
     `You asked for ${qty} ${name}, we can give ${fulfilled}. ${price} each, line ${total}.`,
   lineAccept: (qty, name, price, total) => `${qty} ${name} ${price} each, line ${total}.`,
   addMore: "Add more items, or say “no / make the bill”.",
+  skippedLine: (phrase) => `Noted: ${phrase} was not added. Say it again if you still want it.`,
   billStillOpen: "Got it, the bill is still open. Remove an item, change qty, skip out-of-stock, or choose Counter / UPI.",
   payAddRemove: "Add or remove items, change qty, or reply Counter / UPI.",
   botConfirmingDone: "Anything else, or shall I make the bill? Say no / done, or add more items.",
@@ -177,6 +182,7 @@ const kannada: Templates = {
     `ನೀವು ${qty} ${name} ಕೇಳಿದ್ದೀರಿ, ${fulfilled} ಕೊಡಬಹುದು. ಒಂದಕ್ಕೆ ${price}, ಲೈನ್ ${total}.`,
   lineAccept: (qty, name, price, total) => `${qty} ${name} ಒಂದಕ್ಕೆ ${price}, ಲೈನ್ ${total}.`,
   addMore: "ಇನ್ನೂ ಸಾಮಾನು ಬೇಕಾದರೆ ಹೇಳಿ, ಅಥವಾ “ಸಾಕು / ಬಿಲ್ ಮಾಡಿ” ಅನ್ನಿ.",
+  skippedLine: (phrase) => `ಗಮನಿಸಿ: ${phrase} ಸೇರಿಸಿಲ್ಲ. ಬೇಕಾದರೆ ಮತ್ತೆ ಹೇಳಿ.`,
   billStillOpen: "ಸರಿ, ಬಿಲ್ ಇನ್ನೂ ತೆರೆದಿದೆ. ಸಾಮಾನು ತೆಗೆಯಿರಿ, ಪ್ರಮಾಣ ಬದಲಿಸಿ, ಅಥವಾ ಕೌಂಟರ್ / UPI ಆರಿಸಿ.",
   payAddRemove: "ಸಾಮಾನು ಸೇರಿಸಿ/ತೆಗೆಯಿರಿ, ಪ್ರಮಾಣ ಬದಲಿಸಿ, ಅಥವಾ ಕೌಂಟರ್ / UPI ಹೇಳಿ.",
   botConfirmingDone: "ಇನ್ನೇನಾದರೂ ಬೇಕಾ, ಅಥವಾ ಬಿಲ್ ಮಾಡಲಾ? “ಸಾಕು / ಬಿಲ್” ಅನ್ನಿ, ಅಥವಾ ಇನ್ನೂ ಸಾಮಾನು ಸೇರಿಸಿ.",
@@ -213,6 +219,7 @@ const kanglish: Templates = {
     `Neevu ${qty} ${name} kelidri, ${fulfilled} kodthivi. Ondakke ${price}, line ${total}.`,
   lineAccept: (qty, name, price, total) => `${qty} ${name} ondakke ${price}, line ${total}.`,
   addMore: "Innu beku andre heli, athava “saaku / bill madi” anni.",
+  skippedLine: (phrase) => `Gamanisi: ${phrase} serisilla. Beku andre matte heli.`,
   billStillOpen: "Sari, bill innu open ide. Item tegiri, qty badalisi, athava Counter / UPI aarisi.",
   payAddRemove: "Item add/remove madi, qty badalisi, athava Counter / UPI heli.",
   botConfirmingDone: "Innu enadru beku, athava bill madana? “Saaku / bill” anni, athava innu items serisi.",
@@ -250,6 +257,7 @@ const tamil: Templates = {
     `நீங்கள் ${qty} ${name} கேட்டீர்கள், ${fulfilled} கொடுக்க முடியும். ஒன்றுக்கு ${price}, வரி ${total}.`,
   lineAccept: (qty, name, price, total) => `${qty} ${name} ஒன்றுக்கு ${price}, வரி ${total}.`,
   addMore: "இன்னும் பொருட்கள் வேண்டுமானால் சொல்லுங்கள், அல்லது “போதும் / பில் போடுங்கள்” என்று சொல்லுங்கள்.",
+  skippedLine: (phrase) => `குறிப்பு: ${phrase} சேர்க்கப்படவில்லை. வேண்டுமானால் மீண்டும் சொல்லுங்கள்.`,
   billStillOpen: "சரி, பில் இன்னும் திறந்திருக்கிறது. பொருளை நீக்கலாம், அளவை மாற்றலாம், அல்லது கவுண்டர் / UPI தேர்வு செய்யுங்கள்.",
   payAddRemove: "பொருட்களை சேர்க்கலாம்/நீக்கலாம், அளவை மாற்றலாம், அல்லது கவுண்டர் / UPI சொல்லுங்கள்.",
   botConfirmingDone: "வேறு ஏதாவது வேண்டுமா, அல்லது பில் போடலாமா? “போதும் / பில்” என்று சொல்லுங்கள், அல்லது இன்னும் பொருட்களை சேர்க்கலாம்.",
@@ -287,6 +295,7 @@ const tanglish: Templates = {
     `Neenga ${qty} ${name} kettinga, ${fulfilled} kudukka mudiyum. Onnukku ${price}, line ${total}.`,
   lineAccept: (qty, name, price, total) => `${qty} ${name} onnukku ${price}, line ${total}.`,
   addMore: "Innum venum na sollunga, illa “podhum / bill podunga” nu sollunga.",
+  skippedLine: (phrase) => `Kurippu: ${phrase} serkkapadala. Venum na marubadiyum sollunga.`,
   billStillOpen: "Sari, bill innum open la irukku. Item eduthudunga, qty maathunga, illa Counter / UPI select pannunga.",
   payAddRemove: "Item add/remove pannunga, qty maathunga, illa Counter / UPI sollunga.",
   botConfirmingDone: "Vera edhavadhu venuma, illa bill podalama? “Podhum / bill” nu sollunga, illa innum items serunga.",
@@ -324,6 +333,7 @@ const telugu: Templates = {
     `మీరు ${qty} ${name} అడిగారు, ${fulfilled} ఇవ్వగలం. ఒక్కోదానికి ${price}, లైన్ ${total}.`,
   lineAccept: (qty, name, price, total) => `${qty} ${name} ఒక్కోదానికి ${price}, లైన్ ${total}.`,
   addMore: "ఇంకా సరుకులు కావాలంటే చెప్పండి, లేదా “చాలు / బిల్ వేయండి” అనండి.",
+  skippedLine: (phrase) => `గమనిక: ${phrase} చేర్చలేదు. కావాలంటే మళ్లీ చెప్పండి.`,
   billStillOpen: "సరే, బిల్ ఇంకా తెరిచే ఉంది. సరుకు తీసేయండి, పరిమాణం మార్చండి, లేదా కౌంటర్ / UPI ఎంచుకోండి.",
   payAddRemove: "సరుకులు చేర్చండి/తీసేయండి, పరిమాణం మార్చండి, లేదా కౌంటర్ / UPI చెప్పండి.",
   botConfirmingDone: "ఇంకేమైనా కావాలా, లేదా బిల్ వేయమంటారా? “చాలు / బిల్” అనండి, లేదా ఇంకా సరుకులు చేర్చండి.",
@@ -361,6 +371,7 @@ const telgish: Templates = {
     `Meeru ${qty} ${name} adigaru, ${fulfilled} ivvagalam. Okkokkatiki ${price}, line ${total}.`,
   lineAccept: (qty, name, price, total) => `${qty} ${name} okkokkatiki ${price}, line ${total}.`,
   addMore: "Inka items kavali ante cheppandi, leda “chalu / bill veyyandi” anandi.",
+  skippedLine: (phrase) => `Gamanika: ${phrase} cherchaledu. Kavali ante malli cheppandi.`,
   billStillOpen: "Sare, bill inka open ne undi. Item teeseyyandi, qty maarchandi, leda Counter / UPI enchukondi.",
   payAddRemove: "Items add/remove cheyyandi, qty maarchandi, leda Counter / UPI cheppandi.",
   botConfirmingDone: "Inkemaina kavala, leda bill veyyamantara? “Chalu / bill” anandi, leda inka items cherchandi.",
@@ -398,6 +409,7 @@ const malayalam: Templates = {
     `നിങ്ങൾ ${qty} ${name} ചോദിച്ചു, ${fulfilled} തരാം. ഒന്നിന് ${price}, ലൈൻ ${total}.`,
   lineAccept: (qty, name, price, total) => `${qty} ${name} ഒന്നിന് ${price}, ലൈൻ ${total}.`,
   addMore: "ഇനിയും സാധനങ്ങൾ വേണമെങ്കിൽ പറയൂ, അല്ലെങ്കിൽ “മതി / ബിൽ ചെയ്യൂ” എന്ന് പറയൂ.",
+  skippedLine: (phrase) => `ശ്രദ്ധിക്കുക: ${phrase} ചേർത്തിട്ടില്ല. വേണമെങ്കിൽ വീണ്ടും പറയൂ.`,
   billStillOpen: "ശരി, ബിൽ ഇപ്പോഴും തുറന്നിരിക്കുന്നു. സാധനം മാറ്റാം, അളവ് മാറ്റാം, അല്ലെങ്കിൽ കൗണ്ടർ / UPI തിരഞ്ഞെടുക്കൂ.",
   payAddRemove: "സാധനങ്ങൾ ചേർക്കാം/മാറ്റാം, അളവ് മാറ്റാം, അല്ലെങ്കിൽ കൗണ്ടർ / UPI പറയൂ.",
   botConfirmingDone: "വേറെ എന്തെങ്കിലും വേണോ, അതോ ബിൽ ചെയ്യട്ടേ? “മതി / ബിൽ” എന്ന് പറയൂ, അല്ലെങ്കിൽ ഇനിയും സാധനങ്ങൾ ചേർക്കൂ.",
@@ -435,6 +447,7 @@ const malayalish: Templates = {
     `Ningal ${qty} ${name} chodichu, ${fulfilled} tharam. Onninu ${price}, line ${total}.`,
   lineAccept: (qty, name, price, total) => `${qty} ${name} onninu ${price}, line ${total}.`,
   addMore: "Iniyum venam enkil parayu, allenkil “mathi / bill cheyyu” ennu parayu.",
+  skippedLine: (phrase) => `Sradhikkuka: ${phrase} cherthittilla. Venamenkil veendum parayu.`,
   billStillOpen: "Sheri, bill ippozhum open aanu. Item maattam, qty maattam, allenkil Counter / UPI therthedukku.",
   payAddRemove: "Items add/remove cheyyu, qty maattu, allenkil Counter / UPI parayu.",
   botConfirmingDone: "Vere enthenkilum venamo, allenkil bill cheyyatte? “Mathi / bill” ennu parayu, allenkil iniyum items cherkku.",

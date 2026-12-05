@@ -285,7 +285,7 @@ const FINISH_PHRASES = new Set([
   "போதும்", "போதுமானது", "முடிந்தது", "முடிந்தது போதும்", "இல்லை", "இல்லை போதும்", "பில் போடுங்கள்", "பில் போடுங்க",
   // Telugu / Telgish
   "chalu", "saripoyindi", "aipoyindi", "ayipoyindi", "ledu", "inka ledu", "inka vaddu", "bill veyyandi", "bill cheyyandi",
-  "చాలు", "అయిపోయింది", "లేదు", "ఇంకా లేదు", "ఇంకా వద్దు", "బిల్ వేయండి", "బిల్ చేయండి",
+  "saripothundi", "చాలు", "సరిపోతుంది", "అయిపోయింది", "లేదు", "ఇంకా లేదు", "ఇంకా వద్దు", "బిల్ వేయండి", "బిల్ చేయండి",
   // Malayalam / Malayalish
   "mathi", "mathiyayi", "mathiyaayi", "mathi bill", "venda", "bill cheyyu", "bill idu", "bill ittu",
   "മതി", "മതിയായി", "വേണ്ട", "ഇല്ല", "ഇല്ല മതി", "ബിൽ ചെയ്യൂ", "ബിൽ ഇടൂ",
@@ -297,9 +297,44 @@ const ABANDON_PHRASES = new Set([
   "छोड़ो", "छोड़ दो", "रहने दो", "कोई नहीं",
 ]);
 
-/** Customer says they are finished ("Nahi Bas.", "bill", "ho gaya", ...). Exact phrase only. */
+const BILL_WORDS = new Set(["bill", "బిల్", "ಬಿಲ್", "बिल", "பில்", "ബിൽ"]);
+
+/** Closing verbs / fillers that may sit around "bill" ("bill cheyyi", "చాలు బిల్", "ok bill podu"). */
+const BILL_CLOSER_WORDS = new Set([
+  // Telugu
+  "cheyyi", "cheyyandi", "cheyyu", "chey", "veyyi", "veyyandi", "veyyu", "vey", "idu", "ivvu", "ivvandi", "chalu", "saripoyindi", "saripothundi",
+  "చేయి", "చెయ్యి", "చేయండి", "వేయి", "వేయండి", "ఇవ్వండి", "చాలు", "సరిపోతుంది",
+  // Kannada
+  "madi", "maadi", "madu", "maadu", "haaku", "haki", "saaku", "saku", "aytu", "ayitu",
+  "ಮಾಡಿ", "ಮಾಡು", "ಹಾಕಿ", "ಸಾಕು", "ಆಯ್ತು",
+  // Tamil
+  "podu", "poduga", "podunga", "podungal", "podhum", "pothum", "porum", "pottu",
+  "போடு", "போடுங்க", "போடுங்கள்", "போதும்",
+  // Malayalam
+  "ittu", "idoo", "idu", "cheyyoo", "mathi",
+  "ഇടൂ", "ചെയ്യൂ", "മതി",
+  // Hindi
+  "banao", "bana", "do", "dijiye", "de", "banado", "banaiye", "bas", "kar", "karo", "kardo", "dena", "dedo",
+  "बनाओ", "बना", "दो", "दीजिए", "कर", "करो", "बस",
+  // English / shared
+  "ok", "okay", "ippudu", "ippude", "ab", "abhi", "now", "make", "the", "pls", "please", "ready", "adikku", "adi",
+]);
+
+/**
+ * "bill cheyyi", "చాలు బిల్", "ok bill podu": one bill word plus only closing verbs / fillers.
+ * "bill book", "rahul bill", "bill aur 1 milk" are not closers because another word is present.
+ */
+function isBillCloser(normalized: string): boolean {
+  const tokens = normalized.split(" ").filter(Boolean);
+  if (tokens.length < 2 || tokens.length > 5) return false;
+  if (tokens.filter((token) => BILL_WORDS.has(token)).length !== 1) return false;
+  return tokens.every((token) => BILL_WORDS.has(token) || BILL_CLOSER_WORDS.has(token));
+}
+
+/** Customer says they are finished ("Nahi Bas.", "bill", "ho gaya", "bill cheyyi", ...). Exact phrase only. */
 export function isFinishPhrase(text: string): boolean {
-  return FINISH_PHRASES.has(normalizeCloseText(text));
+  const normalized = normalizeCloseText(text);
+  return FINISH_PHRASES.has(normalized) || isBillCloser(normalized);
 }
 
 /** Bare yes/no style rejection ("no", "nahi", ambiguous "chalu") that carries no "bas"/"bill" finish cue. */

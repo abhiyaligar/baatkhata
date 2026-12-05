@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 import { Instrument_Sans, Spline_Sans_Mono, Wix_Madefor_Display } from "next/font/google";
@@ -22,12 +22,29 @@ const monoSans = Spline_Sans_Mono({
   weight: ["500"],
 });
 
+const FALLBACK_SITE_URL = "http://localhost:3000";
+
+/** Absolute site origin for OG/Twitter URLs. A malformed env value falls back instead of failing every page. */
+function resolveSiteUrl(): URL {
+  for (const raw of [process.env.NEXT_PUBLIC_SITE_URL, process.env.RENDER_EXTERNAL_URL]) {
+    const value = raw?.trim();
+    if (!value) continue;
+    try {
+      return new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
+    } catch {
+      // try the next candidate
+    }
+  }
+  return new URL(FALLBACK_SITE_URL);
+}
+
 export const metadata: Metadata = {
+  metadataBase: resolveSiteUrl(),
   title: "BaatKhata",
-  icons: {
-    icon: [{ url: "/favicon.ico" }, { url: "/icon.svg", type: "image/svg+xml" }],
-    shortcut: "/favicon.ico",
-  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#005c55",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

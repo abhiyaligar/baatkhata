@@ -3,7 +3,16 @@ import { extractPrimaryCall, textModelCall } from "../config/timeouts";
 import { chat, SieRequestError } from "../sie";
 
 type ChatBody = Parameters<typeof chat>[0];
-type ChatResult = Awaited<ReturnType<typeof chat>>;
+type ChatResult = Awaited<ReturnType<typeof chat>> & { servedBy: string };
+
+/** Short, secret-free reason for a failed model call: status plus a clipped message. Never headers or keys.
+ * Only the SIE error text is logged, which describes the model or request failure, not customer input. */
+export function failureReason(err: unknown): string {
+  if (err instanceof SieRequestError) {
+    return `status ${err.status}: ${err.message.replace(/\s+/g, " ").slice(0, 160)}`;
+  }
+  return err instanceof Error ? err.name : "unknown error";
+}
 
 /** Model missing, erroring, or too slow: the next model in the chain may still answer. */
 export function shouldTryNextModel(err: unknown): boolean {
@@ -18,29 +27,44 @@ export function shouldTryNextModel(err: unknown): boolean {
  */
 export async function chatWithFallback(
   body: Omit<ChatBody, "model">,
-  options: { onFallback?: () => void; models?: readonly string[] } = {},
+  options: {
+    onFallback?: () => void;
+    models?: readonly string[];
+    log?: (message: string) => void;
+  } = {},
 ): Promise<ChatResult> {
   const chain = (options.models ?? [models.chat, ...chatFallbacks]).filter(
     (id, index, all) => Boolean(id) && all.indexOf(id) === index,
   );
+  const log = options.log ?? ((message: string) => console.info(message));
   let lastError: unknown = null;
   for (let index = 0; index < chain.length; index += 1) {
     const call = index === 0 ? extractPrimaryCall : textModelCall;
     try {
+      const model = chain[index]!;
       try {
-        return await chat({ ...body, model: chain[index]! }, call);
+        const started = Date.now();
+        const result = await chat({ ...body, model }, call);
+        log(`[extract] served by ${model} in ${Date.now() - started}ms${index > 0 ? ` (fallback #${index})` : ""}`);
+        return { ...result, servedBy: model };
       } catch (err) {
         // One cold-start retry on the primary before dropping to the weaker fallback model.
         if (index !== 0 || !(err instanceof SieRequestError) || err.status !== 504) throw err;
+        log(`[extract] ${model} failed (${failureReason(err)}); retrying once`);
         options.onFallback?.();
-        return await chat({ ...body, model: chain[index]! }, call);
+        const started = Date.now();
+        const result = await chat({ ...body, model }, call);
+        log(`[extract] served by ${model} in ${Date.now() - started}ms (after retry)`);
+        return { ...result, servedBy: model };
       }
     } catch (err) {
       lastError = err;
       if (index < chain.length - 1 && shouldTryNextModel(err)) {
+        log(`[extract] ${chain[index]} failed (${failureReason(err)}); falling back to ${chain[index + 1]}`);
         options.onFallback?.();
         continue;
       }
+      log(`[extract] ${chain[index]} failed (${failureReason(err)}); no more models`);
       throw err;
     }
   }
