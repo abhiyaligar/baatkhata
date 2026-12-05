@@ -1,0 +1,24 @@
+{
+  "id": "FEAT-001",
+  "type": "fix",
+  "description": "Step 2 follow-ups: (1) reserved/fake email domains (.invalid, .test, .example, .localhost, example.com/org/net) are unreachable for all channel selection (udhaar reminders, receipts, summaries); (2) owner AI ambiguity reply leaks the internal instruction sentence ('2 customers match \"Ramesh\". Ask the owner which one.') twice. Independent of FEAT-002+.",
+  "status": "completed",
+  "steps": [
+    "Create/extend a shared helper (see lib/customer-contact.ts, lib/channels.ts, lib/udhaar-reminders.ts) that classifies reserved domains as non-reachable; use it everywhere a channel is picked (grep for email/@baatkhata.invalid usage in udhaar-reminders.ts, customer receipts, lib/daily-summary.ts).",
+    "Trace the duplicated ambiguity line: reproduce with 'Ramesh ne 100 rupaye udhaar chukaye cash mein' via tests/owner-ai-udhaar.test.ts harness; inspect summary_sentence in lib/owner-assistant-udhaar.ts and lib/owner-money-check.ts (tool sentence appended when count mismatches). Fix so the model-directed instruction is never shown to the owner and nothing is appended twice.",
+    "Add regression tests for both."
+  ],
+  "acceptance_criteria": [
+    "Kavya Khan style customer with only a @baatkhata.invalid email gets 'no reachable contact' for reminders",
+    "Ambiguity reply contains the question once and no 'Ask the owner' text",
+    "New tests pass"
+  ],
+  "verification": [
+    "npx tsc --noEmit",
+    "npx vitest run",
+    "rm -rf .next && npm run build",
+    "npm run build:backfill"
+  ],
+  "blocked_reason": null,
+  "findings": "Added lib/email-reachable.ts (isReachableEmail, re-exported from customer-contact) used by pickReminderChannel and loadCustomerEmailForOrder (receipts). sendMail left unchanged because existing mail tests use example.com recipients. Ambiguity summary_sentence no longer says 'Ask the owner which one.' (customers and vendors in owner-assistant-reports.ts). Existing udhaar test email changed to gmail.com. Tests added in tests/owner-ai-udhaar.test.ts. daily-summary has no email path."
+}

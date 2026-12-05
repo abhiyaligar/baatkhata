@@ -1,0 +1,27 @@
+{
+  "id": "FEAT-002",
+  "type": "feat",
+  "description": "Vendor payables backend: migration 025_vendor_payables.sql (append-only vendor_ledger, optional vendors.credit_days, indexes, append-only trigger like 024, idempotent demo bills/payments for ~30-40 of the 100 demo vendors from migration 022, skipped if absent; mix paid/partly paid/due/overdue, bills Rs500-15000), lib/vendor-payables.ts, REST API app/api/owner/vendor-payables/*, PO delivery integration, vendor list paging.",
+  "status": "completed",
+  "steps": [
+    "Write db/migrations/025_vendor_payables.sql: vendor_ledger(id, shop_id, vendor_id, reorder_id nullable, kind bill|payment|adjustment, amount_paise>0, sign, method cash|upi|bank|cheque, reference/bill_no, due_date, note, created_by, reversed_of, created_at), indexes, append-only trigger, action_log on writes; vendors.credit_days. Demo data DO block, idempotent. Add 025 to tests/helpers/transcript.ts re-apply list.",
+    "lib/vendor-payables.ts modeled on lib/udhaar.ts: addBill, recordPayment (refuse overpay unless advance=true explicitly), reverseEntry (reversing adjustment, action_log), vendorDues (balance, oldest unpaid bill, overdue amount, next due date; sort, search, page), vendorAccount, totals. Reuse the strict amount parser from lib/udhaar-input.ts.",
+    "API routes under app/api/owner/vendor-payables/* following app/api/owner/udhaar/*; owner-only guards; update tests/owner-route-guards.test.ts.",
+    "PO integration: in the existing 'Mark delivered' flow for reorder_drafts add an optional 'Record vendor bill' step (default amount cost_paise x qty, editable, bill no., due date from credit_days) behind a confirm dialog; never auto-create. Prevent duplicate bill for the same reorder_id.",
+    "Backend tests: tests/vendor-payables-ledger.test.ts, tests/owner-vendor-payables-api.test.ts (balance math, reversal, overpay refusal, append-only trigger, overdue, duplicate PO bill, demo-data idempotency)."
+  ],
+  "acceptance_criteria": [
+    "Migration applies on PGlite twice without error",
+    "Balance = sum(sign x amount_paise); reversal restores it",
+    "Demo data: 30-40 vendors with bills/payments, mix of statuses",
+    "All tests pass"
+  ],
+  "verification": [
+    "npx tsc --noEmit",
+    "npx vitest run",
+    "rm -rf .next && npm run build",
+    "npm run build:backfill"
+  ],
+  "blocked_reason": null,
+  "findings": "Vendors are the suppliers table. Added db/migrations/025_vendor_payables.sql (vendor_ledger, suppliers.credit_days, append-only trigger, indexes, demo data), lib/vendor-payables.ts, app/api/owner/vendor-payables/{route,[vendorId]/route,entries/[entryId]/route}.ts (owner-only, added to pathRequiresOwnerAuth), receiveReorder(id, qty, bill?) records an optional bill in the same transaction (POST /api/reorders/[id]/receive body {bill:{amount_rupees,bill_no,due_date}}), confirm dialog in Mark delivered has an off-by-default 'Record vendor bill' step (amount prefilled from line cost, due date blank uses credit_days), duplicate bill per reorder_id refused in code (409) unless the earlier bill was reversed. /api/suppliers pages only when limit/offset present ({vendors,total,limit,offset}, ?q), plain response unchanged except an added credit_days field. Aging excludes reversed entries and reversals; payments clear oldest bill first. Overpay needs advance=true. Methods: cash|upi|bank|cheque. Demo data (idempotent, guarded by reference DEMO-nnn-1/2 and DEMO-PAY-nnn): 34 of the 100 demo vendors, 46 bills (Rs500 to Rs15000 first bills, second small bills for every third billed vendor), 18 payments, billed Rs 2,95,778, paid Rs 81,343; mix: 6 fully paid (not listed), 28 vendors owed (some part paid, some due not yet late), 8 overdue; total outstanding Rs 2,14,435, overdue Rs 73,213. Tests: tests/vendor-payables-ledger.test.ts, tests/owner-vendor-payables-api.test.ts, owner-route-guards updated; transcript.ts re-applies 025. tsc, vitest (97 files, 1668 tests), build, build:backfill all green. For FEAT-003: the vendor list UI still loads all vendors via /api/suppliers; use ?limit&offset for paging. No new non-English strings."
+}

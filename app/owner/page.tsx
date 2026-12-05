@@ -23,6 +23,7 @@ import {
   type AssistantCard,
   type AssistantTurn,
   type ChannelView,
+  type DeliveryBillInput,
   type DraftView,
   type LedgerRow,
   type SkuFormFields,
@@ -1283,16 +1284,19 @@ export default function OwnerPage() {
     await postAssistant({ text: "cancel", cancelPending: true, historyText: "Cancel" });
   }
 
-  async function receive(id: string) {
+  async function receive(id: string, bill?: DeliveryBillInput) {
     if (lock.current || !shopId) return;
     lock.current = true;
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/reorders/${encodeURIComponent(id)}/receive`, { method: "POST" });
+      const res = await fetch(`/api/reorders/${encodeURIComponent(id)}/receive`, {
+        method: "POST",
+        ...(bill ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ bill }) } : {}),
+      });
       const data = await readBody(res);
       if (!res.ok) throw new Error(errorFrom(data, res.status));
-      setNotice("Delivery recorded.");
+      setNotice(bill ? "Delivery and vendor bill recorded." : "Delivery recorded.");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not record the delivery.");
@@ -1819,7 +1823,7 @@ export default function OwnerPage() {
                   onYes={(id) => decide(id, "confirm")}
                   onBulkApprove={(ids) => bulkApprove(ids)}
                   onNo={(id) => decide(id, "reject")}
-                  onReceive={(id) => receive(id)}
+                  onReceive={(id, bill) => receive(id, bill)}
                   onSendVendor={(id) => sendVendor(id)}
                 />
               </TabsContent>
