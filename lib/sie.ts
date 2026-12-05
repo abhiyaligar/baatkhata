@@ -429,33 +429,91 @@ export async function missingConfiguredModels(
   }
 }
 
+export type WarmUpTargets = {
+  embed?: string;
+  rerank?: string;
+  /** One or more chat model ids (primary, then fallbacks). Each gets a 1-token request. */
+  chat?: string | readonly string[];
+  /** Safety classifier, a chat-style model. */
+  guard?: string;
+  /** Heavier, opt-in: a 0.1s silent WAV. */
+  whisper?: string | readonly string[];
+  /** Heavier, opt-in: a 1x1 PNG. */
+  ocr?: string;
+};
+
+export type WarmUpResult = { model: string; ok: boolean; ms: number; error?: string };
+
+/** 0.1s of 16 kHz mono 16-bit silence, base64 WAV. */
+function silentWavBase64(): string {
+  const samples = 1600;
+  const buf = Buffer.alloc(44 + samples * 2);
+  buf.write("RIFF", 0);
+  buf.writeUInt32LE(36 + samples * 2, 4);
+  buf.write("WAVEfmt ", 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(16_000, 24);
+  buf.writeUInt32LE(32_000, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write("data", 36);
+  buf.writeUInt32LE(samples * 2, 40);
+  return buf.toString("base64");
+}
+
+const TINY_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
 /**
  * Best-effort warm-up. The TypeScript SDK has no warm_up method (the Python SDK does), so each
  * model gets one tiny real request, which loads it on a cold deployment. Results are returned
- * per model, never thrown. Costs a few tokens per model, so callers opt in (scripts/sie-doctor.ts --warm).
+ * per model with the elapsed ms, never thrown, and carry no secrets. Costs a few tokens per
+ * model, so callers opt in (lib/sie-warmup.ts at boot, scripts/sie-doctor.ts --warm).
  */
 export async function warmUp(
-  targets: { embed?: string; rerank?: string; chat?: string },
+  targets: WarmUpTargets,
   options: SieCallOptions = { retry: true, timeoutMs: 120_000 },
-): Promise<Array<{ model: string; ok: boolean; error?: string }>> {
+): Promise<WarmUpResult[]> {
   const jobs: Array<[string, () => Promise<unknown>]> = [];
+  const chatCall = (model: string): [string, () => Promise<unknown>] => [
+    model,
+    () => chat({ model, messages: [{ role: "user", content: "hi" }], max_tokens: 1 }, options),
+  ];
   if (targets.embed) jobs.push([targets.embed, () => encode(targets.embed!, ["warmup"], options)]);
   if (targets.rerank) {
     jobs.push([targets.rerank, () => score(targets.rerank!, "warmup", [{ id: "a", text: "warmup" }], options)]);
   }
-  if (targets.chat) {
+  const chats = typeof targets.chat === "string" ? [targets.chat] : [...(targets.chat ?? [])];
+  for (const model of chats) if (model) jobs.push(chatCall(model));
+  if (targets.guard) jobs.push(chatCall(targets.guard));
+  const whispers = typeof targets.whisper === "string" ? [targets.whisper] : [...(targets.whisper ?? [])];
+  for (const model of whispers) {
     jobs.push([
-      targets.chat,
-      () => chat({ model: targets.chat!, messages: [{ role: "user", content: "hi" }], max_tokens: 1 }, options),
+      model,
+      () => extract(model, [{ audio: { data: silentWavBase64(), format: "wav" } }], undefined, options),
+    ]);
+  }
+  if (targets.ocr) {
+    jobs.push([
+      targets.ocr,
+      () => extract(targets.ocr!, [{ images: [{ data: TINY_PNG_BASE64, format: "png" }] }], undefined, options),
     ]);
   }
   return Promise.all(
-    jobs.map(async ([model, run]) => {
+    jobs.map(async ([model, run]): Promise<WarmUpResult> => {
+      const started = Date.now();
       try {
         await run();
-        return { model, ok: true };
+        return { model, ok: true, ms: Date.now() - started };
       } catch (err) {
-        return { model, ok: false, error: err instanceof Error ? err.message.slice(0, 200) : "failed" };
+        return {
+          model,
+          ok: false,
+          ms: Date.now() - started,
+          error: err instanceof Error ? err.message.slice(0, 200) : "failed",
+        };
       }
     }),
   );

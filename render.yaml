@@ -41,6 +41,12 @@ services:
         sync: false
       - key: SIE_BASE_URL
         sync: false
+      # Background warm-up of SIE models shortly after boot (a few tiny billable calls). 0 disables it.
+      - key: SIE_WARM_UP
+        value: "1"
+      # Keep-warm interval in minutes. 0 = off. Each run is a few tiny billable calls (10 = ~144 runs a day).
+      - key: SIE_KEEP_WARM_MINUTES
+        value: "0"
       - key: UPLOAD_DIR
         value: /var/data/uploads
       - key: NEXT_PUBLIC_SITE_URL
