@@ -42,7 +42,7 @@ export type PhraseMatch = {
   candidates: MatchCandidate[];
 };
 
-type QueryRows = (sql: string, params?: unknown[]) => Promise<Array<Record<string, unknown>>>;
+export type QueryRows = (sql: string, params?: unknown[]) => Promise<Array<Record<string, unknown>>>;
 
 /** Matching calls should fail fast instead of sitting on the 150s default. */
 export const MATCH_CALL = textModelCall;
@@ -484,7 +484,7 @@ function bestAlias(phrase: string, product: CatalogProduct): string | null {
   return best.alias;
 }
 
-function readProduct(row: Record<string, unknown>): CatalogProduct {
+export function readProduct(row: Record<string, unknown>): CatalogProduct {
   return {
     id: String(row.id),
     sku: String(row.sku),

@@ -164,3 +164,24 @@ The owner card shows avg daily, days of cover, suggested qty, confidence, and th
 - Yes on a `pending_owner` draft → `confirmed`. This demo does not invent a supplier API. When the vendor has a preferred Telegram or email contact (or legacy WhatsApp) and the matching server secrets, confirm also drafts a plain-text PO. Missing secrets soft-fail. The owner can retry with Send to vendor. Stock alerts can one-tap restock via `POST /api/reorders/restock`.
 - Mark delivered on a `confirmed` or `auto_created` draft → `delivered`, and a positive `stock_ledger` row with reason `delivery`.
 - No → `rejected`.
+
+## Owner AI product search
+
+The Owner AI finds a product from what the owner typed with the `search_products` tool (`lib/agent/search.ts`). The model never types a SKU code of its own: it uses a `sku` the tool returned, and every write still goes through confirm-then-act.
+
+Stages, cheapest first. Results from all stages are merged by product, keeping the best score and the union of `matched_by`.
+
+1. Alias and name ranking over every product (`rankAliasCandidates`). It returns the full ranking, not one decision, so "atta" returns every atta SKU.
+2. Native script: `transliterateIndic` to Latin, then the same alias ranking plus `rankPhoneticCandidates` (sound-alike).
+3. Lexical fallback: every content word of the query appears in the name, SKU or an alias (Latin or native script, case-insensitive). Hinglish chatter such as "ka stock kitna hai" or "wala" is ignored. This needs no model.
+4. Embedding plus rerank (`models.embed`, pgvector top 8, `models.rerank`), only when stages 1 to 3 gave fewer results than `limit` or the best score is below `acceptScore` (0.75). Vector hits below `askScore` (0.55) are dropped. Alias and lexical hits are never dropped for score.
+
+Result fields per SKU: `sku, name, price_display, price_paise, on_hand, unit, supplier_name, active, score, matched_by, why`. The tool wrapper adds `count` (all matches before the limit), `returned`, `summary_sentence`, `ambiguous`, `degraded` and a `note`. `limit` defaults to 5 and is clamped to 10. Retired SKUs are excluded unless `include_inactive` is true.
+
+`ambiguous` is true when two or more SKUs carry every word the owner said ("atta", "dal", a brand with several packs). When one SKU carries all the words and the others only part of them ("fortune atta"), it is not ambiguous. When no SKU carries all the words (fuzzy or semantic hits), it is true if the top two scores are within `acceptGap` (0.12). The prompt tells the model to list the top 2 or 3 and ask before any write when `ambiguous` is true, and to answer for all of them on read-only questions. `session.last_sku` is only set when the top result is not ambiguous.
+
+Degrade behaviour: if the embedding or rerank call fails with a SIE outage (`isSieOutage`) or misses its deadline, the search returns the alias, transliteration and lexical hits with `degraded: true` and a note. Other errors are not swallowed.
+
+### list_skus cap
+
+`list_skus` returns one page sorted by SKU code: `limit` (default 50, max 100) and `offset`. `count` is always the exact total of active SKUs because the SKU count correction (`correctSkuCount`) quotes it. The result adds `returned`, `offset` and `has_more`. Under the cap the `summary_sentence` is unchanged ("You have N active SKUs in your catalogue."). When more rows exist it adds "Showing N of M; call search_products to find a specific product or list_skus with offset for the next page." Reason: dumping the whole catalogue into the model context grows with the shop, and models miss rows in long lists. Finding a product is search's job, counting and browsing is list_skus.
