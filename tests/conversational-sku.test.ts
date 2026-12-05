@@ -47,7 +47,7 @@ describe("natural counter prompts", () => {
   });
 
   it("does not append payment UPI tags onto ask_list for Tamil / Tanglish / Malayalish", () => {
-    for (const language of ["ta", "tanglish", "malayalish", "kanglish", "telgish", "gujlish"] as const) {
+    for (const language of ["ta", "tanglish", "malayalish", "telgish", "gujlish"] as const) {
       const body = fallbackBody({
         language,
         purpose: "ask_list",

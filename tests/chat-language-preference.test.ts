@@ -85,7 +85,7 @@ describe("chat language preference", () => {
     expect(assistant).toMatch(/ownerCancelledMessage\(language\)/);
     expect(assistant).toMatch(/ownerNoPendingMessage\(language\)/);
     expect(assistant).toMatch(/ownerConfirmHint\(language/);
-    expect(orders).toMatch(/languageFromInboundText\(text, sessionProfile\?\.language\)/);
+    expect(orders).toMatch(/resolveReplyLanguage\(\{ latest: text, saved: sessionProfile\?\.language \}\)/);
     expect(orders).not.toMatch(/saveUnreadable[\s\S]*?const language = shop\.ownerLanguage/);
   });
 });

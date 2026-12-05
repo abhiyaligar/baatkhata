@@ -4,6 +4,8 @@ import { missingBotEnv } from "./channels";
 import type { MediaFile } from "./agent/read";
 import { resolveBotPeer } from "./chats";
 import { getShop, handleInbound, HttpError } from "./orders";
+import { isLanguageId, type LanguageId } from "./languages";
+import { templatesFor } from "./reply-templates";
 import { sendTelegramText } from "./webhooks/telegram";
 import { sendWhatsAppText } from "./webhooks/whatsapp";
 
@@ -70,14 +72,14 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
       result = {
         order_id: open.id,
         status: open.status,
-        message: "Aur kuch chahiye, ya bill banaun? Say no / done, or add more items.",
+        message: templatesFor(open.language).botConfirmingDone,
         blocked: false,
       };
     } else if (open.status === "awaiting_payment_choice" && !input.text && !input.audio && !input.image) {
       result = {
         order_id: open.id,
         status: open.status,
-        message: "Counter pe doge ya UPI? You can also add more items.",
+        message: templatesFor(open.language).botPayChoice,
         blocked: false,
       };
     } else {
@@ -132,11 +134,10 @@ async function handleBotCommand(
       channel: input.channel,
       remoteId: input.remoteId,
     });
+    const open = await findOpenPeerOrder(shopId, input.channel, input.remoteId, peer.customerId);
+    const t = templatesFor(open?.language ?? "hinglish");
     const closed = await closeOpenPeerOrders(shopId, input.channel, input.remoteId, peer.customerId);
-    const message =
-      closed.length > 0
-        ? `Theek hai — ${closed.length} open order cancel ho gaya. Nayi list bhejo jab ready ho.`
-        : "Koi open order nahi tha. Shopping list bhejo jab ready ho.";
+    const message = closed.length > 0 ? t.botCancelDone(closed.length) : t.botCancelNone;
     return finalizeBotResult(input, {
       command: "cancel",
       status: "ok",
@@ -192,9 +193,9 @@ async function findOpenPeerOrder(
   channel: BotChannel,
   remoteId: string,
   customerId: string,
-): Promise<{ id: string; status: string } | null> {
+): Promise<{ id: string; status: string; language: LanguageId } | null> {
   const byPeer = await getPool().query(
-    `SELECT o.id, o.status
+    `SELECT o.id, o.status, o.language
      FROM orders o
      WHERE o.shop_id = $1
        AND o.status = ANY($2::text[])
@@ -209,11 +210,11 @@ async function findOpenPeerOrder(
     [shopId, [...OPEN_STATUSES], channel, remoteId],
   );
   if (byPeer.rows.length > 0) {
-    return { id: String(byPeer.rows[0].id), status: String(byPeer.rows[0].status) };
+    return openOrderFrom(byPeer.rows[0]);
   }
 
   const byCustomer = await getPool().query(
-    `SELECT o.id, o.status
+    `SELECT o.id, o.status, o.language
      FROM orders o
      WHERE o.shop_id = $1
        AND o.customer_id = $2
@@ -223,7 +224,12 @@ async function findOpenPeerOrder(
     [shopId, customerId, [...OPEN_STATUSES]],
   );
   if (byCustomer.rows.length === 0) return null;
-  return { id: String(byCustomer.rows[0].id), status: String(byCustomer.rows[0].status) };
+  return openOrderFrom(byCustomer.rows[0]);
+}
+
+function openOrderFrom(row: Record<string, unknown>): { id: string; status: string; language: LanguageId } {
+  const language = typeof row.language === "string" && isLanguageId(row.language) ? row.language : "hinglish";
+  return { id: String(row.id), status: String(row.status), language };
 }
 
 async function closeOpenPeerOrders(
