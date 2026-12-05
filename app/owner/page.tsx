@@ -329,7 +329,35 @@ function mapAnalytics(body: unknown): AnalyticsView | null {
         orderValueDisplay: typeof dailyRaw.order_value_display === "string" ? dailyRaw.order_value_display : "₹0.00",
       }
     : null;
+  const paidHeldRaw = asRecord(raw.paid_held);
+  const marginRaw = asRecord(raw.margin);
   return {
+    paidHeld: paidHeldRaw
+      ? {
+          paidDisplay: typeof paidHeldRaw.paid_display === "string" ? paidHeldRaw.paid_display : "₹0.00",
+          paidCount: Number(paidHeldRaw.paid_count ?? 0),
+          heldDisplay: typeof paidHeldRaw.held_display === "string" ? paidHeldRaw.held_display : "₹0.00",
+          heldCount: Number(paidHeldRaw.held_count ?? 0),
+        }
+      : null,
+    topCustomers: listFrom(raw, ["top_customers"]).map((row) => ({
+      customerId: typeof row.customer_id === "string" ? row.customer_id : "",
+      name: typeof row.name === "string" ? row.name : "Customer",
+      orderCount: Number(row.order_count ?? 0),
+      valueDisplay: typeof row.value_display === "string" ? row.value_display : "₹0.00",
+    })),
+    hourlySales: listFrom(raw, ["hourly_sales"]).map((row) => ({
+      hour: Number(row.hour ?? 0),
+      orderCount: Number(row.order_count ?? 0),
+      valuePaise: Number(row.value_paise ?? 0),
+    })),
+    margin: marginRaw
+      ? {
+          display: typeof marginRaw.margin_display === "string" ? marginRaw.margin_display : null,
+          percent: typeof marginRaw.margin_percent === "number" ? marginRaw.margin_percent : null,
+          coveredShare: Number(marginRaw.covered_share ?? 0),
+        }
+      : null,
     sales,
     daily,
     topSkus: listFrom(raw, ["top_skus"]).map((row) => ({

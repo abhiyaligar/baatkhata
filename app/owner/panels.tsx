@@ -104,6 +104,10 @@ export type StockAlertView = {
 };
 
 export type AnalyticsView = {
+  paidHeld: { paidDisplay: string; paidCount: number; heldDisplay: string; heldCount: number } | null;
+  topCustomers: Array<{ customerId: string; name: string; orderCount: number; valueDisplay: string }>;
+  hourlySales: Array<{ hour: number; orderCount: number; valuePaise: number }>;
+  margin: { display: string | null; percent: number | null; coveredShare: number } | null;
   sales: {
     startDay: string;
     endDay: string;
@@ -1254,7 +1258,7 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
       <section className="panel" aria-labelledby="analytics-heading">
         <h2 id="analytics-heading">Sales (7d)</h2>
         <p className="hint">
-          Last {sales.windowDays} days ({sales.startDay} → {sales.endDay}). Summary across paid units and draft orders.
+          Last {sales.windowDays} days ({sales.startDay} → {sales.endDay}). Order value below includes held and UPI orders that may not be paid yet; see Paid and held for the split.
         </p>
         <div className="grid gap-3 sm:grid-cols-4">
           <Card size="sm">
@@ -1282,6 +1286,96 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
             </CardHeader>
           </Card>
         </div>
+      </section>
+
+      <section className="panel" aria-labelledby="paid-held-heading">
+        <h2 id="paid-held-heading">Paid and held (7d)</h2>
+        <p className="hint">Paid is money received. Held is counter or UPI orders not yet marked paid.</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Paid ({analytics.paidHeld?.paidCount ?? 0} orders)</CardDescription>
+              <CardTitle>{analytics.paidHeld?.paidDisplay ?? "₹0.00"}</CardTitle>
+            </CardHeader>
+          </Card>
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Held ({analytics.paidHeld?.heldCount ?? 0} orders)</CardDescription>
+              <CardTitle>{analytics.paidHeld?.heldDisplay ?? "₹0.00"}</CardTitle>
+            </CardHeader>
+          </Card>
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Margin</CardDescription>
+              <CardTitle>{analytics.margin?.display ?? "Not set"}</CardTitle>
+            </CardHeader>
+            {analytics.margin?.display ? (
+              <p className="hint">
+                {analytics.margin.percent}% on {Math.round(analytics.margin.coveredShare * 100)}% of sales that have a cost price.
+              </p>
+            ) : (
+              <p className="hint">Set a cost price on items to see margin.</p>
+            )}
+          </Card>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="top-customers-heading">
+        <h2 id="top-customers-heading">Top customers (7d)</h2>
+        {analytics.topCustomers.length === 0 ? (
+          <p className="hint">No customer orders in the last 7 days.</p>
+        ) : (
+          <div className="table-wrap od-dense-table">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Customer</th>
+                  <th scope="col">Orders</th>
+                  <th scope="col">Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {analytics.topCustomers.map((row) => (
+                  <tr key={row.customerId}>
+                    <td>{row.name}</td>
+                    <td>{row.orderCount}</td>
+                    <td>{row.valueDisplay}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel" aria-labelledby="hourly-sales-heading">
+        <h2 id="hourly-sales-heading">Sales by hour (7d)</h2>
+        {analytics.hourlySales.every((row) => row.orderCount === 0) ? (
+          <p className="hint">No orders to chart yet.</p>
+        ) : (
+          <div className="table-wrap od-dense-table">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Hour</th>
+                  <th scope="col">Orders</th>
+                  <th scope="col">Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {analytics.hourlySales
+                  .filter((row) => row.orderCount > 0)
+                  .map((row) => (
+                    <tr key={row.hour}>
+                      <td>{String(row.hour).padStart(2, "0")}:00</td>
+                      <td>{row.orderCount}</td>
+                      <td>₹{(row.valuePaise / 100).toFixed(2)}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       <section className="panel" aria-labelledby="top-skus-heading">
