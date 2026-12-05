@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createChatThread, listChatThreads } from "../../../lib/chats";
+import { nextChatTitle } from "../../../lib/format";
 import {
   counterOwnerToolRefusalMessage,
   findOwnerScopedCounterFields,
@@ -50,7 +51,7 @@ export async function POST(request: Request) {
     const chat = await createChatThread(
       session.customerId,
       session.shopId,
-      title?.trim() || `Chat ${existing.length + 1}`,
+      title?.trim() || nextChatTitle(existing.map((row) => row.title)),
     );
     return NextResponse.json({ chat }, { status: 201 });
   } catch (err) {

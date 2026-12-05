@@ -1,3 +1,4 @@
+import { formatPercent } from "../format";
 import type { ReorderInput, ReorderPlan } from "./types";
 
 export type { DailyQty, ReorderInput, ReorderPlan } from "./types";
@@ -115,7 +116,7 @@ function explainReorder(plan: {
     `Average daily sales are ${formatNumber(plan.avgDaily)}.`,
     cover,
     `Suggested qty is ${formatNumber(plan.suggestedQty)}.`,
-    `Confidence is ${formatNumber(plan.confidence)} from observed sales days.`,
+    `Confidence is ${formatPercent(plan.confidence)} from observed sales days.`,
   ].join(" ");
 }
 

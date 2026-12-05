@@ -136,7 +136,7 @@ export function CommandPalette({
 
   const modHint =
     shortcutLabel ??
-    (typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform) ? "⌘K" : "Ctrl+K");
+    (typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform) ? "Cmd K" : "Ctrl K");
 
   if (!open) return null;
 

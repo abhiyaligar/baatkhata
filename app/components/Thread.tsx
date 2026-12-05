@@ -50,7 +50,7 @@ export function SuggestionChips({
           >
             {prefix ? `${prefix}${option.name}` : option.name}
             {!prefix && option.priceDisplay ? (
-              <span className="bk-sku-chip-price"> {option.priceDisplay}</span>
+              <span className="bk-sku-chip-price">{option.priceDisplay}</span>
             ) : null}
           </button>
         ))}

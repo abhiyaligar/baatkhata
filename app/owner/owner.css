@@ -3760,3 +3760,14 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 .owner-desk .od-desk-layout.od-catalogue-focus .od-ai-fab {
   display: none;
 }
+
+/* Keep the last row of content clear of the floating Catalogue AI button. */
+.owner-desk .od-main {
+  padding-bottom: max(5rem, calc(env(safe-area-inset-bottom, 0px) + 4.5rem));
+}
+
+.owner-desk .od-nav-mark svg {
+  display: block;
+  width: 1rem;
+  height: 1rem;
+}

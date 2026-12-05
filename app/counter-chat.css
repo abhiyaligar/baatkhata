@@ -2126,3 +2126,25 @@
   color: var(--bk-ink);
   background: color-mix(in oklab, var(--bk-ink) 5%, var(--bk-surface-solid));
 }
+
+/* Quick staple chips: keep name and price apart even when the chip wraps. */
+.bk-app button.bk-sku-chip {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 0.5rem;
+}
+
+.bk-app .bk-sku-chip-price {
+  margin-left: 0.15rem;
+}
+
+.bk-app .bk-side-head .bk-order-rail-toggle {
+  margin-left: auto;
+}
+
+.bk-app .bk-chat-context-icon,
+.bk-app .bk-side-head-icon {
+  display: inline-flex;
+  align-items: center;
+}

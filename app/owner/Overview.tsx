@@ -77,7 +77,7 @@ export function Overview({
               Daily sales snapshot
             </h2>
             <p className="hint" style={{ margin: "0.25rem 0 0" }}>
-              {daily?.day ? `Shop day ${daily.day} (Asia/Kolkata)` : "Waiting on sales_daily"} · held + UPI that day
+              {daily?.day ? `Shop day ${daily.day} (Asia/Kolkata)` : "Waiting for today's sales"} · held + UPI that day
             </p>
           </div>
           <button type="button" className="bk-btn od-pill" onClick={() => onJump("analytics")}>
@@ -96,14 +96,14 @@ export function Overview({
             <p className="label">Units today</p>
             <p className="value">
               {daily?.unitsSold ?? 0}
-              <span className="od-trend up">sales_daily</span>
+              <span className="od-trend up">paid today</span>
             </p>
           </article>
           <article className="od-card od-kpi">
             <p className="label">Orders today</p>
             <p className="value">
               {daily?.orderCount ?? 0}
-              <span className="od-trend up">counter</span>
+              <span className="od-trend up">at counter</span>
             </p>
           </article>
         </div>

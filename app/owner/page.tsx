@@ -33,6 +33,22 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CommandPalette, type CommandItem } from "../components/CommandPalette";
 import { applyBkFontScale, readBkFontScale } from "../../lib/font-scale";
 import { resolveInitialDark } from "../../lib/theme";
+import {
+  Activity,
+  BarChart3,
+  Boxes,
+  LayoutDashboard,
+  MessageSquare,
+  PackageSearch,
+  Radio,
+  ShoppingBag,
+  SlidersHorizontal,
+  Sparkles,
+  Truck,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import type { OwnerIconKey } from "./desk-areas";
 import "../glass-theme.css";
 import "./owner.css";
 
@@ -344,6 +360,26 @@ function whatsAppHref(phone: string, body: string): string | null {
 }
 
 type AuthState = "checking" | "locked" | "open" | "missing_pin";
+
+const OWNER_NAV_ICONS: Record<OwnerIconKey, LucideIcon> = {
+  overview: LayoutDashboard,
+  stock: Boxes,
+  shelf: PackageSearch,
+  catalogue: Sparkles,
+  vendors: Truck,
+  analytics: BarChart3,
+  orders: ShoppingBag,
+  messages: MessageSquare,
+  activity: Activity,
+  customers: Users,
+  channels: Radio,
+  autonomy: SlidersHorizontal,
+};
+
+function OwnerNavIcon({ name }: { name: OwnerIconKey }) {
+  const Icon = OWNER_NAV_ICONS[name];
+  return <Icon size={16} strokeWidth={1.8} aria-hidden="true" focusable="false" />;
+}
 
 export default function OwnerPage() {
   const [auth, setAuth] = useState<AuthState>("checking");
@@ -1272,7 +1308,7 @@ export default function OwnerPage() {
           label: item.value === "catalogue" ? "Catalogue AI" : item.label,
           hint: item.value === tab ? "Current" : area.label,
           group: "Desk",
-          keywords: [item.value, item.mark, area.id, area.label, "tab", "section"],
+          keywords: [item.value, item.icon, area.id, area.label, "tab", "section"],
           disabled: item.value === tab,
           action: () => jumpTab(item.value),
         });
@@ -1400,6 +1436,16 @@ export default function OwnerPage() {
             <form className="bk-card bk-auth od-card od-lock" onSubmit={(event) => void submitPin(event)}>
               <h2>Owner PIN</h2>
               <p className="hint">Unlock the desk. The counter stays on customer login.</p>
+              <input
+                type="text"
+                name="username"
+                autoComplete="username"
+                defaultValue="owner"
+                tabIndex={-1}
+                aria-hidden="true"
+                readOnly
+                hidden
+              />
               <label>
                 PIN
                 <input
@@ -1483,7 +1529,7 @@ export default function OwnerPage() {
                 onClick={() => setCommandOpen(true)}
               >
                 <span className="od-nav-search-label">Search</span>
-                <kbd className="bk-cmdk-kbd">⌘K</kbd>
+                <kbd className="bk-cmdk-kbd">Ctrl K</kbd>
               </button>
               <TabsList className="od-sidenav-list" variant="line">
                 {OWNER_AREAS.map((area) => (
@@ -1496,7 +1542,7 @@ export default function OwnerPage() {
                     {area.tabs.map((item) => (
                       <TabsTrigger key={item.value} value={item.value} title={`${area.label}: ${item.label}`}>
                         <span className="od-nav-mark" aria-hidden="true">
-                          {item.mark}
+                          <OwnerNavIcon name={item.icon} />
                         </span>
                         <span className="od-nav-label">{item.label}</span>
                       </TabsTrigger>

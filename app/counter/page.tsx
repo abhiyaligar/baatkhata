@@ -5,6 +5,7 @@ import { Composer, type ComposerPart } from "../components/Composer";
 import { OrderCard } from "../components/OrderCard";
 import { PayChoice } from "../components/PayChoice";
 import { ChatThinking } from "../components/ChatThinking";
+import { ReceiptText, Sparkles } from "lucide-react";
 import { SuggestionChips, Thread, type ThreadMessage } from "../components/Thread";
 import { READING_STATUS, readInboundStream } from "../../lib/inbound-stream";
 import {
@@ -1158,7 +1159,7 @@ export default function CounterPage() {
                       <div className="bk-chat-context">
                         <div className="bk-chat-context-pill">
                           <span className="bk-chat-context-icon" aria-hidden="true">
-                            ✦
+                            <Sparkles size={14} />
                           </span>
                           <span className="bk-chat-context-label">Counter</span>
                           <span className="bk-chat-context-meta">
@@ -1251,11 +1252,10 @@ export default function CounterPage() {
                         <div className="bk-side-head">
                           <h2>
                             <span className="bk-side-head-icon" aria-hidden="true">
-                              ⌗
+                              <ReceiptText size={14} />
                             </span>
                             Order
                           </h2>
-                          <span className="bk-side-chat-badge">{activeChatTitle}</span>
                           <button
                             type="button"
                             className="bk-order-rail-toggle"

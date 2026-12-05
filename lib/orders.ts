@@ -53,6 +53,7 @@ import { loadCustomerEmailForOrder, sendOrderReceiptEmail } from "./trust-email"
 import { ownerReorderResolvedMessage } from "./owner-messages";
 import { pickOpenDraft } from "./rules/reorder-dedupe";
 import { sqlShopToday } from "./shop-time";
+import { formatPercent } from "./format";
 import { AsyncLocalStorage } from "async_hooks";
 
 export {
@@ -1841,7 +1842,7 @@ function explanationWithNumbers(plan: ReorderPlan): string {
   const qty = String(plan.suggestedQty);
   const base = plan.explanation.trim();
   if (base && base.includes(qty) && /cover|दिन/i.test(base)) return base;
-  return `${base} Days of cover ${cover}. Suggested qty ${qty}. Avg daily ${plan.avgDaily}. Confidence ${plan.confidence}.`.trim();
+  return `${base} Days of cover ${cover}. Suggested qty ${qty}. Avg daily ${plan.avgDaily}. Confidence ${formatPercent(plan.confidence)}.`.trim();
 }
 
 function blockedSentence(reason: string | null, confidence: number): string {

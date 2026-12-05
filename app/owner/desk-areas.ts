@@ -1,9 +1,13 @@
 /** Owner desk navigation: focused areas instead of one flat tab strip. */
 
+export type OwnerIconKey =
+  | "overview" | "stock" | "shelf" | "catalogue" | "vendors" | "analytics"
+  | "orders" | "messages" | "activity" | "customers" | "channels" | "autonomy";
+
 export type OwnerTab = {
   value: string;
   label: string;
-  mark: string;
+  icon: OwnerIconKey;
   /** Short job line under the area hero. */
   blurb: string;
 };
@@ -11,7 +15,7 @@ export type OwnerTab = {
 export type OwnerArea = {
   id: string;
   label: string;
-  mark: string;
+  icon: OwnerIconKey;
   tabs: readonly OwnerTab[];
 };
 
@@ -19,12 +23,12 @@ export const OWNER_AREAS: readonly OwnerArea[] = [
   {
     id: "overview",
     label: "Overview",
-    mark: "Ov",
+    icon: "overview",
     tabs: [
       {
         value: "overview",
         label: "Overview",
-        mark: "Ov",
+        icon: "overview",
         blurb: "Pulse for sales, shelf, and channel health — jump to the job that needs you.",
       },
     ],
@@ -32,36 +36,36 @@ export const OWNER_AREAS: readonly OwnerArea[] = [
   {
     id: "stock",
     label: "Stock",
-    mark: "St",
+    icon: "stock",
     tabs: [
       {
         value: "stock",
         label: "Alerts & SKUs",
-        mark: "St",
+        icon: "stock",
         blurb: "Restock low items inline, adjust counts, or add new SKUs directly to your catalogue.",
       },
       {
         value: "shelf",
         label: "Shelf",
-        mark: "Sh",
+        icon: "shelf",
         blurb: "Confirm reorder drafts, send vendor POs, and mark deliveries as received.",
       },
       {
         value: "catalogue",
         label: "Catalogue AI",
-        mark: "Ca",
+        icon: "catalogue",
         blurb: "Chat to create, bulk-import, link vendors, or undo the last catalogue change.",
       },
       {
         value: "vendors",
         label: "Vendors",
-        mark: "Ve",
+        icon: "vendors",
         blurb: "Lead times and contacts that drive shelf checks and PO drafts.",
       },
       {
         value: "analytics",
         label: "Analytics",
-        mark: "An",
+        icon: "analytics",
         blurb: "Daily snapshot, seven-day stock cover, and top moving items.",
       },
     ],
@@ -69,24 +73,24 @@ export const OWNER_AREAS: readonly OwnerArea[] = [
   {
     id: "orders",
     label: "Orders",
-    mark: "Or",
+    icon: "orders",
     tabs: [
       {
         value: "orders",
         label: "Incoming",
-        mark: "Or",
+        icon: "orders",
         blurb: "Live counter lists — filter by payment status or search customer requests.",
       },
       {
         value: "messages",
         label: "Messages",
-        mark: "Me",
+        icon: "messages",
         blurb: "Owner-bound notes and WhatsApp reorder drafts from the messaging loop.",
       },
       {
         value: "activity",
         label: "Activity",
-        mark: "Ac",
+        icon: "activity",
         blurb: "Catalogue, stock, and mail audit rows from the store action log.",
       },
     ],
@@ -94,12 +98,12 @@ export const OWNER_AREAS: readonly OwnerArea[] = [
   {
     id: "customers",
     label: "Customers",
-    mark: "Cu",
+    icon: "customers",
     tabs: [
       {
         value: "customers",
         label: "Directory",
-        mark: "Cu",
+        icon: "customers",
         blurb: "Names and contacts from Counter sign-up and chat peers.",
       },
     ],
@@ -107,18 +111,18 @@ export const OWNER_AREAS: readonly OwnerArea[] = [
   {
     id: "channels",
     label: "Channels",
-    mark: "Ch",
+    icon: "channels",
     tabs: [
       {
         value: "channels",
         label: "Health",
-        mark: "Ch",
+        icon: "channels",
         blurb: "Inbound/outbound readiness for WhatsApp, Telegram, and email soft-fail.",
       },
       {
         value: "autonomy",
         label: "Autonomy",
-        mark: "Au",
+        icon: "autonomy",
         blurb: "When the desk may auto-confirm reorders without you.",
       },
     ],
