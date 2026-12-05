@@ -4,6 +4,7 @@ import { thresholds } from "../config/thresholds";
 import { encode, isSieOutage, score } from "../sie";
 import { hasIndicScript, phoneticKey, transliterateIndic } from "./translit";
 import { DeadlineError, withDeadline } from "./deadline";
+import { canonicalGenericPhrase, genericCategory } from "./generic-words";
 import {
   aliasHitScore,
   categoryConflict,
@@ -269,20 +270,46 @@ export function askForGenericWord(
   // Bare milk keeps its default: Amul 1L. Customers say "milk" for the shop's usual packet, and asking
   // every time broke the "2 maggi aur 1 milk" -> "bas" flow. A named brand ("mother dairy milk") still wins by score.
   // A read-only question ("milk hai?") lists both milks instead: nothing is being added, so there is nothing to default.
-  if (!options.listBareMilk && tokens.every((token) => BARE_MILK_WORDS.has(token))) return result;
+  if (!options.listBareMilk && tokens.every((token) => BARE_MILK_WORDS.has(token) || genericCategory(token) === "milk")) return result;
   const group = catalogue.filter((item) => item.substituteGroup === top.substituteGroup && item.onHand > 0);
   if (group.length < 2) return result;
   const pools = group.map((item) => new Set(poolTokens(item)));
-  // The group's own name ("atta", "dal", "soap") is a category word even when only one SKU carries it as an alias.
+  // The group's own name ("atta", "dal", "soap") and its spoken forms ("aata", "namak") are category words
+  // even when only one SKU carries them as an alias.
   const groupWords = new Set(contentTokens(top.substituteGroup));
-  const isCategory = (token: string) => groupWords.has(token) || pools.filter((pool) => pool.has(token)).length >= 2;
+  const isGroupWord = (token: string) => {
+    if (groupWords.has(token)) return true;
+    const category = genericCategory(token);
+    return category != null && contentTokens(category).every((word) => groupWords.has(word));
+  };
+  // A brand phrase that is a whole alias of the top SKU only ("colgate" on Colgate Red, "tata salt") is the
+  // shop's usual pick for it. Siblings that merely start with it ("Colgate MaxFresh Gel", "Tata Salt Lite")
+  // do not turn it into a question. Pure category words ("atta", "aata") still ask.
+  const exactAlias = (item: CatalogProduct, text: string) => item.aliases.some((alias) => softNorm(alias) === text);
+  const said = softNorm(tokens.join(" "));
+  if (
+    !tokens.every(isGroupWord) &&
+    exactAlias(top, said) &&
+    !group.some((item) => item.id !== top.id && exactAlias(item, said))
+  ) {
+    return result;
+  }
+  const isCategory = (token: string) => isGroupWord(token) || pools.filter((pool) => pool.has(token)).length >= 2;
   if (!tokens.every(isCategory)) return result;
-  const sharing = tokens.every((token) => groupWords.has(token))
+  const sharing = tokens.every(isGroupWord)
     ? group
     : group.filter((_, index) => tokens.every((token) => pools[index]!.has(token)));
   if (sharing.length < 2) return result;
-  const ordered = [top, ...sharing.filter((item) => item.id !== top.id)];
-  const base = result.confidence ?? thresholds.acceptScore;
+  // A clean pick ("atta" is an alias of Aashirvaad) leads; the rest follow by name so the options are the
+  // same on every run, whatever order the database returns rows in. A tie ("oil") is all by name.
+  const byName = (a: CatalogProduct, b: CatalogProduct) => a.name.localeCompare(b.name, "en");
+  // "salt" is an alias of Tata Salt even when "Lay's Classic Salted" made the lexical call close.
+  const leads = result.kind === "matched" || exactAlias(top, said);
+  const ordered = leads
+    ? [top, ...sharing.filter((item) => item.id !== top.id).sort(byName)]
+    : [...sharing].sort(byName);
+  // The question is decided by the catalogue, not by a weak rerank score: keep every option askable.
+  const base = Math.max(result.confidence ?? thresholds.acceptScore, thresholds.acceptScore);
   const candidates = ordered.map((product, index) => ({ product, score: Math.min(base, 0.8) - index * 0.01 }));
   return {
     kind: "ask",
@@ -302,6 +329,13 @@ const MIN_CONFIDENT_PHONETIC_KEY = 3;
 
 function classifyTransliterated(phrase: string, catalogue: CatalogProduct[]): PhraseMatch | null {
   if (!hasIndicScript(phrase)) return null;
+  // A generic word in any script ("பால்", "तेल", "பருப்பு") is the English category word, before any
+  // sound-alike guess: the coarse sound key would otherwise land on unrelated SKUs ("paal" ~ "foil").
+  const canonical = canonicalGenericPhrase(phrase);
+  if (canonical !== phrase && !hasIndicScript(canonical)) {
+    const generic = classifyAliasScores(canonical, catalogue) ?? askForGenericWord(canonical, noMatch(canonical), catalogue);
+    if (generic.kind !== "no_match") return generic;
+  }
   const latin = transliterateIndic(phrase);
   if (!latin || hasIndicScript(latin)) return null;
   const lexical = classifyAliasScores(latin, catalogue);

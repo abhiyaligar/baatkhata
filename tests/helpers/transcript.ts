@@ -49,6 +49,9 @@ async function freshDb(): Promise<PGlite> {
     await db.exec(readFileSync(path.join(dir, file), "utf8"));
   }
   await db.exec(readFileSync(path.join(ROOT, "db", "seed.sql"), "utf8"));
+  // Migrations run before the seed here, so the shop does not exist yet and the catalogue migrations insert
+  // nothing. Production applies them to a seeded shop. Re-apply the expansion (idempotent) to match production.
+  await db.exec(readFileSync(path.join(dir, "022_catalogue_expansion_150.sql"), "utf8"));
   await db.query(`UPDATE products SET embedding = $1::vector`, [ZERO_VECTOR]);
   // The ledger is append-only and checked against on_hand at commit. Tests reset and set stock directly.
   await db.exec(`ALTER TABLE stock_ledger DISABLE TRIGGER ALL`);

@@ -1801,11 +1801,18 @@ function purposeFor(status: OrderStatus, pending: DraftLine | undefined): ReplyP
   return "ask_which";
 }
 
+const GENERIC_ASK_OPTIONS = 4;
+
 function askOptions(line: DraftLine): string[] {
   const ranked = [...line.candidates].sort((a, b) => b.score - a.score);
   const top = ranked[0];
   const second = ranked[1];
   if (!top) return [];
+  // A generic word ("atta", "dal") asks across its substitute group: list a few, not just the first two.
+  if (line.matchReason.startsWith('generic "')) {
+    const close = ranked.filter((row) => row.score + 1e-9 >= thresholds.askScore && top.score - row.score + 1e-9 < thresholds.acceptGap);
+    if (close.length >= 2) return close.slice(0, GENERIC_ASK_OPTIONS).map((row) => row.name);
+  }
   if (second && second.score + 1e-9 >= thresholds.askScore && top.score - second.score + 1e-9 < thresholds.acceptGap) {
     return [top.name, second.name];
   }

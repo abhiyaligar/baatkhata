@@ -233,6 +233,31 @@ function editDistance(a: string, b: string): number {
   return prev[b.length]!;
 }
 
+/**
+ * True when `shorter` sits inside `longer` starting at a word start, with or without spaces
+ * ("parle g" in "parle g biscuit", "parleg" in "parle-g biscuit"). A hit inside a word does not count:
+ * "bru" is not in "toothbrush", "oil" is not in "boiled", "milk" is not in "buttermilk".
+ */
+function startsAtWord(longer: string, shorter: string): boolean {
+  const want = compactNorm(shorter);
+  if (!want) return false;
+  const tokens = longer.split(" ").filter(Boolean);
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (!compactNorm(tokens.slice(index).join(" ")).startsWith(want)) continue;
+    // A short word must also end on a word end: "dal" is not "dalia", "bru" is not "brush", "salt" is not
+    // "salted". Five letters or more may stop inside a word ("maggi" / "maggie", "parle" / "parleji").
+    if (want.length >= MIN_OPEN_PREFIX) return true;
+    for (let end = index; end < tokens.length; end += 1) {
+      const joined = compactNorm(tokens.slice(index, end + 1).join(" "));
+      if (joined === want) return true;
+      if (joined.length > want.length) break;
+    }
+  }
+  return false;
+}
+
+const MIN_OPEN_PREFIX = 5;
+
 function hasContentOverlap(left: string, right: string): boolean {
   const a = contentTokens(left);
   const b = new Set(contentTokens(right));
@@ -242,7 +267,8 @@ function hasContentOverlap(left: string, right: string): boolean {
     const compact = compactNorm(token);
     for (const other of b) {
       const otherCompact = compactNorm(other);
-      if (compact && otherCompact && (compact === otherCompact || compact.includes(otherCompact) || otherCompact.includes(compact))) {
+      const prefix = (a: string, b: string) => a.startsWith(b) && b.length >= MIN_OPEN_PREFIX;
+      if (compact && otherCompact && (compact === otherCompact || prefix(compact, otherCompact) || prefix(otherCompact, compact))) {
         return true;
       }
     }
@@ -268,7 +294,7 @@ export function aliasHitScore(phrase: string, alias: string): number {
   }
   // Prefer the shorter string being a real alias, not a longer name/SKU that
   // merely contains "biscuit" / "brush" / "oil" (e.g. "Parle-G Glucose Biscuits").
-  if (phraseSoft.includes(aliasSoft) || aliasSoft.includes(phraseSoft)) {
+  if (startsAtWord(phraseSoft, aliasSoft) || startsAtWord(aliasSoft, phraseSoft)) {
     if (!hasContentOverlap(phraseSoft, aliasSoft)) return 0;
     const shorter = Math.min(phraseSoft.length, aliasSoft.length);
     const phraseTokens = phraseSoft.split(" ").filter(Boolean);
@@ -280,7 +306,7 @@ export function aliasHitScore(phrase: string, alias: string): number {
     }
     return 0.92 + shorter / 1000;
   }
-  if (phraseCompact.includes(aliasCompact) || aliasCompact.includes(phraseCompact)) {
+  if (startsAtWord(phraseSoft, aliasCompact) || startsAtWord(aliasSoft, phraseCompact)) {
     if (!hasContentOverlap(phraseSoft, aliasSoft)) return 0;
     const shorter = Math.min(phraseCompact.length, aliasCompact.length);
     if (shorter >= 4 && phraseCompact.length < aliasCompact.length) {

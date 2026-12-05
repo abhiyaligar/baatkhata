@@ -82,7 +82,7 @@ export async function backfillScriptVariants(db: Db, options: BackfillOptions = 
     params.push(options.shopId);
     where += ` AND shop_id = $${params.length}`;
   }
-  const { rows } = await db.query(`SELECT id, shop_id, sku, name, aliases FROM products WHERE ${where} ORDER BY sku`, params);
+  const { rows } = await db.query(`SELECT id, shop_id, sku, name, aliases, embedding IS NOT NULL AS has_embedding FROM products WHERE ${where} ORDER BY sku`, params);
   const result: BackfillResult = { scanned: rows.length, updated: 0, skipped: 0, failed: 0, rejected: 0, removed: 0, kept: 0 };
 
   const seed = options.seedAliases ?? SEED_ALIASES;
@@ -147,7 +147,10 @@ export async function backfillScriptVariants(db: Db, options: BackfillOptions = 
           result.rejected += 1;
           if (options.dryRun) log(`rejected: ${row.sku} ${miss.lang} "${miss.text}" (similarity ${miss.similarity.toFixed(2)}, ${miss.reason})`);
         }
-        if (next.added.length === 0 && removed === 0) {
+        // A new product (migration 022 inserts them with a null embedding) is encoded even when no
+        // variant could be added, so the vector path can find it.
+        const needsEmbedding = row.has_embedding === false;
+        if (next.added.length === 0 && removed === 0 && !needsEmbedding) {
           result.skipped += 1;
           continue;
         }
@@ -155,7 +158,7 @@ export async function backfillScriptVariants(db: Db, options: BackfillOptions = 
           if (options.revalidate) {
             for (const added of next.added) log(`would add: ${row.sku} ${variantLangOf(added) ?? "?"} "${added}"`);
           } else {
-            log(`dry-run: ${row.sku} would add ${next.added.join(", ")}`);
+            log(`dry-run: ${row.sku} would add ${next.added.join(", ") || "nothing"}${needsEmbedding ? " and encode its embedding" : ""}`);
           }
           result.updated += 1;
           continue;
@@ -168,7 +171,7 @@ export async function backfillScriptVariants(db: Db, options: BackfillOptions = 
           next.aliases,
           `[${meanUnit(vectors).join(",")}]`,
         ]);
-        log(`updated: ${row.sku} +${next.added.length}${removed ? ` -${removed}` : ""}`);
+        log(`updated: ${row.sku} +${next.added.length}${removed ? ` -${removed}` : ""}${needsEmbedding ? " (embedding encoded)" : ""}`);
         result.updated += 1;
       } catch (err) {
         result.failed += 1;
