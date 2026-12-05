@@ -5,6 +5,7 @@
 import type { ChatToolCall, ChatToolDefinition } from "./sie";
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
+import { getOwnerAnalytics } from "./owner-ops";
 import { sqlShopDate, sqlShopToday } from "./shop-time";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -38,12 +39,17 @@ export type DaySalesSnapshot = {
 export type DayCompareResult = {
   day_a: DaySalesSnapshot;
   day_b: DaySalesSnapshot;
+  /** day_a units minus day_b units. Positive means day_a sold MORE than day_b. */
   delta_units: number;
+  direction: "day_a_higher" | "day_b_higher" | "same";
+  /** Ready-made sentence with explicit direction words. Quote it; do not recompute. */
+  summary: string;
   top_movers: Array<{
     sku: string;
     name: string;
     qty_a: number;
     qty_b: number;
+    /** qty_a minus qty_b, same sign convention as delta_units. */
     delta: number;
   }>;
   honesty: string[];
@@ -104,6 +110,21 @@ export const OWNER_SALES_TOOLS: ChatToolDefinition[] = [
   {
     type: "function",
     function: {
+      name: "weekly_sku_sales",
+      description:
+        "Per-SKU sales for the last 7 days (same numbers as the Analytics page): week_qty, avg_daily, on_hand, days_cover, slowest first. Use for slow movers, what is not selling, what to stop reordering, or best sellers this week.",
+      parameters: {
+        type: "object",
+        properties: {
+          limit: { type: "number", description: "Max SKUs to return (default 25, max 50)" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "explain_sku_sales",
       description:
         "Explain a SKU sales pattern or spike using sales_daily plus recent Activity (action_log). Use for why did Maggi spike / why was X high on day Y. Say clearly when data is too thin to know the cause.",
@@ -127,6 +148,8 @@ export const OWNER_SALES_TOOLS: ChatToolDefinition[] = [
 ];
 
 export const SALES_SYSTEM_ADDON = `Sales questions: for compare two days call compare_sales_days; for why a SKU spiked or ran hot call explain_sku_sales.
+For per-item sales this week, slow movers, or what to stop reordering, call weekly_sku_sales (active SKUs, slowest first, with week_qty, avg_daily, on_hand, days_cover). Never say item-wise weekly data is unavailable without calling it first.
+compare_sales_days: delta_units is day_a minus day_b (positive means day_a sold MORE). Quote the tool's summary sentence and its unit numbers exactly; do not recompute or flip the direction. For "today vs yesterday" pass day_a=today, day_b=yesterday.
 Ground answers in the tool JSON only (sales_daily units and Activity hints). If honesty notes say data is thin, say so in plain words — do not invent a cause.`;
 
 function assertUuid(value: string, label: string): void {
@@ -219,7 +242,7 @@ export function buildDayCompare(dayA: string, dayB: string, rowsA: DaySkuQty[], 
     }
   }
   const top_movers = [...bySku.values()]
-    .map((row) => ({ ...row, delta: row.qty_b - row.qty_a }))
+    .map((row) => ({ ...row, delta: row.qty_a - row.qty_b }))
     .filter((row) => row.delta !== 0)
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || a.sku.localeCompare(b.sku))
     .slice(0, 8);
@@ -234,10 +257,19 @@ export function buildDayCompare(dayA: string, dayB: string, rowsA: DaySkuQty[], 
     honesty.push("No SKU-level unit changes between these two days.");
   }
 
+  const delta = snapA.units - snapB.units;
+  const direction = delta > 0 ? "day_a_higher" : delta < 0 ? "day_b_higher" : "same";
+  const summary =
+    delta === 0
+      ? `${dayA} and ${dayB} both sold ${snapA.units} units.`
+      : `${dayA} sold ${snapA.units} units and ${dayB} sold ${snapB.units} units, so ${dayA} sold ${Math.abs(delta)} units ${delta > 0 ? "MORE" : "FEWER"} than ${dayB}.`;
+
   return {
     day_a: snapA,
     day_b: snapB,
-    delta_units: snapB.units - snapA.units,
+    delta_units: delta,
+    direction,
+    summary,
     top_movers,
     honesty,
   };
@@ -361,8 +393,8 @@ export async function compareSalesDaysTool(
     ok: true,
     content: JSON.stringify({ shop_today: today, compare }),
     summary: compare.honesty.length
-      ? `Compared ${dayA} vs ${dayB} (${compare.delta_units >= 0 ? "+" : ""}${compare.delta_units} units; thin data noted)`
-      : `Compared ${dayA} vs ${dayB} (${compare.delta_units >= 0 ? "+" : ""}${compare.delta_units} units)`,
+      ? `${compare.summary} (thin data noted)`
+      : compare.summary,
   };
 }
 
@@ -502,11 +534,57 @@ export async function explainSkuSalesTool(
   };
 }
 
+export type WeeklySkuRow = {
+  sku: string;
+  name: string;
+  week_qty: number;
+  avg_daily: number;
+  on_hand: number;
+  days_cover_display: string;
+  slow: boolean;
+};
+
+/** Slowest first. A SKU is slow when it sold nothing, or under half the median daily average. */
+export function rankWeeklySkuSales(rows: Array<Record<string, unknown>>): WeeklySkuRow[] {
+  const items = rows.map((row) => ({
+    sku: String(row.sku ?? ""),
+    name: String(row.name ?? ""),
+    week_qty: Number(row.week_qty ?? 0),
+    avg_daily: Number(row.avg_daily ?? 0),
+    on_hand: Number(row.on_hand ?? 0),
+    days_cover_display: String(row.days_cover_display ?? ""),
+  }));
+  const cutoff = median(items.map((row) => row.avg_daily)) / 2;
+  return items
+    .map((row) => ({ ...row, slow: row.week_qty === 0 || row.avg_daily < cutoff }))
+    .sort((a, b) => a.week_qty - b.week_qty || a.sku.localeCompare(b.sku));
+}
+
+export async function weeklySkuSalesTool(shopId: string, limitRaw: unknown): Promise<SalesToolResult> {
+  assertUuid(shopId, "shop_id");
+  const analytics = await getOwnerAnalytics(shopId);
+  const cover = Array.isArray(analytics.cover) ? (analytics.cover as Array<Record<string, unknown>>) : [];
+  const sales = (analytics.sales ?? {}) as Record<string, unknown>;
+  const limit = Math.min(50, Math.max(1, Math.floor(Number(limitRaw)) || 25));
+  const ranked = rankWeeklySkuSales(cover);
+  return {
+    ok: true,
+    content: JSON.stringify({
+      window: { start_day: sales.start_day ?? null, end_day: sales.end_day ?? null, days: sales.window_days ?? 7 },
+      active_sku_count: ranked.length,
+      note: "Slowest first. slow=true means no sales this week or under half the median daily average.",
+      items: ranked.slice(0, limit),
+    }),
+    summary: `Weekly sales for ${Math.min(limit, ranked.length)} of ${ranked.length} active SKUs`,
+  };
+}
+
 /** Run a sales tool; return null when the name is not a sales tool. */
 export async function tryRunSalesTool(shopId: string, call: ChatToolCall): Promise<SalesToolResult | null> {
   const name = call.function.name;
-  if (name !== "compare_sales_days" && name !== "explain_sku_sales") return null;
+  if (name !== "compare_sales_days" && name !== "explain_sku_sales" && name !== "weekly_sku_sales") return null;
   const args = parseArgs(call.function.arguments);
+  if (name === "weekly_sku_sales") return weeklySkuSalesTool(shopId, args.limit);
   if (name === "compare_sales_days") {
     return compareSalesDaysTool(
       shopId,

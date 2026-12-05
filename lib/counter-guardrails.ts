@@ -29,6 +29,7 @@ export const OWNER_ONLY_TOOL_NAMES: readonly string[] = Object.freeze([
   "bulk_price_change",
   "compare_sales_days",
   "explain_sku_sales",
+  "weekly_sku_sales",
   "confirm_pending_action",
   "send_vendor_email",
 ]);

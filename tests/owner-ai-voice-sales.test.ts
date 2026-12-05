@@ -12,7 +12,7 @@ import {
 describe("owner AI sales Q&A", () => {
   it("exposes compare_sales_days and explain_sku_sales alongside catalogue tools", () => {
     const salesNames = OWNER_SALES_TOOLS.map((tool) => tool.function.name).sort();
-    expect(salesNames).toEqual(["compare_sales_days", "explain_sku_sales"]);
+    expect(salesNames).toEqual(["compare_sales_days", "explain_sku_sales", "weekly_sku_sales"]);
     const catalogue = new Set(OWNER_SKU_TOOLS.map((tool) => tool.function.name));
     expect(catalogue.has("create_sku")).toBe(true);
     expect(catalogue.has("compare_sales_days")).toBe(false);
@@ -39,9 +39,10 @@ describe("owner AI sales Q&A", () => {
       { sku: "BISCUIT", name: "Biscuit", qty: 2, is_observed: true },
     ];
     const compare = buildDayCompare("2026-11-30", "2026-12-01", a, b);
-    expect(compare.delta_units).toBe(4);
+    expect(compare.delta_units).toBe(-4);
     expect(compare.top_movers[0]?.sku).toBe("MAGGI-12");
-    expect(compare.top_movers[0]?.delta).toBe(4);
+    expect(compare.top_movers[0]?.delta).toBe(-4);
+    expect(compare.summary).toMatch(/2026-11-30 sold 3 units and 2026-12-01 sold 7 units, so 2026-11-30 sold 4 units FEWER/);
     expect(compare.honesty.length).toBe(0);
   });
 
