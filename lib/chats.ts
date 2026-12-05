@@ -87,6 +87,79 @@ export async function touchChatThread(threadId: string): Promise<void> {
   await getPool().query(`UPDATE chat_threads SET updated_at = now() WHERE id = $1`, [threadId]);
 }
 
+/**
+ * Delete a customer's chat thread. Messages for the thread are removed;
+ * orders keep their history with chat_thread_id cleared. Always leaves at
+ * least one remaining thread (creates "Chat 1" if the list would be empty).
+ */
+export async function deleteChatThread(
+  threadId: string,
+  customerId: string,
+  shopId: string,
+): Promise<{ deleted_id: string; chats: ChatThread[] }> {
+  assertUuid(threadId, "chat_id");
+  assertUuid(customerId, "customer_id");
+  assertUuid(shopId, "shop_id");
+
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const owned = await client.query(
+      `SELECT id FROM chat_threads
+       WHERE id = $1 AND customer_id = $2 AND shop_id = $3
+       FOR UPDATE`,
+      [threadId, customerId, shopId],
+    );
+    if (owned.rows.length === 0) {
+      throw new HttpError(404, "Chat not found");
+    }
+
+    await client.query(
+      `DELETE FROM messages
+       WHERE chat_thread_id = $1 AND customer_id = $2 AND shop_id = $3`,
+      [threadId, customerId, shopId],
+    );
+    await client.query(
+      `UPDATE orders SET chat_thread_id = NULL
+       WHERE chat_thread_id = $1 AND shop_id = $2`,
+      [threadId, shopId],
+    );
+    await client.query(
+      `DELETE FROM chat_threads
+       WHERE id = $1 AND customer_id = $2 AND shop_id = $3`,
+      [threadId, customerId, shopId],
+    );
+
+    const remaining = await client.query(
+      `SELECT id, shop_id, customer_id, title, created_at, updated_at
+       FROM chat_threads
+       WHERE customer_id = $1 AND shop_id = $2
+       ORDER BY updated_at DESC, created_at DESC, id DESC`,
+      [customerId, shopId],
+    );
+
+    let chats = remaining.rows.map(mapThread);
+    if (chats.length === 0) {
+      const inserted = await client.query(
+        `INSERT INTO chat_threads (shop_id, customer_id, title)
+         VALUES ($1, $2, $3)
+         RETURNING id, shop_id, customer_id, title, created_at, updated_at`,
+        [shopId, customerId, "Chat 1"],
+      );
+      chats = [mapThread(inserted.rows[0])];
+    }
+
+    await client.query("COMMIT");
+    return { deleted_id: threadId, chats };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export async function ensureDefaultChat(customerId: string, shopId: string): Promise<ChatThread> {
   const existing = await listChatThreads(customerId, shopId);
   if (existing[0]) return existing[0];
