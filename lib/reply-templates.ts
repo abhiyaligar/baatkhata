@@ -14,6 +14,8 @@ export type Templates = {
   askQty: (phrase: string) => string;
   askRename: (phrase: string) => string;
   askWhich: (phrase: string, options: string[]) => string;
+  /** Single suggested product: a yes/no question, not a which-one question. */
+  askConfirm: (phrase: string, option: string) => string;
   unreadable: string;
   rejectedStockTail: string;
   total: string;
@@ -52,6 +54,7 @@ const hinglish: Templates = {
   askQty: (phrase) => `"${phrase}" kitne chahiye?`,
   askRename: (phrase) => `"${phrase}" ka doosra naam kya hai?`,
   askWhich: (phrase, options) => `"${phrase}" ke liye ${options.join(" ya ")}? Kaunsa chahiye?`,
+  askConfirm: (phrase, option) => `"${phrase}" ke liye ${option}? Yehi chahiye?`,
   unreadable: "Dukaan yeh message padh nahi payi. Kripya phir se bhejein.",
   rejectedStockTail: "Catalogue mein mil gaya, lekin abhi stock mein nahi hai — order hold pe hai.",
   total: "Total",
@@ -74,7 +77,7 @@ const hinglish: Templates = {
   lineAccept: (qty, name, price, total) => `${qty} ${name} ${price} each, line ${total}.`,
   addMore: "Add more items, or say “no / make the bill”.",
   skippedLine: (phrase) => `Noted: ${phrase} was not added. Say it again if you still want it.`,
-  askWhatElse: "Okay, what else would you like? Tell me the item and how many, or say “no / make the bill”.",
+  askWhatElse: "Theek hai, aur kya chahiye? Item aur kitna batao, ya “nahi / bill banao” bolo.",
   billStillOpen: "Got it — bill is still open. Remove an item, change qty, skip OOS, or choose Counter / UPI.",
   payAddRemove: "Add/remove items, change qty, or reply Counter / UPI.",
   botConfirmingDone: "Aur kuch chahiye, ya bill banaun? Say no / done, or add more items.",
@@ -90,6 +93,7 @@ const hindi: Templates = {
   askQty: (phrase) => `"${phrase}" कितने चाहिए?`,
   askRename: (phrase) => `"${phrase}" का दूसरा नाम क्या है?`,
   askWhich: (phrase, options) => `"${phrase}" के लिए ${options.join(" या ")}? कौन सा चाहिए?`,
+  askConfirm: (phrase, option) => `"${phrase}" के लिए ${option}? क्या यही चाहिए?`,
   unreadable: "दुकान यह संदेश पढ़ नहीं पाई। कृपया फिर से भेजें।",
   rejectedStockTail: "कैटलॉग में मिल गया, लेकिन अभी स्टॉक में नहीं है — ऑर्डर होल्ड पर है।",
   total: "कुल",
@@ -128,6 +132,7 @@ const english: Templates = {
   askQty: (phrase) => `How many "${phrase}" would you like?`,
   askRename: (phrase) => `What else do you call "${phrase}"?`,
   askWhich: (phrase, options) => `For "${phrase}": ${options.join(" or ")}? Which one would you like?`,
+  askConfirm: (phrase, option) => `For "${phrase}": did you mean ${option}?`,
   unreadable: "The shop could not read this message. Please send it again.",
   rejectedStockTail: "Found in the catalogue, but it is out of stock right now. Your order is on hold.",
   total: "Total",
@@ -166,6 +171,7 @@ const kannada: Templates = {
   askQty: (phrase) => `"${phrase}" ಎಷ್ಟು ಬೇಕು?`,
   askRename: (phrase) => `"${phrase}" ಗೆ ಬೇರೆ ಹೆಸರು ಏನು?`,
   askWhich: (phrase, options) => `"${phrase}" ಗೆ ${options.join(" ಅಥವಾ ")}? ಯಾವುದು ಬೇಕು?`,
+  askConfirm: (phrase, option) => `"${phrase}" ಗೆ ${option} ಅಂತ ಹೇಳಿದ್ದೀರಾ?`,
   unreadable: "ದುಕಾನ ಈ ಸಂದೇಶ ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಕಳುಹಿಸಿ.",
   rejectedStockTail: "ಕ್ಯಾಟಲಾಗ್‌ನಲ್ಲಿ ಸಿಕ್ಕಿತು, ಆದರೆ ಈಗ ಸ್ಟಾಕ್ ಇಲ್ಲ — ಆರ್ಡರ್ ಹೋಲ್ಡ್‌ನಲ್ಲಿದೆ.",
   total: "ಒಟ್ಟು",
@@ -204,6 +210,7 @@ const kanglish: Templates = {
   askQty: (phrase) => `"${phrase}" eshtu beku?`,
   askRename: (phrase) => `"${phrase}" ge nimma bere hesru enu? Nange heli.`,
   askWhich: (phrase, options) => `"${phrase}" ge ${options.join(" athava ")}? Yaavudu beku?`,
+  askConfirm: (phrase, option) => `"${phrase}" ge ${option} antha heliddira?`,
   unreadable: "Dukaan ee message oodakke agilla. Dayavittu matte kalisi.",
   rejectedStockTail: "Catalogue alli sikkide, aadre ega stock illa. Order hold alli ide, beku andre bere item heli.",
   total: "Total",
@@ -243,6 +250,7 @@ const tamil: Templates = {
   askQty: (phrase) => `"${phrase}" எத்தனை வேண்டும்?`,
   askRename: (phrase) => `"${phrase}" க்கு வேறு பெயர் என்ன?`,
   askWhich: (phrase, options) => `"${phrase}" க்கு ${options.join(" அல்லது ")}? எது வேண்டும்?`,
+  askConfirm: (phrase, option) => `"${phrase}" க்கு ${option} என்று சொல்கிறீர்களா?`,
   unreadable: "கடையால் இந்த செய்தியை படிக்க முடியவில்லை. தயவுசெய்து மீண்டும் அனுப்புங்கள்.",
   rejectedStockTail: "கேட்டலாகில் கிடைத்தது, ஆனால் இப்போது ஸ்டாக் இல்லை. ஆர்டர் ஹோல்டில் உள்ளது.",
   total: "மொத்தம்",
@@ -282,6 +290,7 @@ const tanglish: Templates = {
   askQty: (phrase) => `"${phrase}" ethana venum?`,
   askRename: (phrase) => `"${phrase}" ku vera peru enna?`,
   askWhich: (phrase, options) => `"${phrase}" ku ${options.join(" illa ")}? Edhu venum?`,
+  askConfirm: (phrase, option) => `"${phrase}" ku ${option} nu solreengala?`,
   unreadable: "Kadai ippo indha message padikka mudiyala. Dayavu senju thirumba anuppunga.",
   rejectedStockTail: "Catalogue la kedaichuchu, aana ippo stock illa. Order hold la irukku, venum na vera item sollunga.",
   total: "Total",
@@ -321,6 +330,7 @@ const telugu: Templates = {
   askQty: (phrase) => `"${phrase}" ఎన్ని కావాలి?`,
   askRename: (phrase) => `"${phrase}" కి వేరే పేరు ఏమిటి?`,
   askWhich: (phrase, options) => `"${phrase}" కి ${options.join(" లేదా ")}? ఏది కావాలి?`,
+  askConfirm: (phrase, option) => `"${phrase}" కి ${option} అని అనుకున్నారా?`,
   unreadable: "దుకాణం ఈ సందేశాన్ని చదవలేకపోయింది. దయచేసి మళ్లీ పంపండి.",
   rejectedStockTail: "క్యాటలాగ్‌లో దొరికింది, కానీ ఇప్పుడు స్టాక్ లేదు. ఆర్డర్ హోల్డ్‌లో ఉంది.",
   total: "మొత్తం",
@@ -360,6 +370,7 @@ const telgish: Templates = {
   askQty: (phrase) => `"${phrase}" enni kavali?`,
   askRename: (phrase) => `"${phrase}" ki vere peru emiti?`,
   askWhich: (phrase, options) => `"${phrase}" ki ${options.join(" leda ")}? Edi kavali?`,
+  askConfirm: (phrase, option) => `"${phrase}" ki ${option} ani anukunnara?`,
   unreadable: "Dukanam ee message chadavalekapoyindi. Dayachesi malli pampandi.",
   rejectedStockTail: "Catalogue lo dorikindi, kani ippudu stock ledu. Order hold lo undi, kavali ante vere item cheppandi.",
   total: "Total",
@@ -399,6 +410,7 @@ const malayalam: Templates = {
   askQty: (phrase) => `"${phrase}" എത്ര വേണം?`,
   askRename: (phrase) => `"${phrase}" ന് വേറെ പേര് എന്താണ്?`,
   askWhich: (phrase, options) => `"${phrase}" ന് ${options.join(" അല്ലെങ്കിൽ ")}? ഏതാണ് വേണ്ടത്?`,
+  askConfirm: (phrase, option) => `"${phrase}" എന്നത് ${option} ആണോ ഉദ്ദേശിച്ചത്?`,
   unreadable: "കടയ്ക്ക് ഈ സന്ദേശം വായിക്കാൻ കഴിഞ്ഞില്ല. ദയവായി വീണ്ടും അയക്കൂ.",
   rejectedStockTail: "കാറ്റലോഗിൽ കിട്ടി, പക്ഷേ ഇപ്പോൾ സ്റ്റോക്ക് ഇല്ല. ഓർഡർ ഹോൾഡിലാണ്.",
   total: "ആകെ",
@@ -438,6 +450,7 @@ const malayalish: Templates = {
   askQty: (phrase) => `"${phrase}" ethra venam?`,
   askRename: (phrase) => `"${phrase}" inu vere peru enthaanu?`,
   askWhich: (phrase, options) => `"${phrase}" inu ${options.join(" allenkil ")}? Ethaanu venam?`,
+  askConfirm: (phrase, option) => `"${phrase}" ennathu ${option} aano uddheshichathu?`,
   unreadable: "Kadaykku ee message vaayikkan kazhinjilla. Dayavayi veendum ayakku.",
   rejectedStockTail: "Catalogue il kitti, pakshe ippol stock illa. Order hold il aanu, venam enkil vere item parayu.",
   total: "Total",

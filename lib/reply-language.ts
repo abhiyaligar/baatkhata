@@ -4,6 +4,7 @@
  * names and bare "no", "ok", "bill" never decide the language.
  */
 import { isLanguageId, type LanguageId } from "./languages";
+import { isBareAffirmative } from "./payment-choice";
 
 export type MessageLanguage =
   | "kn" | "hi" | "ta" | "te" | "ml"
@@ -80,6 +81,8 @@ function score(tokens: string[], list: string[], skip: Set<string>): number {
 
 export function detectMessageLanguage(text: string): MessageLanguageResult {
   const source = String(text ?? "");
+  // A bare "yes" ("haan", "sare", "ok") is said in every language of the shop and never decides it.
+  if (isBareAffirmative(source)) return { language: null, confident: false };
   const kannada = (source.match(/\p{Script=Kannada}/gu) ?? []).length;
   const devanagari = (source.match(/\p{Script=Devanagari}/gu) ?? []).length;
   if (kannada >= 2 && kannada >= devanagari) return { language: "kn", confident: true };
