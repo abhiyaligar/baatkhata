@@ -12,7 +12,7 @@ import { models, whisperFallback } from "../lib/config/models";
 describe("noisy Whisper + shopping-list OCR into extract", () => {
   it("seeds Whisper with Kannada / Tamil kirana prior context", () => {
     const params = whisperExtractParams();
-    expect(params.task).toBe("transcribe");
+    expect(params).not.toHaveProperty("task");
     expect(String(params.instruction)).toContain("yanni");
     expect(WHISPER_LIST_PROMPT).toMatch(/ಎಣ್ಣೆ/);
     expect(WHISPER_LIST_PROMPT).toMatch(/பிஸ்கட்/);
@@ -86,8 +86,8 @@ describe("voice/photo preview before building the bill", () => {
 });
 
 describe("whisper model chain and fallback", () => {
-  it("tries turbo first, then large-v3", async () => {
+  it("defaults to turbo only, because large-v3 is not served on Serverless", async () => {
     const { whisperChain } = await import("../lib/config/models");
-    expect([...whisperChain]).toEqual(["openai/whisper-large-v3-turbo", "openai/whisper-large-v3"]);
+    expect([...whisperChain]).toEqual(["openai/whisper-large-v3-turbo"]);
   });
 });

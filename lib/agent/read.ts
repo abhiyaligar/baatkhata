@@ -255,12 +255,28 @@ function extension(file: MediaFile, allowed: Set<string>, fallback: string): str
   return fallback;
 }
 
-/** Params for Whisper extract. instruction is prior-context vocab, not a command. */
-export function whisperExtractParams(): Record<string, unknown> {
-  return {
-    task: "transcribe",
+/**
+ * Runtime options the SIE Whisper adapter accepts (adapter.py _RUNTIME_OPTIONS). Any other key makes
+ * the adapter raise "unsupported Whisper options", so `task` must never be sent.
+ */
+export const WHISPER_RUNTIME_OPTIONS: ReadonlySet<string> = new Set(["language", "temperature", "timestamp_granularities"]);
+
+/** Keep `instruction` (prior-context prompt) plus only the runtime options Whisper supports. */
+export function sanitizeWhisperParams(params: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined) continue;
+    if (key === "instruction" || WHISPER_RUNTIME_OPTIONS.has(key)) out[key] = value;
+  }
+  return out;
+}
+
+/** Params for Whisper extract. instruction is prior-context vocab, not a command. `language` is optional. */
+export function whisperExtractParams(hints: { language?: string } = {}): Record<string, unknown> {
+  return sanitizeWhisperParams({
     instruction: WHISPER_LIST_PROMPT,
-  };
+    language: hints.language,
+  });
 }
 
 const reportedWhisperFailures = new Set<string>();
@@ -280,12 +296,19 @@ function logWhisperFailure(model: string, err: unknown, willFallBack: boolean): 
   console.warn(`[whisper] ${model} failed (status ${status}: ${reason})${willFallBack ? "; trying next model" : "; no more models"}`);
 }
 
+/** First error that is not MODEL_NOT_FOUND, else the last error. */
+function reportedError(errors: unknown[]): Error {
+  const real = errors.find((err) => !(err instanceof SieRequestError && /MODEL_NOT_FOUND/i.test(err.message)));
+  const chosen = real ?? errors[errors.length - 1];
+  return chosen instanceof Error ? chosen : new SieRequestError("Whisper failed.", 502);
+}
+
 export async function transcribe(file: MediaFile): Promise<string> {
   const format = extension(file, AUDIO_FORMATS, "wav");
   const item = { audio: { data: file.bytes.toString("base64"), format } };
-  const params = whisperExtractParams();
+  const params = sanitizeWhisperParams(whisperExtractParams());
   const modelsToTry = whisperChain.filter((id, index, all) => Boolean(id) && all.indexOf(id) === index);
-  let lastError: unknown = null;
+  const errors: unknown[] = [];
   for (let index = 0; index < modelsToTry.length; index += 1) {
     const model = modelsToTry[index]!;
     const hasNext = index < modelsToTry.length - 1;
@@ -297,15 +320,16 @@ export async function transcribe(file: MediaFile): Promise<string> {
       }
       return text;
     } catch (err) {
-      lastError = err;
+      errors.push(err);
       // Model missing (any status carrying MODEL_NOT_FOUND), erroring or too slow: try the next whisper model.
       const next = hasNext && shouldTryNextModel(err);
       logWhisperFailure(model, err, next);
       if (next) continue;
-      throw err;
+      // A later model's MODEL_NOT_FOUND must not hide the real failure of an earlier model.
+      throw reportedError(errors);
     }
   }
-  throw lastError instanceof Error ? lastError : new SieRequestError("Whisper failed.", 502);
+  throw reportedError(errors);
 }
 
 /**

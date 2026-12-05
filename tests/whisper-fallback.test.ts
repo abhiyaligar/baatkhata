@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const sdk = vi.hoisted(() => ({ extract: vi.fn() }));
+const sdk = vi.hoisted(() => {
+  // large-v3 is only in the chain when a deployment configures it.
+  process.env.SIE_WHISPER_MODELS = "openai/whisper-large-v3-turbo,openai/whisper-large-v3";
+  return { extract: vi.fn() };
+});
 
 vi.mock("@superlinked/sie-sdk", async (importActual) => {
   const actual = await importActual<typeof import("@superlinked/sie-sdk")>();
@@ -11,7 +15,7 @@ vi.mock("@superlinked/sie-sdk", async (importActual) => {
 });
 
 import { RequestError, ServerError } from "@superlinked/sie-sdk";
-import { resetWhisperFailureReports, transcribe, WHISPER_LIST_PROMPT } from "../lib/agent/read";
+import { resetWhisperFailureReports, sanitizeWhisperParams, transcribe, whisperExtractParams, WHISPER_LIST_PROMPT } from "../lib/agent/read";
 import { SieRequestError } from "../lib/sie";
 
 const TURBO = "openai/whisper-large-v3-turbo";
@@ -32,7 +36,7 @@ afterEach(() => {
 });
 
 describe("transcribe", () => {
-  it("sends the audio item, instruction and task the way the SDK expects", async () => {
+  it("sends the audio item, and instruction the way the SDK expects", async () => {
     sdk.extract.mockResolvedValueOnce(ok("Maggi 12 wala box"));
     expect(await transcribe(file)).toBe("Maggi 12 wala box");
     const [model, items, options] = sdk.extract.mock.calls[0]!;
@@ -41,7 +45,27 @@ describe("transcribe", () => {
     expect(Array.from(items[0].audio.data)).toEqual([1, 2, 3, 4]);
     expect(items[0].audio.format).toBe("wav");
     expect(options.instruction).toBe(WHISPER_LIST_PROMPT);
-    expect(options.adapterOptions).toEqual({ task: "transcribe" });
+    expect(options.adapterOptions).toBeUndefined();
+  });
+
+  it("never sends task, and only allowed keys reach adapterOptions", async () => {
+    expect(whisperExtractParams()).toEqual({ instruction: WHISPER_LIST_PROMPT });
+    expect(whisperExtractParams({ language: "kn" })).toEqual({ instruction: WHISPER_LIST_PROMPT, language: "kn" });
+    expect(
+      sanitizeWhisperParams({ task: "transcribe", language: "hi", temperature: 0, timestamp_granularities: ["word"], bogus: 1, instruction: "x" }),
+    ).toEqual({ language: "hi", temperature: 0, timestamp_granularities: ["word"], instruction: "x" });
+    sdk.extract.mockResolvedValueOnce(ok("hello"));
+    await transcribe(file);
+    const options = sdk.extract.mock.calls[0]![2];
+    expect(options.adapterOptions ?? {}).not.toHaveProperty("task");
+  });
+
+  it("reports the turbo error, not a later MODEL_NOT_FOUND, when every model fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    sdk.extract
+      .mockRejectedValueOnce(new ServerError("unsupported Whisper options: task", "INTERNAL", 500))
+      .mockRejectedValueOnce(new RequestError("Model 'openai/whisper-large-v3' not found", "MODEL_NOT_FOUND", 404));
+    await expect(transcribe(file)).rejects.toThrow(/unsupported Whisper options/);
   });
 
   it.each([

@@ -177,15 +177,17 @@ type ShopRow = {
   upiVpa: string;
 };
 
+/** What a client sees when an SIE call fails. The real cause goes to the server log. */
+export const SIE_PUBLIC_ERROR = "The shop assistant is unavailable right now. Please try again in a moment.";
+
 export function httpFailure(err: unknown): { status: number; body: { error: string } } {
   if (err instanceof HttpError) return { status: err.status, body: { error: scrub(err.message) } };
   if (err instanceof CatalogueError) return { status: 503, body: { error: err.message } };
   if (err instanceof ReadInputError) return { status: 400, body: { error: err.message } };
-  if (err instanceof SieConfigError) return { status: 500, body: { error: err.message } };
-  if (err instanceof SieAuthError) return { status: 502, body: { error: err.message } };
-  if (err instanceof SieRequestError) {
-    const status = err.status >= 400 && err.status < 500 ? err.status : 502;
-    return { status, body: { error: scrub(err.message) } };
+  // SIE messages (model ids, option names, keys) are for the server log, never for the customer.
+  if (err instanceof SieConfigError || err instanceof SieAuthError || err instanceof SieRequestError) {
+    console.warn(`[sie] request failed: ${err.name} ${err.message.replace(/\s+/g, " ").slice(0, 300)}`);
+    return { status: err instanceof SieConfigError ? 500 : 502, body: { error: SIE_PUBLIC_ERROR } };
   }
   const message = err instanceof Error ? err.message : "Internal error";
   return { status: 500, body: { error: scrub(message) } };
