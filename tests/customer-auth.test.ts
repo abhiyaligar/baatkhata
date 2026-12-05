@@ -85,6 +85,7 @@ describe("customer route gate", () => {
     const empty = new URLSearchParams();
     expect(pathRequiresCustomerAuth("/api/inbound", empty)).toBe(true);
     expect(pathRequiresCustomerAuth("/api/chats", empty)).toBe(true);
+    expect(pathRequiresCustomerAuth("/api/chats/abc", empty)).toBe(true);
     expect(pathRequiresCustomerAuth("/api/messages", new URLSearchParams("audience=customer"))).toBe(true);
     expect(
       pathRequiresCustomerAuth(

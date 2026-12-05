@@ -66,6 +66,23 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(page).not.toMatch(/CommandPalette/);
   });
 
+  it("Counter can delete a chat and no longer shows the make-it-50 helper hint", () => {
+    const page = readFileSync(join(root, "app/counter/page.tsx"), "utf8");
+    const css = readFileSync(join(root, "app/counter-chat.css"), "utf8");
+    const panels = readFileSync(join(root, "app/owner/panels.tsx"), "utf8");
+    expect(page).toMatch(/bk-chat-nav-item-delete/);
+    expect(page).toMatch(/bk-chat-stage-delete/);
+    expect(page).toMatch(/Delete chat/);
+    expect(page).toMatch(/method:\s*"DELETE"/);
+    expect(page).toMatch(/\/api\/chats\/\$\{encodeURIComponent\(chatId\)\}/);
+    expect(page).toMatch(/window\.confirm/);
+    expect(page).not.toMatch(/Short follow-ups like/);
+    expect(page).not.toMatch(/make it 50/);
+    expect(panels).not.toMatch(/Short follow-ups like/);
+    expect(css).toMatch(/\.bk-app \.bk-chat-nav-item-delete/);
+    expect(css).toMatch(/\.bk-app \.bk-chat-stage-delete/);
+  });
+
   it("Owner Catalogue keeps composer docked for empty and active", () => {
     const panels = readFileSync(join(root, "app/owner/panels.tsx"), "utf8");
     expect(panels).toMatch(/od-assistant-composer-dock\$\{empty \? " is-empty-dock" : ""\}/);

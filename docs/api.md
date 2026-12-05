@@ -66,6 +66,10 @@ Requires customer session. Returns `{ "chats": [ { "id", "title", "created_at", 
 
 Requires customer session. Optional `{ "title": "Chat 2" }`. Creates a new private tab/thread.
 
+## DELETE /api/chats/:id
+
+Requires customer session. Deletes that customer's chat thread and its messages. Orders stay; `chat_thread_id` is cleared. Always leaves at least one thread (creates `Chat 1` if needed). Returns `{ "deleted_id", "chats" }`.
+
 ## POST /api/inbound
 
 Requires customer session. `multipart/form-data`.

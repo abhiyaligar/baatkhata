@@ -460,6 +460,7 @@ export default function CounterPage() {
   const [sending, setSending] = useState(false);
   const [paying, setPaying] = useState(false);
   const [creatingChat, setCreatingChat] = useState(false);
+  const [deletingChatId, setDeletingChatId] = useState<string | null>(null);
   const [progressLines, setProgressLines] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
@@ -726,6 +727,40 @@ export default function CounterPage() {
     }
   }
 
+  async function deleteChat(chatId: string, title: string) {
+    if (deletingChatId || creatingChat || sending || paying) return;
+    const label = title.trim() || "this chat";
+    if (!window.confirm(`Delete “${label}”? This clears the chat messages.`)) return;
+    setDeletingChatId(chatId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}`, {
+        method: "DELETE",
+        cache: "no-store",
+      });
+      const body = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(body, res.status));
+      const next = listFrom(body, ["chats"]).flatMap((row) => {
+        const chat = mapChat(row);
+        return chat ? [chat] : [];
+      });
+      const chatsNext = next.length ? next : await loadChats();
+      setChats(chatsNext);
+      const stillActive = chatsNext.some((row) => row.id === activeChatId && row.id !== chatId);
+      const nextActive = stillActive ? activeChatId : (chatsNext[0]?.id ?? null);
+      setActiveChatId(nextActive);
+      if (chatId === activeChatId || !stillActive) {
+        setMessages([]);
+        setOrder(null);
+        setProgressLines([]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete this chat.");
+    } finally {
+      setDeletingChatId(null);
+    }
+  }
+
   async function send(part: ComposerPart): Promise<void> {
     if (busy.current) throw new Error("Please wait.");
     if (!shopId) throw new Error("Shop is not loaded yet.");
@@ -927,7 +962,7 @@ export default function CounterPage() {
                 <button
                   type="button"
                   className="bk-btn bk-btn-primary bk-chat-nav-new bk-chat-new-chat"
-                  disabled={sending || paying || creatingChat}
+                  disabled={sending || paying || creatingChat || Boolean(deletingChatId)}
                   onClick={() => void createChat()}
                 >
                   {creatingChat ? "Opening…" : "+ New chat"}
@@ -936,24 +971,44 @@ export default function CounterPage() {
                   {chats.length ? (
                     chats.map((chat) => {
                       const timeLabel = formatChatTime(chat.updatedAt);
+                      const deleting = deletingChatId === chat.id;
                       return (
-                        <button
+                        <div
                           key={chat.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={chat.id === activeChatId}
-                          disabled={sending || paying}
-                          onClick={() => {
-                            setActiveChatId(chat.id);
-                            setProgressLines([]);
-                            if (isChatNavMobileViewport()) {
-                              toggleChatNav(false);
-                            }
-                          }}
+                          className={`bk-chat-nav-item${chat.id === activeChatId ? " is-selected" : ""}`}
                         >
-                          <span className="bk-chat-nav-item-title">{chat.title}</span>
-                          {timeLabel ? <span className="bk-chat-nav-item-time">{timeLabel}</span> : null}
-                        </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            className="bk-chat-nav-item-main"
+                            aria-selected={chat.id === activeChatId}
+                            disabled={sending || paying || Boolean(deletingChatId)}
+                            onClick={() => {
+                              setActiveChatId(chat.id);
+                              setProgressLines([]);
+                              if (isChatNavMobileViewport()) {
+                                toggleChatNav(false);
+                              }
+                            }}
+                          >
+                            <span className="bk-chat-nav-item-title">{chat.title}</span>
+                            {timeLabel ? <span className="bk-chat-nav-item-time">{timeLabel}</span> : null}
+                          </button>
+                          <button
+                            type="button"
+                            className="bk-chat-nav-item-delete"
+                            aria-label={deleting ? `Deleting ${chat.title}` : `Delete ${chat.title}`}
+                            title="Delete chat"
+                            disabled={sending || paying || creatingChat || Boolean(deletingChatId)}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              void deleteChat(chat.id, chat.title);
+                            }}
+                          >
+                            {deleting ? "…" : "×"}
+                          </button>
+                        </div>
                       );
                     })
                   ) : (
@@ -978,7 +1033,23 @@ export default function CounterPage() {
                     <span aria-hidden="true">&gt;&gt;</span>
                   </button>
                   {activeChatId ? (
-                    <p className="bk-chat-stage-label">{activeChatTitle}</p>
+                    <div className="bk-chat-stage-active">
+                      <p className="bk-chat-stage-label">{activeChatTitle}</p>
+                      <button
+                        type="button"
+                        className="bk-chat-stage-delete"
+                        aria-label={
+                          deletingChatId === activeChatId
+                            ? `Deleting ${activeChatTitle}`
+                            : `Delete ${activeChatTitle}`
+                        }
+                        title="Delete chat"
+                        disabled={sending || paying || creatingChat || Boolean(deletingChatId)}
+                        onClick={() => void deleteChat(activeChatId, activeChatTitle)}
+                      >
+                        {deletingChatId === activeChatId ? "Deleting…" : "Delete chat"}
+                      </button>
+                    </div>
                   ) : (
                     <p className="bk-chat-stage-label">Pick or start a chat</p>
                   )}
@@ -1050,8 +1121,8 @@ export default function CounterPage() {
                       <div className={`bk-composer-dock${!chatActive ? " is-empty-dock" : ""}`}>
                         <Composer
                           floating
-                          hideHint={!chatActive}
-                          disabled={sending || paying || !shopId || !activeChatId}
+                          hideHint
+                          disabled={sending || paying || !shopId || !activeChatId || Boolean(deletingChatId)}
                           onSend={send}
                           draftText={draft?.text}
                           draftKey={draft?.key}
@@ -1059,11 +1130,6 @@ export default function CounterPage() {
                             chatActive
                               ? "Reply… (press / to focus)"
                               : "Ask for items, or send a voice note / photo list…"
-                          }
-                          hint={
-                            chatActive
-                              ? "Short follow-ups like “make it 50” apply to the last SKU."
-                              : undefined
                           }
                         />
                       </div>
@@ -1204,7 +1270,7 @@ export default function CounterPage() {
                     <button
                       type="button"
                       className="bk-btn bk-btn-primary bk-chat-new-chat"
-                      disabled={sending || paying || creatingChat}
+                      disabled={sending || paying || creatingChat || Boolean(deletingChatId)}
                       onClick={() => void createChat()}
                     >
                       {creatingChat ? "Opening…" : "+ New chat"}

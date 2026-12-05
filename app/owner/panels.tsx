@@ -1913,7 +1913,7 @@ export function CatalogueAssistantPanel({
   );
 
   const followUpHint =
-    "Short follow-ups like “make it 50” apply to the last SKU. Tap any chip to start" +
+    "Tap any chip to start" +
     (pinnedFavorites.length > 0 ? ` · pinned: ${pinnedFavorites.map((fav) => fav.label).join(", ")}` : "") +
     ".";
 
