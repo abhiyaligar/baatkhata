@@ -11,6 +11,7 @@ import { confirmReorder, listOrders, listReorders, restockSku } from "./orders";
 import { getOwnerAnalytics, listVendors, notifyVendorForReorder } from "./owner-ops";
 import { buildReorderPriorities, summarisePriorities, type PriorityAlert, type PriorityRow } from "./reorder-priority";
 import { orderStatusLabel } from "./order-labels";
+import { sendDailySummary } from "./daily-summary";
 import { getProductBySku, listProducts, updateProduct } from "./products";
 
 export type OwnerSessionMemory = {
@@ -26,7 +27,8 @@ export type PendingOwnerStepTool =
   | "send_vendor_email"
   | "bulk_price_change"
   | "approve_reorder"
-  | "send_po";
+  | "send_po"
+  | "send_owner_summary";
 
 export type PendingOwnerStep = {
   tool: PendingOwnerStepTool;
@@ -85,6 +87,7 @@ const STEP_TOOLS = new Set<string>([
   "bulk_price_change",
   "approve_reorder",
   "send_po",
+  "send_owner_summary",
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -936,6 +939,21 @@ async function executeSingleStep(
         session_patch: { last_sku: String(product.sku) },
       };
     }
+    case "send_owner_summary": {
+      try {
+        const sent = await sendDailySummary(shopId);
+        const line = `Sent today's summary to your ${sent.channel === "telegram" ? "Telegram" : "WhatsApp"}`;
+        return { ok: true, content: JSON.stringify({ summary_sent: sent }), summary: line, activity_line: line };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Summary could not be sent";
+        return {
+          ok: false,
+          content: JSON.stringify({ error: message }),
+          summary: message,
+          recovery: { kind: "tool_failure", tool: "send_owner_summary", message, can_retry: true },
+        };
+      }
+    }
     case "approve_reorder":
     case "send_po": {
       const reorderId = typeof step.args.reorder_id === "string" ? step.args.reorder_id : "";
@@ -1290,6 +1308,7 @@ export function activityLineForTool(name: string, ok: boolean, summary: string):
     name === "bulk_update_aliases" ||
     name === "bulk_set_substitute_groups" ||
     name === "undo_last_change" ||
+    name === "send_owner_summary" ||
     name === "confirm_pending_action"
   ) {
     return summary.trim();

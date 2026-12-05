@@ -53,6 +53,8 @@ import {
   SALES_SYSTEM_ADDON,
   tryRunSalesTool,
 } from "./owner-assistant-sales";
+import { ACTION_SYSTEM_ADDON, OWNER_ACTION_TOOLS, tryRunActionTool } from "./owner-assistant-actions";
+import { checkReplyNumbers, type VerifiedToolResult } from "./owner-money-check";
 import { OWNER_REPORT_TOOLS, REPORT_SYSTEM_ADDON, tryRunReportTool } from "./owner-assistant-reports";
 import { searchProducts } from "./agent/search";
 import { assignSku, listVendors } from "./owner-ops";
@@ -504,7 +506,10 @@ Keep replies short and practical. Plain text only — no markdown.
 Confirm create/update/import/link/retire/alias/substitute/undo only after a successful matching tool result in this turn.
 Never claim a SKU was created, updated, imported, linked, retired, or undone from earlier chat history alone.
 ${SALES_SYSTEM_ADDON}
-${REPORT_SYSTEM_ADDON}`;
+${REPORT_SYSTEM_ADDON}
+${ACTION_SYSTEM_ADDON}
+Money and counts: quote the tool's summary_sentence and its rupee amounts exactly. Never add, multiply or total numbers yourself (selling prices are not costs). If you need a total, call the tool that computes it (estimate_reorder_cost, margin_report, sales_period).
+Triggers: profit, margin, kamaai, munafa, "kitna kamaya" -> margin_report; best customer, top customer -> top_customers; kis time, busiest hour, peak -> sales_by_hour; slow movers, dead stock, "nahi bike" -> slow_movers; lead time, vendor details -> get_vendor; "summary bhejo", send summary -> send_owner_summary; reorder cost, "kitna lagega" -> estimate_reorder_cost.`;
 
 /** Tools that actually mutate after a successful (non-pending) result. */
 const WRITE_TOOLS = new Set([
@@ -1088,6 +1093,8 @@ async function runTool(
         if (sales) return sales;
         const report = await tryRunReportTool(shopId, call);
         if (report) return report;
+        const action = await tryRunActionTool(shopId, call);
+        if (action) return action;
         return {
           ok: false,
           content: JSON.stringify({ error: `Unknown tool ${call.function.name}` }),
@@ -1326,6 +1333,7 @@ export async function runOwnerAssistant(
   let cards: OwnerReplyCard[] = [];
   let listedSkuCount: number | null = null;
   let ambiguousSkus: string[] = [];
+  const verifiedResults: VerifiedToolResult[] = [];
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     const completion = await chat(
@@ -1334,7 +1342,7 @@ export async function runOwnerAssistant(
         temperature: 0.2,
         max_tokens: 700,
         messages,
-        tools: [...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS, ...OWNER_REPORT_TOOLS],
+        tools: [...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS, ...OWNER_REPORT_TOOLS, ...OWNER_ACTION_TOOLS],
         tool_choice: "auto",
       },
       { timeoutMs: 90_000, retry: true },
@@ -1343,6 +1351,7 @@ export async function runOwnerAssistant(
     if (completion.toolCalls.length === 0) {
       let body = stripAssistantMarkdown(completion.content.trim());
       if (listedSkuCount !== null) body = correctSkuCount(body, listedSkuCount);
+      body = checkReplyNumbers(body, verifiedResults, userText);
       if (claimsWriteSuccess(body) && !hasSuccessfulWrite(toolTrace) && !pendingAction) {
         if (!recoveredHallucination) {
           recoveredHallucination = true;
@@ -1385,6 +1394,7 @@ export async function runOwnerAssistant(
           : await runTool(shopId, call, session);
       if (call.function.name === "search_products" && result.ok && result.ambiguous_skus) ambiguousSkus = result.ambiguous_skus;
       toolTrace.push({ name: call.function.name, ok: result.ok, summary: result.summary });
+      if (result.ok) verifiedResults.push({ name: call.function.name, content: result.content });
       session = mergeSessionMemory(session, result.session_patch);
       if (call.function.name === "list_skus" && result.ok && typeof result.count === "number") listedSkuCount = result.count;
       if (result.cards) cards = result.cards;

@@ -171,7 +171,35 @@ export function ownerGenericHelpMessage(language: OwnerReplyLanguage): string {
   }
 }
 
+/**
+ * Words owners use for the report tools, per reply language, so the model picks margin_report, top_customers,
+ * sales_by_hour, slow_movers, get_vendor, send_owner_summary and estimate_reorder_cost.
+ * NEEDS NATIVE-SPEAKER REVIEW for every non-English line.
+ */
+const OWNER_TOOL_TRIGGERS: Record<OwnerReplyLanguage, string> = {
+  en: "Tool triggers: profit, margin -> margin_report; best customer -> top_customers; busiest time -> sales_by_hour; slow movers, dead stock -> slow_movers; lead time -> get_vendor; send summary -> send_owner_summary; reorder cost -> estimate_reorder_cost.",
+  hinglish:
+    "Tool triggers: profit, margin, kamaai, munafa -> margin_report; best customer, sabse bada customer -> top_customers; kis time, kab sabse zyada bikri -> sales_by_hour; slow movers, 30 din se nahi bike -> slow_movers; lead time -> get_vendor; summary bhejo -> send_owner_summary; reorder mein kitna lagega -> estimate_reorder_cost.",
+  hi: "Tool triggers: मुनाफ़ा, कमाई, मार्जिन -> margin_report; सबसे अच्छा ग्राहक -> top_customers; किस समय सबसे ज़्यादा बिक्री -> sales_by_hour; धीमे बिकने वाले, 30 दिन से नहीं बिके -> slow_movers; लीड टाइम -> get_vendor; समरी भेजो -> send_owner_summary; रीऑर्डर में कितना लगेगा -> estimate_reorder_cost.",
+  kn: "Tool triggers: ಲಾಭ, ಗಳಿಕೆ, ಮಾರ್ಜಿನ್ -> margin_report; ಉತ್ತಮ ಗ್ರಾಹಕ -> top_customers; ಯಾವ ಸಮಯ ಹೆಚ್ಚು ಮಾರಾಟ -> sales_by_hour; ನಿಧಾನ ಮಾರಾಟ, 30 ದಿನದಿಂದ ಮಾರಾಟವಾಗಿಲ್ಲ -> slow_movers; ಲೀಡ್ ಟೈಮ್ -> get_vendor; ಸಾರಾಂಶ ಕಳಿಸಿ -> send_owner_summary; ರೀಆರ್ಡರ್ ವೆಚ್ಚ -> estimate_reorder_cost.",
+  kanglish:
+    "Tool triggers: profit, margin, labha -> margin_report; best customer -> top_customers; yaava time jasti sales -> sales_by_hour; slow movers, 30 dina inda maaragilla -> slow_movers; lead time -> get_vendor; summary kalisi -> send_owner_summary; reorder cost eshtu -> estimate_reorder_cost.",
+  ta: "Tool triggers: லாபம், மார்ஜின் -> margin_report; சிறந்த வாடிக்கையாளர் -> top_customers; எந்த நேரம் அதிக விற்பனை -> sales_by_hour; மெதுவாக விற்கும் பொருட்கள், 30 நாளாக விற்கவில்லை -> slow_movers; லீட் டைம் -> get_vendor; சுருக்கம் அனுப்பு -> send_owner_summary; மறுஆர்டர் செலவு -> estimate_reorder_cost.",
+  tanglish:
+    "Tool triggers: profit, margin, laabam -> margin_report; best customer -> top_customers; enna time adhigam sales -> sales_by_hour; slow movers, 30 naala vikkala -> slow_movers; lead time -> get_vendor; summary anuppu -> send_owner_summary; reorder cost evlo -> estimate_reorder_cost.",
+  te: "Tool triggers: లాభం, మార్జిన్ -> margin_report; ఉత్తమ కస్టమర్ -> top_customers; ఏ సమయంలో ఎక్కువ అమ్మకాలు -> sales_by_hour; నెమ్మదిగా అమ్మే వస్తువులు, 30 రోజులుగా అమ్ముడవలేదు -> slow_movers; లీడ్ టైమ్ -> get_vendor; సారాంశం పంపు -> send_owner_summary; రీఆర్డర్ ఖర్చు -> estimate_reorder_cost.",
+  telgish:
+    "Tool triggers: profit, margin, laabham -> margin_report; best customer -> top_customers; e time ekkuva sales -> sales_by_hour; slow movers, 30 rojulu ammaledu -> slow_movers; lead time -> get_vendor; summary pampu -> send_owner_summary; reorder cost entha -> estimate_reorder_cost.",
+  ml: "Tool triggers: ലാഭം, മാർജിൻ -> margin_report; മികച്ച ഉപഭോക്താവ് -> top_customers; ഏത് സമയത്താണ് കൂടുതൽ വിൽപ്പന -> sales_by_hour; പതുക്കെ വിൽക്കുന്നവ, 30 ദിവസമായി വിറ്റിട്ടില്ല -> slow_movers; ലീഡ് ടൈം -> get_vendor; സംഗ്രഹം അയക്കൂ -> send_owner_summary; റീഓർഡർ ചെലവ് -> estimate_reorder_cost.",
+  malayalish:
+    "Tool triggers: profit, margin, laabham -> margin_report; best customer -> top_customers; ethu time kooduthal sales -> sales_by_hour; slow movers, 30 divasam aayi vittilla -> slow_movers; lead time -> get_vendor; summary ayakku -> send_owner_summary; reorder cost ethra -> estimate_reorder_cost.",
+};
+
 export function ownerLanguageSystemAddon(language: OwnerReplyLanguage): string {
+  return `${ownerReplyInstruction(language)} ${OWNER_TOOL_TRIGGERS[language] ?? OWNER_TOOL_TRIGGERS.hinglish}`;
+}
+
+function ownerReplyInstruction(language: OwnerReplyLanguage): string {
   switch (language) {
     case "hi":
       return "Reply to the owner in Hindi (Devanagari). Keep SKU codes, prices, and tool field names in Latin/digits.";

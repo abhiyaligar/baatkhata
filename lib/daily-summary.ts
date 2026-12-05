@@ -87,6 +87,20 @@ export async function composeDailySummary(shopId: string, shopName: string): Pro
   });
 }
 
+/**
+ * Why the summary cannot be sent right now, or null when it can. Shared by the cron route path
+ * (sendDailySummary) and the Owner AI send_owner_summary tool so both report the same problem.
+ */
+export async function summaryChannelGap(shopId: string): Promise<string | null> {
+  const saved = await getChannel(shopId);
+  const channel = parseChannel(saved.channel);
+  if (channel === "none") return "No Telegram chat is set up for this shop. Choose a channel in the owner desk first.";
+  if (channel === "telegram" && !String(saved.telegram_chat_id ?? "").trim()) {
+    return "No Telegram chat is configured for this shop. Add the chat id in the owner desk first.";
+  }
+  return channelGap(channel);
+}
+
 /** Send today's summary to the owner on the shop's saved channel (Telegram or WhatsApp). */
 export async function sendDailySummary(shopId: string): Promise<{ ok: true; channel: string; sent: true }> {
   const saved = await getChannel(shopId);

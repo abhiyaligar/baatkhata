@@ -12,6 +12,7 @@ import { htmlLang } from "../../lib/languages";
 import { composerState, shouldClearComposer, textAfterSend } from "../../lib/owner-ai-composer";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { OWNER_AI_DEFAULT_FAVORITES, type OwnerAiFavorite } from "@/lib/owner-ai-favorites";
 import {
   Dialog,
   DialogContent,
@@ -2079,18 +2080,7 @@ export type AssistantRecovery = {
   retry_action?: AssistantPendingAction | null;
 };
 
-export type OwnerAiFavorite = {
-  id: string;
-  label: string;
-  prompt: string;
-  kind: "text" | "photo";
-};
-
-export const OWNER_AI_DEFAULT_FAVORITES: OwnerAiFavorite[] = [
-  { id: "whats-low", label: "What’s low?", prompt: "what’s low?", kind: "text" },
-  { id: "draft-po", label: "Draft PO", prompt: "draft a vendor PO email for the lowest stock SKU", kind: "text" },
-  { id: "add-photo", label: "Add from photo", prompt: "Add this pack as a new SKU", kind: "photo" },
-];
+export { OWNER_AI_DEFAULT_FAVORITES, type OwnerAiFavorite };
 
 const FAVORITES_STORAGE_KEY = "baatkhata.owner-ai.favorites";
 
