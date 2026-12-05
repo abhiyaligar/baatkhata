@@ -67,6 +67,7 @@ describe("report tool registry", () => {
     const names = OWNER_REPORT_TOOLS.map((t) => t.function.name).sort();
     expect(names).toEqual([
       "customer_history",
+      "customer_udhaar",
       "get_vendor",
       "list_orders",
       "margin_report",
@@ -74,6 +75,7 @@ describe("report tool registry", () => {
       "sales_period",
       "slow_movers",
       "top_customers",
+      "udhaar_balances",
     ]);
     const catalogue = new Set(OWNER_SKU_TOOLS.map((t) => t.function.name));
     for (const name of names) {

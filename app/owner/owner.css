@@ -3927,3 +3927,11 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   font-size: 0.8125rem;
   color: var(--muted-foreground, #6b7280);
 }
+
+.owner-desk .od-udhaar-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}

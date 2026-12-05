@@ -101,6 +101,21 @@ describe("Shell routes + settings nav", () => {
     );
   });
 
+  it("Owner desk has an Udhaar tab with a badge, panel and customer-side setting", () => {
+    const owner = readFileSync(join(root, "app/owner/page.tsx"), "utf8");
+    const panel = readFileSync(join(root, "app/owner/UdhaarPanel.tsx"), "utf8");
+    expect(owner).toMatch(/<TabsContent value="udhaar"/);
+    expect(owner).toMatch(/udhaarOwing/);
+    expect(panel).toMatch(/\/api\/owner\/udhaar/);
+    expect(panel).toMatch(/Pager/);
+    expect(panel).toMatch(/window\.confirm/);
+    expect(panel).toMatch(/Add credit/);
+    expect(panel).toMatch(/Record payment/);
+    expect(panel).toMatch(/Send reminder/);
+    expect(panel).toMatch(/Reverse/);
+    expect(panel).not.toMatch(/customer_enabled/);
+  });
+
   it("Settings holds logout + theme + font prefs", () => {
     const settings = readFileSync(join(root, "app/settings/page.tsx"), "utf8");
     expect(settings).toMatch(/\/api\/auth\/logout/);

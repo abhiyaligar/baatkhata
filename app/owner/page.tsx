@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { OrdersDesk, mapOrder, type DeskOrder } from "./OrdersDesk";
+import { UdhaarPanel } from "./UdhaarPanel";
 import { Overview } from "./Overview";
 import { OWNER_AREAS, areaIdForTab, tabBlurb, tabTitle } from "./desk-areas";
 import {
@@ -47,6 +48,7 @@ import {
   Sparkles,
   Truck,
   Users,
+  HandCoins,
   type LucideIcon,
 } from "lucide-react";
 import type { OwnerIconKey } from "./desk-areas";
@@ -367,6 +369,7 @@ const OWNER_NAV_ICONS: Record<OwnerIconKey, LucideIcon> = {
   messages: MessageSquare,
   activity: Activity,
   customers: Users,
+  udhaar: HandCoins,
   channels: Radio,
   autonomy: SlidersHorizontal,
 };
@@ -389,6 +392,7 @@ export default function OwnerPage() {
   const [vendors, setVendors] = useState<VendorView[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
   const [pendingOrders, setPendingOrders] = useState<number | null>(null);
+  const [udhaarOwing, setUdhaarOwing] = useState<number | null>(null);
   // Bumped after every desk reload so the self-paging Orders, Customers and Audit tabs refetch their page.
   const [refreshKey, setRefreshKey] = useState(0);
   const [alerts, setAlerts] = useState<StockAlertView[]>([]);
@@ -550,6 +554,13 @@ export default function OwnerPage() {
     setOrders(listFrom(orderBody, ["orders"]).map(mapOrder));
     setPendingOrders(typeof asRecord(orderBody)?.pending_total === "number" ? Number(asRecord(orderBody)?.pending_total) : null);
     setRefreshKey((n) => n + 1);
+    // Badge only: a failed udhaar count must not block the desk.
+    void fetch(`/api/owner/udhaar?${reorderParams.toString()}&limit=1&offset=0`, { cache: "no-store", signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { total?: unknown } | null) => {
+        if (!signal?.aborted) setUdhaarOwing(typeof body?.total === "number" ? body.total : null);
+      })
+      .catch(() => undefined);
     setVendors(listFrom(vendorBody, ["vendors"]).map(mapVendor));
     setLedger(listFrom(ledgerBody, ["ledger"]).map(mapLedger));
     setAlerts(listFrom(analyticsBody, ["stock_alerts"]).map(mapAlert).filter((alert) => alert.sku));
@@ -1480,7 +1491,7 @@ export default function OwnerPage() {
     }
   }
 
-  const navBadges = navBadgeCounts({ drafts, orders: orders.filter((order) => order.id), alerts, pendingOrders });
+  const navBadges = navBadgeCounts({ drafts, orders: orders.filter((order) => order.id), alerts, pendingOrders, udhaarOwing });
 
   return (
     <div className={`bk-app owner-desk${dark ? " dark" : ""}`}>
@@ -1656,7 +1667,7 @@ export default function OwnerPage() {
                         {badgeLabel(navBadges[item.value] ?? 0) ? (
                           <span
                             className="od-nav-badge"
-                            aria-label={`${navBadges[item.value]} need attention`}
+                            aria-label={item.value === "udhaar" ? `${navBadges[item.value]} customers owe money` : `${navBadges[item.value]} need attention`}
                           >
                             {badgeLabel(navBadges[item.value] ?? 0)}
                           </span>
@@ -1753,6 +1764,9 @@ export default function OwnerPage() {
               </TabsContent>
               <TabsContent value="customers" data-owner-panel="customers">
                 <CustomersPanel shopId={shopId} onJump={jumpTab} refreshKey={refreshKey} />
+              </TabsContent>
+              <TabsContent value="udhaar" data-owner-panel="udhaar">
+                <UdhaarPanel shopId={shopId} refreshKey={refreshKey} onChanged={() => void load()} />
               </TabsContent>
               <TabsContent value="stock" data-owner-panel="stock">
                 <StockPanel

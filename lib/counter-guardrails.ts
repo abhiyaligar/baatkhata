@@ -41,6 +41,11 @@ export const OWNER_ONLY_TOOL_NAMES: readonly string[] = Object.freeze([
   "list_orders",
   "send_owner_summary",
   "estimate_reorder_cost",
+  "udhaar_balances",
+  "customer_udhaar",
+  "add_udhaar",
+  "record_udhaar_payment",
+  "send_udhaar_reminder",
   "confirm_pending_action",
   "send_vendor_email",
 ]);

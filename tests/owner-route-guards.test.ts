@@ -19,4 +19,17 @@ describe("owner routes refuse a request without an owner session, even if the pr
     const { POST } = await import("../app/api/customers/route");
     expect((await POST(post({ shop_id: "x", id: "y", action: "archive" }))).status).toBe(401);
   });
+  it("udhaar list, ledger, actions, reversal", async () => {
+    const list = await import("../app/api/owner/udhaar/route");
+    const detail = await import("../app/api/owner/udhaar/[customerId]/route");
+    const entry = await import("../app/api/owner/udhaar/entries/[entryId]/route");
+    const get = new Request("http://localhost/x?shop_id=x");
+    const entryCtx = { params: Promise.resolve({ entryId: "00000000-0000-4000-8000-000000000000" }) };
+    const customerCtx = { params: Promise.resolve({ customerId: "00000000-0000-4000-8000-000000000000" }) };
+    expect((await list.GET(get)).status).toBe(401);
+    expect((await detail.GET(get, customerCtx)).status).toBe(401);
+    expect((await detail.POST(post({ shop_id: "x", action: "add_credit", amount_rupees: 5 }), customerCtx)).status).toBe(401);
+    expect((await detail.POST(post({ shop_id: "x", action: "send_reminder" }), customerCtx)).status).toBe(401);
+    expect((await entry.POST(post({ shop_id: "x" }), entryCtx)).status).toBe(401);
+  });
 });

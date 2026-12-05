@@ -17,7 +17,7 @@ import {
 } from "../payment-choice";
 import { parseListByRules, SPLIT, WORD_QTY } from "./rule-parse";
 
-export type QuestionIntent = "stock" | "price" | "order_status" | "bill_total" | "shop_hours";
+export type QuestionIntent = "stock" | "price" | "order_status" | "bill_total" | "shop_hours" | "udhaar_balance";
 
 export type QuestionVerdict =
   | { verdict: "question"; intent: QuestionIntent; phrase: string | null }
@@ -112,6 +112,32 @@ const TIME_WORDS = new Set([
   "समय", "टाइम", "ಸಮಯ", "ಟೈಮ್", "நேரம்", "సమయం", "టైమ్", "സമയം", "നേരം", "ടൈം",
 ]);
 
+/**
+ * Own-balance questions ("mera udhaar kitna hai", "my balance", "khata"). Strong words name the ledger itself;
+ * weak ones are everyday words (baaki, kadan, appu) and count only with a how-much word or '?' plus "mine".
+ * The text never picks whose balance it is: the answer always uses the signed-in customer.
+ */
+const UDHAAR_STRONG = new Set([
+  "udhaar", "udhar", "udhari", "udhaari", "uddhar", "khata", "khaata", "khate", "balance", "ledger", "outstanding",
+  "उधार", "उधारी", "खाता", "बैलेंस", "बकाया",
+  "ಉದ್ದಾರ್", "ಖಾತೆ", "ಬ್ಯಾಲೆನ್ಸ್", "ಬಾಕಿ",
+  "கணக்கு", "பேலன்ஸ்", "பாக்கி",
+  "ఖాతా", "బ్యాలెన్స్", "బాకీ",
+  "കണക്ക്", "ബാലൻസ്", "ബാക്കി",
+  "kanakku", "kanaku", "baaki", "baki", "baakki", "bakki", "pakki", "paakki",
+]);
+const UDHAAR_WEAK = new Set(["dues", "due", "kadan", "kadam", "appu", "கடன்", "అప్పు", "കടം", "dena", "देना", "देनां"]);
+const SELF_WORDS = new Set([
+  "mera", "meri", "mere", "my", "mine", "mujhe", "mujhpe", "mujh", "hamara", "hamari",
+  "मेरा", "मेरी", "मेरे", "मुझे", "मुझ",
+  "ನನ್ನ", "ನನಗೆ", "nanna", "nanage",
+  "என்", "எனக்கு", "en", "enaku", "enakku",
+  "నా", "నాకు", "naa", "naaku", "naku",
+  "എന്റെ", "എനിക്ക്", "ente", "enikku",
+]);
+const SHOW_WORDS = new Set(["show", "tell", "check", "batao", "bata", "bataiye", "dikhao", "dikha", "pata", "dekho", "what", "whats"]);
+const ORDER_ASK = new Set(["chahiye", "chaiye", "de", "do", "dedo", "dena", "milega", "milegi", "diya", "dijiye", "doge", "dogi"]);
+
 const INTERROGATIVES = new Set([
   "kya", "kyun", "kyu", "kaise", "kaun", "kon", "kab", "kahan", "kitna", "kitne", "kitni", "what", "whats", "how", "when", "where", "which", "why", "who",
   "क्या", "ಏನು", "ಯಾವ", "என்ன", "ఏమి", "ఏంటి", "എന്ത്",
@@ -197,8 +223,27 @@ function consume(found: Found | null, set: Set<number>): void {
 
 type Detected = { intent: QuestionIntent; strong: boolean; consumed: Set<number> };
 
+/** True for an own-balance question. A product, quantity or cart edit next to the word makes it an order. */
+function isUdhaarQuestion(tokens: string[], hasQ: boolean): boolean {
+  if (tokens.some((token) => /^\d/.test(token))) return false;
+  const strong = tokens.some((token) => UDHAAR_STRONG.has(token));
+  const weak = tokens.some((token) => UDHAAR_WEAK.has(token));
+  if (!strong && !weak) return false;
+  if (findMarker(tokens, STOCK_STRONG)) return false;
+  const howMuch = findMarker(tokens, PRICE_STRONG) !== null;
+  const asks = hasQ || howMuch || tokens.some((token) => INTERROGATIVES.has(token) || SHOW_WORDS.has(token));
+  const mine = tokens.some((token) => SELF_WORDS.has(token));
+  // "dena hai" is a plain verb in "bhaiya ek dena": it needs a how-much word and "mine" or a question mark.
+  if (!strong) return (howMuch || hasQ) && (mine || hasQ) && !tokens.some((token) => ORDER_ASK.has(token) && token !== "dena");
+  if (tokens.some((token) => ORDER_ASK.has(token) && token !== "dena" && token !== "do")) return false;
+  if (asks || mine) return true;
+  // A bare "khata" / "my balance" / "udhaar balance" is a short lookup request.
+  return tokens.length <= 2 && tokens.some((token) => ["khata", "khaata", "balance", "ledger", "खाता", "बैलेंस", "ಖಾತೆ", "ఖాతా", "kanakku", "கணக்கு", "കണക്ക്"].includes(token));
+}
+
 function detectIntent(tokens: string[], hasQ: boolean): Detected | null {
   const consumed = new Set<number>();
+  if (isUdhaarQuestion(tokens, hasQ)) return { intent: "udhaar_balance", strong: true, consumed };
   const has = (set: Set<string>) => tokens.some((token) => set.has(token));
   const weakPriceOk = !startsWithQty(tokens) && (hasQ || tokens.some((token) => PRICE_LINKERS.has(token)) || (tokens.length > 1 && PRICE_TRAILING.has(tokens[tokens.length - 1]!)));
   let price = findMarker(tokens, PRICE_STRONG) ?? (weakPriceOk ? findMarker(tokens, PRICE_WEAK) : null);
@@ -286,6 +331,7 @@ function classify(text: string): QuestionVerdict {
     // A strong marker is a question even inside a list ("maggi aur dove hai kya"). Weak ones, and
     // anything that reads as a cart edit, stay orders.
     if (!found.strong && isCartEdit(trimmed)) return ORDER;
+    if (found.intent === "udhaar_balance" && isCartEdit(trimmed)) return ORDER;
     if (found.intent === "stock" && startsWithQty(tokens)) return ORDER;
     if (found.intent === "stock" || found.intent === "price") {
       const phrase = extractPhrase(tokens, found.consumed);

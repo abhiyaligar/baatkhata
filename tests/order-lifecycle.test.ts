@@ -22,7 +22,7 @@ describe("owner order transitions", () => {
   it("does not allow cancelling a paid or already cancelled order", () => {
     expect(canOwnerAct("paid", "cancel")).toBe(false);
     expect(canOwnerAct("cancelled", "cancel")).toBe(false);
-    expect(availableOwnerActions("awaiting_payment_choice")).toEqual(["cancel"]);
+    expect(availableOwnerActions("awaiting_payment_choice")).toEqual(["put_on_credit", "cancel"]);
   });
 
   it("knows which statuses hold stock", () => {

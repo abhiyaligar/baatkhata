@@ -26,7 +26,9 @@ export type QuestionFacts =
   | { kind: "not_found"; phrase: string }
   | { kind: "order"; status: QuestionOrderStatus; totalPaise: number; itemCount: number; lines: OrderLineFact[] }
   | { kind: "no_order" }
-  | { kind: "hours"; hours: string | null };
+  | { kind: "hours"; hours: string | null }
+  | { kind: "udhaar"; balancePaise: number }
+  | { kind: "udhaar_login" };
 
 export type QuestionScope = { customerId?: string | null; orderId?: string | null };
 
@@ -175,6 +177,42 @@ async function hoursFacts(input: AnswerInput): Promise<QuestionFacts> {
   return { kind: "hours", hours: hours || null };
 }
 
+/**
+ * The signed-in customer's own udhaar balance. Only scope.customerId is used: the question text, a name
+ * or a phone in it never selects a ledger. Without a signed-in customer nothing is read.
+ */
+async function udhaarFacts(input: AnswerInput): Promise<QuestionFacts> {
+  const customerId = input.scope.customerId?.trim() || null;
+  if (!customerId || !UUID.test(customerId)) return { kind: "udhaar_login" };
+  const root = await input.query(
+    `SELECT id FROM (
+       WITH RECURSIVE up(id, merged_into, depth) AS (
+         SELECT id, merged_into, 0 FROM customers WHERE id = $2 AND shop_id = $1
+         UNION ALL
+         SELECT c.id, c.merged_into, up.depth + 1 FROM customers c JOIN up ON c.id = up.merged_into
+         WHERE c.shop_id = $1 AND up.depth < 20
+       )
+       SELECT id, merged_into FROM up
+     ) t WHERE merged_into IS NULL LIMIT 1`,
+    [input.shopId, customerId],
+  );
+  const kept = root[0] ? String(root[0].id) : null;
+  if (!kept) return { kind: "udhaar_login" };
+  const rows = await input.query(
+    `SELECT coalesce(sum(sign * amount_paise), 0)::bigint AS balance FROM customer_ledger
+     WHERE shop_id = $1 AND customer_id IN (
+       WITH RECURSIVE grp(id) AS (
+         SELECT id FROM customers WHERE id = $2 AND shop_id = $1
+         UNION
+         SELECT c.id FROM customers c JOIN grp g ON c.merged_into = g.id WHERE c.shop_id = $1
+       )
+       SELECT id FROM grp
+     )`,
+    [input.shopId, kept],
+  );
+  return { kind: "udhaar", balancePaise: Math.round(Number(rows[0]?.balance ?? 0)) };
+}
+
 /** Structured facts for one counter question. Reads only. */
 export async function answerQuestion(input: AnswerInput): Promise<QuestionFacts> {
   switch (input.intent) {
@@ -186,6 +224,8 @@ export async function answerQuestion(input: AnswerInput): Promise<QuestionFacts>
       return orderFacts(input);
     case "shop_hours":
       return hoursFacts(input);
+    case "udhaar_balance":
+      return udhaarFacts(input);
   }
 }
 
@@ -218,5 +258,9 @@ export function renderQuestionAnswer(language: LanguageId, facts: QuestionFacts)
       return t.qNoOrder;
     case "hours":
       return facts.hours ? t.qHours(facts.hours) : t.qHoursUnknown;
+    case "udhaar":
+      return facts.balancePaise > 0 ? t.qUdhaar(formatPaise(facts.balancePaise)) : t.qUdhaarClear;
+    case "udhaar_login":
+      return t.qUdhaarLogin;
   }
 }

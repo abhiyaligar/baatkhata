@@ -6,6 +6,8 @@ export type NavBadgeInput = {
   alerts: ReadonlyArray<unknown>;
   /** Exact count of pending orders from the server. Overrides counting the loaded page. */
   pendingOrders?: number | null;
+  /** Customers with an unpaid udhaar balance, from the owner udhaar API. */
+  udhaarOwing?: number | null;
 };
 
 /** Order statuses that need the owner or the counter to act. */
@@ -17,11 +19,13 @@ export const PENDING_ORDER_STATUSES: readonly string[] = [
 ];
 
 export function navBadgeCounts(input: NavBadgeInput): Record<string, number> {
-  return {
+  const counts: Record<string, number> = {
     shelf: input.drafts.filter((draft) => draft.status === "pending_owner").length,
     orders: input.pendingOrders ?? input.orders.filter((order) => PENDING_ORDER_STATUSES.includes(order.status)).length,
     stock: input.alerts.length,
   };
+  if (input.udhaarOwing != null) counts.udhaar = input.udhaarOwing;
+  return counts;
 }
 
 export function badgeLabel(count: number): string {

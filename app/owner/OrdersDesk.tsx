@@ -40,7 +40,7 @@ export function mapOrder(raw: Record<string, unknown>): DeskOrder {
 
 function statusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
   if (status === "rejected") return "destructive";
-  if (status === "held_for_counter" || status === "upi_draft") return "secondary";
+  if (status === "held_for_counter" || status === "upi_draft" || status === "on_credit") return "secondary";
   if (status === "awaiting_payment_choice" || status === "confirming_done") return "default";
   return "outline";
 }
@@ -55,6 +55,7 @@ const ACTION_LABEL: Record<OwnerOrderAction, string> = {
   confirm: "Confirm",
   mark_paid: "Mark paid",
   cancel: "Cancel",
+  put_on_credit: "Put on udhaar",
 };
 
 export function OrdersDesk({

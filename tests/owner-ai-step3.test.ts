@@ -36,7 +36,13 @@ beforeEach(async () => {
 describe("action tool registry", () => {
   it("is owner-only", () => {
     for (const tool of OWNER_ACTION_TOOLS) expect(OWNER_ONLY_TOOL_NAMES).toContain(tool.function.name);
-    expect(OWNER_ACTION_TOOLS.map((t) => t.function.name).sort()).toEqual(["estimate_reorder_cost", "send_owner_summary"]);
+    expect(OWNER_ACTION_TOOLS.map((t) => t.function.name).sort()).toEqual([
+      "add_udhaar",
+      "estimate_reorder_cost",
+      "record_udhaar_payment",
+      "send_owner_summary",
+      "send_udhaar_reminder",
+    ]);
   });
 });
 
