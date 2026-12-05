@@ -47,6 +47,7 @@ import {
   isClearOosText,
   isAbandonPhrase,
   isDoneOrderingText,
+  isBareAffirmative,
   isBareNegation,
   isFinishPhrase,
   isRemoveLineText,
@@ -594,6 +595,10 @@ async function continueConfirmingDone(
 
   const language = await turnLanguage(order, text);
   const drafts = await loadDrafts(String(order.id));
+  if (isBareAffirmative(text)) {
+    // "yes" to "anything else?" carries no item: ask what, add nothing, stay in confirming_done.
+    return askWhatElse(shop, order, text, language, drafts, options);
+  }
   const structuralEdit =
     isClearOosText(text) || isRemoveLineText(text) || isSubstituteText(text);
 
@@ -666,6 +671,28 @@ async function continueConfirmingDone(
     },
     options,
   );
+}
+
+async function askWhatElse(
+  shop: ShopRow,
+  order: Row,
+  text: string,
+  language: LanguageId,
+  drafts: DraftLine[],
+  options: InboundOptions,
+): Promise<Record<string, unknown>> {
+  const totals = totalsOf(drafts);
+  const facts = baseFacts(language, "ask_anything_else", await replyLinesWithSubstitutes(shop.id, drafts), totals.total);
+  const reply = await composeReplyWithStatus(facts, options);
+  const patched = { ...reply, sent: { ...reply.sent, body: templatesFor(language).askWhatElse } };
+  const extraction: Extraction = { customer_name: null, language, lines: [] };
+  await withTransaction(async (client) => {
+    await insertThreadOn(client, String(order.id), shop.id, text, extraction, patched, {
+      ...(await orderDtoIn(client, String(order.id))),
+      line_ids: drafts.map((line) => line.id).filter((id): id is string => Boolean(id)),
+    });
+  });
+  return inboundBody(await getOrder(String(order.id)), patched);
 }
 
 /** Move confirming_done → awaiting_payment_choice and narrate the bill + pay prompt. */
