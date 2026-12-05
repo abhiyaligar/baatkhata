@@ -1,5 +1,6 @@
 import { formatPaise } from "./agent/reply";
 import { getPool } from "./db";
+import { isReachableEmail } from "./email-reachable";
 import { mailConfigured, sendMail, type MailSendResult } from "./mail";
 
 export type ReceiptLine = {
@@ -288,7 +289,7 @@ export async function loadCustomerEmailForOrder(
   if (found.rows.length === 0) return { email: null, name: null };
   const row = found.rows[0];
   return {
-    email: typeof row.email === "string" && row.email.trim() ? row.email.trim().toLowerCase() : null,
+    email: isReachableEmail(row.email) ? String(row.email).trim().toLowerCase() : null,
     name: typeof row.name === "string" && row.name.trim() ? row.name.trim() : null,
   };
 }

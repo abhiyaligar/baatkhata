@@ -568,7 +568,7 @@ export async function customerHistoryTool(shopId: string, args: Record<string, u
       ambiguous: true,
       candidates,
       question: `Which customer do you mean: ${candidates.map((c) => c.name + (c.phone_last4 ? ` (phone ending ${c.phone_last4})` : "")).join(", ")}?`,
-      summary_sentence: `${candidates.length} customers match "${needle}". Ask the owner which one.`,
+      summary_sentence: `${candidates.length} customers match "${needle}".`,
     });
   }
   const customer = match.item;
@@ -784,7 +784,7 @@ export async function getVendorTool(shopId: string, args: Record<string, unknown
       ambiguous: true,
       candidates,
       question: `Which vendor do you mean: ${candidates.map((c) => c.name).join(", ")}?`,
-      summary_sentence: `${candidates.length} vendors match "${needle}". Ask the owner which one.`,
+      summary_sentence: `${candidates.length} vendors match "${needle}".`,
     });
   }
   const vendor = match.item;
@@ -934,7 +934,7 @@ export function ambiguousCustomerResult(needle: string, customers: UdhaarCustome
     ambiguous: true,
     candidates,
     question: `Which customer do you mean: ${candidates.map((c) => c.name + (c.phone_last4 ? ` (phone ending ${c.phone_last4})` : "")).join(", ")}?`,
-    summary_sentence: `${candidates.length} customers match "${needle}". Ask the owner which one.`,
+    summary_sentence: `${candidates.length} customers match "${needle}".`,
   });
 }
 

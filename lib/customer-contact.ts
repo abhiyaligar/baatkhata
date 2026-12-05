@@ -59,3 +59,5 @@ export function duplicatePhoneIds(rows: Array<{ id: string; phone: string | null
   }
   return out;
 }
+
+export { isReachableEmail } from "./email-reachable";
