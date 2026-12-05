@@ -7,6 +7,7 @@ import type { ChatLanguagePreference } from "./chat-language-preference";
 import { parseChatLanguagePreference } from "./chat-language-preference";
 import { channelGap } from "./channels";
 import { getPool } from "./db";
+import { isReachableEmail } from "./email-reachable";
 import { HttpError } from "./http-error";
 import { mailConfigured, sendMail } from "./mail";
 import { getBalance } from "./udhaar";
@@ -67,7 +68,7 @@ export function pickReminderChannel(
 ): ReminderChannel | null {
   if (setup.telegram && target.telegram_chat_id?.trim()) return "telegram";
   if (setup.whatsapp && (target.whatsapp_remote_id?.trim() || (target.phone ?? "").replace(/\D/g, ""))) return "whatsapp";
-  if (setup.email && target.email?.includes("@")) return "email";
+  if (setup.email && isReachableEmail(target.email)) return "email";
   return null;
 }
 

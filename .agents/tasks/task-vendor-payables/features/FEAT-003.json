@@ -1,0 +1,27 @@
+{
+  "id": "FEAT-003",
+  "type": "feat",
+  "description": "Owner desk UI + owner AI tools for vendor payables. Depends on FEAT-002.",
+  "status": "completed",
+  "steps": [
+    "app/owner/VendorPayablesPanel.tsx modeled on app/owner/UdhaarPanel.tsx: vendor dues list (balance, oldest unpaid bill, overdue amount, next due date), sortable, search, shared pager (lib/pagination.ts), vendor detail with ledger and Add bill / Record payment / Reverse confirm dialogs; total payable in header. Register in app/owner/desk-areas.ts, app/owner/page.tsx, badge in lib/owner-nav-badges.ts (vendors with dues / overdue count).",
+    "Add paging with the shared pager to the existing Vendors tab (currently renders all 101 vendor cards).",
+    "Owner AI tools in new lib/owner-assistant-vendor-payables.ts, registered like lib/owner-assistant-udhaar.ts: vendor_dues(limit, overdue_only, due_within_days), vendor_account(name) with fuzzy match + ambiguity question, add_vendor_bill, record_vendor_payment (confirm-then-act via confirm_pending_action in lib/owner-assistant-actions.ts), payables_vs_receivables (udhaar receivables vs vendor payables). All in OWNER_ONLY_TOOL_NAMES (lib/counter-guardrails.ts), summary_sentence, integer paise, covered by lib/owner-money-check.ts. Do not leak model-only instruction text into replies.",
+    "Prompt trigger words and language addons in lib/owner-assistant-language.ts (Hinglish, Kannada, Tamil, Telugu, Malayalam; flag NEEDS NATIVE-SPEAKER REVIEW) and a 'Payables' chip (lib/owner-ai-favorites.ts or equivalent).",
+    "Tests: tests/owner-ai-vendor-payables.test.ts (PGlite transcript harness, mock SIE), update tests/owner-desk-areas.test.ts, tests/shell-routes-nav.test.ts, tests/owner-route-guards.test.ts."
+  ],
+  "acceptance_criteria": [
+    "Owner AI answers 'kis vendor ko kitna dena hai' with vendor_dues; writes require confirmation",
+    "Tools refused for counter/customer sessions",
+    "Vendors tab paged; Payables panel renders with pager",
+    "Full verification suite green"
+  ],
+  "verification": [
+    "npx tsc --noEmit",
+    "npx vitest run",
+    "rm -rf .next && npm run build",
+    "npm run build:backfill"
+  ],
+  "blocked_reason": null,
+  "findings": "Added lib/owner-assistant-vendor-payables.ts (vendor_dues, vendor_account with fuzzy match + ambiguity question, add_vendor_bill, record_vendor_payment, payables_vs_receivables; writes are confirm-then-act via PendingOwnerStepTool + runVendorPayablesStep in owner-assistant-ops; overpay refused unless advance=true; strict amount parser reused; wired in owner-assistant.ts tools/dispatch/system addon; all five in OWNER_ONLY_TOOL_NAMES). Language triggers appended to all 11 languages in owner-assistant-language.ts (NEEDS NATIVE-SPEAKER REVIEW, covered by the existing file-level flag). 'Payables' chip in owner-ai-favorites.ts. UI: app/owner/VendorPayablesPanel.tsx (sortable, search, overdue-only, shared Pager, vendor ledger with Add bill / Record payment / Reverse using window.confirm like UdhaarPanel), new 'Payables' area with tab 'payables' (label 'Vendor dues') in desk-areas.ts, nav badge (overdue vendor count if any, else vendors owed) in lib/owner-nav-badges.ts and page.tsx. Vendors tab (VendorsPanel in panels.tsx) now server-paged via useServerPage on /api/suppliers with search and Pager; it takes shopId, refreshKey and mapVendor props instead of the vendors array. Tests: tests/owner-ai-vendor-payables.test.ts (new), owner-desk-areas, shell-routes-nav, owner-udhaar-api (badge) updated. Test quirk: vendors and ledger rows persist between PGlite tests (append-only), so new tests rename old 'AIV ' vendors in beforeEach. tsc, vitest (98 files, 1681 tests), rm -rf .next && npm run build, build:backfill all green. Not verified in a browser."
+}

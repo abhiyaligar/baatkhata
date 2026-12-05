@@ -101,6 +101,22 @@ describe("Shell routes + settings nav", () => {
     );
   });
 
+  it("Owner desk has a Payables tab with a badge, paged panel and a paged Vendors tab", () => {
+    const owner = readFileSync(join(root, "app/owner/page.tsx"), "utf8");
+    const panel = readFileSync(join(root, "app/owner/VendorPayablesPanel.tsx"), "utf8");
+    const panels = readFileSync(join(root, "app/owner/panels.tsx"), "utf8");
+    expect(owner).toMatch(/<TabsContent value="payables"/);
+    expect(owner).toMatch(/payablesOwed/);
+    expect(panel).toMatch(/\/api\/owner\/vendor-payables/);
+    expect(panel).toMatch(/Pager/);
+    expect(panel).toMatch(/window\.confirm/);
+    expect(panel).toMatch(/Add bill/);
+    expect(panel).toMatch(/Record payment/);
+    expect(panel).toMatch(/Reverse/);
+    expect(panels).toMatch(/url: "\/api\/suppliers"/);
+    expect(panels).toMatch(/label="Vendor pages"/);
+  });
+
   it("Owner desk has an Udhaar tab with a badge, panel and customer-side setting", () => {
     const owner = readFileSync(join(root, "app/owner/page.tsx"), "utf8");
     const panel = readFileSync(join(root, "app/owner/UdhaarPanel.tsx"), "utf8");

@@ -1,0 +1,11 @@
+{
+  "task_id": "task-vendor-payables",
+  "task_description": "Vendor payables (ledger, UI, AI tools, PO delivery bill, demo data, paging) plus Step 2 follow-ups",
+  "status": "in_progress",
+  "feature_order": [
+    "FEAT-001",
+    "FEAT-002",
+    "FEAT-003"
+  ],
+  "blocked_reason": null
+}

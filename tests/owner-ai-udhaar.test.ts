@@ -108,6 +108,11 @@ describe("reads", () => {
     const many = await run("customer_udhaar", { name: "ramesh" });
     expect(many.json.ambiguous).toBe(true);
     expect(many.json.question).toContain("Which customer");
+    expect(String(many.json.summary_sentence)).not.toMatch(/ask the owner/i);
+    const body = `${many.json.question} 2 orders`;
+    const checked = checkReplyNumbers(body, [{ name: "customer_udhaar", content: many.out.content }]);
+    expect(checked).not.toMatch(/ask the owner/i);
+    expect(checked.match(/match "ramesh"/g)?.length ?? 0).toBeLessThanOrEqual(1);
     const none = await run("customer_udhaar", { name: "zzzzqq" });
     expect(none.out.ok).toBe(false);
   });
@@ -236,14 +241,14 @@ describe("send_udhaar_reminder", () => {
   });
 
   it("uses WhatsApp only when configured, else email", async () => {
-    const id = await customer("Ramesh Kumar", { phone: "9876501234", email: "r@example.com" });
+    const id = await customer("Ramesh Kumar", { phone: "9876501234", email: "r@gmail.com" });
     await addCredit(SHOP_ID, id, 50_000);
     process.env.TEST_MAIL = "1";
     const viaMail = await run("send_udhaar_reminder", { name: "Ramesh" });
     await executeConfirmedAction(SHOP_ID, viaMail.out.pending!);
     expect(sendWhatsAppText).not.toHaveBeenCalled();
     expect(sendMail).toHaveBeenCalledTimes(1);
-    expect(sendMail.mock.calls[0]![0].to).toBe("r@example.com");
+    expect(sendMail.mock.calls[0]![0].to).toBe("r@gmail.com");
     process.env.WHATSAPP_TOKEN = "t";
     process.env.WHATSAPP_PHONE_NUMBER_ID = "p";
     await sql(`DELETE FROM action_log WHERE action = 'udhaar_reminder_sent'`); // skip the repeat-send cooldown
@@ -294,5 +299,23 @@ describe("reminder templates", () => {
       expect(text, id).toContain("1234.50");
       expect(text, id).toContain("Sharma Store");
     }
+  });
+});
+
+describe("reserved email domains are unreachable", () => {
+  it("rejects fake domains and accepts real ones", async () => {
+    const { isReachableEmail } = await import("../lib/email-reachable");
+    for (const e of ["kavya@baatkhata.invalid", "a@b.test", "a@x.example", "a@localhost.localhost", "a@example.com", "a@example.org", "a@mail.example.net", "nope", ""]) {
+      expect(isReachableEmail(e)).toBe(false);
+    }
+    expect(isReachableEmail("kavya@gmail.com")).toBe(true);
+  });
+
+  it("reminder channel is null for a customer with only a .invalid email", async () => {
+    const { pickReminderChannel } = await import("../lib/udhaar-reminders");
+    const setup = { telegram: false, whatsapp: false, email: true };
+    const base = { phone: null, telegram_chat_id: null, whatsapp_remote_id: null };
+    expect(pickReminderChannel({ ...base, email: "kavya@baatkhata.invalid" }, setup)).toBeNull();
+    expect(pickReminderChannel({ ...base, email: "kavya@gmail.com" }, setup)).toBe("email");
   });
 });

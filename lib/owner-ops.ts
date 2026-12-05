@@ -38,6 +38,8 @@ import { mailEnv, sendVendorEmail } from "./mail";
 import { HttpError } from "./orders";
 import { SHOP_TIMEZONE, sqlShopDate, sqlShopToday } from "./shop-time";
 import { parseVendor } from "./vendors";
+import { addBill } from "./vendor-payables";
+import { likePattern } from "./pagination";
 import { sendTelegramText } from "./webhooks/telegram";
 import { sendWhatsAppText } from "./webhooks/whatsapp";
 
@@ -78,6 +80,7 @@ function vendorDto(row: Row, products: Row[]): Record<string, unknown> {
     preferred_channel: preferredChannel,
     telegram_chat_id: row.telegram_chat_id ? String(row.telegram_chat_id) : null,
     active: row.active !== false && row.active !== "f",
+    credit_days: row.credit_days == null ? null : Number(row.credit_days),
     product_count: Number(row.product_count ?? 0),
     open_drafts: Number(row.open_drafts ?? 0),
     products: products.map((product) => ({
@@ -97,24 +100,46 @@ async function productsFor(supplierId: string): Promise<Row[]> {
   );
 }
 
-export async function listVendors(shopId: string): Promise<Array<Record<string, unknown>>> {
-  assertUuid(shopId, "shop_id");
-  const rows = await query(
-    `SELECT s.id, s.shop_id, s.name, s.lead_time_days, s.phone, s.email, s.notes, s.active,
-            s.preferred_channel, s.telegram_chat_id,
+const VENDOR_SELECT = `SELECT s.id, s.shop_id, s.name, s.lead_time_days, s.phone, s.email, s.notes, s.active,
+            s.preferred_channel, s.telegram_chat_id, s.credit_days,
             (SELECT count(*)::int FROM products p WHERE p.supplier_id = s.id AND p.active = true) AS product_count,
             (SELECT count(*)::int FROM reorder_drafts d
               WHERE d.supplier_id = s.id AND d.status IN ('pending_owner', 'auto_created', 'confirmed')) AS open_drafts
-     FROM suppliers s
-     WHERE s.shop_id = $1
-     ORDER BY s.name ASC, s.id ASC`,
-    [shopId],
-  );
+     FROM suppliers s`;
+
+export async function listVendors(shopId: string): Promise<Array<Record<string, unknown>>> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(`${VENDOR_SELECT} WHERE s.shop_id = $1 ORDER BY s.name ASC, s.id ASC`, [shopId]);
   const listed = [];
   for (const row of rows) {
     listed.push(vendorDto(row, await productsFor(String(row.id))));
   }
   return listed;
+}
+
+/** One page of vendors (name order), optionally filtered by a name, phone or email search. total counts every match. */
+export async function listVendorsPage(
+  shopId: string,
+  page: { limit: number; offset: number },
+  q = "",
+): Promise<{ items: Array<Record<string, unknown>>; total: number; limit: number; offset: number }> {
+  assertUuid(shopId, "shop_id");
+  const args: unknown[] = [shopId];
+  let filter = "";
+  if (q.trim()) {
+    args.push(likePattern(q));
+    filter = ` AND (s.name ILIKE $2 OR s.phone ILIKE $2 OR s.email ILIKE $2)`;
+  }
+  const totalRows = await query(`SELECT count(*)::int AS total FROM suppliers s WHERE s.shop_id = $1${filter}`, args);
+  const rows = await query(
+    `${VENDOR_SELECT} WHERE s.shop_id = $1${filter} ORDER BY s.name ASC, s.id ASC LIMIT $${args.length + 1} OFFSET $${args.length + 2}`,
+    [...args, page.limit, page.offset],
+  );
+  const items = [];
+  for (const row of rows) {
+    items.push(vendorDto(row, await productsFor(String(row.id))));
+  }
+  return { items, total: Number(totalRows[0]?.total ?? 0), limit: page.limit, offset: page.offset };
 }
 
 export async function createVendor(shopId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -840,10 +865,13 @@ export async function notifyVendorForReorder(
   return { ok: true, sent: true, skipped: false, channel: preferredChannel, error: null, message: text };
 }
 
-export async function receiveReorder(id: string, qtyInput?: number): Promise<Record<string, unknown>> {
+/** Optional vendor bill recorded together with a delivery. Never created unless the owner asks for it. */
+export type DeliveryBill = { amountPaise: number; billNo?: string | null; dueDate?: string | null; note?: string | null };
+
+export async function receiveReorder(id: string, qtyInput?: number, bill?: DeliveryBill | null): Promise<Record<string, unknown>> {
   assertUuid(id, "reorder id");
   const rows = await query(
-    `SELECT d.id, d.shop_id, d.status, d.suggested_qty, d.product_id, p.sku
+    `SELECT d.id, d.shop_id, d.status, d.suggested_qty, d.product_id, d.supplier_id, p.sku
      FROM reorder_drafts d JOIN products p ON p.id = d.product_id WHERE d.id = $1`,
     [id],
   );
@@ -858,6 +886,7 @@ export async function receiveReorder(id: string, qtyInput?: number): Promise<Rec
   const shopId = String(rows[0].shop_id);
   const productId = String(rows[0].product_id);
   const sku = String(rows[0].sku);
+  let billRecorded: Awaited<ReturnType<typeof addBill>> | null = null;
   const client = await getPool().connect();
   try {
     await client.query("BEGIN");
@@ -882,6 +911,17 @@ export async function receiveReorder(id: string, qtyInput?: number): Promise<Rec
        VALUES ($1, $2, 'out', 'owner', 'hinglish', $3, false, $4::jsonb)`,
       [shopId, id, `${sku} delivery recorded. Qty ${qty}. Supplier ko call nahi kiya.`, JSON.stringify({ reorder_id: id, status: "delivered", qty })],
     );
+    // The bill is part of the same transaction: a duplicate bill for this purchase order fails the whole delivery.
+    if (bill) {
+      billRecorded = await addBill(shopId, String(rows[0].supplier_id), bill.amountPaise, {
+        client,
+        reorderId: id,
+        billNo: bill.billNo,
+        dueDate: bill.dueDate,
+        note: bill.note,
+        createdBy: "owner",
+      });
+    }
     await client.query("COMMIT");
   } catch (err) {
     try {
@@ -893,5 +933,7 @@ export async function receiveReorder(id: string, qtyInput?: number): Promise<Rec
   } finally {
     client.release();
   }
-  return { id, sku, qty, status: "delivered" };
+  return billRecorded
+    ? { id, sku, qty, status: "delivered", bill: { id: billRecorded.id, amount_paise: bill!.amountPaise, due_date: billRecorded.due_date, vendor_balance_paise: billRecorded.balance_paise } }
+    : { id, sku, qty, status: "delivered" };
 }

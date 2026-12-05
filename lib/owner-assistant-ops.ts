@@ -13,6 +13,7 @@ import { buildReorderPriorities, summarisePriorities, type PriorityAlert, type P
 import { orderStatusLabel } from "./order-labels";
 import { sendDailySummary } from "./daily-summary";
 import { runUdhaarStep } from "./owner-assistant-udhaar";
+import { runVendorPayablesStep } from "./owner-assistant-vendor-payables";
 import { getProductBySku, listProducts, updateProduct } from "./products";
 
 export type OwnerSessionMemory = {
@@ -32,7 +33,9 @@ export type PendingOwnerStepTool =
   | "send_owner_summary"
   | "add_udhaar"
   | "record_udhaar_payment"
-  | "send_udhaar_reminder";
+  | "send_udhaar_reminder"
+  | "add_vendor_bill"
+  | "record_vendor_payment";
 
 export type PendingOwnerStep = {
   tool: PendingOwnerStepTool;
@@ -95,6 +98,8 @@ const STEP_TOOLS = new Set<string>([
   "add_udhaar",
   "record_udhaar_payment",
   "send_udhaar_reminder",
+  "add_vendor_bill",
+  "record_vendor_payment",
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -950,6 +955,9 @@ async function executeSingleStep(
     case "record_udhaar_payment":
     case "send_udhaar_reminder":
       return runUdhaarStep(shopId, step);
+    case "add_vendor_bill":
+    case "record_vendor_payment":
+      return runVendorPayablesStep(shopId, step);
     case "send_owner_summary": {
       try {
         const sent = await sendDailySummary(shopId);
@@ -1323,6 +1331,8 @@ export function activityLineForTool(name: string, ok: boolean, summary: string):
     name === "add_udhaar" ||
     name === "record_udhaar_payment" ||
     name === "send_udhaar_reminder" ||
+    name === "add_vendor_bill" ||
+    name === "record_vendor_payment" ||
     name === "confirm_pending_action"
   ) {
     return summary.trim();

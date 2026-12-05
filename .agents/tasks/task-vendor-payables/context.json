@@ -1,0 +1,33 @@
+{
+  "project_type": "Next.js + Postgres (PGlite in tests) WhatsApp-style ordering app (Baatkhata)",
+  "language": "TypeScript",
+  "build_system": "npm",
+  "test_framework": "vitest tests/*.test.ts; PGlite transcript harness tests/helpers/transcript.ts (re-applies migrations 022/023/024 after seed; add 025)",
+  "build_command": "npx tsc --noEmit && rm -rf .next && npm run build && npm run build:backfill",
+  "test_command": "npx vitest run",
+  "verification_instructions": "tsc, vitest, rm -rf .next && npm run build, npm run build:backfill all green",
+  "snapshot_or_generated_files": null,
+  "setup_instructions": "npm ci if node_modules missing",
+  "environment_constraints": "SIE and production DB unreachable: mocks + PGlite. Do not push/PR/merge. Commit on branch feat/vendor-payables. Do not start proactive daily brief or price/offer tools.",
+  "contribution_requirements": "No em dashes. New non-English strings flagged NEEDS NATIVE-SPEAKER REVIEW. Do not change verified behaviour (udhaar, Step 1 report tools, confirm-then-act, search_products, language mirroring, busy composer, counter flows).",
+  "key_patterns": "Model: db/migrations/024_customer_udhaar.sql, lib/udhaar.ts, lib/udhaar-input.ts (strict amount parser), lib/udhaar-reminders.ts, lib/owner-assistant-udhaar.ts, lib/owner-assistant-actions.ts (confirm_pending_action), lib/owner-assistant-reports.ts, lib/owner-money-check.ts, lib/counter-guardrails.ts OWNER_ONLY_TOOL_NAMES, app/owner/UdhaarPanel.tsx, app/owner/desk-areas.ts, lib/owner-nav-badges.ts, lib/pagination.ts (shared pager), lib/vendors.ts, lib/owner-assistant-language.ts, tests/udhaar-ledger.test.ts, tests/owner-ai-udhaar.test.ts, tests/owner-udhaar-api.test.ts",
+  "relevant_files": [
+    "db/migrations/024_customer_udhaar.sql",
+    "lib/udhaar.ts",
+    "lib/udhaar-input.ts",
+    "lib/udhaar-reminders.ts",
+    "lib/owner-assistant-udhaar.ts",
+    "lib/owner-assistant-actions.ts",
+    "lib/owner-assistant-reports.ts",
+    "lib/owner-money-check.ts",
+    "lib/counter-guardrails.ts",
+    "lib/vendors.ts",
+    "lib/pagination.ts",
+    "lib/owner-nav-badges.ts",
+    "app/owner/UdhaarPanel.tsx",
+    "app/owner/desk-areas.ts",
+    "app/owner/page.tsx",
+    "tests/helpers/transcript.ts"
+  ],
+  "directory_structure": "app/ routes+UI, app/owner desk, app/api/owner/*, lib/ logic, db/migrations, tests/"
+}

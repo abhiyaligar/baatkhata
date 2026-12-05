@@ -40,6 +40,9 @@ function EmptyNext({ title, next }: { title: string; next: string }) {
   );
 }
 
+/** Vendor bill the owner chose to record with a delivery. Amounts in rupees as typed. */
+export type DeliveryBillInput = { amount_rupees: string; bill_no: string; due_date: string };
+
 export type DraftView = {
   key: string;
   id: string | null;
@@ -186,6 +189,7 @@ function ConfirmActionDialog({
   busy,
   onOpenChange,
   onConfirm,
+  children,
 }: {
   open: boolean;
   title: string;
@@ -194,6 +198,7 @@ function ConfirmActionDialog({
   busy: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void | Promise<void>;
+  children?: React.ReactNode;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -202,6 +207,7 @@ function ConfirmActionDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
+        {children}
         <DialogFooter>
           <button type="button" className="secondary" disabled={busy} onClick={() => onOpenChange(false)}>
             Cancel
@@ -776,7 +782,7 @@ export function ShelfPanel({
   onYes: (id: string) => Promise<void> | void;
   onBulkApprove: (ids: string[]) => Promise<void> | void;
   onNo: (id: string) => Promise<void> | void;
-  onReceive: (id: string) => Promise<void> | void;
+  onReceive: (id: string, bill?: DeliveryBillInput) => Promise<void> | void;
   onSendVendor: (id: string) => Promise<void> | void;
 }) {
   const [confirm, setConfirm] = useState<null | {
@@ -784,6 +790,11 @@ export function ShelfPanel({
     kind: "yes" | "no" | "receive" | "send" | "bulk";
   }>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Optional vendor bill step of the Mark delivered dialog. Off by default: a bill is never created on its own.
+  const [recordBill, setRecordBill] = useState(false);
+  const [billAmount, setBillAmount] = useState("");
+  const [billNo, setBillNo] = useState("");
+  const [billDue, setBillDue] = useState("");
   const groups = useMemo(() => groupDraftsBySku(drafts), [drafts]);
   const pendingIds = useMemo(() => approvableDraftIds(drafts), [drafts]);
   // Drop selections that are no longer pending (approved, rejected or reloaded away).
@@ -917,7 +928,13 @@ export function ShelfPanel({
                         disabled={busy}
                         onYes={(id) => setConfirm({ id, kind: "yes" })}
                         onNo={(id) => setConfirm({ id, kind: "no" })}
-                        onReceive={(id) => setConfirm({ id, kind: "receive" })}
+                        onReceive={(id) => {
+                          setRecordBill(false);
+                          setBillAmount("");
+                          setBillNo("");
+                          setBillDue("");
+                          setConfirm({ id, kind: "receive" });
+                        }}
                         onSendVendor={(id) => setConfirm({ id, kind: "send" })}
                       />
                     </div>
@@ -939,15 +956,54 @@ export function ShelfPanel({
             if (!open && !busy) setConfirm(null);
           }}
           onConfirm={async () => {
-            if (confirm.kind === "bulk") {
+            if (confirm.kind === "receive") {
+              await onReceive(confirm.id, recordBill ? { amount_rupees: billAmount, bill_no: billNo, due_date: billDue } : undefined);
+              setRecordBill(false);
+            } else if (confirm.kind === "bulk") {
               await onBulkApprove([...activeSelected]);
               setSelected(new Set());
             } else if (confirm.kind === "yes") await onYes(confirm.id);
             else if (confirm.kind === "no") await onNo(confirm.id);
-            else if (confirm.kind === "receive") await onReceive(confirm.id);
             else await onSendVendor(confirm.id);
           }}
-        />
+        >
+          {confirm.kind === "receive" ? (
+            <div className="od-bill-step">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={recordBill}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setRecordBill(event.target.checked);
+                    if (event.target.checked && !billAmount) {
+                      const cost = Number(drafts.find((draft) => draft.id === confirm.id)?.costPaise);
+                      if (Number.isFinite(cost) && cost > 0) setBillAmount(String(cost / 100));
+                    }
+                  }}
+                />{" "}
+                Record vendor bill
+              </label>
+              {recordBill ? (
+                <>
+                  <label>
+                    Amount (Rs)
+                    <input type="text" inputMode="decimal" value={billAmount} disabled={busy} onChange={(event) => setBillAmount(event.target.value)} />
+                  </label>
+                  <label>
+                    Bill no. (optional)
+                    <input type="text" maxLength={60} value={billNo} disabled={busy} onChange={(event) => setBillNo(event.target.value)} />
+                  </label>
+                  <label>
+                    Due date (optional)
+                    <input type="date" value={billDue} disabled={busy} onChange={(event) => setBillDue(event.target.value)} />
+                  </label>
+                  <p className="hint">Leave the due date blank to use this vendor&apos;s credit days, if set. The amount is cost x quantity until you change it.</p>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </ConfirmActionDialog>
       ) : null}
     </section>
   );
@@ -1027,14 +1083,18 @@ function VendorFormFields({
 }
 
 export function VendorsPanel({
-  vendors,
+  shopId,
+  refreshKey = 0,
+  mapVendor,
   products,
   busy,
   onCreate,
   onSave,
   onAssign,
 }: {
-  vendors: VendorView[];
+  shopId: string | null;
+  refreshKey?: number;
+  mapVendor: (raw: Record<string, unknown>) => VendorView;
   products: Record<string, unknown>[];
   busy: boolean;
   onCreate: (fields: VendorFields) => Promise<void>;
@@ -1046,6 +1106,9 @@ export function VendorsPanel({
   const [assignId, setAssignId] = useState<string | null>(null);
   const [fields, setFields] = useState<VendorFields>(emptyVendorFields);
   const [sku, setSku] = useState("");
+  const [query, setQuery] = useState("");
+  const list = useServerPage({ url: "/api/suppliers", shopId, listKey: "vendors", map: mapVendor, query, refreshKey });
+  const vendors = list.rows.filter((vendor) => vendor.id);
   const editing = vendors.find((vendor) => vendor.id === editId) ?? null;
   const assigning = vendors.find((vendor) => vendor.id === assignId) ?? null;
 
@@ -1079,8 +1142,28 @@ export function VendorsPanel({
           </CardAction>
         </CardHeader>
         <CardContent className="grid gap-3">
-          {vendors.length === 0 ? (
-            <EmptyNext title="No vendors" next="Add a vendor so Restock can draft Telegram/email POs." />
+          <label className="od-filter-field">
+            <span>Search</span>
+            <input
+              type="search"
+              data-owner-search
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Vendor name or phone"
+              aria-label="Search vendors"
+            />
+          </label>
+          {list.error ? (
+            <p className="error" role="alert">
+              {list.error}
+            </p>
+          ) : null}
+          {vendors.length === 0 && !list.loading ? (
+            query.trim() ? (
+              <EmptyNext title="No vendors match" next="Clear search to see every vendor." />
+            ) : (
+              <EmptyNext title="No vendors" next="Add a vendor so Restock can draft Telegram/email POs." />
+            )
           ) : null}
           {vendors.map((vendor) => (
             <article key={vendor.id} className="reorder-card">
@@ -1118,6 +1201,7 @@ export function VendorsPanel({
               </div>
             </article>
           ))}
+          <Pager page={list.page} onPage={list.setPage} pageSize={list.pageSize} onPageSize={list.setPageSize} label="Vendor pages" />
         </CardContent>
       </Card>
 
