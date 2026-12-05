@@ -1637,8 +1637,7 @@ export default function OwnerPage() {
     onRunAction: async (action, label) => {
       await postAssistant({ confirmAction: action, historyText: label });
     },
-    // Chat mode has New chat in the sidebar; Normal mode's Catalogue AI tab has no sidebar entry.
-    onNewChat: mode === "chat" ? undefined : newOwnerChat,
+    onNewChat: newOwnerChat,
   };
   const chatMode = mode === "chat";
   const chatFocus = chatMode ? chatView === "chat" : tab === "catalogue";
@@ -1906,7 +1905,8 @@ export default function OwnerPage() {
               </div>
               {chatMode ? (
                 chatView === "chat" ? (
-                  <CatalogueAssistantPanel {...assistantPanelProps} />
+                  // Chat mode has New chat in the sidebar. Normal mode's Catalogue AI tab (below) has no sidebar entry.
+                  <CatalogueAssistantPanel {...assistantPanelProps} onNewChat={undefined} />
                 ) : (
                   <div className="od-chat-panel-wrap">
                     {chatView === "tools" ? <ToolsPanel busy={busy} onStart={startChatWith} /> : null}

@@ -24,7 +24,8 @@ describe("owner chat mode chrome", () => {
 
   it("Chat mode drops the in-panel New chat and keeps the sidebar one; Normal keeps the panel one", () => {
     const page = read("app/owner/page.tsx");
-    expect(page).toContain('onNewChat: mode === "chat" ? undefined : newOwnerChat');
+    expect(page).toContain("<CatalogueAssistantPanel {...assistantPanelProps} onNewChat={undefined} />");
+    expect(page).toContain("<CatalogueAssistantPanel {...assistantPanelProps} />");
     const panels = read("app/owner/panels.tsx");
     expect(panels).toMatch(/\{onNewChat \? \(\s*<div className="od-assistant-context">/);
     const html = renderToStaticMarkup(
