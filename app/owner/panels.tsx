@@ -12,7 +12,8 @@ import { htmlLang } from "../../lib/languages";
 import { composerState, shouldClearComposer, textAfterSend } from "../../lib/owner-ai-composer";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { OWNER_AI_DEFAULT_FAVORITES, type OwnerAiFavorite } from "@/lib/owner-ai-favorites";
+import { OWNER_AI_DEFAULT_FAVORITES, THREAD_CHIP_LIMIT, visibleFavorites, type OwnerAiFavorite } from "@/lib/owner-ai-favorites";
+import { ArrowUpIcon, ChevronDownIcon, ImageIcon, MicIcon, RefreshIcon, SparkleIcon, StarIcon, TrendIcon } from "../components/icons";
 import {
   Dialog,
   DialogContent,
@@ -2224,6 +2225,7 @@ export function CatalogueAssistantPanel({
   const [image, setImage] = useState<File | null>(null);
   const [audio, setAudio] = useState<File | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [chipsExpanded, setChipsExpanded] = useState(false);
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => OWNER_AI_DEFAULT_FAVORITES.map((row) => row.id));
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const imageRef = useRef<HTMLInputElement>(null);
@@ -2340,7 +2342,6 @@ export function CatalogueAssistantPanel({
   }
 
   const attachment = audio?.name ?? image?.name ?? null;
-  const pinnedFavorites = OWNER_AI_DEFAULT_FAVORITES.filter((fav) => pinnedIds.includes(fav.id));
   const planSteps =
     pendingAction?.steps && pendingAction.steps.length > 0
       ? pendingAction.steps
@@ -2443,7 +2444,7 @@ export function CatalogueAssistantPanel({
                   setToolsOpen(false);
                 }}
               >
-                <span aria-hidden="true">◈</span>
+                <MicIcon />
               </button>
               <button
                 type="button"
@@ -2457,7 +2458,7 @@ export function CatalogueAssistantPanel({
                   setToolsOpen(false);
                 }}
               >
-                <span aria-hidden="true">▤</span>
+                <ImageIcon />
               </button>
               {onRefresh ? (
                 <button
@@ -2472,7 +2473,7 @@ export function CatalogueAssistantPanel({
                     setToolsOpen(false);
                   }}
                 >
-                  <span aria-hidden="true">↻</span>
+                  <RefreshIcon />
                 </button>
               ) : null}
               {onCheckShelf ? (
@@ -2499,92 +2500,109 @@ export function CatalogueAssistantPanel({
             aria-label={busy ? "Sending" : "Send"}
             title={busy ? "Sending…" : "Send"}
           >
-            <span aria-hidden="true">{busy ? "…" : "↑"}</span>
+            <span aria-hidden="true">{busy ? "…" : <ArrowUpIcon size={16} />}</span>
           </button>
         </div>
       </div>
     </form>
   );
 
-  const followUpHint =
-    "Tap any chip to start" +
-    (pinnedFavorites.length > 0 ? ` · pinned: ${pinnedFavorites.map((fav) => fav.label).join(", ")}` : "") +
-    ".";
-
-  const suggestionChips = (mode: "hero" | "thread") => (
-    <div
-      className={`od-assistant-favorites${mode === "thread" ? " is-thread" : ""}`}
-      aria-label={mode === "thread" ? "Suggested follow-ups" : "Pinned Owner AI prompts"}
-    >
-      <div className="od-assistant-favorite-row">
-        {OWNER_AI_DEFAULT_FAVORITES.map((fav) => {
-          const pinned = pinnedIds.includes(fav.id);
-          if (mode === "thread") {
+  const suggestionChips = (mode: "hero" | "thread") => {
+    const { chips, hiddenCount } = visibleFavorites(
+      OWNER_AI_DEFAULT_FAVORITES,
+      pinnedIds,
+      mode === "hero" && chipsExpanded,
+      mode === "thread" ? THREAD_CHIP_LIMIT : undefined,
+    );
+    const showExtras = mode === "thread" || chipsExpanded;
+    return (
+      <div
+        className={`od-assistant-favorites${mode === "thread" ? " is-thread" : ""}`}
+        aria-label={mode === "thread" ? "Suggested follow-ups" : "Suggested Owner AI prompts"}
+      >
+        <div className="od-assistant-favorite-row">
+          {chips.map((fav) => {
+            const pinned = pinnedIds.includes(fav.id);
+            if (mode === "thread") {
+              return (
+                <button
+                  key={fav.id}
+                  type="button"
+                  className="od-assistant-suggest od-assistant-suggest-chip"
+                  disabled={busy}
+                  onClick={() => void runFavorite(fav)}
+                >
+                  <span className="od-favorite-star" aria-hidden="true">
+                    <SparkleIcon size={13} />
+                  </span>
+                  {fav.label}
+                </button>
+              );
+            }
             return (
-              <button
-                key={fav.id}
-                type="button"
-                className="od-assistant-suggest od-assistant-suggest-chip"
-                disabled={busy}
-                onClick={() => void runFavorite(fav)}
-              >
-                <span className="od-favorite-star" aria-hidden="true">
-                  ★
-                </span>
-                {fav.label}
-              </button>
+              <div key={fav.id} className={`od-assistant-favorite${pinned ? " is-pinned" : ""}`}>
+                <button
+                  type="button"
+                  className="od-assistant-favorite-run"
+                  disabled={busy}
+                  onClick={() => void runFavorite(fav)}
+                >
+                  {fav.label}
+                </button>
+                <button
+                  type="button"
+                  className="od-assistant-favorite-pin"
+                  aria-pressed={pinned}
+                  aria-label={pinned ? `Unpin ${fav.label}` : `Pin ${fav.label}`}
+                  title={pinned ? "Unpin" : "Pin"}
+                  onClick={() => togglePin(fav.id)}
+                >
+                  <StarIcon size={14} filled={pinned} />
+                </button>
+              </div>
             );
-          }
-          return (
-            <div key={fav.id} className={`od-assistant-favorite${pinned ? " is-pinned" : ""}`}>
-              <button
-                type="button"
-                className="od-assistant-favorite-run"
-                disabled={busy}
-                onClick={() => void runFavorite(fav)}
-              >
-                <span className="od-favorite-star" aria-hidden="true">
-                  {pinned ? "★" : "☆"}
-                </span>
-                {fav.label}
-              </button>
-              <button
-                type="button"
-                className="od-assistant-favorite-pin"
-                aria-pressed={pinned}
-                aria-label={pinned ? `Unpin ${fav.label}` : `Pin ${fav.label}`}
-                onClick={() => togglePin(fav.id)}
-              >
-                {pinned ? "★" : "☆"}
-              </button>
-            </div>
-          );
-        })}
-        <button
-          type="button"
-          className="od-assistant-suggest od-assistant-suggest-chip"
-          disabled={busy}
-          onClick={() => void onSend("compare today and yesterday", null)}
-        >
-          <span className="od-suggest-icon" aria-hidden="true">
-            ↗
-          </span>
-          Compare today & yesterday
-        </button>
-        {mode === "hero" ? (
-          <button
-            type="button"
-            className="od-assistant-suggest"
-            disabled={busy}
-            onClick={() => void onSend("restock all low Maggi and draft vendor email", null)}
-          >
-            Restock low Maggi & email vendor
-          </button>
-        ) : null}
+          })}
+          {showExtras ? (
+            <button
+              type="button"
+              className="od-assistant-suggest od-assistant-suggest-chip"
+              disabled={busy}
+              onClick={() => void onSend("compare today and yesterday", null)}
+            >
+              <span className="od-suggest-icon" aria-hidden="true">
+                <TrendIcon size={14} />
+              </span>
+              Compare today & yesterday
+            </button>
+          ) : null}
+          {mode === "hero" && chipsExpanded ? (
+            <button
+              type="button"
+              className="od-assistant-suggest"
+              disabled={busy}
+              onClick={() => void onSend("restock all low Maggi and draft vendor email", null)}
+            >
+              Restock low Maggi & email vendor
+            </button>
+          ) : null}
+          {mode === "hero" && (hiddenCount > 0 || chipsExpanded) ? (
+            <button
+              type="button"
+              className="od-assistant-more"
+              aria-expanded={chipsExpanded}
+              onClick={() => setChipsExpanded((open) => !open)}
+            >
+              {chipsExpanded ? "Fewer" : "More"}
+              <span className="od-assistant-more-icon" aria-hidden="true">
+                <ChevronDownIcon size={14} />
+              </span>
+            </button>
+          ) : null}
+        </div>
+        {mode === "hero" && chipsExpanded ? <p className="hint od-assistant-chip-hint">Pin the prompts you use most, using the star on each chip.</p> : null}
       </div>
-      {mode === "hero" ? <p className="hint od-assistant-chip-hint">{followUpHint}</p> : null}
-    </div>
-  );
+    );
+  };
 
   const lastAssistantIndex = (() => {
     for (let i = turns.length - 1; i >= 0; i -= 1) {
@@ -2617,7 +2635,7 @@ export function CatalogueAssistantPanel({
           <div className="od-assistant-canvas">
             <div className="od-assistant-home">
               <div className="od-assistant-home-orb" aria-hidden="true">
-                ✦
+                <SparkleIcon size={22} />
               </div>
               <h2 className="od-assistant-home-title">What can I help with on the shelf?</h2>
               <p className="hint od-assistant-home-hint">
@@ -2695,7 +2713,7 @@ export function CatalogueAssistantPanel({
                 return (
                   <div key={turn.id} className="od-assistant-reply-row">
                     <div className="od-assistant-avatar" aria-hidden="true">
-                      ✦
+                      <SparkleIcon size={14} />
                     </div>
                     <div className="od-assistant-reply-stack">
                       {bubble}
@@ -2782,7 +2800,6 @@ export function CatalogueAssistantPanel({
         )}
         <div className={`od-assistant-composer-dock${empty ? " is-empty-dock" : ""}`}>
           {composer}
-          {!empty ? <p className="hint od-assistant-follow-hint">{followUpHint}</p> : null}
         </div>
       </div>
     </section>

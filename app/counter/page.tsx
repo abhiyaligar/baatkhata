@@ -24,6 +24,7 @@ import { resolveInitialDark } from "../../lib/theme";
 import { formatRupees } from "../components/OrderCard";
 import "../glass-theme.css";
 import "../counter-chat.css";
+import { SparkleIcon } from "../components/icons";
 
 const FOLLOW_UP = new Set([
   "needs_name",
@@ -1468,7 +1469,7 @@ export default function CounterPage() {
                 ) : (
                   <div className="bk-chat-empty bk-chat-empty-shell">
                     <div className="bk-empty-orb" aria-hidden="true">
-                      ✦
+                      <SparkleIcon size={22} />
                     </div>
                     <p className="bk-empty-title">Open a chat to start</p>
                     <p className="empty">Pick Chats, then send your list — text, voice, or photo.</p>

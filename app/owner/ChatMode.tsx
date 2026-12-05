@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { OWNER_TOOL_GROUPS } from "../../lib/owner-ai-tools-catalogue";
-import { OWNER_MODES, modeForKey, type OwnerChatView, type OwnerMode } from "../../lib/owner-mode";
+import { CloseIcon, PlusIcon } from "../components/icons";
+import { OWNER_MODES, modeForKey, modeSegmentState, type OwnerChatView, type OwnerMode } from "../../lib/owner-mode";
 import type { OwnerChatRecord } from "../../lib/owner-ai-chats";
 
 /** Normal | Chat pill. One tab stop (roving tabindex), arrows switch, selected segment is raised. */
-export function ModeToggle({ mode, onChange }: { mode: OwnerMode; onChange: (mode: OwnerMode) => void }) {
+export function ModeToggle({ mode, onChange, compact = false }: { mode: OwnerMode; onChange: (mode: OwnerMode) => void; compact?: boolean }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -18,8 +19,10 @@ export function ModeToggle({ mode, onChange }: { mode: OwnerMode; onChange: (mod
   }
 
   return (
-    <div className="od-mode-toggle" role="radiogroup" aria-label="Desk mode" onKeyDown={onKeyDown}>
-      {OWNER_MODES.map((item) => (
+    <div className={`od-mode-toggle od-chat-ui${compact ? " is-compact" : ""}`} role="radiogroup" aria-label="Desk mode" onKeyDown={onKeyDown}>
+      {OWNER_MODES.map((item) => {
+        const state = modeSegmentState(mode, item.id);
+        return (
         <button
           key={item.id}
           ref={(node) => {
@@ -27,15 +30,16 @@ export function ModeToggle({ mode, onChange }: { mode: OwnerMode; onChange: (mod
           }}
           type="button"
           role="radio"
-          aria-checked={mode === item.id}
-          tabIndex={mode === item.id ? 0 : -1}
-          className="od-mode-segment"
-          data-selected={mode === item.id ? "true" : "false"}
+          aria-checked={state.selected}
+          tabIndex={state.tabIndex}
+          className="od-mode-segment od-chat-ui"
+          data-selected={state.dataSelected}
           onClick={() => onChange(item.id)}
         >
           {item.label}
         </button>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -80,15 +84,17 @@ export function ChatSidebarNav({
 }) {
   return (
     <nav className="od-chat-nav" aria-label="Chat">
-      <button type="button" className="od-chat-menu-item od-chat-new" disabled={!canNewChat} onClick={onNewChat}>
-        <span className="od-chat-menu-icon" aria-hidden="true">+</span>
+      <button type="button" className="od-chat-menu-item od-chat-new od-chat-ui" disabled={!canNewChat} onClick={onNewChat}>
+        <span className="od-chat-menu-icon" aria-hidden="true">
+          <PlusIcon size={15} />
+        </span>
         <span className="od-nav-label">New chat</span>
       </button>
       {CHAT_MENU.map((item) => (
         <button
           key={item.view}
           type="button"
-          className="od-chat-menu-item"
+          className="od-chat-menu-item od-chat-ui"
           aria-current={view === item.view ? "page" : undefined}
           data-active={view === item.view ? "true" : "false"}
           onClick={() => onView(item.view)}
@@ -116,7 +122,7 @@ export function ChatSidebarNav({
             <li key={chat.id} className="od-chat-recent-row" data-active={chat.id === activeChatId ? "true" : "false"}>
               <button
                 type="button"
-                className="od-chat-recent-open"
+                className="od-chat-recent-open od-chat-ui"
                 disabled={busy}
                 aria-current={chat.id === activeChatId && view === "chat" ? "page" : undefined}
                 title={chat.title}
@@ -126,13 +132,15 @@ export function ChatSidebarNav({
               </button>
               <button
                 type="button"
-                className="od-chat-recent-delete"
+                className="od-chat-recent-delete od-chat-ui"
                 disabled={busy}
                 aria-label={`Delete chat: ${chat.title}`}
                 title="Delete chat"
                 onClick={() => onDeleteChat(chat.id)}
               >
-                <span aria-hidden="true">✕</span>
+                <span aria-hidden="true">
+                  <CloseIcon size={12} />
+                </span>
               </button>
             </li>
           ))}
@@ -157,7 +165,7 @@ export function ToolsPanel({ busy, onStart }: { busy: boolean; onStart: (prompt:
           <li key={group.id} className="od-chat-tool-card">
             <h3>{group.label}</h3>
             <p>{group.description}</p>
-            <button type="button" className="od-chat-tool-example" disabled={busy} onClick={() => onStart(group.example)}>
+            <button type="button" className="od-chat-tool-example od-chat-ui" disabled={busy} onClick={() => onStart(group.example)}>
               Try: &ldquo;{group.example}&rdquo;
             </button>
           </li>
@@ -339,7 +347,7 @@ export function ScheduledPanel({ shopId, onEditInNormal }: { shopId: string | nu
       )}
       <p className="hint">
         To change these, switch to{" "}
-        <button type="button" className="od-chat-link" onClick={onEditInNormal}>
+        <button type="button" className="od-chat-link od-chat-ui" onClick={onEditInNormal}>
           Normal mode, Channels
         </button>
         .
