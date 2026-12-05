@@ -236,7 +236,7 @@ function toSdkExtractItem(item: ExtractItem): SdkExtractItem {
 
 /**
  * Extract items via the SDK. `params.instruction` maps to the SDK `instruction`; every other
- * param (for example Whisper `task`) is sent as a runtime option (`params.options` on the wire).
+ * param is sent as a runtime option (`params.options` on the wire).
  */
 export async function extract(
   model: string,

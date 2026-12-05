@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { models, chatFallbacks } from "../lib/config/models";
+import { models, chatFallbacks, whisperChain } from "../lib/config/models";
 import {
   keepWarmMinutes,
   keepWarmTargets,
@@ -24,7 +24,7 @@ describe("warm-up targets", () => {
     expect(warmTargets().whisper).toBeUndefined();
     expect(warmTargets().ocr).toBeUndefined();
     expect(warmTargets({ media: true }).ocr).toBe(models.ocr);
-    expect(warmTargets({ media: true }).whisper).toContain(models.whisper);
+    expect(warmTargets({ media: true }).whisper).toEqual([...whisperChain]);
   });
   it("keep-warm is chat primary, embed and rerank", () => {
     expect(keepWarmTargets()).toEqual({ embed: models.embed, rerank: models.rerank, chat: models.chat });

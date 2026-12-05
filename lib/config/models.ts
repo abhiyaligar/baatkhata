@@ -16,11 +16,17 @@ export const whisper = "openai/whisper-large-v3";
 /** Used when `whisper` is missing on the SIE deployment. */
 export const whisperFallback = "openai/whisper-large-v3-turbo";
 /**
- * Whisper models in the order read.ts tries them. Turbo goes first because Serverless serves only
- * turbo: trying large-v3 first costs a failed round trip on every voice note. Put `whisper` first
- * here when a deployment serves it and the quality gain matters.
+ * Whisper models read.ts tries, in order. Serverless serves only turbo, so large-v3 is not in the
+ * default chain: it always answers MODEL_NOT_FOUND, which costs a failed round trip and can hide the
+ * real turbo error. A deployment that serves it sets SIE_WHISPER_MODELS (comma separated ids).
  */
-export const whisperChain = [whisperFallback, whisper] as const;
+export const whisperChain: readonly string[] = (() => {
+  const configured = (process.env.SIE_WHISPER_MODELS ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  return configured.length > 0 ? configured : [whisperFallback];
+})();
 export const ocr = "zai-org/GLM-OCR";
 /**
  * Chat model for extraction (strict json_schema). SIE only: Sarvam and AI4Bharat

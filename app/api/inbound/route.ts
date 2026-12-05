@@ -7,14 +7,21 @@ import {
 import { MediaReadError, previewMedia, ReadInputError } from "../../../lib/agent/read";
 import { openInboundStream } from "../../../lib/inbound-stream";
 import { handleInbound, httpFailure, type MediaFile } from "../../../lib/orders";
-import { requireCustomerSession } from "../../../lib/customer-session";
+import { loadSessionCustomer, requireCustomerSession } from "../../../lib/customer-session";
+import { DEFAULT_CHAT_LANGUAGE } from "../../../lib/chat-language-preference";
+import { templatesFor } from "../../../lib/reply-templates";
+import { isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "../../../lib/sie";
+
+type CustomerSession = Awaited<ReturnType<typeof requireCustomerSession>>;
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  let session: CustomerSession | null = null;
+  let media = false;
   try {
-    const session = await requireCustomerSession();
+    session = await requireCustomerSession();
     const form = await request.formData();
     const smuggled = findOwnerScopedCounterFields(form);
     if (smuggled.length > 0) {
@@ -38,6 +45,7 @@ export async function POST(request: Request) {
     const audio = await fileField(form.get("audio"));
     const image = await fileField(form.get("image"));
     const orderId = stringField(form.get("order_id"));
+    media = Boolean(audio || image);
     // Preview: read voice/photo to text only, so the shopper can correct it before a bill is built.
     if (form.get("preview") === "1") {
       if (text || (!audio && !image)) {
@@ -68,17 +76,43 @@ export async function POST(request: Request) {
       try {
         return (await handleInbound(input, { onStatus: emitStatus })) as Record<string, unknown>;
       } catch (err) {
-        throw new Error(httpFailure(err).body.error);
+        throw new Error((await customerFailure(err, session, media)).body.error);
       }
     });
   } catch (err) {
     if (err instanceof ReadInputError) return NextResponse.json({ error: err.message }, { status: 400 });
-    if (err instanceof MediaReadError) {
-      return NextResponse.json({ error: "We could not read that. Try again or type the list." }, { status: 502 });
-    }
-    const failure = httpFailure(err);
+    const failure = await customerFailure(err, session, media);
     return NextResponse.json(failure.body, { status: failure.status });
   }
+}
+
+/**
+ * Map a failure to what the customer may see. Media read failures and any SIE error become the
+ * friendly "send it again" line in the customer's language, and the real cause goes to the log.
+ */
+async function customerFailure(
+  err: unknown,
+  session: CustomerSession | null,
+  media: boolean,
+): Promise<{ status: number; body: { error: string } }> {
+  const sieFailure =
+    err instanceof MediaReadError ||
+    err instanceof SieRequestError ||
+    err instanceof SieAuthError ||
+    err instanceof SieConfigError ||
+    isSieOutage(err);
+  if (!sieFailure) return httpFailure(err);
+  const cause = err instanceof Error ? `${err.name}: ${err.message}` : "unknown";
+  console.warn(`[inbound] ${media ? "media" : "text"} read failed: ${cause.replace(/\s+/g, " ").slice(0, 300)}`);
+  let language = DEFAULT_CHAT_LANGUAGE;
+  if (session) {
+    try {
+      language = (await loadSessionCustomer(session))?.language ?? language;
+    } catch {
+      // Language is best effort. The default copy still reads fine.
+    }
+  }
+  return { status: 502, body: { error: templatesFor(language).unreadable } };
 }
 
 function stringField(value: FormDataEntryValue | null): string | null {
