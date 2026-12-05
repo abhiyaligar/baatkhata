@@ -7,6 +7,7 @@ import {
   applyMidCheckoutEdits,
   extractOrder,
   fromDevanagariDigits,
+  languageOf as languageFromInboundText,
   mergeFollowUp,
   spokenName,
   type ExtractedLine,
@@ -1165,7 +1166,10 @@ async function saveUnreadable(
   text: string,
   orderId?: string,
 ): Promise<Record<string, unknown>> {
-  const language = shop.ownerLanguage;
+  // Match Counter extract: detect the inbound text first, then customer Settings.
+  // Never use shops.owner_language here — that is Owner AI only (default Hindi).
+  const sessionProfile = await scopedCustomerProfile(shop.id);
+  const language = languageFromInboundText(text, sessionProfile?.language);
   const body = fallbackBody(baseFacts(language, "unreadable", [], 0));
   const verdict = {
     label: "unavailable",

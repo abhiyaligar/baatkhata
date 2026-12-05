@@ -9,6 +9,7 @@ import {
 } from "../lib/chat-language-preference";
 import { resolveOwnerReplyLanguage } from "../lib/owner-assistant-language";
 import { languageOf } from "../lib/agent/extract";
+import { fallbackBody, unreadableFallback } from "../lib/agent/reply";
 
 const root = join(process.cwd());
 
@@ -32,10 +33,31 @@ describe("chat language preference", () => {
     expect(languageOf("2 colgate lal", "kn")).toBe("hinglish");
   });
 
+  it("never lets Settings Hindi override detected Kanglish / Kannada input", () => {
+    expect(languageOf("Onda Colgate Mataa Onda good day beku", "hi")).toBe("kanglish");
+    expect(languageOf("ನನಗೆ ಒಂದು ಸೋಪ್ ಬೇಕು", "hi")).toBe("kn");
+    expect(languageOf("2 लाल कोलगेट", "kanglish")).toBe("hi");
+  });
+
   it("Owner AI falls back to Settings preference when turns are ambiguous", () => {
     expect(resolveOwnerReplyLanguage("", [], "kn")).toBe("kn");
     expect(resolveOwnerReplyLanguage("onda soap beku", [], "hi")).toBe("kanglish");
     expect(resolveOwnerReplyLanguage("", [], null)).toBe("hinglish");
+  });
+
+  it("Counter unreadable failures match the input language, not Hindi by default", () => {
+    const hindi = "दुकान यह संदेश पढ़ नहीं पाई";
+    expect(unreadableFallback("kanglish")).toMatch(/oodakke|matte kalisi/i);
+    expect(unreadableFallback("kanglish")).not.toContain(hindi);
+    expect(unreadableFallback("kn")).toMatch(/ಸಂದೇಶ|ಕಳುಹಿಸಿ/);
+    expect(unreadableFallback("kn")).not.toContain(hindi);
+    expect(fallbackBody({ language: "kanglish", purpose: "unreadable", lines: [], totalPaise: 0 })).toBe(
+      unreadableFallback("kanglish"),
+    );
+    expect(fallbackBody({ language: "kn", purpose: "unreadable", lines: [], totalPaise: 0 })).toBe(
+      unreadableFallback("kn"),
+    );
+    expect(fallbackBody({ language: "hi", purpose: "unreadable", lines: [], totalPaise: 0 })).toContain(hindi);
   });
 
   it("wires signup + Settings controls without an Owner Desk language picker", () => {
@@ -45,6 +67,7 @@ describe("chat language preference", () => {
     const ownerPage = readFileSync(join(root, "app/owner/page.tsx"), "utf8");
     const migration = readFileSync(join(root, "db/migrations/013_owner_chat_language.sql"), "utf8");
     const assistant = readFileSync(join(root, "lib/owner-assistant.ts"), "utf8");
+    const orders = readFileSync(join(root, "lib/orders.ts"), "utf8");
 
     expect(counter).toMatch(/Default chat language/);
     expect(counter).toMatch(/CHAT_LANGUAGE_PREFERENCE_OPTIONS/);
@@ -59,5 +82,7 @@ describe("chat language preference", () => {
     expect(migration).toMatch(/kanglish/);
     expect(assistant).toMatch(/preferred_language|loadShopChatLanguagePreference/);
     expect(assistant).toMatch(/resolveOwnerReplyLanguage\(userText, history, preferred\)/);
+    expect(orders).toMatch(/languageFromInboundText\(text, sessionProfile\?\.language\)/);
+    expect(orders).not.toMatch(/saveUnreadable[\s\S]*?const language = shop\.ownerLanguage/);
   });
 });
