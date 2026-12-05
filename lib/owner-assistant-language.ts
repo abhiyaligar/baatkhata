@@ -195,8 +195,26 @@ const OWNER_TOOL_TRIGGERS: Record<OwnerReplyLanguage, string> = {
     "Tool triggers: profit, margin, laabham -> margin_report; best customer -> top_customers; ethu time kooduthal sales -> sales_by_hour; slow movers, 30 divasam aayi vittilla -> slow_movers; lead time -> get_vendor; summary ayakku -> send_owner_summary; reorder cost ethra -> estimate_reorder_cost; kadam, udhaar, khata, baakki -> udhaar_balances / customer_udhaar; kadam ezhuthuka -> add_udhaar; panam thannu -> record_udhaar_payment; reminder ayakku -> send_udhaar_reminder. vendor-nu kodukkanund, vendor baakki -> vendor_dues / vendor_account; vendor bill ezhuthuka -> add_vendor_bill; vendor-nu panam koduthu -> record_vendor_payment; kodukkanullathu vs kittanullathu -> payables_vs_receivables.",
 };
 
+/**
+ * Words owners use for the daily brief, per reply language, so the model picks get_daily_brief (preview only).
+ * NEEDS NATIVE-SPEAKER REVIEW for every non-English line.
+ */
+const OWNER_BRIEF_TRIGGERS: Record<OwnerReplyLanguage, string> = {
+  en: "daily brief, morning brief, today's brief",
+  hinglish: "daily brief, aaj ka brief, subah ka summary, kal ka hisaab",
+  hi: "डेली ब्रीफ, आज का ब्रीफ, सुबह का समरी, कल का हिसाब",
+  kn: "ಡೈಲಿ ಬ್ರೀಫ್, ಇಂದಿನ ಬ್ರೀಫ್, ಬೆಳಗಿನ ಸಾರಾಂಶ, ನಿನ್ನೆಯ ಲೆಕ್ಕ",
+  kanglish: "daily brief, indina brief, beligge summary, ninne lekka",
+  ta: "டெய்லி பிரீஃப், இன்றைய பிரீஃப், காலை சுருக்கம், நேற்றைய கணக்கு",
+  tanglish: "daily brief, inniku brief, kaalai summary, netru kanakku",
+  te: "డైలీ బ్రీఫ్, ఈ రోజు బ్రీఫ్, ఉదయం సారాంశం, నిన్నటి లెక్క",
+  telgish: "daily brief, ee roju brief, udayam summary, ninna lekka",
+  ml: "ഡെയിലി ബ്രീഫ്, ഇന്നത്തെ ബ്രീഫ്, രാവിലത്തെ സംഗ്രഹം, ഇന്നലത്തെ കണക്ക്",
+  malayalish: "daily brief, innathe brief, raavile summary, innale kanakku"
+};
+
 export function ownerLanguageSystemAddon(language: OwnerReplyLanguage): string {
-  return `${ownerReplyInstruction(language)} ${OWNER_TOOL_TRIGGERS[language] ?? OWNER_TOOL_TRIGGERS.hinglish}`;
+  return `${ownerReplyInstruction(language)} ${OWNER_TOOL_TRIGGERS[language] ?? OWNER_TOOL_TRIGGERS.hinglish} Brief triggers: ${OWNER_BRIEF_TRIGGERS[language] ?? OWNER_BRIEF_TRIGGERS.hinglish} -> get_daily_brief.`;
 }
 
 function ownerReplyInstruction(language: OwnerReplyLanguage): string {

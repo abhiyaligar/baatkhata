@@ -118,7 +118,7 @@ describe("send_owner_summary", () => {
     expect(done.ok).toBe(true);
     expect(sendTelegramText).toHaveBeenCalledTimes(1);
     expect(sendTelegramText.mock.calls[0]![0]).toBe("12345");
-    expect(sendTelegramText.mock.calls[0]![1]).toContain("summary for");
+    expect(sendTelegramText.mock.calls[0]![1]).toContain("ब्रीफ");
   });
 
   it("surfaces a Telegram failure on confirm", async () => {

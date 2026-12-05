@@ -530,6 +530,10 @@ Owner only. Phrases from the last 30 days that did not resolve to a SKU, grouped
 
 Sends the owner daily summary to the shop channel. Auth: `Authorization: Bearer $CRON_SECRET` or an owner session. Optional body `{ "shop_id" }`. See docs/infrastructure.md for scheduling.
 
+## /api/owner/daily-brief
+
+Owner only. `GET ?shop_id=` returns `{ enabled, send_time, channel, channel_gap, last_send }`. `PUT { shop_id, enabled?, send_time? }` saves settings (`send_time` is `HH:MM`, India time, else 400). `GET /api/owner/daily-brief/preview?shop_id=` returns `{ text }` and sends nothing. `POST /api/owner/daily-brief/send-now { shop_id }` sends the brief now.
+
 ## POST /api/inbound with `preview=1`
 
 Customer session. Send one `audio` or `image` file with `preview=1`. Returns `{ "format": "voice" | "image", "text" }` and builds nothing. The counter shows the text for correction and sends the edited text as a normal message.

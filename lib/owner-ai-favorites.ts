@@ -16,5 +16,6 @@ export const OWNER_AI_DEFAULT_FAVORITES: OwnerAiFavorite[] = [
   { id: "slow-movers", label: "Slow movers", prompt: "which items have not sold in 30 days?", kind: "text" },
   { id: "udhaar", label: "Udhaar", prompt: "who owes me money (udhaar)?", kind: "text" },
   { id: "payables", label: "Payables", prompt: "which vendors do I need to pay, and how much?", kind: "text" },
+  { id: "daily-brief", label: "Daily brief", prompt: "show me my daily brief", kind: "text" },
   { id: "send-summary", label: "Send summary", prompt: "send me today's summary on Telegram", kind: "text" },
 ];

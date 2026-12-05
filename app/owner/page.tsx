@@ -6,6 +6,7 @@ import { UdhaarPanel } from "./UdhaarPanel";
 import { VendorPayablesPanel } from "./VendorPayablesPanel";
 import { Overview } from "./Overview";
 import { OWNER_AREAS, areaIdForTab, tabBlurb, tabTitle } from "./desk-areas";
+import { DailyBriefCard } from "./DailyBriefCard";
 import {
   ActivityPanel,
   AnalyticsPanel,
@@ -1893,6 +1894,7 @@ export default function OwnerPage() {
               </TabsContent>
               <TabsContent value="channels" data-owner-panel="channels">
                 <ChannelsPanel channel={channel} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />
+                <DailyBriefCard shopId={shopId} />
                 <WarmupCard />
               </TabsContent>
             </main>
