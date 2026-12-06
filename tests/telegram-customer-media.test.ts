@@ -117,14 +117,14 @@ describe("customer Telegram voice and photo", () => {
     expect(calls.filter((c) => c.url.endsWith("/sendMessage"))).toHaveLength(1);
   });
 
-  it("does not call media unreadable when the failure came after the read", async () => {
+  it("replies once and acks a media update that fails after the read, without a retry loop", async () => {
     bot.process.mockRejectedValueOnce(new Error("database write failed"));
     const res = await post(voice, 650);
-    expect(res.status).toBe(502);
-    expect(calls.filter((c) => c.url.endsWith("/sendMessage"))).toHaveLength(0);
-    // The claim was released, so Telegram's retry is processed.
+    expect(res.status).toBe(200);
+    expect(calls.filter((c) => c.url.endsWith("/sendMessage"))).toHaveLength(1);
+    // The claim is kept, so a Telegram re-delivery is acked without a second reply or a second run.
     expect((await post(voice, 650)).status).toBe(200);
-    expect(bot.process).toHaveBeenCalledTimes(2);
+    expect(bot.process).toHaveBeenCalledTimes(1);
   });
 
   it("lets a failed text message be redelivered", async () => {

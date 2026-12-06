@@ -55,15 +55,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, duplicate: true });
   }
 
-  let downloadFailure = false;
   try {
-    let inbound;
-    try {
-      inbound = await loadTelegramInbound(body);
-    } catch (err) {
-      downloadFailure = true;
-      throw err;
-    }
+    const inbound = await loadTelegramInbound(body);
     if (!inbound) {
       return NextResponse.json({ ok: true, ignored: true });
     }
@@ -79,11 +72,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, result });
   } catch (err) {
     const failure = httpFailure(err);
-    // Only a failed download or read means "unreadable". Any other failure (for example after an order was
-    // saved) keeps the normal path so the shopper is not told their media was unreadable.
-    if (isMedia && (mediaReadFailure(err) || downloadFailure)) {
-      // A voice note or photo that failed to download, save or read gets one friendly reply and a 200.
-      // A non-2xx here makes Telegram resend the same media and the shopper gets the reply again.
+    if (isMedia) {
+      // A voice note or photo that fails anywhere after the claim gets one friendly reply and a 200.
+      // A non-2xx here would release nothing useful: Telegram resends the same media and the shopper
+      // would get no reply, or the same reply again.
+      console.warn(
+        "Telegram media update failed:",
+        mediaReadFailure(err) ? "read" : "other",
+        err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 200) : "unknown",
+      );
       try {
         await sendTelegramText(described.remoteId, templatesFor("hinglish").unreadable);
       } catch {

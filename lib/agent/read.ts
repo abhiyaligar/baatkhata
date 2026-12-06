@@ -186,7 +186,6 @@ export async function previewMedia(input: {
 function rethrowUnlessOutage(err: unknown): void {
   if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
   if (err instanceof SieRequestError && err.status < 500 && err.status !== 429 && err.status !== 408) throw err;
-  if (!isSieOutage(err) && !(err instanceof SieRequestError)) throw err;
 }
 
 export class ReadInputError extends Error {
