@@ -163,4 +163,7 @@ Offline proof: `npm test` runs the full Vitest suite. No SIE key or database is 
 - Voice notes and photos are read only for the counter and the Owner AI. There is no PDF input.
 - One seeded shop. Payments are a mock `upi://pay` link, with no gateway.
 - Owner AI routing statistics are held in memory and reset on restart. The daily brief scheduler runs in the web process, so it fires only while the service is awake.
-- No `LICENSE` file is in the repository yet. Add Apache 2.0 or MIT before the project is made public.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
