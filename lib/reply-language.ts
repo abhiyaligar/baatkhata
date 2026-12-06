@@ -162,14 +162,18 @@ function supported(value: string | null | undefined): LanguageId | null {
 }
 
 /**
- * Latest confident message wins. Otherwise the most recent confident earlier
+ * A language the customer locked with "/language" wins. Otherwise the latest confident message wins. Otherwise the most recent confident earlier
  * turn (newest first), then the saved default, then Hinglish.
  */
 export function resolveReplyLanguage(input: {
   latest: string;
   recent?: string[];
   saved?: string | null;
+  /** Language chosen with "/language": wins over detection until the customer resets it. */
+  locked?: string | null;
 }): LanguageId {
+  const lockedLanguage = supported(input.locked);
+  if (lockedLanguage) return lockedLanguage;
   const now = detectMessageLanguage(input.latest);
   if (now.confident && now.language) return now.language;
   for (const turn of input.recent ?? []) {

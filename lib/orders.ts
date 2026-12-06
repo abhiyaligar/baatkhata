@@ -15,6 +15,12 @@ import {
 } from "./agent/extract";
 import { isLanguageId, toAsciiDigits, type LanguageId } from "./languages";
 import { resolveReplyLanguage } from "./reply-language";
+import {
+  languageCommandReply,
+  parseLanguageCommand,
+  type LanguageCommandState,
+} from "./chat-language-command";
+import { loadCustomerLanguageState, saveCustomerLanguage } from "./chat-language-store";
 import { templatesFor } from "./reply-templates";
 import { bestAliasScore, isMatchStopword, normalizeMatchPhrase } from "./agent/alias-match";
 import { parseQtyEdit, parseRemoveTargets } from "./cart-edit";
@@ -42,6 +48,7 @@ import { answerQuestion, renderQuestionAnswer, type QuestionFacts } from "./agen
 import { isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "./sie";
 import {
   CHAT_LANGUAGE_PREFERENCE_ERROR,
+  DEFAULT_CHAT_LANGUAGE,
   isChatLanguagePreference,
   parseChatLanguagePreference,
   type ChatLanguagePreference,
@@ -95,6 +102,8 @@ export type InboundOptions = {
 export type ChatScope = {
   customerId: string;
   chatThreadId: string;
+  /** Language the customer locked with "/language". Loaded at the start of each inbound message. */
+  lockedLanguage?: LanguageId | null;
 };
 
 const chatScope = new AsyncLocalStorage<ChatScope>();
@@ -353,6 +362,36 @@ export async function handleInbound(
   return handleInboundScoped(input, options);
 }
 
+/**
+ * Loads the customer's locked "/language" choice into the chat scope, and answers a "/language" message
+ * itself so it never reaches the order pipeline or a model. Returns null for any other message.
+ */
+async function applyChatLanguage(shopId: string, text: string | null): Promise<Record<string, unknown> | null> {
+  const scope = currentChatScope();
+  const command = parseLanguageCommand(text);
+  if (!scope?.customerId) {
+    if (!command) return null;
+    // No customer row to save to (guest): answer in the chosen language but say it is not saved.
+    const language = command.kind === "set" ? command.language : DEFAULT_CHAT_LANGUAGE;
+    const message = languageCommandReply(command, { language, locked: false }, false);
+    return { command: "language", status: "ok", message, language, blocked: false };
+  }
+  let state: LanguageCommandState = { language: DEFAULT_CHAT_LANGUAGE, locked: false };
+  try {
+    state = (await loadCustomerLanguageState(scope.customerId, shopId)) ?? state;
+  } catch {
+    // Best effort. Without the saved lock the message falls back to per-message detection.
+  }
+  scope.lockedLanguage = state.locked ? state.language : null;
+  if (!command) return null;
+  if (command.kind === "set") await saveCustomerLanguage(scope.customerId, shopId, command.language);
+  if (command.kind === "auto") await saveCustomerLanguage(scope.customerId, shopId, null);
+  const language = command.kind === "set" ? command.language : state.language;
+  scope.lockedLanguage = command.kind === "set" ? command.language : command.kind === "auto" ? null : scope.lockedLanguage;
+  const message = languageCommandReply(command, { language, locked: scope.lockedLanguage != null });
+  return { command: "language", status: "ok", message, language, language_locked: scope.lockedLanguage != null, blocked: false };
+}
+
 async function handleInboundScoped(
   input: {
     shopId: string;
@@ -366,6 +405,8 @@ async function handleInboundScoped(
   const shop = await loadShop(input.shopId);
   await ensureUploadFixtures().catch(() => undefined);
   if (input.orderId) assertUuid(input.orderId, "order_id");
+  const languageReply = await applyChatLanguage(shop.id, input.text);
+  if (languageReply) return languageReply;
   try {
     const read = await readInbound({ text: input.text, audio: input.audio, image: input.image });
     if (!read.text.trim()) return saveUnreadable(shop, read.format, read.uploadPath, "");
@@ -551,7 +592,9 @@ async function withMixedAnswers(
   const result = await runOrder();
   const orderId = typeof result.order_id === "string" ? result.order_id : null;
   const order = orderId ? await loadOrderRow(orderId) : null;
-  const language = isLanguageId(String(result.language)) ? (result.language as LanguageId) : replyLanguageFor(order, "", null);
+  const language =
+    currentChatScope()?.lockedLanguage ??
+    (isLanguageId(String(result.language)) ? (result.language as LanguageId) : replyLanguageFor(order, "", null));
   const answers = await questionAnswers(shop, order, language, questions, false);
   if (!answers.body) return result;
   const scope = currentChatScope();
@@ -616,7 +659,7 @@ async function addOfferedProduct(
   const reopen = order !== null && OFFER_REOPEN_STATES.has(String(order.status));
   const language = reopen
     ? await turnLanguage(order, text, sessionProfile?.language)
-    : (offer.language ?? replyLanguageFor(null, text, sessionProfile?.language));
+    : (currentChatScope()?.lockedLanguage ?? offer.language ?? replyLanguageFor(null, text, sessionProfile?.language));
   const drafts = reopen ? await loadDrafts(String(order.id)) : [];
   const lines = draftsAsExtracted(drafts);
   const same = lines.find((line) => line.pinnedProductId === offer.productId);
@@ -671,7 +714,7 @@ async function replyToPaymentClaim(
   const sessionProfile = await scopedCustomerProfile(shop.id);
   const language = order
     ? languageOf(order)
-    : resolveReplyLanguage({ latest: text, saved: sessionProfile?.language });
+    : resolveReplyLanguage({ latest: text, saved: sessionProfile?.language, locked: currentChatScope()?.lockedLanguage });
   const templates = templatesFor(language);
   const status = order ? String(order.status) : "";
   const body = !order
@@ -1858,7 +1901,7 @@ async function saveUnreadable(
   // Match Counter extract: detect the inbound text first, then customer Settings.
   // Never use shops.owner_language here — that is Owner AI only (default Hindi).
   const sessionProfile = await scopedCustomerProfile(shop.id);
-  const language = resolveReplyLanguage({ latest: text, saved: sessionProfile?.language });
+  const language = resolveReplyLanguage({ latest: text, saved: sessionProfile?.language, locked: currentChatScope()?.lockedLanguage });
   const body = fallbackBody(baseFacts(language, "unreadable", [], 0));
   const verdict = {
     label: "unavailable",
@@ -2724,7 +2767,7 @@ export async function updateShopOwnerLanguage(
     throw new HttpError(400, CHAT_LANGUAGE_PREFERENCE_ERROR);
   }
   const shop = shopId ? await loadShop(shopId) : await onlyShop();
-  await query(`UPDATE shops SET owner_language = $1 WHERE id = $2`, [language, shop.id]);
+  await query(`UPDATE shops SET owner_language = $1, owner_language_locked = true WHERE id = $2`, [language, shop.id]);
   return getShop(shop.id);
 }
 
@@ -3239,6 +3282,8 @@ function reorderDto(row: Row): Record<string, unknown> {
 
 /** Reply language for this turn: latest message, then the order's first message, then saved defaults. */
 export function replyLanguageFor(order: Row | null, text: string, profileLanguage?: string | null): LanguageId {
+  const locked = currentChatScope()?.lockedLanguage;
+  if (locked) return locked;
   const orderLanguage = order && typeof order.language === "string" && isLanguageId(order.language) ? order.language : null;
   // A persisted order language is the last confident per-turn language: bare replies ("2", "ok")
   // keep it instead of reverting to the order's first message.
@@ -3260,6 +3305,8 @@ async function turnLanguage(order: Row, text: string, profileLanguage?: string |
 }
 
 function languageOf(order: Row): LanguageId {
+  const locked = currentChatScope()?.lockedLanguage;
+  if (locked) return locked;
   return typeof order.language === "string" && isLanguageId(order.language) ? order.language : "hinglish";
 }
 

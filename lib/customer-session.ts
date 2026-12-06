@@ -316,7 +316,7 @@ export async function updateCustomerLanguage(language: ChatLanguagePreference): 
   const session = await requireCustomerSession();
   const updated = await getPool().query(
     `UPDATE customers
-     SET language = $1
+     SET language = $1, language_locked = true
      WHERE id = $2 AND shop_id = $3 AND lower(email) = $4
      RETURNING id, shop_id, name, phone, email, language`,
     [language, session.customerId, session.shopId, session.email],

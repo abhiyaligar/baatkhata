@@ -9,6 +9,7 @@ import { openInboundStream } from "../../../lib/inbound-stream";
 import { handleInbound, httpFailure, type MediaFile } from "../../../lib/orders";
 import { loadSessionCustomer, requireCustomerSession } from "../../../lib/customer-session";
 import { DEFAULT_CHAT_LANGUAGE } from "../../../lib/chat-language-preference";
+import { loadCustomerLanguageState } from "../../../lib/chat-language-store";
 import { resolveReplyLanguage } from "../../../lib/reply-language";
 import { templatesFor } from "../../../lib/reply-templates";
 import { isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "../../../lib/sie";
@@ -75,12 +76,15 @@ export async function POST(request: Request) {
     }
     // Progress labels follow the reply language: this message if clear, else the customer's saved default.
     let saved: string | null = null;
+    let locked: string | null = null;
     try {
       saved = (await loadSessionCustomer(session))?.language ?? null;
+      const state = await loadCustomerLanguageState(session.customerId, session.shopId);
+      locked = state?.locked ? state.language : null;
     } catch {
       // Best effort. The default language still reads fine.
     }
-    const statusLanguage = resolveReplyLanguage({ latest: text ?? "", saved });
+    const statusLanguage = resolveReplyLanguage({ latest: text ?? "", saved, locked });
     return openInboundStream(async (emitStatus) => {
       try {
         return (await handleInbound(input, { onStatus: emitStatus })) as Record<string, unknown>;

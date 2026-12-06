@@ -6,6 +6,7 @@ import { missingBotEnv } from "./channels";
 import type { MediaFile } from "./agent/read";
 import { resolveBotPeer } from "./chats";
 import { getShop, handleInbound, HttpError } from "./orders";
+import { isLanguageCommandWord } from "./chat-language-command";
 import { isLanguageId, type LanguageId } from "./languages";
 import { templatesFor } from "./reply-templates";
 import { handleTelegramCustomerInput } from "./telegram-customer-commands";
@@ -68,6 +69,23 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
       (shopId, chatId, customerId) => findOpenPeerOrder(shopId, "telegram", chatId, customerId),
     );
     if (handled) return finalizeBotResult(input, handled);
+  }
+
+  // /language <name> on Telegram and WhatsApp: the customer row is the peer's, handleInbound answers it.
+  if (command && isLanguageCommandWord(command.command) && !input.audio && !input.image) {
+    const shop = await getShop(null);
+    const shopId = String(shop.id);
+    const peer = await resolveBotPeer({ shopId, channel: input.channel, remoteId: input.remoteId });
+    const result = await handleInbound({
+      shopId,
+      text: input.text,
+      audio: null,
+      image: null,
+      orderId: null,
+      customerId: peer.customerId,
+      chatThreadId: peer.chatThreadId,
+    });
+    return finalizeBotResult(input, result);
   }
 
   if (command && !input.audio && !input.image) {

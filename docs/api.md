@@ -627,3 +627,7 @@ Owner only, read-only. SIE warm-up status for the Health tab: per model `ok` or 
 ## GET /api/owner/ai-routing-stats
 
 Owner only, read-only. In-memory Owner AI routing counts (tier 1, would-be tier 2, model) and latency since the server started, plus `server_time`. No question text is kept. Counts reset on restart.
+
+## `/language` command
+
+Send `/language <name>` as the text of `POST /api/inbound` (web counter, Telegram, WhatsApp) or `POST /api/owner/assistant`. The response carries `command: "language"` and `message` in the chosen language (customer) or a normal assistant `message` (owner). No model is called.

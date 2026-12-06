@@ -39,7 +39,7 @@ const PROMPT = "Baatkhata Owner AI. Send the owner password to unlock. I will de
 const HELP =
   "Ask Owner AI about stock, orders, udhaar, vendors or prices. You can send text, a voice note or a photo.\n\n" +
   "Changes always ask for Confirm or Cancel first.\n\n" +
-  "/new  start a fresh conversation\n/logout  lock this chat\n/help  this message";
+  "/new  start a fresh conversation\n/language  change chat language, like /language kannada\n/logout  lock this chat\n/help  this message";
 
 type StoredPending = { nonce: string; action: PendingOwnerAction; message_id: number | null };
 

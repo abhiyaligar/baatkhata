@@ -21,6 +21,7 @@ One row in the demo.
 | name | text not null | |
 | owner_phone | text not null | Used in the `wa.me` link. |
 | owner_language | text not null | Owner AI reply language: `hi`, `hinglish`, `en`, `kn`, `kanglish`, `ta`, `tanglish`, `te`, `telgish`, `ml` or `malayalish` (migration 021). Default `hi`. |
+| owner_language_locked | boolean not null | True after the owner chose a language with `/language` or Settings. Then `owner_language` beats per-message detection. Default false (migration 032). |
 | upi_vpa | text not null | Mock VPA only. |
 | created_at | timestamptz | |
 
@@ -108,6 +109,7 @@ Web accounts are created at signup (email + password_hash). Bot peers are create
 | shop_id | uuid not null | fk shops |
 | name | text not null | |
 | phone | text | Nullable. |
+| language_locked | boolean not null | True after `/language <name>` or Settings. Then `language` beats per-message detection. Default false (migration 032). |
 | language | text not null | Default chat language preference (`hi`, `hinglish`, `kn`, `kanglish`, …). Set at signup / Settings for web accounts. |
 | email | text | Unique per shop when set. Required with password_hash for web auth. |
 | password_hash | text | `scrypt$salt$hash`. Null for bot-only peers. |
