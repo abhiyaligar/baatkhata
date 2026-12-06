@@ -11,6 +11,8 @@ export type StoredTurn = {
   tools?: string[];
   activity?: string[];
   cards?: unknown[];
+  instant?: boolean;
+  suggestions?: Array<{ label: string; text: string }>;
 };
 
 export type OwnerChatRecord = {

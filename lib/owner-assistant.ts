@@ -62,6 +62,9 @@ import { bodyHasSentence, checkReplyNumbers, type VerifiedToolResult } from "./o
 import { OWNER_REPORT_TOOLS, REPORT_SYSTEM_ADDON, tryRunReportTool } from "./owner-assistant-reports";
 import { searchProducts } from "./agent/search";
 import { assignSku, listVendors } from "./owner-ops";
+import { runFastPath } from "./owner-ai-fast-path";
+import { recordRouting, type RoutingTier } from "./owner-ai-metrics";
+import { routeOwnerQuestion } from "./owner-ai-router";
 import {
   draftToProductInput,
   extractDraftSkuFromImage,
@@ -558,6 +561,12 @@ export type OwnerAssistantResult = {
   recovery: OpsRecovery | null;
   /** Structured cards (reorder priorities with one-tap actions). */
   cards?: OwnerReplyCard[];
+  /** True when tier 1 answered from one owner tool with no model call. */
+  instant?: boolean;
+  /** Set with instant: the tier that answered (1). */
+  tier?: 1;
+  /** Tap-to-send follow-ups the panel can show under the reply. text is what the chip sends. */
+  suggestions?: Array<{ label: string; text: string }>;
 };
 
 export type OwnerAssistantOptions = {
@@ -1191,12 +1200,32 @@ function ambiguousWriteRejected(): ToolRunResult {
   };
 }
 
+type RoutingMeta = { tier: RoutingTier; intent: string; modelCalled: boolean };
+
+/** Owner AI entry point. Times every question and records which tier answered it (counts and latency only, never the text). */
 export async function runOwnerAssistant(
   shopId: string,
   history: OwnerChatTurn[],
   userText: string,
   imageDataUrl?: string | null,
   options: OwnerAssistantOptions = {},
+): Promise<OwnerAssistantResult> {
+  const started = Date.now();
+  const meta: RoutingMeta = { tier: "other", intent: "deterministic", modelCalled: false };
+  try {
+    return await runOwnerAssistantInner(shopId, history, userText, imageDataUrl, options, meta);
+  } finally {
+    recordRouting({ tier: meta.tier, intent: meta.intent, latencyMs: Date.now() - started, modelCalled: meta.modelCalled });
+  }
+}
+
+async function runOwnerAssistantInner(
+  shopId: string,
+  history: OwnerChatTurn[],
+  userText: string,
+  imageDataUrl: string | null | undefined,
+  options: OwnerAssistantOptions,
+  meta: RoutingMeta,
 ): Promise<OwnerAssistantResult> {
   let session = normalizeSessionMemory(options.session ?? emptySessionMemory());
   const activityLines: string[] = [];
@@ -1310,6 +1339,29 @@ export async function runOwnerAssistant(
     }
   }
 
+  // Tier 1: simple read-only questions are answered from one owner tool with no model call. Anything unsure,
+  // named, written, multi-part or "why" returns tier gemma and continues below unchanged.
+  const route = routeOwnerQuestion(userText, { hasImage: Boolean(imageDataUrl), hasConfirmAction: Boolean(confirmAction) });
+  const priorDraft = imageDataUrl ? null : recoverDraftFromHistory(history);
+  if (route.tier === 1 && !priorDraft) {
+    const fast = await runFastPath(shopId, route, language);
+    if (fast) {
+      meta.tier = "tier1";
+      meta.intent = route.intent;
+      return {
+        message: fast.message,
+        tool_trace: [{ name: fast.tool, ok: true, summary: fast.summary }],
+        pending_action: null,
+        activity_lines: activityLines,
+        session,
+        recovery: null,
+        instant: true,
+        tier: 1,
+        suggestions: fast.suggestions,
+      };
+    }
+  }
+
   if (imageDataUrl) {
     draft = mergeDraftFromOwnerText(await extractDraftSkuFromImage(imageDataUrl), userText);
   } else {
@@ -1342,6 +1394,10 @@ export async function runOwnerAssistant(
     { role: "user", content: userContent(userText, imageDataUrl, language, draft) },
   ];
 
+  // Tier 2 hook: greetings, "what can you do" and "explain that" are logged as would_be_tier2. The model still answers.
+  meta.tier = route.would_be_tier2 ? "would_be_tier2" : "gemma";
+  meta.intent = route.would_be_tier2 ?? route.intent;
+
   let recoveredHallucination = false;
   let cards: OwnerReplyCard[] = [];
   let listedSkuCount: number | null = null;
@@ -1349,6 +1405,7 @@ export async function runOwnerAssistant(
   const verifiedResults: VerifiedToolResult[] = [];
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+    meta.modelCalled = true;
     const completion = await chat(
       {
         model: models.chat,

@@ -185,7 +185,7 @@ describe("owner AI quotes the SKU count from list_skus", () => {
       () => ({ content: "", tool: { name: "list_skus", args: {} } }),
       () => ({ content: `You have ${n + 1} active SKUs in your catalogue.` }),
     ];
-    const result = await runOwnerAssistant(SHOP_ID, [], "How many SKUs do I have?", null, { preferred_language: "en" });
+    const result = await runOwnerAssistant(SHOP_ID, [], "How many SKUs do I have and list a few", null, { preferred_language: "en" });
     const tool = lastTool(seen[1]!);
     expect(tool.count).toBe(n);
     expect(String(tool.summary_sentence).startsWith(`You have ${n} active SKUs in your catalogue.`)).toBe(true);

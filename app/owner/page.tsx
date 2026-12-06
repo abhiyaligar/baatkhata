@@ -27,6 +27,7 @@ import {
   CatalogueAssistantPanel,
   ChannelsPanel,
   WarmupCard,
+  AiRoutingCard,
   CustomersPanel,
   MessagesPanel,
   ShelfPanel,
@@ -1134,6 +1135,18 @@ export default function OwnerPage() {
     return { id, tool, summary, args, steps };
   }
 
+  function mapSuggestions(raw: unknown): Array<{ label: string; text: string }> | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const chips = raw.flatMap((row) => {
+      const item = asRecord(row);
+      if (!item || typeof item.label !== "string" || typeof item.text !== "string") return [];
+      const label = item.label.trim();
+      const text = item.text.trim();
+      return label && text ? [{ label, text }] : [];
+    });
+    return chips.length > 0 ? chips.slice(0, 4) : undefined;
+  }
+
   function mapCards(raw: unknown): AssistantCard[] | undefined {
     if (!Array.isArray(raw)) return undefined;
     const cards = raw.flatMap((entry): AssistantCard[] => {
@@ -1289,6 +1302,8 @@ export default function OwnerPage() {
           tools: toolHints,
           activity: activity.length > 0 ? activity : undefined,
           cards: mapCards(root?.cards),
+          instant: root?.instant === true ? true : undefined,
+          suggestions: mapSuggestions(root?.suggestions),
         },
       ]);
       setAssistantPending(mapPendingAction(root?.pending_action));
@@ -2073,6 +2088,7 @@ export default function OwnerPage() {
                 <ChannelsPanel channel={channel} upiMissing={upiMissing} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />
                 <DailyBriefCard shopId={shopId} />
                 <WarmupCard />
+                <AiRoutingCard />
               </TabsContent>
               </>
               ) : null}
