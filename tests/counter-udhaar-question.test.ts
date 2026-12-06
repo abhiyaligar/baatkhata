@@ -107,7 +107,7 @@ describe("answerQuestion: udhaar balance", () => {
     await credit(a.scope!.customerId, 25000);
     await credit(b.scope!.customerId, 99900);
     const facts = await answerQuestion({ shopId: SHOP_ID, intent: "udhaar_balance", phrase: "bala", language: "hinglish", scope: { customerId: a.scope!.customerId }, query });
-    expect(facts).toEqual({ kind: "udhaar", balancePaise: 25000 });
+    expect(facts).toMatchObject({ kind: "udhaar", balancePaise: 25000 });
     expect(seen.length).toBeGreaterThan(0);
   });
 
@@ -128,9 +128,9 @@ describe("answerQuestion: udhaar balance", () => {
     await sql(`UPDATE customers SET merged_into = $2 WHERE id = $1`, [dup.scope!.customerId, a.scope!.customerId]);
     const ask = (customerId: string) =>
       answerQuestion({ shopId: SHOP_ID, intent: "udhaar_balance", phrase: null, language: "en", scope: { customerId }, query });
-    expect(await ask(a.scope!.customerId)).toEqual({ kind: "udhaar", balancePaise: 40000 });
+    expect(await ask(a.scope!.customerId)).toMatchObject({ kind: "udhaar", balancePaise: 40000 });
     // Signing in as the merged duplicate shows the kept customer's combined balance.
-    expect(await ask(dup.scope!.customerId)).toEqual({ kind: "udhaar", balancePaise: 40000 });
+    expect(await ask(dup.scope!.customerId)).toMatchObject({ kind: "udhaar", balancePaise: 40000 });
   });
 });
 
@@ -143,9 +143,9 @@ describe("counter chat: udhaar balance", () => {
     await credit(b.scope!.customerId, 99900);
     const t = templatesFor("hinglish");
     const own = await a.say("mera udhaar kitna hai?", { fresh: true });
-    expect(own.reply).toBe(t.qUdhaar("₹250.00"));
+    expect(own.reply).toContain(t.qUdhaar("₹250.00"));
     const named = await a.say("Bala ka udhaar kitna hai?", { fresh: true });
-    expect(named.reply).toBe(t.qUdhaar("₹250.00"));
+    expect(named.reply).toContain(t.qUdhaar("₹250.00"));
     expect(named.reply).not.toContain("999");
     const other = await b.say("my balance", { fresh: true });
     expect(other.reply).toContain("999.00");
@@ -204,8 +204,8 @@ describe("udhaar templates in 11 languages", () => {
 
   it("every language renders balance, clear and login with the amount and no em dash", () => {
     for (const language of LANGUAGES) {
-      const owing = renderQuestionAnswer(language, { kind: "udhaar", balancePaise: 123450 });
-      const clear = renderQuestionAnswer(language, { kind: "udhaar", balancePaise: 0 });
+      const owing = renderQuestionAnswer(language, { kind: "udhaar", balancePaise: 123450, entries: [] });
+      const clear = renderQuestionAnswer(language, { kind: "udhaar", balancePaise: 0, entries: [] });
       const login = renderQuestionAnswer(language, { kind: "udhaar_login" });
       expect(owing, language).toContain("1234.50");
       for (const text of [owing, clear, login]) {

@@ -76,7 +76,8 @@ import {
 import { loadCustomerEmailForOrder, sendOrderReceiptEmail } from "./trust-email";
 import { ownerReorderResolvedMessage } from "./owner-messages";
 import { pickOpenDraft } from "./rules/reorder-dedupe";
-import { parseShopProfile, type ShopProfileInput } from "./shop-profile";
+import { parseShopProfile, upiVpaNeedsSetup, type ShopProfileInput } from "./shop-profile";
+import { detectUdhaarPaidClaim, type UdhaarPaidClaim } from "./customer-udhaar";
 import { SHOP_TIMEZONE, sqlShopToday } from "./shop-time";
 import { formatPercent } from "./format";
 import { AsyncLocalStorage } from "async_hooks";
@@ -428,6 +429,9 @@ async function handleInboundScoped(
     if (!read.text.trim()) return saveUnreadable(shop, read.format, read.uploadPath, "");
     let text = read.text;
     let mixed: MixedQuestion[] = [];
+    // "maine udhaar chuka diya": tells the owner, never changes the ledger or starts an order.
+    const udhaarPaid = detectUdhaarPaidClaim(text);
+    if (udhaarPaid) return replyToUdhaarPaidClaim(shop, udhaarPaid, text);
     if (!input.orderId) {
       // "payment kar diya" after the bill is held is about that bill. It never starts an order or asks a name.
       if (isPaymentClaimText(text)) return replyToPaymentClaim(shop, null, text);
@@ -542,6 +546,12 @@ async function questionAnswers(
       } else {
         facts = { ...facts, offerAdd: false };
       }
+    }
+    if (facts.kind === "udhaar" && facts.balancePaise > 0) {
+      // Pay link for the whole balance. A placeholder or empty UPI ID never produces a link.
+      facts = upiVpaNeedsSetup(shop.upiVpa)
+        ? { ...facts, payLink: null, payLater: true }
+        : { ...facts, payLink: buildUpiLink(shop.upiVpa, facts.balancePaise, "Udhaar", shop.name), payLater: false };
     }
     parts.push(renderQuestionAnswer(language, facts));
   }
@@ -767,6 +777,62 @@ async function replyToPaymentClaim(
   });
   const dto = orderId ? await getOrder(orderId) : null;
   return { ...inboundBody(dto, reply), language, payment_claim: true };
+}
+
+/**
+ * The customer says they paid their udhaar. The owner gets an inbox message (and an action log line) so
+ * they can check and record the payment. Nothing is written to customer_ledger and no order is touched,
+ * so the balance stays the same until the owner confirms. A guest gets the login prompt and nothing is stored.
+ */
+async function replyToUdhaarPaidClaim(shop: ShopRow, claim: UdhaarPaidClaim, text: string): Promise<Record<string, unknown>> {
+  const scope = currentChatScope();
+  const sessionProfile = await scopedCustomerProfile(shop.id);
+  const language = resolveReplyLanguage({ latest: text, saved: sessionProfile?.language, locked: scope?.lockedLanguage });
+  const templates = templatesFor(language);
+  if (!scope?.customerId) return { message: templates.qUdhaarLogin, language, blocked: false, udhaar_paid_claim: false };
+  const amount = claim.amountPaise ? formatPaise(claim.amountPaise) : null;
+  const names = await query(`SELECT name FROM customers WHERE id = $1 AND shop_id = $2`, [scope.customerId, shop.id]);
+  const who = String(names[0]?.name ?? "").trim() || "A customer";
+  const channel = sourceScope.getStore() ?? "web";
+  const ownerBody = `${who} says they paid their udhaar${amount ? ` (${amount})` : ""} via ${channel}. Check your UPI or cash, then record the payment in Udhaar. Their balance has not changed.`;
+  const verdict: GuardVerdict = {
+    label: "unavailable",
+    categories: [],
+    raw: "Fixed udhaar paid-claim copy. No model output to check.",
+    numberCheck: { ok: true, reason: "ok" },
+  };
+  const reply: ComposedReply = { sent: { body: templates.qUdhaarPaid(amount), blocked: false, verdict }, blocked: [] };
+  await withTransaction(async (client) => {
+    await insertMessage(client, {
+      shopId: shop.id,
+      orderId: null,
+      direction: "in",
+      audience: "customer",
+      language,
+      body: text,
+      blocked: false,
+      payload: { udhaar_paid_claim: true },
+      verdict: null,
+    });
+    await saveReply(client, shop.id, null, language, reply, { total_paise: 0, lines: [], udhaar_paid_claim: true });
+    await insertMessage(client, {
+      shopId: shop.id,
+      orderId: null,
+      direction: "in",
+      audience: "owner",
+      language: shop.ownerLanguage,
+      body: ownerBody,
+      blocked: false,
+      payload: { udhaar_paid_claim: true, customer_id: scope.customerId, amount_paise: claim.amountPaise, channel },
+      verdict: null,
+    });
+    await rowsOf(
+      client,
+      `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'agent', 'udhaar_paid_claimed', $2::jsonb)`,
+      [shop.id, JSON.stringify({ customer_id: scope.customerId, amount_paise: claim.amountPaise, channel })],
+    );
+  });
+  return { message: reply.sent.body, language, blocked: false, udhaar_paid_claim: true };
 }
 
 async function assertOrderInChatScope(order: Row): Promise<void> {
