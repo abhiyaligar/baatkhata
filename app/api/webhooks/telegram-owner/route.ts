@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { ownerBotEnv } from "../../../../lib/channels";
+import { OWNER_TOKEN_GAP, ownerBotEnv } from "../../../../lib/channels";
+import { loadTelegramConfig } from "../../../../lib/telegram-config";
 import { handleOwnerTelegramEvent } from "../../../../lib/owner-telegram";
 import { describeOwnerTelegramUpdate, ownerTelegramSecretOk } from "../../../../lib/webhooks/telegram-owner";
 
@@ -8,10 +9,11 @@ export const runtime = "nodejs";
 
 /** Owner AI over Telegram (@baatkhataownerbot). Separate from the customer bot route. */
 export async function POST(request: Request) {
+  await loadTelegramConfig();
   // Soft-fail: a missing token never takes Counter down. This route alone reports the gap.
   if (!ownerBotEnv().token) {
     return NextResponse.json(
-      { ok: false, skipped: true, error: "Set TELEGRAM_OWNER_BOT_TOKEN on the server. The token is not stored in the app." },
+      { ok: false, skipped: true, error: OWNER_TOKEN_GAP },
       { status: 503 },
     );
   }

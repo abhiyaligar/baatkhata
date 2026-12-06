@@ -39,7 +39,19 @@ One row in the demo.
 | email | text | Vendor email for PO drafts. Null unless email channel is used. |
 | active | boolean not null | Default true. |
 
-Bot tokens are not stored on this table. They live in `TELEGRAM_BOT_TOKEN`, `WHATSAPP_TOKEN`, and `WHATSAPP_PHONE_NUMBER_ID`.
+Bot tokens are not stored on this table. They live in `TELEGRAM_USER_BOT_TOKEN` (legacy `TELEGRAM_BOT_TOKEN`), `WHATSAPP_TOKEN`, and `WHATSAPP_PHONE_NUMBER_ID`, or for Telegram in `telegram_bot_config`.
+
+## telegram_bot_config
+
+Telegram bot settings saved from the owner dashboard. Global per deployment, one row per bot. Added in migration 029.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| bot | text primary key | `user` (customer bot) or `owner` (Owner AI bot). |
+| token_enc | text | Bot token, AES-256-GCM ciphertext (key derived from `SESSION_SECRET`). Null means use env. |
+| webhook_secret_enc | text | Webhook secret, same encryption. Null means use env. |
+| owner_chat_ids | text | Owner bot only. Comma separated chat id allowlist. Not a secret. |
+| updated_at | timestamptz not null | Default now(). |
 
 ## products
 

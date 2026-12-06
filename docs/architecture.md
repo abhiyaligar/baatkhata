@@ -145,7 +145,7 @@ sequenceDiagram
 
 The owner bot (`@baatkhataownerbot`) reaches the same `runOwnerAssistant` as the web desk, through `POST /api/webhooks/telegram-owner` (`lib/owner-telegram.ts`, `lib/webhooks/telegram-owner.ts`).
 
-- Transport trust: Telegram must send the secret header (`TELEGRAM_OWNER_WEBHOOK_SECRET`, constant time compare). Without it the route returns 403.
+- Transport trust: Telegram must send the secret header (the owner webhook secret from the dashboard or `TELEGRAM_OWNER_WEBHOOK_SECRET`, constant time compare). Without it the route returns 403.
 - Owner trust: a chat is locked until the owner sends the password, checked by `ownerPinAccepts`. Failures are rate limited with `lib/rate-limit.ts` (`owner-tg:<chat>` and `owner-tg:all`). The password message is deleted and never stored. A successful unlock writes an `owner_telegram_sessions` row valid for 12 hours.
 - Writes keep confirm-then-act: the pending action is stored with a one-time button nonce and runs only on the Confirm tap.
 - Errors are mapped to short messages. SIE and provider text stays in the server log.

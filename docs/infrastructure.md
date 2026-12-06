@@ -106,7 +106,7 @@ When the file is written, it should declare:
 - Env `SIE_API_KEY` as a secret, `sync: false` so the blueprint does not overwrite a dashboard secret.
 - Env `UPLOAD_DIR` = `/var/data/uploads`.
 - Env `NEXT_PUBLIC_SHOP_ID` after the seed prints the shop id. This one is public.
-- Env `TELEGRAM_BOT_TOKEN`, optional `TELEGRAM_WEBHOOK_SECRET`, and optional WhatsApp Cloud secrets `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` as secrets (`sync: false`). Telegram soft-fails when its token is missing (Counter still works). Point production Telegram at `https://baatkhata.onrender.com/api/webhooks/telegram`. WhatsApp stays optional; when enabling WhatsApp inbound on `https://baatkhata.onrender.com/api/webhooks/whatsapp`, set all three Meta values and subscribe the Meta app to `messages`.
+- Env `TELEGRAM_USER_BOT_TOKEN` (legacy `TELEGRAM_BOT_TOKEN`), optional `TELEGRAM_USER_WEBHOOK_SECRET` (legacy `TELEGRAM_WEBHOOK_SECRET`), and optional WhatsApp Cloud secrets `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` as secrets (`sync: false`). Telegram soft-fails when its token is missing (Counter still works). Point production Telegram at `https://baatkhata.onrender.com/api/webhooks/telegram`. WhatsApp stays optional; when enabling WhatsApp inbound on `https://baatkhata.onrender.com/api/webhooks/whatsapp`, set all three Meta values and subscribe the Meta app to `messages`.
 - Env `TELEGRAM_OWNER_BOT_TOKEN` and `TELEGRAM_OWNER_WEBHOOK_SECRET` as secrets (`sync: false`) for Owner AI on Telegram. Point that bot at `https://baatkhata.onrender.com/api/webhooks/telegram-owner`. The secret is mandatory for this route. Steps are in [api.md](api.md).
 - Env `OWNER_PIN` as a secret, `sync: false`. Unlocks `/owner` for the one seeded shop.
 - Env `SESSION_SECRET` with `generateValue: true` (or a dashboard secret). Signs customer cookies (`bk_customer`).
@@ -145,7 +145,7 @@ Set these as Render secrets (`sync: false` in `render.yaml`) or in a local `.env
 | `CRON_SECRET` | Bearer secret for `POST /api/cron/daily-summary`. |
 | `DAILY_BRIEF_SCHEDULER` | `0` turns off the built-in daily brief scheduler. |
 | `MAIL_FROM` or `EMAIL_FROM`, `RESEND_API_KEY` or `SENDGRID_API_KEY` | Optional mail. Soft-fail when unset. |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` | Optional Telegram bot. |
+| `TELEGRAM_USER_BOT_TOKEN`, `TELEGRAM_USER_WEBHOOK_SECRET` | Optional customer Telegram bot. Legacy `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` still work. Values saved from the owner dashboard win over env. They are stored AES-256-GCM encrypted with a key derived from `SESSION_SECRET`, so keep `SESSION_SECRET` stable: changing it makes saved values unreadable and the env values apply again. |
 | `TELEGRAM_OWNER_BOT_TOKEN`, `TELEGRAM_OWNER_WEBHOOK_SECRET` | Optional owner bot (`@baatkhataownerbot`). Both are needed: the route answers 503 without the token and 403 without the matching secret. |
 | `OWNER_TELEGRAM_CHAT_IDS` | Optional comma separated Telegram chat ids allowed to try the owner password. Unset means any chat may try. |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` | Optional WhatsApp Cloud API. |

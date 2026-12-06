@@ -97,7 +97,8 @@ Needs Node 22 or newer and a Postgres with the `vector` extension. Copy [.env.ex
 | `SESSION_SECRET` | Counter customer sessions |
 | `NEXT_PUBLIC_SHOP_ID` | The seeded shop id |
 | `MAIL_FROM` plus `RESEND_API_KEY` or `SENDGRID_API_KEY` | Optional receipts and vendor mail |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `WHATSAPP_*` | Optional live customer bots |
+| `TELEGRAM_USER_BOT_TOKEN`, `TELEGRAM_USER_WEBHOOK_SECRET` | Optional customer Telegram bot. Legacy names `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` still work when these are unset. Values saved in the owner dashboard (Channels) take priority over both. Dashboard values are stored AES-256-GCM encrypted with a key derived from `SESSION_SECRET` |
+| `WHATSAPP_*` | Optional live WhatsApp customer bot |
 | `TELEGRAM_OWNER_BOT_TOKEN`, `TELEGRAM_OWNER_WEBHOOK_SECRET` | Optional Owner AI on Telegram (`@baatkhataownerbot`). Setup in [docs/api.md](docs/api.md#post-apiwebhookstelegram-owner) |
 | `OWNER_TELEGRAM_CHAT_IDS` | Optional comma separated Telegram chat ids allowed to try the owner bot password. Unset means any chat may try |
 | `SIE_WARM_UP`, `SIE_KEEP_WARM_MINUTES` | Model warm-up and keep-warm |

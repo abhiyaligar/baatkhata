@@ -3,6 +3,7 @@
  * and the send itself. Only called after the owner confirmed (see lib/owner-assistant-udhaar.ts).
  * Channels: Telegram chat id, WhatsApp (only when configured on the server), email via lib/mail.ts.
  */
+import { loadTelegramConfig } from "./telegram-config";
 import type { ChatLanguagePreference } from "./chat-language-preference";
 import { parseChatLanguagePreference } from "./chat-language-preference";
 import { channelGap } from "./channels";
@@ -84,6 +85,7 @@ export function noChannelMessage(names: string[], setup = reminderSetup()): stri
 }
 
 export async function loadReminderTargets(shopId: string, customerIds: string[]): Promise<ReminderTarget[]> {
+  await loadTelegramConfig();
   if (customerIds.length === 0) return [];
   const rows = await getPool().query(
     `SELECT id, name, phone, email, language, telegram_chat_id, whatsapp_remote_id

@@ -416,14 +416,14 @@ Latest `action_log` rows (up to 60).
     "webhook_secret_set": false,
     "outbound_ready": false,
     "inbound_ready": false,
-    "inbound_gap": "Set TELEGRAM_BOT_TOKEN on the server. The token is not stored in the app.",
+    "inbound_gap": "Set TELEGRAM_USER_BOT_TOKEN on the server or save the bot token in the owner dashboard (Channels). Saved tokens are stored encrypted.",
     "webhook_url": "/api/webhooks/telegram"
   },
   "gap": null
 }
 ```
 
-`configured` / `outbound_ready` are true when send/probe secrets are present (`WHATSAPP_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID`, or `TELEGRAM_BOT_TOKEN`). WhatsApp `inbound_ready` also needs `WHATSAPP_VERIFY_TOKEN` for the Meta GET handshake. `whatsapp.inbound_gap` / `telegram.inbound_gap` name the first missing secret (Telegram soft-fails; WhatsApp stays optional until Meta is wired). `telegram.webhook_url` is the relative inbound path. `verify_token_set` / `webhook_secret_set` reflect webhook handshake secrets. The response never includes the token.
+`configured` / `outbound_ready` are true when send/probe secrets are present (`WHATSAPP_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID`, or `TELEGRAM_USER_BOT_TOKEN`, legacy `TELEGRAM_BOT_TOKEN`, or a token saved in the dashboard). WhatsApp `inbound_ready` also needs `WHATSAPP_VERIFY_TOKEN` for the Meta GET handshake. `whatsapp.inbound_gap` / `telegram.inbound_gap` name the first missing secret (Telegram soft-fails; WhatsApp stays optional until Meta is wired). `telegram.webhook_url` is the relative inbound path. `verify_token_set` / `webhook_secret_set` reflect webhook handshake secrets. The response never includes the token.
 
 ## PUT /api/channels
 
@@ -443,7 +443,7 @@ Body `{ "shop_id": "uuid" }`. Sends the latest unblocked owner note on the selec
 
 ## POST /api/channels/simulate-inbound
 
-Owner-only deepen path for live Telegram (or WhatsApp) order→pay when the webhook secret is not on the caller. Runs the same `processBotInbound` pipeline the bot webhooks use. Requires the channel token already on the server (`TELEGRAM_BOT_TOKEN` for Telegram). WhatsApp stays optional until Meta secrets are set.
+Owner-only deepen path for live Telegram (or WhatsApp) order→pay when the webhook secret is not on the caller. Runs the same `processBotInbound` pipeline the bot webhooks use. Requires the channel token already on the server (`TELEGRAM_USER_BOT_TOKEN` or a dashboard-saved token for Telegram). WhatsApp stays optional until Meta secrets are set.
 
 ```json
 {
@@ -485,11 +485,19 @@ This URL is for the customer bot (`@baatkhatabot`) only. The owner bot (`@baatkh
 
 Each `update_id` is processed once per server process. Telegram resends an update until it gets a 2xx, and voice notes and photos are slow, so a re-delivery is acknowledged with `{ "ok": true, "duplicate": true }` and gets no second reply. A voice note or photo that cannot be downloaded or read gets one short "could not read this" reply and a 200, never a raw provider error.
 
-Optional: set `TELEGRAM_WEBHOOK_SECRET` and pass the same value as `secret_token` to `setWebhook`. The route then requires header `X-Telegram-Bot-Api-Secret-Token`.
+Optional: set `TELEGRAM_USER_WEBHOOK_SECRET` (legacy `TELEGRAM_WEBHOOK_SECRET`, or save it in the dashboard) and pass the same value as `secret_token` to `setWebhook`. The route then requires header `X-Telegram-Bot-Api-Secret-Token`.
 
-Required env: `TELEGRAM_BOT_TOKEN`. When it is missing the route soft-fails with **503** `{ "ok": false, "skipped": true, "error": "…" }` naming the variable; Counter keeps working. WhatsApp remains optional.
+Required: `TELEGRAM_USER_BOT_TOKEN` (legacy `TELEGRAM_BOT_TOKEN`) or a token saved in the dashboard. When it is missing the route soft-fails with **503** `{ "ok": false, "skipped": true, "error": "…" }` naming the variable; Counter keeps working. WhatsApp remains optional.
 
 Slash commands `/start`, `/help`, and `/cancel` get a short help/cancel reply and do **not** open a shopping-list order. `/cancel` rejects any open peer order for that chat.
+
+### Telegram settings from the dashboard
+
+Owner-only (owner session cookie, else **401**). Kept separate per bot: `user` (customer bot) and `owner` (Owner AI bot). Precedence per field: value saved here, then the new env name (`TELEGRAM_USER_BOT_TOKEN`, `TELEGRAM_USER_WEBHOOK_SECRET`, `TELEGRAM_OWNER_BOT_TOKEN`, `TELEGRAM_OWNER_WEBHOOK_SECRET`, `OWNER_TELEGRAM_CHAT_IDS`), then the legacy name (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, customer bot only). Saved tokens and secrets are stored AES-256-GCM encrypted with a key derived from `SESSION_SECRET`, and are never returned.
+
+- `GET /api/owner/telegram` returns `{ user, owner }`, each with `token_set`, `token_source` (`dashboard`, `env`, `none`), `secret_set`, `secret_source`, `webhook_url`. The owner entry also has `chat_ids` and `chat_ids_source`.
+- `PUT /api/owner/telegram` body `{ bot, token?, webhook_secret?, owner_chat_ids?, clear? }`. An omitted field keeps its saved value. `clear` is a list of `token`, `webhook_secret`, `owner_chat_ids`. The token must look like `123456789:AbC...`, the secret uses letters, digits, `_` and `-` (1 to 256), chat ids are numbers separated by commas (owner bot only). Returns the same status view. **503** when `SESSION_SECRET` is not set.
+- `POST /api/owner/telegram/connect` body `{ bot }`. Calls Telegram `getMe`, `setWebhook` (public base URL plus `/api/webhooks/telegram` or `/api/webhooks/telegram-owner`, with the secret as `secret_token`) and `getWebhookInfo`. Returns `{ ok, bot_username, webhook_url, pending_update_count, last_error_message }`. The owner bot needs a secret (**400** otherwise). Errors are short provider messages, never the token.
 
 ### POST /api/webhooks/telegram-owner
 
@@ -500,7 +508,7 @@ Owner AI over Telegram, served by a second bot (`@baatkhataownerbot`). It is sep
 Setup:
 
 1. In Telegram open `@BotFather`, send `/newbot`, name it, and pick the username `baatkhataownerbot`. Copy the token.
-2. On Render set `TELEGRAM_OWNER_BOT_TOKEN=<TOKEN>` and `TELEGRAM_OWNER_WEBHOOK_SECRET=<SECRET>` (any random string of letters, digits, `_` or `-`). Redeploy.
+2. Either save the token and secret in the owner dashboard (Channels, then Connect), or on Render set `TELEGRAM_OWNER_BOT_TOKEN=<TOKEN>` and `TELEGRAM_OWNER_WEBHOOK_SECRET=<SECRET>` (any random string of letters, digits, `_` or `-`). Redeploy.
    Optional: set `OWNER_TELEGRAM_CHAT_IDS` to a comma separated list of Telegram chat ids. Only those chats may try the password, which stops strangers from guessing it. Wrong passwords are limited per chat (5 per 15 minutes), so one stranger cannot lock the owner out. The password travels through Telegram as a chat message and the bot deletes it right after checking.
 3. Register the webhook:
 
