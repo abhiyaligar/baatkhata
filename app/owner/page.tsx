@@ -81,6 +81,7 @@ import {
 } from "lucide-react";
 import type { OwnerIconKey } from "./desk-areas";
 import { ShopUpiCard } from "./ShopUpiCard";
+import { TelegramBotsCard } from "./TelegramBotsCard";
 import { upiVpaNeedsSetup } from "../../lib/shop-profile";
 import "../glass-theme.css";
 import "./owner.css";
@@ -2236,6 +2237,7 @@ export default function OwnerPage() {
               <TabsContent value="channels" data-owner-panel="channels">
                 <ChannelsPanel channel={channel} upiMissing={upiMissing} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />
                 <ShopUpiCard upiVpa={upiVpa} onSaved={() => void load()} />
+                <TelegramBotsCard />
                 <DailyBriefCard shopId={shopId} />
                 <WarmupCard />
                 <AiRoutingCard />
