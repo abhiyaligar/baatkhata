@@ -201,8 +201,7 @@
   letter-spacing: -0.25px;
 }
 
-.owner-desk .od-kpi .value,
-.owner-desk .od-insight .value {
+.owner-desk .od-kpi .value {
   font-family: var(--od-font-display);
   font-variant-numeric: tabular-nums;
 }
@@ -1623,64 +1622,6 @@
   color: var(--od-danger);
 }
 
-.owner-desk .od-funnel {
-  display: grid;
-  gap: 0.65rem;
-  margin-top: 0.85rem;
-}
-
-.owner-desk .od-funnel-row {
-  display: grid;
-  grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr) auto;
-  gap: 0.65rem;
-  align-items: center;
-  min-width: 0;
-}
-
-.owner-desk .od-funnel-row > span:first-child {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.owner-desk .od-funnel-row span {
-  color: var(--od-quiet);
-  font-size: 0.84rem;
-  font-weight: 560;
-}
-
-.owner-desk .od-bar {
-  height: 0.85rem;
-  border-radius: var(--od-radius-xs);
-  background: color-mix(in srgb, var(--od-primary) 12%, transparent);
-  overflow: hidden;
-}
-
-.owner-desk .od-bar > i {
-  display: block;
-  height: 100%;
-  width: 0;
-  border-radius: inherit;
-  background: repeating-linear-gradient(
-    -45deg,
-    color-mix(in srgb, var(--od-primary) 40%, transparent),
-    color-mix(in srgb, var(--od-primary) 40%, transparent) 6px,
-    color-mix(in srgb, var(--od-primary) 20%, transparent) 6px,
-    color-mix(in srgb, var(--od-primary) 20%, transparent) 12px
-  );
-  animation: od-fill 0.9s var(--od-ease) forwards;
-}
-
-.owner-desk .od-bar > i.solid {
-  background: var(--od-primary);
-}
-
-.owner-desk .od-bar-meta {
-  font-size: 0.8rem;
-  font-weight: 650;
-  min-width: 2.5rem;
-  text-align: right;
-}
-
 .owner-desk .od-glass-input {
   margin-top: 1rem;
   display: flex;
@@ -1724,49 +1665,6 @@
   color: var(--od-warning-on);
 }
 
-.owner-desk .od-progress {
-  display: grid;
-  gap: 0.7rem;
-  margin-top: 0.85rem;
-}
-
-.owner-desk .od-progress-row {
-  display: grid;
-  gap: 0.3rem;
-}
-
-.owner-desk .od-progress-row header {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.82rem;
-  color: var(--od-quiet);
-}
-
-.owner-desk .od-progress-track {
-  height: 0.55rem;
-  border-radius: var(--od-radius-xs);
-  background: var(--od-line);
-  overflow: hidden;
-}
-
-.owner-desk .od-progress-track > i {
-  display: block;
-  height: 100%;
-  width: 0;
-  border-radius: inherit;
-  animation: od-fill 1s var(--od-ease) forwards;
-}
-
-.owner-desk .od-progress-track > i.blue {
-  background: var(--od-primary);
-}
-.owner-desk .od-progress-track > i.green {
-  background: var(--od-green);
-}
-.owner-desk .od-progress-track > i.pink {
-  background: var(--od-pink);
-}
-
 .owner-desk .od-spark {
   display: flex;
   align-items: end;
@@ -1786,46 +1684,6 @@
 
 .owner-desk .od-spark.blue span {
   background: var(--od-primary);
-}
-
-.owner-desk .od-insight {
-  background: var(--od-primary);
-  color: var(--od-on-primary);
-  border: 0;
-  position: relative;
-  overflow: hidden;
-}
-
-.owner-desk .od-insight::after {
-  content: none;
-  display: none;
-}
-
-.owner-desk .od-insight > * {
-  position: relative;
-  z-index: 1;
-  color: inherit;
-}
-
-.owner-desk .od-insight .value {
-  font-size: 2.4rem;
-  font-weight: 780;
-  letter-spacing: -0.05em;
-  margin: 0.2rem 0 0.35rem;
-  color: inherit;
-}
-
-.owner-desk .od-insight p {
-  margin: 0;
-  opacity: 0.95;
-  max-width: 18rem;
-  line-height: 1.4;
-  color: inherit;
-}
-
-.owner-desk.dark .od-insight {
-  background: var(--od-primary-container);
-  color: var(--od-on-primary-container);
 }
 
 .owner-desk .od-status-list {
@@ -3908,16 +3766,6 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
     padding: 12px;
   }
 
-  .owner-desk .od-funnel-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.4rem 0.55rem;
-  }
-
-  .owner-desk .od-funnel-row .od-bar {
-    grid-column: 1 / -1;
-    order: 3;
-  }
-
   .owner-desk .od-hero h1 {
     font-size: clamp(1.45rem, 8vw, 1.9rem);
   }
@@ -3951,43 +3799,6 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 }
 
 /* Bottom-right Catalogue AI shortcut — icon only, no card chrome. Hidden on AI tab. */
-.owner-desk .od-ai-fab {
-  appearance: none;
-  position: fixed;
-  right: max(1rem, env(safe-area-inset-right, 0px));
-  bottom: max(1rem, env(safe-area-inset-bottom, 0px));
-  z-index: 45;
-  display: inline-grid;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  padding: 0;
-  border: 1px solid color-mix(in oklab, var(--od-primary) 35%, var(--od-line));
-  border-radius: var(--od-radius);
-  background: var(--od-primary);
-  color: var(--od-on-primary, #fff);
-  box-shadow: var(--od-shadow, 0 1px 2px rgba(24, 28, 28, 0.08));
-  cursor: pointer;
-  transition:
-    background var(--od-dur, 140ms) var(--od-ease, ease),
-    transform var(--od-dur, 140ms) var(--od-ease, ease),
-    box-shadow var(--od-dur, 140ms) var(--od-ease, ease);
-}
-
-.owner-desk .od-ai-fab:hover {
-  background: color-mix(in oklab, var(--od-primary) 88%, #000);
-  transform: translateY(-1px);
-}
-
-.owner-desk .od-ai-fab:focus-visible {
-  outline: 2px solid var(--od-primary);
-  outline-offset: 3px;
-}
-
-.owner-desk .od-desk-layout.od-catalogue-focus .od-ai-fab {
-  display: none;
-}
-
 /* Keep the last row of content clear of the floating Catalogue AI button. */
 .owner-desk .od-main {
   padding-bottom: max(5rem, calc(env(safe-area-inset-bottom, 0px) + 4.5rem));

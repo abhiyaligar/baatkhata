@@ -5,6 +5,7 @@ import { OrdersDesk, mapOrder, type DeskOrder } from "./OrdersDesk";
 import { UdhaarPanel } from "./UdhaarPanel";
 import { VendorPayablesPanel } from "./VendorPayablesPanel";
 import { Overview } from "./Overview";
+import { UnmatchedPhrases } from "./UnmatchedPhrases";
 import { OWNER_AREAS, areaIdForTab, tabBlurb, tabTitle } from "./desk-areas";
 import { DailyBriefCard } from "./DailyBriefCard";
 import { CloseIcon } from "../components/icons";
@@ -53,7 +54,8 @@ import {
 } from "./panels";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CommandPalette, type CommandItem } from "../components/CommandPalette";
-import { badgeLabel, navBadgeCounts } from "../../lib/owner-nav-badges";
+import { badgeLabel, navBadgesFromCounts, type NavCounts } from "../../lib/owner-nav-badges";
+import { sectionsForView, type DeskSection, type DeskView } from "../../lib/owner-lazy-sections";
 import { applyBkFontScale, readBkFontScale } from "../../lib/font-scale";
 import { clearAllOwnerChats } from "../../lib/owner-ai-chats";
 import { resolveInitialDark, toggleBkTheme } from "../../lib/theme";
@@ -438,10 +440,7 @@ export default function OwnerPage() {
   const [orders, setOrders] = useState<DeskOrder[]>([]);
   const [vendors, setVendors] = useState<VendorView[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
-  const [pendingOrders, setPendingOrders] = useState<number | null>(null);
-  const [udhaarOwing, setUdhaarOwing] = useState<number | null>(null);
-  const [payablesOwed, setPayablesOwed] = useState<number | null>(null);
-  const [payablesOverdue, setPayablesOverdue] = useState<number | null>(null);
+  const [counts, setCounts] = useState<NavCounts | null>(null);
   // Bumped after every desk reload so the self-paging Orders, Customers and Audit tabs refetch their page.
   const [refreshKey, setRefreshKey] = useState(0);
   const [alerts, setAlerts] = useState<StockAlertView[]>([]);
@@ -620,43 +619,135 @@ export default function OwnerPage() {
     }
   }
 
+  // Sections already fetched this visit. Refresh and mutations refetch only these.
+  const loadedSections = useRef<Set<DeskSection>>(new Set());
+  const viewRef = useRef<DeskView>({ mode: "normal", tab: "overview", chatView: "chat", searchOpen: false });
+  const shopIdRef = useRef<string | null>(null);
+
+  const fetchSection = useCallback(async (section: DeskSection, id: string, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ shop_id: id });
+    const get = async (path: string, extra = "") => {
+      const res = await fetch(`${path}?${params.toString()}${extra}`, { cache: "no-store", signal });
+      const body = await readBody(res);
+      if (!res.ok) throw new Error(errorFrom(body, res.status));
+      return body;
+    };
+    switch (section) {
+      case "drafts": {
+        const body = await get("/api/reorders");
+        if (!signal?.aborted) setDrafts(listFrom(body, ["drafts", "reorders"]).map(mapDraft));
+        break;
+      }
+      case "messages": {
+        const body = await get("/api/messages", "&audience=owner");
+        if (!signal?.aborted) setMessages(listFrom(body, ["messages"]).map(mapMessage));
+        break;
+      }
+      case "orders": {
+        // Newest page only: feeds the overview checklist. The Orders tab pages its own list, the badge uses the counts.
+        const body = await get("/api/orders", "&limit=25&offset=0");
+        if (!signal?.aborted) setOrders(listFrom(body, ["orders"]).map(mapOrder));
+        break;
+      }
+      case "vendors": {
+        const body = await get("/api/suppliers");
+        if (!signal?.aborted) setVendors(listFrom(body, ["vendors"]).map(mapVendor));
+        break;
+      }
+      case "ledger": {
+        const body = await get("/api/ledger");
+        if (!signal?.aborted) setLedger(listFrom(body, ["ledger"]).map(mapLedger));
+        break;
+      }
+      case "channels": {
+        const body = await get("/api/channels");
+        if (!signal?.aborted) setChannel(mapChannel(body));
+        break;
+      }
+      case "analytics": {
+        const body = await get("/api/analytics");
+        if (signal?.aborted) break;
+        setAlerts(listFrom(body, ["stock_alerts"]).map(mapAlert).filter((alert) => alert.sku));
+        setAnalytics(mapAnalytics(body));
+        break;
+      }
+      case "autonomy": {
+        // The form is filled once. Later refreshes must not overwrite what the owner is typing.
+        if (autonomyReady.current) break;
+        const body = await get("/api/autonomy");
+        if (signal?.aborted) break;
+        const rule = asRecord(body);
+        if (rule) {
+          autonomyReady.current = true;
+          setEnabled(rule.enabled === true);
+          setSupplierId(typeof rule.supplier_id === "string" ? rule.supplier_id : "");
+          if (typeof rule.max_paise === "number") setMaxRupees(String(rule.max_paise / 100));
+          if (typeof rule.min_confidence === "number") setMinConfidence(String(rule.min_confidence));
+          setDailyCapRupees(typeof rule.daily_cap_paise === "number" ? String(rule.daily_cap_paise / 100) : "");
+          setSkuRules(
+            Array.isArray(rule.sku_rules)
+              ? rule.sku_rules.flatMap((item) => {
+                  const entry = asRecord(item);
+                  if (!entry || typeof entry.sku !== "string") return [];
+                  return [{
+                    sku: entry.sku,
+                    blocked: entry.blocked === true,
+                    maxRupees: typeof entry.max_paise === "number" ? String(entry.max_paise / 100) : "",
+                  }];
+                })
+              : [],
+          );
+        }
+        break;
+      }
+    }
+    if (!signal?.aborted) loadedSections.current.add(section);
+  }, []);
+
+  const fetchCounts = useCallback(async (id: string, signal?: AbortSignal) => {
+    // Badge only: a failed count must not block the desk.
+    try {
+      const res = await fetch(`/api/owner/counts?shop_id=${encodeURIComponent(id)}`, { cache: "no-store", signal });
+      const body = res.ok ? ((await res.json()) as Partial<NavCounts> | null) : null;
+      if (signal?.aborted || !body || typeof body.orders !== "number") return;
+      setCounts({
+        shelf: Number(body.shelf ?? 0),
+        orders: body.orders,
+        stock: Number(body.stock ?? 0),
+        udhaar: Number(body.udhaar ?? 0),
+        payables: Number(body.payables ?? 0),
+        payables_overdue: Number(body.payables_overdue ?? 0),
+      });
+    } catch {
+      /* keep the last counts */
+    }
+  }, []);
+
+  /** Fetch the sections this view needs that have not been loaded yet. */
+  const ensureSections = useCallback(
+    async (view: DeskView, signal?: AbortSignal) => {
+      const id = shopIdRef.current;
+      if (!id) return;
+      const missing = sectionsForView(view).filter((section) => !loadedSections.current.has(section));
+      await Promise.all(missing.map((section) => fetchSection(section, id, signal)));
+    },
+    [fetchSection],
+  );
+
+  /** Shop profile and badge counts, plus the sections already loaded and the ones the open view needs. */
   const load = useCallback(async (signal?: AbortSignal) => {
     const shopRes = await fetch("/api/shop", { cache: "no-store", signal });
     const shopBody = await readBody(shopRes);
     if (!shopRes.ok) throw new Error(errorFrom(shopBody, shopRes.status));
     const id = shopIdFrom(shopBody);
     if (!id) throw new Error("The shop response did not include a shop id.");
+    shopIdRef.current = id;
 
-    const reorderParams = new URLSearchParams({ shop_id: id });
-    const messageParams = new URLSearchParams({ shop_id: id, audience: "owner" });
-    const [reorderRes, messageRes, orderRes, vendorRes, ledgerRes, autonomyRes, channelRes, analyticsRes] =
-      await Promise.all([
-        fetch(`/api/reorders?${reorderParams.toString()}`, { cache: "no-store", signal }),
-        fetch(`/api/messages?${messageParams.toString()}`, { cache: "no-store", signal }),
-        // Newest page only: feeds the overview. The Orders tab pages its own list, the badge uses pending_total.
-        fetch(`/api/orders?${reorderParams.toString()}&limit=25&offset=0`, { cache: "no-store", signal }),
-        fetch(`/api/suppliers?${reorderParams.toString()}`, { cache: "no-store", signal }),
-        fetch(`/api/ledger?${reorderParams.toString()}`, { cache: "no-store", signal }),
-        fetch(`/api/autonomy?${reorderParams.toString()}`, { cache: "no-store", signal }),
-        fetch(`/api/channels?${reorderParams.toString()}`, { cache: "no-store", signal }),
-        fetch(`/api/analytics?${reorderParams.toString()}`, { cache: "no-store", signal }),
-      ]);
-    const reorderBody = await readBody(reorderRes);
-    const messageBody = await readBody(messageRes);
-    const orderBody = await readBody(orderRes);
-    const vendorBody = await readBody(vendorRes);
-    const ledgerBody = await readBody(ledgerRes);
-    const autonomyBody = await readBody(autonomyRes);
-    const channelBody = await readBody(channelRes);
-    const analyticsBody = await readBody(analyticsRes);
-    if (!reorderRes.ok) throw new Error(errorFrom(reorderBody, reorderRes.status));
-    if (!messageRes.ok) throw new Error(errorFrom(messageBody, messageRes.status));
-    if (!orderRes.ok) throw new Error(errorFrom(orderBody, orderRes.status));
-    if (!vendorRes.ok) throw new Error(errorFrom(vendorBody, vendorRes.status));
-    if (!ledgerRes.ok) throw new Error(errorFrom(ledgerBody, ledgerRes.status));
-    if (!autonomyRes.ok) throw new Error(errorFrom(autonomyBody, autonomyRes.status));
-    if (!channelRes.ok) throw new Error(errorFrom(channelBody, channelRes.status));
-    if (!analyticsRes.ok) throw new Error(errorFrom(analyticsBody, analyticsRes.status));
+    const wanted = new Set<DeskSection>([...loadedSections.current, ...sectionsForView(viewRef.current)]);
+    await Promise.all([
+      fetchCounts(id, signal),
+      ...[...wanted].map((section) => fetchSection(section, id, signal)),
+    ]);
     if (signal?.aborted) return;
 
     setShopId(id);
@@ -665,57 +756,21 @@ export default function OwnerPage() {
     setOwnerPhone(ownerPhoneFrom(shopBody));
     setUpiVpa(upiVpaFrom(shopBody));
     setProducts(productsFrom(shopBody));
-    setDrafts(listFrom(reorderBody, ["drafts", "reorders"]).map(mapDraft));
-    setMessages(listFrom(messageBody, ["messages"]).map(mapMessage));
-    setOrders(listFrom(orderBody, ["orders"]).map(mapOrder));
-    setPendingOrders(typeof asRecord(orderBody)?.pending_total === "number" ? Number(asRecord(orderBody)?.pending_total) : null);
     setRefreshKey((n) => n + 1);
-    // Badge only: a failed udhaar count must not block the desk.
-    void fetch(`/api/owner/udhaar?${reorderParams.toString()}&limit=1&offset=0`, { cache: "no-store", signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body: { total?: unknown } | null) => {
-        if (!signal?.aborted) setUdhaarOwing(typeof body?.total === "number" ? body.total : null);
-      })
-      .catch(() => undefined);
-    void fetch(`/api/owner/vendor-payables?${reorderParams.toString()}&limit=1&offset=0`, { cache: "no-store", signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body: { shop_totals?: { vendors_owed?: unknown; vendors_overdue?: unknown } } | null) => {
-        if (signal?.aborted) return;
-        const totals = body?.shop_totals;
-        setPayablesOwed(typeof totals?.vendors_owed === "number" ? totals.vendors_owed : null);
-        setPayablesOverdue(typeof totals?.vendors_overdue === "number" ? totals.vendors_overdue : null);
-      })
-      .catch(() => undefined);
-    setVendors(listFrom(vendorBody, ["vendors"]).map(mapVendor));
-    setLedger(listFrom(ledgerBody, ["ledger"]).map(mapLedger));
-    setAlerts(listFrom(analyticsBody, ["stock_alerts"]).map(mapAlert).filter((alert) => alert.sku));
-    setAnalytics(mapAnalytics(analyticsBody));
-    setChannel(mapChannel(channelBody));
-    if (!autonomyReady.current) {
-      const rule = asRecord(autonomyBody);
-      if (rule) {
-        autonomyReady.current = true;
-        setEnabled(rule.enabled === true);
-        setSupplierId(typeof rule.supplier_id === "string" ? rule.supplier_id : "");
-        if (typeof rule.max_paise === "number") setMaxRupees(String(rule.max_paise / 100));
-        if (typeof rule.min_confidence === "number") setMinConfidence(String(rule.min_confidence));
-        setDailyCapRupees(typeof rule.daily_cap_paise === "number" ? String(rule.daily_cap_paise / 100) : "");
-        setSkuRules(
-          Array.isArray(rule.sku_rules)
-            ? rule.sku_rules.flatMap((item) => {
-                const entry = asRecord(item);
-                if (!entry || typeof entry.sku !== "string") return [];
-                return [{
-                  sku: entry.sku,
-                  blocked: entry.blocked === true,
-                  maxRupees: typeof entry.max_paise === "number" ? String(entry.max_paise / 100) : "",
-                }];
-              })
-            : [],
-        );
-      }
-    }
-  }, []);
+  }, [fetchCounts, fetchSection]);
+
+  // Lazy loading: when the open view changes, fetch only the sections it needs that are not cached yet.
+  useEffect(() => {
+    const view: DeskView = { mode, tab, chatView, searchOpen: commandOpen };
+    viewRef.current = view;
+    if (auth !== "open" || !shopId) return;
+    const controller = new AbortController();
+    ensureSections(view, controller.signal).catch((err) => {
+      if (isAbort(err) || controller.signal.aborted) return;
+      setError(err instanceof Error ? err.message : "Could not load this section.");
+    });
+    return () => controller.abort();
+  }, [mode, tab, chatView, commandOpen, auth, shopId, ensureSections]);
 
   const unlockDesk = useCallback(
     async (signal?: AbortSignal) => {
@@ -1639,6 +1694,15 @@ export default function OwnerPage() {
         action: () => jumpTab("catalogue"),
       },
       {
+        id: "action-unmatched-phrases",
+        label: "Phrases we could not match",
+        hint: "Customer words with no product",
+        group: "Desk",
+        keywords: ["phrases", "unmatched", "could not match", "not matched", "aliases", "alias", "save alias", "no match"],
+        disabled: tab === "phrases",
+        action: () => jumpTab("phrases"),
+      },
+      {
         id: "action-refresh",
         label: "Refresh desk",
         hint: "Reload",
@@ -1700,7 +1764,7 @@ export default function OwnerPage() {
   };
   const chatMode = mode === "chat";
   const chatFocus = chatMode ? chatView === "chat" : tab === "catalogue";
-  const navBadges = navBadgeCounts({ drafts, orders: orders.filter((order) => order.id), alerts, pendingOrders, udhaarOwing, payablesOwed, payablesOverdue });
+  const navBadges = navBadgesFromCounts(counts);
 
   return (
     <div className={`bk-app owner-desk${dark ? " dark" : ""}`}>
@@ -2053,20 +2117,17 @@ export default function OwnerPage() {
               <TabsContent value="overview" data-owner-panel="overview">
                 <Overview
                   shopName={shopName}
-                  upiMissing={upiMissing}
                   orders={orders.filter((order) => order.id)}
-                  drafts={drafts}
                   alerts={alerts}
                   analytics={analytics}
                   vendors={vendors}
                   channel={channel}
-                  autonomyEnabled={enabled}
-                  busy={busy}
-                  shopId={shopId}
                   productCount={products.length}
-                  onCheckShelf={() => void checkShelf()}
                   onJump={jumpTab}
                 />
+              </TabsContent>
+              <TabsContent value="phrases" data-owner-panel="phrases">
+                <UnmatchedPhrases shopId={shopId} />
               </TabsContent>
               <TabsContent value="orders" data-owner-panel="orders">
                 <OrdersDesk shopId={shopId} upiMissing={upiMissing} loading={loading} onChanged={() => void load()} refreshKey={refreshKey} />
@@ -2164,28 +2225,6 @@ export default function OwnerPage() {
               </>
               ) : null}
             </main>
-            {!chatMode && tab !== "catalogue" ? (
-              <button
-                type="button"
-                className="od-ai-fab"
-                aria-label="Open Catalogue AI"
-                title="Catalogue AI"
-                onClick={() => jumpTab("catalogue")}
-              >
-                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
-                  <path
-                    d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6A2.5 2.5 0 0 1 16.5 15H13l-3.2 3.2c-.5.5-1.3.1-1.3-.6V15H7.5A2.5 2.5 0 0 1 5 12.5v-6Z"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinejoin="round"
-                  />
-                  <circle cx="9.2" cy="9.4" r="0.9" fill="currentColor" />
-                  <circle cx="12" cy="9.4" r="0.9" fill="currentColor" />
-                  <circle cx="14.8" cy="9.4" r="0.9" fill="currentColor" />
-                </svg>
-              </button>
-            ) : null}
           </Tabs>
         ) : null}
       </div>

@@ -163,18 +163,31 @@ export const OWNER_AREAS: readonly OwnerArea[] = [
 
 export const OWNER_TABS: readonly OwnerTab[] = OWNER_AREAS.flatMap((area) => area.tabs);
 
+/** Panels reachable only from Search (Ctrl K). They have no sidebar entry and load nothing until opened. */
+export const OWNER_SEARCH_ONLY_TABS: readonly (OwnerTab & { areaId: string })[] = [
+  {
+    value: "phrases",
+    label: "Phrases we could not match",
+    icon: "activity",
+    blurb: "What customers typed that no product matched. Link a phrase to a SKU to teach the counter.",
+    areaId: "orders",
+  },
+];
+
 export function tabTitle(value: string): string {
   if (value === "catalogue") return "Catalogue AI";
-  const tab = OWNER_TABS.find((item) => item.value === value);
+  const tab = OWNER_TABS.find((item) => item.value === value) ?? OWNER_SEARCH_ONLY_TABS.find((item) => item.value === value);
   return tab?.label ?? "Overview";
 }
 
 export function tabBlurb(value: string): string {
-  const tab = OWNER_TABS.find((item) => item.value === value);
+  const tab = OWNER_TABS.find((item) => item.value === value) ?? OWNER_SEARCH_ONLY_TABS.find((item) => item.value === value);
   return tab?.blurb ?? "Owner desk.";
 }
 
 export function areaIdForTab(value: string): string {
+  const hidden = OWNER_SEARCH_ONLY_TABS.find((tab) => tab.value === value);
+  if (hidden) return hidden.areaId;
   for (const area of OWNER_AREAS) {
     if (area.tabs.some((tab) => tab.value === value)) return area.id;
   }

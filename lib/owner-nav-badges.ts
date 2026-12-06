@@ -33,6 +33,28 @@ export function navBadgeCounts(input: NavBadgeInput): Record<string, number> {
   return counts;
 }
 
+/** The numbers from GET /api/owner/counts. */
+export type NavCounts = {
+  shelf: number;
+  orders: number;
+  stock: number;
+  udhaar: number;
+  payables: number;
+  payables_overdue: number;
+};
+
+/** Badges straight from the counts endpoint. Nothing is shown until the counts arrive. */
+export function navBadgesFromCounts(counts: NavCounts | null): Record<string, number> {
+  if (!counts) return {};
+  return {
+    shelf: counts.shelf,
+    orders: counts.orders,
+    stock: counts.stock,
+    udhaar: counts.udhaar,
+    payables: counts.payables_overdue > 0 ? counts.payables_overdue : counts.payables,
+  };
+}
+
 export function badgeLabel(count: number): string {
   if (count <= 0) return "";
   return count > 99 ? "99+" : String(count);
