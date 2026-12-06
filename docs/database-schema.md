@@ -39,7 +39,7 @@ One row in the demo.
 | email | text | Vendor email for PO drafts. Null unless email channel is used. |
 | active | boolean not null | Default true. |
 
-Bot tokens are not stored on this table. They live in `TELEGRAM_USER_BOT_TOKEN` (legacy `TELEGRAM_BOT_TOKEN`), `WHATSAPP_TOKEN`, and `WHATSAPP_PHONE_NUMBER_ID`, or for Telegram in `telegram_bot_config`.
+Bot tokens are not stored on this table. They live in `TELEGRAM_USER_BOT_TOKEN` (legacy `TELEGRAM_BOT_TOKEN`), `WHATSAPP_TOKEN`, and `WHATSAPP_PHONE_NUMBER_ID`, or in `telegram_bot_config` and `whatsapp_config` when saved from the dashboard.
 
 ## telegram_bot_config
 
@@ -51,6 +51,19 @@ Telegram bot settings saved from the owner dashboard. Global per deployment, one
 | token_enc | text | Bot token, AES-256-GCM ciphertext (key derived from `SESSION_SECRET`). Null means use env. |
 | webhook_secret_enc | text | Webhook secret, same encryption. Null means use env. |
 | owner_chat_ids | text | Owner bot only. Comma separated chat id allowlist. Not a secret. |
+| updated_at | timestamptz not null | Default now(). |
+
+## whatsapp_config
+
+WhatsApp Cloud API settings saved from the owner dashboard. Global per deployment, a single row (`id` is always true). Added in migration 031.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | boolean primary key | Always true. |
+| token_enc | text | Access token, AES-256-GCM ciphertext. Null means use env. |
+| phone_number_id | text | Meta phone number id. Not a secret. Null means use env. |
+| verify_token_enc | text | Webhook verify token, same encryption. Null means use env. |
+| app_secret_enc | text | Meta app secret for `X-Hub-Signature-256`, same encryption. Null means use env. |
 | updated_at | timestamptz not null | Default now(). |
 
 ## products

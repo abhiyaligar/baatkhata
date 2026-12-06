@@ -82,6 +82,7 @@ import {
 import type { OwnerIconKey } from "./desk-areas";
 import { ShopUpiCard } from "./ShopUpiCard";
 import { TelegramBotsCard } from "./TelegramBotsCard";
+import { WhatsAppCard } from "./WhatsAppCard";
 import { upiVpaNeedsSetup } from "../../lib/shop-profile";
 import "../glass-theme.css";
 import "./owner.css";
@@ -2238,6 +2239,7 @@ export default function OwnerPage() {
                 <ChannelsPanel channel={channel} upiMissing={upiMissing} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />
                 <ShopUpiCard upiVpa={upiVpa} onSaved={() => void load()} />
                 <TelegramBotsCard />
+                <WhatsAppCard />
                 <DailyBriefCard shopId={shopId} />
                 <WarmupCard />
                 <AiRoutingCard />

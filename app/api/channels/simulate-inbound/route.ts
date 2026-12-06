@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { loadTelegramConfig } from "../../../../lib/telegram-config";
+import { loadWhatsAppConfig } from "../../../../lib/whatsapp-config";
 import { processBotInbound } from "../../../../lib/bot-inbound";
 import {
   channelInboundReady,
@@ -28,6 +29,8 @@ export async function POST(request: Request) {
     if (!shopId) return NextResponse.json({ error: "shop_id is required" }, { status: 400 });
 
     await loadTelegramConfig();
+
+    await loadWhatsAppConfig();
     const channel = parseBotChannel(record.channel);
     const gap = missingBotEnv(channel);
     if (gap || !channelInboundReady(channel)) {

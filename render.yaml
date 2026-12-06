@@ -72,6 +72,8 @@ services:
         sync: false
       - key: WHATSAPP_VERIFY_TOKEN
         sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
       - key: OWNER_PIN
         sync: false
       - key: SESSION_SECRET

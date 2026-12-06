@@ -11,7 +11,8 @@ import {
   whatsappInboundGap,
 } from "../lib/channels";
 import { describeTelegramUpdate, telegramSecretOk } from "../lib/webhooks/telegram";
-import { describeWhatsAppPayload, verifyWhatsAppChallenge } from "../lib/webhooks/whatsapp";
+import { createHmac } from "node:crypto";
+import { describeWhatsAppPayload, verifyWhatsAppChallenge, verifyWhatsAppSignature } from "../lib/webhooks/whatsapp";
 
 const ENV_KEYS = [
   "TELEGRAM_BOT_TOKEN",
@@ -19,6 +20,7 @@ const ENV_KEYS = [
   "WHATSAPP_TOKEN",
   "WHATSAPP_PHONE_NUMBER_ID",
   "WHATSAPP_VERIFY_TOKEN",
+  "WHATSAPP_APP_SECRET",
 ] as const;
 
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
@@ -186,6 +188,18 @@ describe("webhook secrets and missing env", () => {
     expect(
       verifyWhatsAppChallenge(new URLSearchParams("hub.mode=subscribe&hub.challenge=12345&hub.verify_token=wrong")).ok,
     ).toBe(false);
+  });
+
+  it("checks X-Hub-Signature-256 only when an app secret is configured", () => {
+    stashEnv();
+    delete process.env.WHATSAPP_APP_SECRET;
+    expect(verifyWhatsAppSignature("{}", null)).toEqual({ ok: true, checked: false });
+    process.env.WHATSAPP_APP_SECRET = "0123456789abcdef0123456789abcdef";
+    const good = "sha256=" + createHmac("sha256", "0123456789abcdef0123456789abcdef").update("{\"a\":1}").digest("hex");
+    expect(verifyWhatsAppSignature("{\"a\":1}", good)).toEqual({ ok: true, checked: true });
+    expect(verifyWhatsAppSignature("{\"a\":1}", null)).toMatchObject({ ok: false, status: 403 });
+    expect(verifyWhatsAppSignature("{\"a\":2}", good)).toMatchObject({ ok: false, status: 403 });
+    expect(verifyWhatsAppSignature("{\"a\":1}", good.replace("sha256=", ""))).toMatchObject({ ok: false, status: 403 });
   });
 
   it("checks the telegram webhook secret only when configured", () => {

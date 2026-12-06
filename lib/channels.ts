@@ -1,4 +1,5 @@
 import { ownerBotTokenValue, ownerWebhookSecret, userBotToken, userWebhookSecret } from "./telegram-config-values";
+import { whatsappPhoneNumberId, whatsappToken, whatsappVerifyToken } from "./whatsapp-config-values";
 
 export const CHANNELS = ["none", "whatsapp", "telegram"] as const;
 export type ShopChannel = (typeof CHANNELS)[number];
@@ -30,9 +31,11 @@ export function parseTelegramChatId(value: unknown): string | null {
 const TELEGRAM_GAP =
   "Set TELEGRAM_USER_BOT_TOKEN on the server or save the bot token in the owner dashboard (Channels). Saved tokens are stored encrypted.";
 
-function envFlag(name: string): boolean {
-  return Boolean(process.env[name]?.trim());
-}
+export const WA_TOKEN_GAP =
+  "Save the WhatsApp access token in the owner dashboard (Channels) or set WHATSAPP_TOKEN on the server. Saved tokens are stored encrypted.";
+export const WA_PHONE_GAP = "Save the WhatsApp phone number id in the owner dashboard (Channels) or set WHATSAPP_PHONE_NUMBER_ID on the server.";
+export const WA_VERIFY_GAP =
+  "Save a WhatsApp verify token in the owner dashboard (Channels) or set WHATSAPP_VERIFY_TOKEN on the server for the Meta webhook handshake.";
 
 /** True when the server process has the secret. The secret itself is never returned. */
 export function channelEnv(): {
@@ -44,9 +47,9 @@ export function channelEnv(): {
 } {
   return {
     telegram: Boolean(userBotToken()),
-    whatsapp: envFlag("WHATSAPP_TOKEN"),
-    whatsappPhoneId: envFlag("WHATSAPP_PHONE_NUMBER_ID"),
-    whatsappVerify: envFlag("WHATSAPP_VERIFY_TOKEN"),
+    whatsapp: Boolean(whatsappToken()),
+    whatsappPhoneId: Boolean(whatsappPhoneNumberId()),
+    whatsappVerify: Boolean(whatsappVerifyToken()),
     telegramWebhookSecret: Boolean(userWebhookSecret()),
   };
 }
@@ -68,9 +71,9 @@ export function channelInboundReady(channel: BotChannel): boolean {
 /** Why WhatsApp Cloud inbound is not ready yet (optional until Meta secrets are set). */
 export function whatsappInboundGap(): string | null {
   const env = channelEnv();
-  if (!env.whatsapp) return "Set WHATSAPP_TOKEN on the server. The token is not stored in the app.";
-  if (!env.whatsappPhoneId) return "Set WHATSAPP_PHONE_NUMBER_ID on the server.";
-  if (!env.whatsappVerify) return "Set WHATSAPP_VERIFY_TOKEN on the server for the Meta webhook handshake.";
+  if (!env.whatsapp) return WA_TOKEN_GAP;
+  if (!env.whatsappPhoneId) return WA_PHONE_GAP;
+  if (!env.whatsappVerify) return WA_VERIFY_GAP;
   return null;
 }
 
@@ -118,10 +121,10 @@ export function channelGap(channel: ShopChannel): string | null {
     return TELEGRAM_GAP;
   }
   if (channel === "whatsapp" && !env.whatsapp) {
-    return "Set WHATSAPP_TOKEN on the server. The token is not stored in the app.";
+    return WA_TOKEN_GAP;
   }
   if (channel === "whatsapp" && !env.whatsappPhoneId) {
-    return "Set WHATSAPP_PHONE_NUMBER_ID on the server.";
+    return WA_PHONE_GAP;
   }
   return null;
 }
@@ -140,8 +143,8 @@ export function missingBotEnv(channel: BotChannel): string | null {
     return channelEnv().telegram ? null : TELEGRAM_GAP;
   }
   const env = channelEnv();
-  if (!env.whatsapp) return "Set WHATSAPP_TOKEN on the server. The token is not stored in the app.";
-  if (!env.whatsappPhoneId) return "Set WHATSAPP_PHONE_NUMBER_ID on the server.";
+  if (!env.whatsapp) return WA_TOKEN_GAP;
+  if (!env.whatsappPhoneId) return WA_PHONE_GAP;
   return null;
 }
 

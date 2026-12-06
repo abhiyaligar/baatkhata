@@ -1,5 +1,6 @@
 import { getPool } from "./db";
 import { loadTelegramConfig } from "./telegram-config";
+import { loadWhatsAppConfig } from "./whatsapp-config";
 import type { BotChannel } from "./channels";
 import { missingBotEnv } from "./channels";
 import type { MediaFile } from "./agent/read";
@@ -47,6 +48,7 @@ export function parseBotCommand(text: string | null | undefined): { command: str
 
 export async function processBotInbound(input: BotMessageInput): Promise<Record<string, unknown>> {
   await loadTelegramConfig();
+  await loadWhatsAppConfig();
   const gap = missingBotEnv(input.channel);
   if (gap) throw new HttpError(503, gap);
 

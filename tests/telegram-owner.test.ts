@@ -36,13 +36,13 @@ vi.mock("../lib/db", () => ({
         });
         return { rows: [] };
       }
-      if (sql.includes("RETURNING pending_action")) {
+      if (sql.includes("AS claimed_action")) {
         const row = store.rows.get(String(params[0]));
         const pending = row?.pending_action as { nonce?: string } | null | undefined;
         if (!row || !pending || pending.nonce !== params[1]) return { rows: [] };
         const claimed = row.pending_action;
         row.pending_action = null;
-        return { rows: [{ pending_action: claimed }] };
+        return { rows: [{ claimed_action: claimed }] };
       }
       if (sql.includes("UPDATE owner_telegram_sessions")) {
         const row = store.rows.get(String(params[0]));
