@@ -1,7 +1,7 @@
 "use client";
 
 import { whatsappUiVisibility } from "../../lib/channels";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import { splitDownloadLinks } from "../../lib/owner-ai-download-links";
 import { Pager, SortTh, useTableView } from "./table-view";
 import { useServerPage } from "./use-server-page";
@@ -17,6 +17,7 @@ import { filterCatalogue, stockStatus, type StockFilter } from "./catalogue-sear
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { OWNER_AI_DEFAULT_FAVORITES, THREAD_CHIP_LIMIT, visibleFavorites, type OwnerAiFavorite } from "@/lib/owner-ai-favorites";
 import { UPI_SETUP_WARNING } from "../../lib/shop-profile";
+import { firstImageFile, formatVoiceTimer, pickVoiceMime, VOICE_MAX_MS, voiceErrorMessage, voiceFileName } from "./voice-recorder";
 import { ArrowUpIcon, ChevronDownIcon, ImageIcon, MicIcon, RefreshIcon, SparkleIcon, StarIcon, TrendIcon } from "../components/icons";
 import {
   Dialog,
@@ -2366,6 +2367,119 @@ export function CatalogueAssistantPanel({
   const audioRef = useRef<HTMLInputElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordMs, setRecordMs] = useState(0);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const discardRef = useRef(false);
+  const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    if (!image) {
+      setImageUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(image);
+    setImageUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [image]);
+
+  function releaseMic() {
+    if (tickRef.current) clearInterval(tickRef.current);
+    tickRef.current = null;
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+  }
+
+  // Stop the mic if the panel unmounts mid-recording.
+  useEffect(
+    () => () => {
+      discardRef.current = true;
+      if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+      releaseMic();
+    },
+    [],
+  );
+
+  async function startRecording() {
+    setVoiceError(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setVoiceError("This browser cannot record audio. Use a recent Chrome, Edge, Safari or Firefox over HTTPS.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const mime = pickVoiceMime((type) => MediaRecorder.isTypeSupported(type));
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      const type = recorder.mimeType || mime || "audio/webm";
+      chunksRef.current = [];
+      discardRef.current = false;
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        releaseMic();
+        setRecording(false);
+        const chunks = chunksRef.current;
+        chunksRef.current = [];
+        if (discardRef.current || chunks.length === 0) return;
+        setAudio(new File(chunks, voiceFileName(type), { type: type.split(";")[0] }));
+        setImage(null);
+        setText("");
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      const startedAt = Date.now();
+      setRecordMs(0);
+      setRecording(true);
+      tickRef.current = setInterval(() => {
+        const elapsed = Date.now() - startedAt;
+        setRecordMs(elapsed);
+        if (elapsed >= VOICE_MAX_MS) stopRecording(false);
+      }, 250);
+    } catch (error) {
+      releaseMic();
+      setRecording(false);
+      setVoiceError(voiceErrorMessage(error));
+    }
+  }
+
+  function stopRecording(discard: boolean) {
+    discardRef.current = discard;
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+    else {
+      releaseMic();
+      setRecording(false);
+    }
+  }
+
+  function attachImage(file: File) {
+    setImage(file);
+    setAudio(null);
+    setVoiceError(null);
+    if (audioRef.current) audioRef.current.value = "";
+    setToolsOpen(false);
+  }
+
+  function onComposerPaste(event: ClipboardEvent<HTMLElement>) {
+    const file = firstImageFile(event.clipboardData);
+    if (!file || busy || recording) return; // text paste falls through untouched
+    event.preventDefault();
+    attachImage(file);
+  }
+
+  function onComposerDrop(event: DragEvent<HTMLElement>) {
+    setDragOver(false);
+    const file = firstImageFile(event.dataTransfer);
+    if (!file) return;
+    event.preventDefault();
+    if (!busy && !recording) attachImage(file);
+  }
 
   useEffect(() => {
     setPinnedIds(loadPinnedFavoriteIds());
@@ -2449,7 +2563,7 @@ export function CatalogueAssistantPanel({
     event?.preventDefault();
     const next = text.trim();
     if (!next && !image && !audio) return;
-    if (busy) return;
+    if (busy || recording) return;
     const sentImage = image;
     const sentAudio = audio;
     let sent = false;
@@ -2488,7 +2602,38 @@ export function CatalogueAssistantPanel({
   const composer$ = composerState({ busy, busyForMs, hasContent: Boolean(text.trim() || image || audio), live: liveStatus });
 
   const composer = (
-    <form className="od-assistant-form" onSubmit={(event) => void submit(event)}>
+    <form
+      className={`od-assistant-form${dragOver ? " is-dragover" : ""}`}
+      onSubmit={(event) => void submit(event)}
+      onPaste={onComposerPaste}
+      onDragOver={(event) => {
+        if (Array.from(event.dataTransfer?.types ?? []).includes("Files")) {
+          event.preventDefault();
+          setDragOver(true);
+        }
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={onComposerDrop}
+    >
+      {recording ? (
+        <div className="od-voice-recording" role="status" aria-live="polite">
+          <span className="od-voice-dot" aria-hidden="true" />
+          <span>
+            Recording {formatVoiceTimer(recordMs)} / {formatVoiceTimer(VOICE_MAX_MS)}
+          </span>
+          <button type="button" className="bk-btn bk-btn-primary" onClick={() => stopRecording(false)}>
+            Stop
+          </button>
+          <button type="button" className="bk-btn" onClick={() => stopRecording(true)}>
+            Cancel
+          </button>
+        </div>
+      ) : null}
+      {voiceError ? (
+        <p className="od-voice-error" role="alert">
+          {voiceError}
+        </p>
+      ) : null}
       {composer$.status ? (
         <p className="od-composer-status" role="status" aria-live="polite">
           {composer$.status}
@@ -2496,11 +2641,15 @@ export function CatalogueAssistantPanel({
       ) : null}
       {attachment ? (
         <div className="bk-composer-attach">
+          {image && imageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="od-attach-preview" src={imageUrl} alt="Pasted or attached image preview" />
+          ) : null}
           <span className="bk-chip">
             {audio ? "Voice" : "Image"} · {attachment}
           </span>
           <button type="button" className="bk-btn" disabled={busy} onClick={() => clearAttachments()}>
-            Clear
+            Remove
           </button>
         </div>
       ) : null}
@@ -2509,7 +2658,7 @@ export function CatalogueAssistantPanel({
           rows={1}
           data-owner-search
           value={text}
-          disabled={Boolean(audio)}
+          disabled={Boolean(audio) || recording}
           placeholder={
             empty
               ? "Ask about stock, sales, or catalogue… (press / to focus)"
@@ -2523,7 +2672,7 @@ export function CatalogueAssistantPanel({
             ref={audioRef}
             type="file"
             accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm"
-            disabled={busy || Boolean(text.trim() || image)}
+            disabled={busy || recording || Boolean(text.trim() || image)}
             className="bk-file-hidden"
             aria-label="Attach voice note"
             onChange={(event) => {
@@ -2541,10 +2690,9 @@ export function CatalogueAssistantPanel({
             className="bk-file-hidden"
             aria-label="Attach SKU photo"
             onChange={(event) => {
-              setImage(event.target.files?.[0] ?? null);
-              setAudio(null);
-              if (audioRef.current) audioRef.current.value = "";
-              setToolsOpen(false);
+              const picked = event.target.files?.[0];
+              if (picked) attachImage(picked);
+              else setImage(null);
             }}
           />
           <div
@@ -2570,12 +2718,12 @@ export function CatalogueAssistantPanel({
                 type="button"
                 className="od-composer-tool od-composer-icon"
                 role="menuitem"
-                disabled={busy || Boolean(text.trim() || image)}
-                aria-label="Voice note"
-                title="Voice note"
+                disabled={busy || recording || Boolean(text.trim() || image)}
+                aria-label="Record voice note"
+                title="Record voice note"
                 onClick={() => {
-                  audioRef.current?.click();
                   setToolsOpen(false);
+                  void startRecording();
                 }}
               >
                 <MicIcon />

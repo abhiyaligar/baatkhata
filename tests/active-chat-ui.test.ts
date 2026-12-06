@@ -16,7 +16,7 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(panels).toMatch(/Reply to Owner AI/);
     expect(panels).not.toMatch(/od-assistant-context-pill/);
     expect(panels).not.toMatch(/Hinglish \/ Kannada \+ Photo/);
-    expect(panels).toMatch(/aria-label="Voice note"/);
+    expect(panels).toMatch(/aria-label="Record voice note"/);
     expect(panels).toMatch(/aria-label="Photo"/);
     expect(panels).toMatch(/aria-label="Refresh"/);
     expect(panels).toMatch(/od-composer-more/);
