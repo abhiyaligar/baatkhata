@@ -517,7 +517,7 @@ Responses: **503** `{ "ok": false, "skipped": true, "error": "…" }` when `TELE
 Chat flow (private chats only, groups are ignored):
 
 - `/start` asks for the owner password. Any text from a locked chat is a password attempt, checked with the same rule as the web login (the hashed password from Settings, else `OWNER_PIN`). The bot deletes the message after checking it and never stores or logs it.
-- Wrong attempts share the web login limits: 5 per 15 minutes per chat, then a 15 minute lockout, plus a global backstop. Counters live in memory, so a restart clears them.
+- Wrong attempts share the web login limits: 5 per 15 minutes per chat, then a 15 minute lockout for that chat only. There is no global lockout, so a stranger cannot block the owner. Counters live in memory, so a restart clears them.
 - After unlock the chat is a session for 12 hours (table `owner_telegram_sessions`). Text, voice notes and photos go to Owner AI (`runOwnerAssistant`, SIE models only). History (last 20 turns) and memory are kept per chat on the server.
 - A write shows a plan with **Confirm** and **Cancel** buttons and runs only after Confirm. A button that is stale, already used, or from a locked chat is rejected.
 - `/new` starts a fresh conversation, `/logout` (or `/lock`) ends the session, `/help` lists commands.

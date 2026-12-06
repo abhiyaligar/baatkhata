@@ -147,6 +147,7 @@ Set these as Render secrets (`sync: false` in `render.yaml`) or in a local `.env
 | `MAIL_FROM` or `EMAIL_FROM`, `RESEND_API_KEY` or `SENDGRID_API_KEY` | Optional mail. Soft-fail when unset. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` | Optional Telegram bot. |
 | `TELEGRAM_OWNER_BOT_TOKEN`, `TELEGRAM_OWNER_WEBHOOK_SECRET` | Optional owner bot (`@baatkhataownerbot`). Both are needed: the route answers 503 without the token and 403 without the matching secret. |
+| `OWNER_TELEGRAM_CHAT_IDS` | Optional comma separated Telegram chat ids allowed to try the owner password. Unset means any chat may try. |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` | Optional WhatsApp Cloud API. |
 | `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_SHEETS_SPREADSHEET_ID` | Optional Google Sheets connector. See [connectors.md](connectors.md). |
 
