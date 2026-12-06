@@ -276,6 +276,23 @@ async function retirePendingButtons(stored: StoredSession): Promise<void> {
   stored.pending = null;
 }
 
+const CONFIRM_WORDS = new Set([
+  "confirm", "confirmed", "yes", "y", "yep", "yeah", "ok", "okay", "k", "sure", "do it", "go ahead", "send it", "please do",
+  "haan", "han", "ha", "haa", "hanji", "ji", "theek hai", "thik hai", "theek", "thik", "sahi", "kar do", "karo", "kar de", "हाँ", "हां", "ठीक है", "ठीक",
+]);
+const CANCEL_WORDS = new Set([
+  "cancel", "cancelled", "no", "n", "nope", "nah", "stop", "never mind", "nevermind", "cancel that", "dont", "don't", "do not",
+  "nahi", "nahin", "nai", "mat karo", "mat", "रद्द", "नहीं", "ना",
+]);
+
+/** A short typed or spoken reply that answers a pending Confirm/Cancel prompt. Longer sentences are new requests. */
+export function typedDecision(text: string): "ok" | "no" | null {
+  const t = text.toLowerCase().replace(/[.!?,।"'`]+$/g, "").replace(/^[.!?,"'`\s]+/, "").replace(/\s+/g, " ").trim();
+  if (CONFIRM_WORDS.has(t)) return "ok";
+  if (CANCEL_WORDS.has(t)) return "no";
+  return null;
+}
+
 async function handleUnlockedMessage(stored: StoredSession, event: Extract<OwnerTgEvent, { kind: "message" }>): Promise<void> {
   const cmd = command(event.text);
   if (cmd === "/logout" || cmd === "/lock") {
@@ -315,6 +332,18 @@ async function handleUnlockedMessage(stored: StoredSession, event: Extract<Owner
       image = `data:${file.mime.startsWith("image/") ? file.mime : "image/jpeg"};base64,${file.bytes.toString("base64")}`;
       userTurn = text || "[photo]";
     }
+    // A typed "confirm" or "cancel" answers the pending prompt exactly like its button.
+    const decision = stored.pending ? typedDecision(text) : null;
+    if (stored.pending && decision) {
+      const nonce = stored.pending.nonce;
+      const messageId = stored.pending.message_id;
+      const claimed = await claimPending(stored.chatId, nonce);
+      if (claimed) {
+        if (messageId != null) await quietly(clearOwnerKeyboard(stored.chatId, messageId));
+        await runDecision(stored, claimed, decision === "ok");
+        return;
+      }
+    }
     // A new message supersedes an unanswered Confirm/Cancel prompt.
     await retirePendingButtons(stored);
     const result = await runOwnerAssistant(stored.shopId, stored.history, text, image, { session: stored.session });
@@ -337,10 +366,14 @@ async function handleCallback(stored: StoredSession, event: Extract<OwnerTgEvent
   }
   await quietly(answerOwnerCallback(event.callbackId));
   if (event.messageId != null) await quietly(clearOwnerKeyboard(stored.chatId, event.messageId));
+  await runDecision(stored, pending, match[1] === "ok");
+}
+
+/** Runs an already claimed pending action: confirm applies it, otherwise it is cancelled. */
+async function runDecision(stored: StoredSession, pending: StoredPending, confirm: boolean): Promise<void> {
   stored.pending = null;
   await quietly(sendOwnerTyping(stored.chatId));
   try {
-    const confirm = match[1] === "ok";
     const result = await runOwnerAssistant(stored.shopId, stored.history, "", null, {
       session: stored.session,
       confirm_action: confirm ? pending.action : null,
@@ -349,7 +382,7 @@ async function handleCallback(stored: StoredSession, event: Extract<OwnerTgEvent
     await deliverOrWarn(stored, confirm ? "[confirmed]" : "[cancelled]", result);
   } catch (err) {
     await quietly(saveSession(stored));
-    await replyError(stored.chatId, err, match[1] === "ok");
+    await replyError(stored.chatId, err, confirm);
   }
 }
 
