@@ -13,7 +13,7 @@
  * Owner-only. Never import this from Counter (customer) code; tests enforce that.
  */
 import { formatPaiseDisplay } from "./analytics";
-import type { OwnerAiIntent, OwnerAiPeriod, OwnerAiRoute } from "./owner-ai-router";
+import { exactSupport, type OwnerAiIntent, type OwnerAiPeriod, type OwnerAiRoute } from "./owner-ai-router";
 import type { OwnerReplyLanguage } from "./owner-assistant-language";
 import { tryRunActionTool } from "./owner-assistant-actions";
 import { tryRunBriefTool } from "./owner-assistant-brief";
@@ -808,6 +808,8 @@ export async function runFastPath(
   language: OwnerReplyLanguage,
 ): Promise<FastPathResult | null> {
   if (route.tier !== 1 || route.intent === "none") return null;
+  // Second guard: never answer a pair the router's exactSupport table does not list, even if a caller builds the route by hand.
+  if (!exactSupport(route.intent, route.period, route.period_defaulted).exact) return null;
   try {
     const built = await build(shopId, route, TEMPLATES[language] ?? TEMPLATES.en);
     if (!built) return null;
