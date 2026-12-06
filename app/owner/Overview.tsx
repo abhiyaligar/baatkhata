@@ -36,6 +36,8 @@ export function Overview({
 }: Props) {
   const [layout, setLayout] = useState<OverviewCardId[]>([...DEFAULT_LAYOUT]);
   const [layoutReady, setLayoutReady] = useState(false);
+  const [layoutFailed, setLayoutFailed] = useState(false);
+  const [layoutTry, setLayoutTry] = useState(0);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<OverviewCardId[]>([]);
   const [busy, setBusy] = useState(false);
@@ -45,6 +47,8 @@ export function Overview({
 
   useEffect(() => {
     if (!shopId) return;
+    setLayoutFailed(false);
+    setLayoutReady(false);
     const controller = new AbortController();
     void (async () => {
       try {
@@ -56,13 +60,13 @@ export function Overview({
         if (!res.ok) throw new Error("layout");
         setLayout(resolveLayout(body.cards));
       } catch {
-        if (!controller.signal.aborted) setNotice("Could not load your saved layout, showing the default one.");
+        if (!controller.signal.aborted) setLayoutFailed(true);
       } finally {
         if (!controller.signal.aborted) setLayoutReady(true);
       }
     })();
     return () => controller.abort();
-  }, [shopId]);
+  }, [shopId, layoutTry]);
 
   // Only the cards on the Overview are loaded. top_skus and daily_brief fetch their own data inside the card.
   const shownKey = layout.filter((id) => id !== "top_skus" && id !== "daily_brief").join(",");
@@ -224,9 +228,15 @@ export function Overview({
               <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Your overview</h2>
               <p className="hint" style={{ margin: "0.25rem 0 0" }}>Pick the cards you want to see here.</p>
             </div>
-            <button type="button" className="bk-btn od-pill" onClick={startEdit} disabled={!shopId}>Edit overview</button>
+            <button type="button" className="bk-btn od-pill" onClick={startEdit} disabled={!shopId || !layoutReady || layoutFailed}>Edit overview</button>
           </div>
         )}
+        {layoutFailed ? (
+          <p className="hint od-notice" role="status">
+            Could not load your saved layout.{" "}
+            <button type="button" className="bk-btn od-pill" onClick={() => setLayoutTry((n) => n + 1)}>Try again</button>
+          </p>
+        ) : null}
         {notice ? <p className="hint od-notice" role="status">{notice}</p> : null}
       </section>
 
@@ -236,9 +246,9 @@ export function Overview({
         </article>
       ) : null}
 
-      {layout.map((id) => (
+      {layoutReady && !layoutFailed ? layout.map((id) => (
         <OverviewCard key={id} id={id} shopId={shopId} data={data[id]} dataFailed={dataFailed} onJump={onJump} />
-      ))}
+      )) : null}
     </div>
   );
 }

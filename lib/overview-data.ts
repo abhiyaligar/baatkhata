@@ -1,6 +1,6 @@
 import { getPool } from "./db";
 import { formatPaiseDisplay } from "./analytics";
-import { countPendingOrders } from "./orders";
+import { PENDING_STATUSES, countPendingOrders } from "./orders";
 import { getOwnerAnalytics, listVendorsPage } from "./owner-ops";
 import { isOverviewCardId, type OverviewCardId } from "./overview-cards";
 import { sqlShopDate, sqlShopToday } from "./shop-time";
@@ -9,7 +9,6 @@ import { listBalances } from "./udhaar";
 import { payablesTotals, vendorDues } from "./vendor-payables";
 
 const TOP = 5;
-const PENDING_STATUSES = ["needs_name", "needs_clarification", "awaiting_payment_choice", "held_for_counter"];
 
 /** Parses ?cards=a,b into known unique ids. Unknown ids are ignored. */
 export function parseRequestedCards(raw: string | null): OverviewCardId[] {
@@ -59,7 +58,8 @@ export async function overviewCardData(shopId: string, cards: readonly OverviewC
         (value) => {
           out[id] = value;
         },
-        () => {
+        (err) => {
+          console.error(`overview card ${id} failed`, err);
           out[id] = { error: true };
         },
       ),

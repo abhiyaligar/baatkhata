@@ -102,11 +102,25 @@ describe("overview routes", () => {
   });
 });
 
+describe("overview data sharing", () => {
+  it("reuses the orders PENDING_STATUSES and logs card errors", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("lib/overview-data.ts", "utf8");
+    expect(src).toContain("PENDING_STATUSES, countPendingOrders");
+    expect(src).not.toMatch(/const PENDING_STATUSES/);
+    expect(src).toContain("console.error");
+  });
+});
+
 describe("overview UI wiring", () => {
   it("renders cards in layout order and offers every known card in the editor", async () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync("app/owner/Overview.tsx", "utf8");
     expect(src).toContain("layout.map((id)");
+    // Cards must not mount (and fetch) before the saved layout is known, and Edit must wait for it.
+    expect(src).toContain("layoutReady && !layoutFailed ? layout.map");
+    expect(src).toContain("!layoutReady || layoutFailed}>Edit overview");
+    expect(src).toContain("Try again");
     expect(src).toContain("Reset to default");
     expect(src).toContain("OVERVIEW_CARD_IDS.filter");
     expect(src).not.toContain("confirm(");
