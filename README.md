@@ -97,7 +97,8 @@ Needs Node 22 or newer and a Postgres with the `vector` extension. Copy [.env.ex
 | `SESSION_SECRET` | Counter customer sessions |
 | `NEXT_PUBLIC_SHOP_ID` | The seeded shop id |
 | `MAIL_FROM` plus `RESEND_API_KEY` or `SENDGRID_API_KEY` | Optional receipts and vendor mail |
-| `TELEGRAM_*`, `WHATSAPP_*` | Optional live bots |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `WHATSAPP_*` | Optional live customer bots |
+| `TELEGRAM_OWNER_BOT_TOKEN`, `TELEGRAM_OWNER_WEBHOOK_SECRET` | Optional Owner AI on Telegram (`@baatkhataownerbot`). Setup in [docs/api.md](docs/api.md#post-apiwebhookstelegram-owner) |
 | `SIE_WARM_UP`, `SIE_KEEP_WARM_MINUTES` | Model warm-up and keep-warm |
 | `CRON_SECRET`, `DAILY_BRIEF_SCHEDULER` | Daily brief via cron or the built-in scheduler |
 

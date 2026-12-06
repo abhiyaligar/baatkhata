@@ -40,7 +40,7 @@ flowchart TD
     inbound[inbound]
     assistant[owner assistant]
     ops[reorders suppliers products ledger]
-    hooks[webhooks telegram whatsapp]
+    hooks[webhooks telegram whatsapp telegram-owner]
     conn[owner connectors]
   end
   subgraph Domain[lib]
@@ -140,6 +140,15 @@ sequenceDiagram
 - Calendar periods (this week, last month) are computed in code (`lib/shop-calendar.ts`), so the model never does date arithmetic.
 - The post-check (`lib/owner-money-check.ts`, `correctSkuCount`) compares rupee amounts and counts in the model's reply to the tool results. A wrong total is replaced by the tool's number.
 - Writes (`adjust_stock`, `restock_sku`, `bulk_price_change`, price changes, `send_vendor_email`) return `needs_confirmation`. Nothing changes until `confirm_action`.
+
+### Owner AI on Telegram
+
+The owner bot (`@baatkhataownerbot`) reaches the same `runOwnerAssistant` as the web desk, through `POST /api/webhooks/telegram-owner` (`lib/owner-telegram.ts`, `lib/webhooks/telegram-owner.ts`).
+
+- Transport trust: Telegram must send the secret header (`TELEGRAM_OWNER_WEBHOOK_SECRET`, constant time compare). Without it the route returns 403.
+- Owner trust: a chat is locked until the owner sends the password, checked by `ownerPinAccepts`. Failures are rate limited with `lib/rate-limit.ts` (`owner-tg:<chat>` and `owner-tg:all`). The password message is deleted and never stored. A successful unlock writes an `owner_telegram_sessions` row valid for 12 hours.
+- Writes keep confirm-then-act: the pending action is stored with a one-time button nonce and runs only on the Confirm tap.
+- Errors are mapped to short messages. SIE and provider text stays in the server log.
 
 ## Sequence: daily brief
 

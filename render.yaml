@@ -58,6 +58,10 @@ services:
         sync: false
       - key: TELEGRAM_WEBHOOK_SECRET
         sync: false
+      - key: TELEGRAM_OWNER_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_OWNER_WEBHOOK_SECRET
+        sync: false
       - key: WHATSAPP_TOKEN
         sync: false
       - key: WHATSAPP_PHONE_NUMBER_ID

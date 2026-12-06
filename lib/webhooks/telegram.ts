@@ -8,8 +8,8 @@ export type TelegramInbound = {
   image: MediaFile | null;
 };
 
-type TelegramFile = { file_id: string; mime_type?: string; file_name?: string; file_size?: number };
-type TelegramPhoto = { file_id: string; file_size?: number; width?: number; height?: number };
+export type TelegramFile = { file_id: string; mime_type?: string; file_name?: string; file_size?: number };
+export type TelegramPhoto = { file_id: string; file_size?: number; width?: number; height?: number };
 type TelegramMessage = {
   chat?: { id?: number | string };
   text?: string;
@@ -112,10 +112,14 @@ export async function loadTelegramInbound(body: unknown): Promise<TelegramInboun
   return null;
 }
 
-export async function downloadTelegramFile(fileId: string, mime: string, filename: string): Promise<MediaFile> {
-  const gap = missingBotEnv("telegram");
-  if (gap) throw new Error(gap);
-  const token = requireEnv("TELEGRAM_BOT_TOKEN");
+/** `botToken` lets a second bot (the owner bot) reuse this helper. Omitted, it is the customer bot. */
+export async function downloadTelegramFile(
+  fileId: string,
+  mime: string,
+  filename: string,
+  botToken?: string,
+): Promise<MediaFile> {
+  const token = resolveToken(botToken);
   const metaRes = await fetch(`https://api.telegram.org/bot${token}/getFile`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -131,10 +135,8 @@ export async function downloadTelegramFile(fileId: string, mime: string, filenam
   return { bytes, filename, mime };
 }
 
-export async function sendTelegramText(chatId: string, text: string): Promise<void> {
-  const gap = missingBotEnv("telegram");
-  if (gap) throw new Error(gap);
-  const token = requireEnv("TELEGRAM_BOT_TOKEN");
+export async function sendTelegramText(chatId: string, text: string, botToken?: string): Promise<void> {
+  const token = resolveToken(botToken);
   const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -146,12 +148,19 @@ export async function sendTelegramText(chatId: string, text: string): Promise<vo
   }
 }
 
-function largestPhoto(photos: TelegramPhoto[] | undefined): (TelegramPhoto & { mime_type?: string; file_name?: string }) | null {
+function resolveToken(botToken?: string): string {
+  if (botToken) return botToken;
+  const gap = missingBotEnv("telegram");
+  if (gap) throw new Error(gap);
+  return requireEnv("TELEGRAM_BOT_TOKEN");
+}
+
+export function largestPhoto(photos: TelegramPhoto[] | undefined): (TelegramPhoto & { mime_type?: string; file_name?: string }) | null {
   if (!Array.isArray(photos) || photos.length === 0) return null;
   return photos.reduce((best, item) => ((item.file_size ?? 0) >= (best.file_size ?? 0) ? item : best));
 }
 
-function audioDocument(doc: TelegramFile | undefined): TelegramFile | null {
+export function audioDocument(doc: TelegramFile | undefined): TelegramFile | null {
   if (!doc?.file_id) return null;
   const mime = (doc.mime_type || "").toLowerCase();
   if (mime.startsWith("audio/") || mime.includes("ogg") || mime.includes("mpeg")) return doc;
@@ -159,7 +168,7 @@ function audioDocument(doc: TelegramFile | undefined): TelegramFile | null {
 }
 
 /** Uncompressed shopping-list photos often arrive as documents. */
-function imageDocument(doc: TelegramFile | undefined): TelegramFile | null {
+export function imageDocument(doc: TelegramFile | undefined): TelegramFile | null {
   if (!doc?.file_id) return null;
   const mime = (doc.mime_type || "").toLowerCase();
   const name = (doc.file_name || "").toLowerCase();
@@ -176,7 +185,7 @@ function mimeFromName(name: string): string {
   return "image/jpeg";
 }
 
-function trimOrNull(value: string | undefined): string | null {
+export function trimOrNull(value: string | undefined): string | null {
   const trimmed = value?.trim() ?? "";
   return trimmed ? trimmed : null;
 }

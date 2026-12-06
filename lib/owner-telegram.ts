@@ -1,0 +1,346 @@
+import { randomBytes } from "node:crypto";
+import { MediaReadError, ReadInputError } from "./agent/read";
+import { getPool } from "./db";
+import { OWNER_SESSION_MAX_AGE_SEC } from "./owner-auth";
+import {
+  runOwnerAssistant,
+  type OwnerAssistantResult,
+  type OwnerChatTurn,
+  type OwnerSessionMemory,
+  type PendingOwnerAction,
+} from "./owner-assistant";
+import { normalizeSessionMemory, parsePendingAction } from "./owner-assistant-ops";
+import { transcribeOwnerVoiceNote } from "./owner-assistant-voice";
+import { ownerPinAccepts } from "./owner-login";
+import { getShop, SIE_PUBLIC_ERROR } from "./orders";
+import { assertNotLocked, clearKey, POLICIES, RateLimitError, recordHit } from "./rate-limit";
+import { SieAuthError, SieConfigError, SieRequestError } from "./sie";
+import {
+  answerOwnerCallback,
+  clearOwnerKeyboard,
+  deleteOwnerMessage,
+  downloadOwnerTelegramFile,
+  sendOwnerMessage,
+  sendOwnerTyping,
+  type InlineKeyboard,
+  type OwnerTgEvent,
+} from "./webhooks/telegram-owner";
+
+const MAX_HISTORY_TURNS = 20;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const GENERIC_FAILURE = "Something went wrong. Nothing was changed. Please try again.";
+
+const PROMPT = "Baatkhata Owner AI. Send the owner password to unlock. I will delete your message after checking it.";
+const HELP =
+  "Ask Owner AI about stock, orders, udhaar, vendors or prices. You can send text, a voice note or a photo.\n\n" +
+  "Changes always ask for Confirm or Cancel first.\n\n" +
+  "/new  start a fresh conversation\n/logout  lock this chat\n/help  this message";
+
+type StoredPending = { nonce: string; action: PendingOwnerAction; message_id: number | null };
+
+type StoredSession = {
+  chatId: string;
+  shopId: string;
+  history: OwnerChatTurn[];
+  session: OwnerSessionMemory;
+  pending: StoredPending | null;
+};
+
+const seenUpdates: number[] = [];
+
+function alreadySeen(updateId: number | null): boolean {
+  if (updateId == null) return false;
+  if (seenUpdates.includes(updateId)) return true;
+  seenUpdates.push(updateId);
+  if (seenUpdates.length > 500) seenUpdates.shift();
+  return false;
+}
+
+export function resetOwnerTelegramSeen(): void {
+  seenUpdates.length = 0;
+}
+
+function asHistory(value: unknown): OwnerChatTurn[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const row = item as Record<string, unknown>;
+    const role = row.role === "assistant" || row.role === "user" ? row.role : null;
+    const content = typeof row.content === "string" ? row.content : "";
+    return role && content.trim() ? [{ role, content }] : [];
+  });
+}
+
+function asPending(value: unknown): StoredPending | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  const action = parsePendingAction(row.action);
+  if (!action || typeof row.nonce !== "string") return null;
+  return { nonce: row.nonce, action, message_id: typeof row.message_id === "number" ? row.message_id : null };
+}
+
+async function loadSession(chatId: string): Promise<StoredSession | null> {
+  const res = await getPool().query(
+    `SELECT shop_id, expires_at, history, session, pending_action FROM owner_telegram_sessions WHERE chat_id = $1`,
+    [chatId],
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+  if (new Date(row.expires_at).getTime() <= Date.now()) {
+    await dropSession(chatId);
+    return null;
+  }
+  return {
+    chatId,
+    shopId: String(row.shop_id),
+    history: asHistory(row.history),
+    session: normalizeSessionMemory(row.session),
+    pending: asPending(row.pending_action),
+  };
+}
+
+async function dropSession(chatId: string): Promise<void> {
+  await getPool().query(`DELETE FROM owner_telegram_sessions WHERE chat_id = $1`, [chatId]);
+}
+
+async function createSession(chatId: string, shopId: string): Promise<void> {
+  await getPool().query(
+    `INSERT INTO owner_telegram_sessions (chat_id, shop_id, authed_at, expires_at, history, session, pending_action, updated_at)
+     VALUES ($1, $2, now(), now() + ($3 || ' seconds')::interval, '[]'::jsonb, '{}'::jsonb, NULL, now())
+     ON CONFLICT (chat_id) DO UPDATE
+       SET shop_id = EXCLUDED.shop_id, authed_at = now(), expires_at = EXCLUDED.expires_at,
+           history = '[]'::jsonb, session = '{}'::jsonb, pending_action = NULL, updated_at = now()`,
+    [chatId, shopId, String(OWNER_SESSION_MAX_AGE_SEC)],
+  );
+}
+
+async function saveSession(s: StoredSession): Promise<void> {
+  await getPool().query(
+    `UPDATE owner_telegram_sessions
+        SET history = $2::jsonb, session = $3::jsonb, pending_action = $4::jsonb, updated_at = now()
+      WHERE chat_id = $1`,
+    [s.chatId, JSON.stringify(s.history.slice(-MAX_HISTORY_TURNS * 2)), JSON.stringify(s.session), s.pending ? JSON.stringify(s.pending) : null],
+  );
+}
+
+/** Never throws. Best effort calls (delete, button cleanup, typing) must not break the flow. */
+async function quietly(task: Promise<unknown>): Promise<void> {
+  try {
+    await task;
+  } catch {
+    // ignored on purpose
+  }
+}
+
+function failureText(err: unknown): string {
+  if (err instanceof SieConfigError || err instanceof SieAuthError || err instanceof SieRequestError) {
+    console.warn(`[owner-telegram] SIE failure: ${err.name}`);
+    return SIE_PUBLIC_ERROR;
+  }
+  if (err instanceof ReadInputError) return err.message;
+  if (err instanceof MediaReadError) return "I could not read that file. Please try again.";
+  if (err && typeof err === "object" && "status" in err && Number((err as { status: number }).status) === 400 && err instanceof Error) {
+    return err.message;
+  }
+  console.error(`[owner-telegram] unexpected failure: ${err instanceof Error ? err.name : "unknown"}`);
+  return GENERIC_FAILURE;
+}
+
+async function replyError(chatId: string, err: unknown): Promise<void> {
+  await quietly(sendOwnerMessage(chatId, failureText(err)));
+}
+
+function command(text: string | null): string | null {
+  if (!text || !text.startsWith("/")) return null;
+  return text.split(/\s+/)[0].split("@")[0].toLowerCase();
+}
+
+async function handlePasswordAttempt(chatId: string, messageId: number | null, text: string): Promise<void> {
+  const chatKey = `owner-tg:${chatId}`;
+  const allKey = "owner-tg:all";
+  // Remove the password from the chat before anything else. Failure to delete is not fatal.
+  if (messageId != null) await quietly(deleteOwnerMessage(chatId, messageId));
+  try {
+    assertNotLocked(chatKey);
+    assertNotLocked(allKey);
+  } catch (err) {
+    if (err instanceof RateLimitError) {
+      const mins = Math.max(1, Math.ceil(err.retryAfterSec / 60));
+      await quietly(sendOwnerMessage(chatId, `Too many wrong attempts. Try again in about ${mins} min.`));
+      return;
+    }
+    throw err;
+  }
+  if (!process.env.OWNER_PIN?.trim() && !(await passwordConfigured())) {
+    await quietly(sendOwnerMessage(chatId, "Owner login is not set up on the server yet."));
+    return;
+  }
+  const ok = await ownerPinAccepts(text);
+  if (!ok) {
+    recordHit(chatKey, POLICIES.ownerPin);
+    recordHit(allKey, POLICIES.ownerPinGlobal);
+    await quietly(sendOwnerMessage(chatId, "That password is not correct. Try again."));
+    return;
+  }
+  clearKey(chatKey);
+  const shop = await getShop(null);
+  await createSession(chatId, String(shop.id));
+  await quietly(sendOwnerMessage(chatId, `Owner AI unlocked for ${String(shop.name ?? "your shop")}. Ask anything, or send /help.`));
+}
+
+async function passwordConfigured(): Promise<boolean> {
+  const res = await getPool().query(`SELECT 1 FROM shops WHERE owner_pin_hash IS NOT NULL LIMIT 1`);
+  return res.rows.length > 0;
+}
+
+function confirmKeyboard(nonce: string): InlineKeyboard {
+  return [[
+    { text: "Confirm", callback_data: `ok:${nonce}` },
+    { text: "Cancel", callback_data: `no:${nonce}` },
+  ]];
+}
+
+function renderResult(result: OwnerAssistantResult): string {
+  const parts = [result.message.trim()];
+  if (result.activity_lines?.length) parts.push(result.activity_lines.map((line) => `- ${line}`).join("\n"));
+  for (const card of result.cards ?? []) {
+    const rows = card.rows.slice(0, 8).map((row) => `- ${String((row as { name?: string; sku?: string }).name ?? (row as { sku?: string }).sku ?? "")}`);
+    parts.push([card.title, ...rows].filter(Boolean).join("\n"));
+  }
+  if (result.suggestions?.length) {
+    parts.push(`You can ask:\n${result.suggestions.slice(0, 4).map((s) => `- ${s.text}`).join("\n")}`);
+  }
+  return parts.filter(Boolean).join("\n\n");
+}
+
+async function deliver(stored: StoredSession, userTurn: string, result: OwnerAssistantResult): Promise<void> {
+  const text = renderResult(result);
+  stored.history = [...stored.history, { role: "user" as const, content: userTurn }, { role: "assistant" as const, content: result.message }].slice(-MAX_HISTORY_TURNS * 2);
+  stored.session = normalizeSessionMemory(result.session);
+  if (result.pending_action) {
+    const nonce = randomBytes(6).toString("hex");
+    const messageId = await sendOwnerMessage(stored.chatId, text, confirmKeyboard(nonce));
+    stored.pending = { nonce, action: result.pending_action, message_id: messageId };
+  } else {
+    stored.pending = null;
+    await sendOwnerMessage(stored.chatId, text);
+  }
+  await saveSession(stored);
+}
+
+async function retirePendingButtons(stored: StoredSession): Promise<void> {
+  if (stored.pending?.message_id != null) await quietly(clearOwnerKeyboard(stored.chatId, stored.pending.message_id));
+  stored.pending = null;
+}
+
+async function handleUnlockedMessage(stored: StoredSession, event: Extract<OwnerTgEvent, { kind: "message" }>): Promise<void> {
+  const cmd = command(event.text);
+  if (cmd === "/logout" || cmd === "/lock") {
+    await retirePendingButtons(stored);
+    await dropSession(stored.chatId);
+    await sendOwnerMessage(stored.chatId, "Locked. Send the owner password to unlock again.");
+    return;
+  }
+  if (cmd === "/help" || cmd === "/start") {
+    await sendOwnerMessage(stored.chatId, HELP);
+    return;
+  }
+  if (cmd === "/new") {
+    await retirePendingButtons(stored);
+    stored.history = [];
+    stored.session = normalizeSessionMemory(null);
+    await saveSession(stored);
+    await sendOwnerMessage(stored.chatId, "Started a fresh conversation.");
+    return;
+  }
+
+  await quietly(sendOwnerTyping(stored.chatId));
+  let text = event.text ?? "";
+  let image: string | null = null;
+  let userTurn = text;
+  try {
+    if (event.voice) {
+      const audio = await downloadOwnerTelegramFile(event.voice.fileId, event.voice.mime, "voice.ogg");
+      text = (await transcribeOwnerVoiceNote(audio)).transcript;
+      userTurn = text;
+    } else if (event.photo) {
+      const file = await downloadOwnerTelegramFile(event.photo.fileId, event.photo.mime, event.photo.name);
+      if (file.bytes.length > MAX_IMAGE_BYTES) {
+        await sendOwnerMessage(stored.chatId, "That image is over 8 MB. Send a smaller one.");
+        return;
+      }
+      image = `data:${file.mime.startsWith("image/") ? file.mime : "image/jpeg"};base64,${file.bytes.toString("base64")}`;
+      userTurn = text || "[photo]";
+    }
+    // A new message supersedes an unanswered Confirm/Cancel prompt.
+    await retirePendingButtons(stored);
+    const result = await runOwnerAssistant(stored.shopId, stored.history, text, image, { session: stored.session });
+    await deliver(stored, userTurn, result);
+  } catch (err) {
+    await replyError(stored.chatId, err);
+  }
+}
+
+async function handleCallback(stored: StoredSession, event: Extract<OwnerTgEvent, { kind: "callback" }>): Promise<void> {
+  const match = /^(ok|no):([0-9a-f]{12})$/.exec(event.data);
+  const pending = stored.pending;
+  if (!match || !pending || pending.nonce !== match[2]) {
+    await quietly(answerOwnerCallback(event.callbackId, "That request is no longer active."));
+    if (event.messageId != null) await quietly(clearOwnerKeyboard(stored.chatId, event.messageId));
+    return;
+  }
+  await quietly(answerOwnerCallback(event.callbackId));
+  if (event.messageId != null) await quietly(clearOwnerKeyboard(stored.chatId, event.messageId));
+  stored.pending = null;
+  await quietly(sendOwnerTyping(stored.chatId));
+  try {
+    const confirm = match[1] === "ok";
+    const result = await runOwnerAssistant(stored.shopId, stored.history, "", null, {
+      session: stored.session,
+      confirm_action: confirm ? pending.action : null,
+      cancel_pending: !confirm,
+    });
+    await deliver(stored, confirm ? "[confirmed]" : "[cancelled]", result);
+  } catch (err) {
+    await saveSession(stored);
+    await replyError(stored.chatId, err);
+  }
+}
+
+/** Entry point for one parsed update. Per-message failures are handled here and never thrown. */
+export async function handleOwnerTelegramEvent(event: OwnerTgEvent): Promise<void> {
+  if (alreadySeen(event.updateId)) return;
+  const chatId = event.chatId;
+  try {
+    const stored = await loadSession(chatId);
+    if (event.kind === "callback") {
+      if (!stored) {
+        await quietly(answerOwnerCallback(event.callbackId, "Locked. Send the owner password first."));
+        return;
+      }
+      await handleCallback(stored, event);
+      return;
+    }
+    if (stored) {
+      await handleUnlockedMessage(stored, event);
+      return;
+    }
+    // Locked chat: only a text message can be a password attempt.
+    const cmd = command(event.text);
+    if (cmd === "/start" || cmd === "/help") {
+      await sendOwnerMessage(chatId, PROMPT);
+      return;
+    }
+    if (cmd === "/logout" || cmd === "/lock" || cmd === "/new") {
+      await sendOwnerMessage(chatId, "This chat is locked. Send the owner password to unlock.");
+      return;
+    }
+    if (!event.text || event.voice || event.photo) {
+      await sendOwnerMessage(chatId, "This chat is locked. Send the owner password first.");
+      return;
+    }
+    await handlePasswordAttempt(chatId, event.messageId, event.text);
+  } catch (err) {
+    await replyError(chatId, err);
+  }
+}

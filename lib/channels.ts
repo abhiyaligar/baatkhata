@@ -224,3 +224,16 @@ export function whatsappUiVisibility(input: {
     inbound: input.outboundConfigured || input.inboundReady || chosen,
   };
 }
+
+/** Owner bot (@baatkhataownerbot) env. Flags only, the values are never returned. */
+export function ownerBotEnv(): { token: boolean; webhookSecret: boolean } {
+  return { token: envFlag("TELEGRAM_OWNER_BOT_TOKEN"), webhookSecret: envFlag("TELEGRAM_OWNER_WEBHOOK_SECRET") };
+}
+
+/** Why the owner bot webhook cannot serve requests, or null when it can. */
+export function ownerBotGap(): string | null {
+  const env = ownerBotEnv();
+  if (!env.token) return "Set TELEGRAM_OWNER_BOT_TOKEN on the server. The token is not stored in the app.";
+  if (!env.webhookSecret) return "Set TELEGRAM_OWNER_WEBHOOK_SECRET on the server and pass it as secret_token to setWebhook.";
+  return null;
+}

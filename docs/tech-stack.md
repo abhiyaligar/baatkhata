@@ -12,8 +12,9 @@ Versions are the ranges declared in `package.json`. The lock file pins exact ver
 | Components | `@base-ui/react`, shadcn, `lucide-react`, `class-variance-authority` | ^1.9.0, ^4.23.1, ^1.86.0, ^0.7.1 | Accessible primitives and icons, no custom design system to maintain. |
 | Database | PostgreSQL with pgvector | 16 or newer (Render runs 18) | One store for orders, ledgers and product vectors. No separate vector service. |
 | Driver | `pg` | ^8.23.1 | Plain SQL, parameterized queries, explicit transactions. |
-| Migrations | SQL files in `db/migrations`, `scripts/migrate.mjs` | 27 files | Lexical order, tracked in `schema_migrations`, run on boot. |
+| Migrations | SQL files in `db/migrations`, `scripts/migrate.mjs` | 28 files | Lexical order, tracked in `schema_migrations`, run on boot. |
 | AI | `@superlinked/sie-sdk` | ^0.11.6 | Official client for SIE Serverless. Wrapped in `lib/sie.ts`. |
+| Owner bot | Telegram Bot API (`@baatkhataownerbot`), plain `fetch` | n/a | Owner AI from Telegram behind the owner password. Separate token and mandatory webhook secret, no new dependency, same SIE models. |
 | Spreadsheets | `exceljs` | ^4.4.0 | xlsx and csv import and export for the connectors. |
 | Tests | Vitest | ^5.1.2 | Fast unit tests. All tests run offline. |
 | Test database | `@electric-sql/pglite` with `@electric-sql/pglite-pgvector` | ^0.6.1, ^0.1.1 | A real Postgres with pgvector in memory, so SQL and transactions are tested without a server. |

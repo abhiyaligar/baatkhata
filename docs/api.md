@@ -487,6 +487,37 @@ Required env: `TELEGRAM_BOT_TOKEN`. When it is missing the route soft-fails with
 
 Slash commands `/start`, `/help`, and `/cancel` get a short help/cancel reply and do **not** open a shopping-list order. `/cancel` rejects any open peer order for that chat.
 
+### POST /api/webhooks/telegram-owner
+
+Owner AI over Telegram, served by a second bot (`@baatkhataownerbot`). It is separate from the customer bot, uses its own token, and never touches customer chats. Production URL:
+
+`https://baatkhata.onrender.com/api/webhooks/telegram-owner`
+
+Setup:
+
+1. In Telegram open `@BotFather`, send `/newbot`, name it, and pick the username `baatkhataownerbot`. Copy the token.
+2. On Render set `TELEGRAM_OWNER_BOT_TOKEN=<TOKEN>` and `TELEGRAM_OWNER_WEBHOOK_SECRET=<SECRET>` (any random string of letters, digits, `_` or `-`). Redeploy.
+3. Register the webhook:
+
+```bash
+curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+  -d url=https://baatkhata.onrender.com/api/webhooks/telegram-owner \
+  -d secret_token=<SECRET> \
+  -d 'allowed_updates=["message","callback_query"]'
+curl "https://api.telegram.org/bot<TOKEN>/getWebhookInfo"
+```
+
+Responses: **503** `{ "ok": false, "skipped": true, "error": "…" }` when `TELEGRAM_OWNER_BOT_TOKEN` is missing (Counter keeps working). **403** when `TELEGRAM_OWNER_WEBHOOK_SECRET` is unset, or the `X-Telegram-Bot-Api-Secret-Token` header is missing or different. Unlike the customer bot, the secret is required. Once accepted, every update is acknowledged with 200, including ones that failed, so Telegram does not retry.
+
+Chat flow (private chats only, groups are ignored):
+
+- `/start` asks for the owner password. Any text from a locked chat is a password attempt, checked with the same rule as the web login (the hashed password from Settings, else `OWNER_PIN`). The bot deletes the message after checking it and never stores or logs it.
+- Wrong attempts share the web login limits: 5 per 15 minutes per chat, then a 15 minute lockout, plus a global backstop. Counters live in memory, so a restart clears them.
+- After unlock the chat is a session for 12 hours (table `owner_telegram_sessions`). Text, voice notes and photos go to Owner AI (`runOwnerAssistant`, SIE models only). History (last 20 turns) and memory are kept per chat on the server.
+- A write shows a plan with **Confirm** and **Cancel** buttons and runs only after Confirm. A button that is stale, already used, or from a locked chat is rejected.
+- `/new` starts a fresh conversation, `/logout` (or `/lock`) ends the session, `/help` lists commands.
+- Failures reach the chat as short friendly messages. Model and provider error text is never sent.
+
 ## Owner session
 
 Light PIN gate for the one seeded shop. No staff accounts.
