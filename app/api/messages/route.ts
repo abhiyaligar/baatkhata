@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getChatThreadForCustomer } from "../../../lib/chats";
 import { requireCustomerSession } from "../../../lib/customer-session";
-import { httpFailure, listMessages } from "../../../lib/orders";
+import { httpFailure, listMessages, listOwnerMessagesPage } from "../../../lib/orders";
 import { hasValidOwnerSession } from "../../../lib/owner-auth";
+import { pageResult, parsePageParams, wantsPage } from "../../../lib/pagination";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -19,6 +20,11 @@ export async function GET(request: Request) {
       const jar = await cookies();
       if (!hasValidOwnerSession(jar)) {
         return NextResponse.json({ error: "Owner PIN required" }, { status: 401 });
+      }
+      if (wantsPage(url.searchParams)) {
+        const page = parsePageParams(url.searchParams);
+        const { items, total } = await listOwnerMessagesPage(shopId, page);
+        return NextResponse.json({ messages: items, ...pageResult(items, total, page) });
       }
       const messages = await listMessages(shopId, audience);
       return NextResponse.json(messages);
