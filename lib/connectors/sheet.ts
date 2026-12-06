@@ -113,7 +113,8 @@ export function parseCsv(input: string): string[][] {
 function cellText(value: ExcelJS.CellValue): string {
   if (value == null) return "";
   if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === "number") return Number.isFinite(value) ? String(Number(value.toPrecision(12))) : ""; // 19.990000000000002 -> 19.99
+  if (typeof value === "boolean") return String(value);
   if (value instanceof Date) return value.toISOString().slice(0, 10);
   if (typeof value === "object") {
     const v = value as unknown as Record<string, unknown>;
@@ -124,7 +125,8 @@ function cellText(value: ExcelJS.CellValue): string {
   return "";
 }
 
-export type ParsedSheet = { headers: string[]; rows: string[][] };
+/** `rowNumbers[i]` is the spreadsheet row of rows[i] (blank rows are skipped, so it is not always i + 2). */
+export type ParsedSheet = { headers: string[]; rows: string[][]; rowNumbers?: number[] };
 
 /**
  * Read a csv or xlsx upload (first sheet). Enforces the 5 MB and 5000 data row limits.
@@ -136,6 +138,7 @@ export async function parseUpload(bytes: Buffer, filename: string): Promise<Pars
   const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
   const name = filename.toLowerCase();
   let grid: string[][];
+  const gridRows: number[] = [];
   if (isZip || name.endsWith(".xlsx")) {
     if (!isZip) throw new HttpError(400, "That file is not a valid .xlsx workbook");
     const book = new ExcelJS.Workbook();
@@ -153,20 +156,29 @@ export async function parseUpload(bytes: Buffer, filename: string): Promise<Pars
       const out: string[] = [];
       for (let c = 1; c <= width; c += 1) out.push(cellText(row.getCell(c).value));
       grid.push(out);
+      gridRows.push(row.number);
     });
   } else if (name.endsWith(".csv") || name.endsWith(".txt") || name === "") {
-    grid = parseCsv(bytes.toString("utf8"));
+    // Excel's "Unicode Text" / UTF-16 saves start with a BOM; read them instead of showing garbage.
+    const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe;
+    grid = parseCsv(utf16 ? bytes.toString("utf16le") : bytes.toString("utf8"));
+    for (let i = 0; i < grid.length; i += 1) gridRows.push(i + 1);
   } else {
     throw new HttpError(400, "Upload a .csv or .xlsx file");
   }
-  const cleaned = grid
-    .map((row) => row.map((cell) => unsanitizeCell(String(cell ?? "").trim())))
-    .filter((row) => row.some((cell) => cell !== ""));
+  const cleaned: string[][] = [];
+  const cleanedRows: number[] = [];
+  grid.forEach((raw, i) => {
+    const row = raw.map((cell) => unsanitizeCell(String(cell ?? "").trim()));
+    if (!row.some((cell) => cell !== "")) return;
+    cleaned.push(row);
+    cleanedRows.push(gridRows[i] ?? i + 1);
+  });
   if (cleaned.length === 0) throw new HttpError(400, "The file has no rows");
   const [headers, ...rows] = cleaned;
   if (rows.length > MAX_DATA_ROWS) throw new HttpError(413, `More than ${MAX_DATA_ROWS} rows. Split the file and import in parts`);
   if (rows.length === 0) throw new HttpError(400, "The file has a header row but no data rows");
-  return { headers: headers!.map((h) => h.trim()), rows };
+  return { headers: headers!.map((h) => h.trim()), rows, rowNumbers: cleanedRows.slice(1) };
 }
 
 /** Header normaliser for column guessing: lowercase letters and digits only. */

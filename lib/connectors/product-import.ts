@@ -96,7 +96,7 @@ export async function planProductImport(shopId: string, sheet: ParsedSheet, manu
 
   const seen = new Set<string>();
   sheet.rows.forEach((cells, i) => {
-    const row = i + 2; // spreadsheet row number (header is row 1)
+    const row = sheet.rowNumbers?.[i] ?? i + 2; // spreadsheet row number (header is row 1)
     const get = (f: ProductField): string => (f in cols ? (cells[cols[f]!] ?? "").trim() : "");
     const sku = get("sku").toUpperCase();
     const fail = (message: string) => plan.errors.push({ row, sku: sku || "(blank)", message });

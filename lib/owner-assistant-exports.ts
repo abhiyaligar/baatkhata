@@ -112,7 +112,7 @@ export async function exportDataTool(shopId: string, args: Record<string, unknow
     return linkResult(target, file.filename, table.rows.length, `The ${dataKind.replace("_", " ")} ${format === "csv" ? "CSV" : "Excel"} file`);
   } catch (err) {
     if (err instanceof HttpError) return fail(err.message);
-    throw err;
+    return fail("Could not make that file right now. Please try again.");
   }
 }
 
@@ -128,7 +128,7 @@ export async function exportTallyTool(shopId: string, args: Record<string, unkno
     return linkResult(target, file.filename, vouchers, `The Tally import file for ${from} to ${to}`);
   } catch (err) {
     if (err instanceof HttpError) return fail(err.message);
-    throw err;
+    return fail("Could not make that file right now. Please try again.");
   }
 }
 
