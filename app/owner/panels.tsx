@@ -2120,6 +2120,10 @@ export type AssistantTurn = {
   tools?: string[];
   activity?: string[];
   cards?: AssistantCard[];
+  /** Answered by the instant tier-1 path (no model call). Absent on older stored chats. */
+  instant?: boolean;
+  /** Follow-up chips from the server. `text` is sent as a normal message when clicked. */
+  suggestions?: Array<{ label: string; text: string }>;
 };
 
 export type AssistantCardAction = {
@@ -2655,6 +2659,9 @@ export function CatalogueAssistantPanel({
                       {turn.role === "user" ? "You" : "Assistant"}
                     </header>
                     <p>{turn.content}</p>
+                    {turn.role === "assistant" && turn.instant === true ? (
+                      <p className="hint od-assistant-instant">Instant answer</p>
+                    ) : null}
                     {turn.activity && turn.activity.length > 0 ? (
                       <ul className="od-assistant-activity">
                         {turn.activity.map((line) => (
@@ -2699,6 +2706,21 @@ export function CatalogueAssistantPanel({
                         </ul>
                       </div>
                     ))}
+                    {turn.role === "assistant" && index === turns.length - 1 && Array.isArray(turn.suggestions) && turn.suggestions.length > 0 ? (
+                      <div className="od-assistant-favorite-row" aria-label="Instant answer follow-ups">
+                        {turn.suggestions.map((chip) => (
+                          <button
+                            key={`${turn.id}-${chip.label}`}
+                            type="button"
+                            className="od-assistant-suggest od-assistant-suggest-chip"
+                            disabled={busy}
+                            onClick={() => void onSend(chip.text, null)}
+                          >
+                            {chip.label}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
                     {turn.tools && turn.tools.length > 0 ? (
                       <p className="hint od-assistant-tools">{turn.tools.join(" · ")}</p>
                     ) : null}
@@ -2886,6 +2908,69 @@ export function WarmupCard() {
                 : `Last run: ${warmupRunText(status.last_keep_warm)}${status.next_keep_warm_at ? `. Next: ${new Date(status.next_keep_warm_at).toLocaleString()}` : ""}`}
             </p>
           </li>
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+type RoutingTierView = { count: number; p50_ms: number | null; p95_ms: number | null };
+type RoutingStatsView = {
+  tier1: RoutingTierView;
+  gemma: RoutingTierView;
+  would_be_tier2: RoutingTierView;
+  total: number;
+  model_calls: number;
+  server_time: string;
+};
+
+function latencyText(tier: RoutingTierView): string {
+  if (tier.p50_ms == null || tier.p95_ms == null) return "no data yet";
+  return `p50 ${tier.p50_ms} ms, p95 ${tier.p95_ms} ms`;
+}
+
+/** Read-only view of how Owner AI questions were routed since the server started. */
+export function AiRoutingCard() {
+  const [stats, setStats] = useState<RoutingStatsView | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    fetch("/api/owner/ai-routing-stats", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("stats"))))
+      .then((body: RoutingStatsView) => live && setStats(body))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const rows: Array<[string, RoutingTierView | undefined]> = [
+    ["Instant (tier 1)", stats?.tier1],
+    ["Gemma", stats?.gemma],
+    ["Would be tier 2", stats?.would_be_tier2],
+  ];
+  return (
+    <section className="panel od-routing-card" aria-labelledby="routing-heading">
+      <div className="section-head od-section-head">
+        <div>
+          <h2 id="routing-heading">AI routing</h2>
+          <p className="hint">Counts are kept in memory and reset when the server restarts. Read-only.</p>
+        </div>
+      </div>
+      {failed ? <p className="hint">Could not load routing stats.</p> : null}
+      {!stats && !failed ? <p className="hint">Loading...</p> : null}
+      {stats ? (
+        <ul className="od-health-board">
+          {rows.map(([label, tier]) => (
+            <li key={label} className="od-health-row tone-ok">
+              <div className="od-health-main">
+                <span className="od-health-label">{label}</span>
+                <span className="od-badge ok">{tier?.count ?? 0}</span>
+              </div>
+              <p className="hint od-health-detail">{tier ? latencyText(tier) : "no data yet"}</p>
+            </li>
+          ))}
         </ul>
       ) : null}
     </section>
