@@ -104,16 +104,24 @@ async function loadSession(chatId: string): Promise<StoredSession | null> {
   };
 }
 
-/** Clears the stored pending action and returns it only if the nonce still matches. */
+/**
+ * Clears the stored pending action and returns it only if the nonce still matches.
+ * RETURNING alone would give the new value (NULL), so the old value is read in a locked subquery first.
+ * The row lock keeps the claim atomic: a concurrent second tap re-checks the nonce and gets nothing.
+ */
 async function claimPending(chatId: string, nonce: string): Promise<StoredPending | null> {
   const res = await getPool().query(
-    `UPDATE owner_telegram_sessions
+    `UPDATE owner_telegram_sessions s
         SET pending_action = NULL, updated_at = now()
-      WHERE chat_id = $1 AND pending_action->>'nonce' = $2
-  RETURNING pending_action`,
+       FROM (SELECT chat_id, pending_action AS claimed
+               FROM owner_telegram_sessions
+              WHERE chat_id = $1 AND pending_action->>'nonce' = $2
+                FOR UPDATE) c
+      WHERE s.chat_id = c.chat_id AND s.pending_action->>'nonce' = $2
+  RETURNING c.claimed AS claimed_action`,
     [chatId, nonce],
   );
-  return asPending(res.rows[0]?.pending_action);
+  return asPending(res.rows[0]?.claimed_action);
 }
 
 async function dropSession(chatId: string): Promise<void> {
