@@ -3,6 +3,8 @@
  * Vision, sales Q&A, and multilingual replies live in additive modules so
  * parallel PRs can extend tools without rewriting those paths.
  */
+import { languageCommandReply, parseLanguageCommand } from "./chat-language-command";
+import { loadOwnerLanguageState, saveOwnerLanguage } from "./chat-language-store";
 import { parseChatLanguagePreference } from "./chat-language-preference";
 import { chatFallbacks, models } from "./config/models";
 import { shouldTryNextModel } from "./agent/chat-fallback";
@@ -1244,9 +1246,27 @@ async function runOwnerAssistantInner(
   const toolTrace: OwnerAssistantResult["tool_trace"] = [];
   let pendingAction: PendingOwnerAction | null = null;
   let recovery: OpsRecovery | null = null;
-  const preferred =
-    options.preferred_language ?? (await loadShopChatLanguagePreference(shopId));
-  const language = resolveOwnerReplyLanguage(userText, history, preferred);
+  const saved = await loadOwnerLanguageState(shopId);
+  // A language chosen with /language is the shop's saved one and always wins over a client-sent default.
+  const preferred = saved.locked ? saved.language : (options.preferred_language ?? saved.language);
+  // "/language kannada" is answered here, before any tool or model call.
+  const languageCommand = options.confirm_action || options.cancel_pending ? null : parseLanguageCommand(userText);
+  if (languageCommand) {
+    if (languageCommand.kind === "set") await saveOwnerLanguage(shopId, languageCommand.language);
+    if (languageCommand.kind === "auto") await saveOwnerLanguage(shopId, null);
+    const shown = languageCommand.kind === "set" ? languageCommand.language : preferred;
+    const nowLocked = languageCommand.kind === "set" ? true : languageCommand.kind === "auto" ? false : saved.locked;
+    meta.intent = "language_command";
+    return {
+      message: languageCommandReply(languageCommand, { language: shown, locked: nowLocked }),
+      tool_trace: toolTrace,
+      pending_action: null,
+      activity_lines: activityLines,
+      session,
+      recovery: null,
+    };
+  }
+  const language = resolveOwnerReplyLanguage(userText, history, preferred, saved.locked);
   let draft: DraftSku | null = null;
 
   const confirmAction = parsePendingAction(options.confirm_action);
@@ -1525,13 +1545,4 @@ async function runOwnerAssistantInner(
     recovery,
     ...(cards.length > 0 ? { cards } : {}),
   };
-}
-
-async function loadShopChatLanguagePreference(shopId: string): Promise<OwnerReplyLanguage> {
-  try {
-    const result = await getPool().query(`SELECT owner_language FROM shops WHERE id = $1 LIMIT 1`, [shopId]);
-    return parseChatLanguagePreference(result.rows[0]?.owner_language, "hi");
-  } catch {
-    return "hinglish";
-  }
 }

@@ -98,7 +98,10 @@ export function resolveOwnerReplyLanguage(
   userText: string,
   history: Array<{ role: string; content: string }> = [],
   preferred: OwnerReplyLanguage | null | undefined = null,
+  /** True when the owner chose `preferred` with "/language": it then beats detection. */
+  locked = false,
 ): OwnerReplyLanguage {
+  if (locked && preferred && OWNER_REPLY_IDS.has(preferred)) return preferred;
   if (isClearEnglish(userText)) return "en";
   const fromUser = detectLanguage(userText);
   if (fromUser !== "unknown" && !isWeakOwnerLatinTurn(userText, fromUser)) {

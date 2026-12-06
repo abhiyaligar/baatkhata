@@ -26,6 +26,7 @@ const USER_BOT_COMMANDS = [
   { command: "new", description: "Start a fresh conversation" },
   { command: "login", description: "Log in to your account" },
   { command: "logout", description: "Log out of this chat" },
+  { command: "language", description: "Change chat language, e.g. /language kannada" },
 ];
 
 /** One Bot API call. The URL holds the token, so it is never logged and fetch errors are replaced by a plain message. */

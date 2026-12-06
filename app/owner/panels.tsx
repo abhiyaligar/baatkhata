@@ -12,6 +12,7 @@ import { formatRupees, showValue } from "../components/OrderCard";
 import { htmlLang } from "../../lib/languages";
 import { composerState, shouldClearComposer, textAfterSend, type LiveStatus } from "../../lib/owner-ai-composer";
 import { Badge } from "@/components/ui/badge";
+import { filterCatalogue, stockStatus, type StockFilter } from "./catalogue-search";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { OWNER_AI_DEFAULT_FAVORITES, THREAD_CHIP_LIMIT, visibleFavorites, type OwnerAiFavorite } from "@/lib/owner-ai-favorites";
 import { UPI_SETUP_WARNING } from "../../lib/shop-profile";
@@ -348,6 +349,7 @@ export function StockPanel({
   const [adjustQty, setAdjustQty] = useState("");
   const [query, setQuery] = useState("");
   const [alertFilter, setAlertFilter] = useState<"all" | "out_of_stock" | "low_cover">("all");
+  const [stockFilter, setStockFilter] = useState<StockFilter>("all");
   const lastSkuSignal = useRef(0);
 
   useEffect(() => {
@@ -378,14 +380,11 @@ export function StockPanel({
     });
   }, [alerts, alertFilter, query]);
 
+  const alertReasons = useMemo(() => new Map(alerts.map((alert) => [alert.sku, alert.reason as string])), [alerts]);
+
   const filteredProducts = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return products;
-    return products.filter((product) => {
-      const hay = `${showValue(product.name)} ${showValue(product.sku)} ${showValue(product.supplier_name)}`.toLowerCase();
-      return hay.includes(needle);
-    });
-  }, [products, query]);
+    return filterCatalogue(products, query, stockFilter, alertReasons);
+  }, [products, query, stockFilter, alertReasons]);
 
   const alertView = useTableView(filteredAlerts, alertSortValue);
   const productView = useTableView(filteredProducts, productSortValue);
@@ -405,10 +404,35 @@ export function StockPanel({
             data-owner-search
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="SKU, name, or vendor — press /"
+            placeholder="SKU, name, alias, or vendor, press /"
             aria-label="Search catalogue and alerts"
           />
         </label>
+        <label className="od-filter-field od-filter-compact">
+          <span>Stock</span>
+          <select
+            value={stockFilter}
+            onChange={(event) => setStockFilter(event.target.value as StockFilter)}
+            aria-label="Filter catalogue by stock"
+          >
+            <option value="all">All stock</option>
+            <option value="in_stock">In stock</option>
+            <option value="low">Low</option>
+            <option value="out">Out of stock</option>
+          </select>
+        </label>
+        {query || stockFilter !== "all" ? (
+          <button
+            type="button"
+            className="od-row-btn"
+            onClick={() => {
+              setQuery("");
+              setStockFilter("all");
+            }}
+          >
+            Clear
+          </button>
+        ) : null}
         <label className="od-filter-field od-filter-compact">
           <span>Alerts</span>
           <select
@@ -599,7 +623,9 @@ export function StockPanel({
         <div className="od-section-head">
           <div>
             <h2 id="stock-heading">Catalogue</h2>
-            <p className="hint">Press <kbd>n</kbd> for Add SKU, or open Catalogue AI for photos and bulk import.</p>
+            <p className="hint">
+              {filteredProducts.length} of {products.length} SKUs. Press <kbd>n</kbd> for Add SKU, or open Catalogue AI for photos and bulk import.
+            </p>
           </div>
         </div>
         {products.length === 0 ? (
@@ -615,8 +641,11 @@ export function StockPanel({
                   <SortTh label="SKU" sortKey="sku" sort={productView.sort} onSort={productView.toggleSort} />
                   <SortTh label="Vendor" sortKey="vendor" sort={productView.sort} onSort={productView.toggleSort} />
                   <SortTh label="On hand" sortKey="onHand" sort={productView.sort} onSort={productView.toggleSort} />
+                  <th scope="col">Status</th>
+                  <th scope="col">Unit</th>
                   <SortTh label="Price" sortKey="price" sort={productView.sort} onSort={productView.toggleSort} />
                   <SortTh label="Safety" sortKey="safety" sort={productView.sort} onSort={productView.toggleSort} />
+                  <th scope="col">Aliases</th>
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
@@ -629,8 +658,24 @@ export function StockPanel({
                       <td data-label="SKU">{showValue(product.sku)}</td>
                       <td data-label="Vendor">{showValue(product.supplier_name)}</td>
                       <td data-label="On hand">{showValue(product.on_hand)}</td>
+                      <td data-label="Status">
+                        {(() => {
+                          const status = stockStatus(product, alertReasons);
+                          return (
+                            <Badge variant={status === "out" ? "destructive" : "secondary"}>
+                              {status === "out" ? "Out of stock" : status === "low" ? "Low" : "In stock"}
+                            </Badge>
+                          );
+                        })()}
+                      </td>
+                      <td data-label="Unit">{showValue(product.unit)}</td>
                       <td data-label="Price">{formatRupees(product.price_paise)}</td>
                       <td data-label="Safety">{showValue(product.safety_days)}</td>
+                      <td data-label="Aliases" title={Array.isArray(product.aliases) ? product.aliases.join(", ") : undefined}>
+                        {Array.isArray(product.aliases) && product.aliases.length > 0
+                          ? product.aliases.slice(0, 3).join(", ") + (product.aliases.length > 3 ? ` +${product.aliases.length - 3}` : "")
+                          : "-"}
+                      </td>
                       <td data-label="Actions">
                         <div className="od-row-actions">
                           <button

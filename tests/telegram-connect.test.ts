@@ -89,7 +89,7 @@ describe("connect", () => {
       last_error_message: "Telegram: Wrong response",
     });
     expect(calls.map((c) => c.method)).toEqual(["getMe", "setWebhook", "setMyCommands", "getWebhookInfo"]);
-    expect((calls[2].payload.commands as Array<{ command: string }>).map((c) => c.command)).toEqual(["new", "login", "logout"]);
+    expect((calls[2].payload.commands as Array<{ command: string }>).map((c) => c.command)).toEqual(["new", "login", "logout", "language"]);
     expect(calls[1].payload).toMatchObject({ url: "https://shop.example.com/api/webhooks/telegram", secret_token: "sec_1" });
   });
 
