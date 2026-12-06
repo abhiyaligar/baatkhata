@@ -486,15 +486,26 @@ export default function OwnerPage() {
     event.preventDefault();
     const layout = event.currentTarget.closest(".od-desk-layout") as HTMLElement | null;
     const left = layout?.getBoundingClientRect().left ?? 0;
+    navDragCleanup.current?.();
     const move = (e: PointerEvent) => setNavWidth(clampNav(e.clientX - left));
-    const up = (e: PointerEvent) => {
+    const stop = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      navDragCleanup.current = null;
+    };
+    const up = (e: PointerEvent) => {
+      stop();
       saveNavWidth(clampNav(e.clientX - left));
     };
+    const cancel = () => stop();
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    navDragCleanup.current = stop;
   };
+  const navDragCleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => navDragCleanup.current?.(), []);
   const autonomyReady = useRef(false);
 
   useEffect(() => {

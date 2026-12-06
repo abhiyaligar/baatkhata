@@ -202,7 +202,11 @@ export async function applyProductPlan(shopId: string, plan: ProductPlan): Promi
       if (!createdSkus.has(a.item.sku.toUpperCase())) continue;
       added += 1;
       if (a.cost_paise != null) {
-        await updateProduct(shopId, a.item.sku, { cost_paise: a.cost_paise }, { source: "manual", skipActionLog: true });
+        try {
+          await updateProduct(shopId, a.item.sku, { cost_paise: a.cost_paise }, { source: "manual", skipActionLog: true });
+        } catch (err) {
+          failed.push({ row: a.row, sku: a.item.sku, message: `Added, but cost was not saved: ${err instanceof Error ? err.message : "update failed"}` });
+        }
       }
     }
   }

@@ -119,8 +119,10 @@ export function parseLedgerDate(text: string): string | null {
 
 function directionOf(text: string): EntryKind | null {
   const t = text.toLowerCase();
-  if (/(you\s*got|received|payment|paid|jama|got|cash in|settle)/.test(t)) return "payment";
-  if (/(you\s*gave|gave|credit|udhaar|udhar|given|debit|sale|baki)/.test(t)) return "credit";
+  // Negated forms ("unpaid", "not paid") are money still owed, so they are checked first.
+  if (/\b(unpaid|not\s*paid|un\s*paid|baki|pending|due)\b/.test(t)) return "credit";
+  if (/\b(you\s*got|received|payment|paid|jama|got|cash\s*in|settle(d|ment)?)\b/.test(t)) return "payment";
+  if (/\b(you\s*gave|gave|credit|udhaar|udhar|given|debit|sale)\b/.test(t)) return "credit";
   return null;
 }
 
@@ -231,7 +233,8 @@ export async function planLedgerImport(shopId: string, sheet: ParsedSheet, bytes
       else Object.assign(party, { status: "ambiguous", candidates: phoneHits.map(toCandidate) });
     } else {
       const exact = customers.filter((c) => normName(c.name) === normName(party.name));
-      if (exact.length === 1) Object.assign(party, { status: "matched", how: "name", customer: toCandidate(exact[0]!) });
+      // A name alone is not proof it is the same person, so the owner must confirm it like a fuzzy match.
+      if (exact.length === 1) Object.assign(party, { status: "fuzzy", how: "name", candidates: [toCandidate(exact[0]!)] });
       else if (exact.length > 1) Object.assign(party, { status: "ambiguous", candidates: exact.map(toCandidate) });
       else {
         const close = customers
@@ -250,7 +253,7 @@ export async function planLedgerImport(shopId: string, sheet: ParsedSheet, bytes
 export function ledgerPreviewBody(plan: LedgerPlan) {
   return {
     notice:
-      "Khatabook and OkCredit export formats are not confirmed. Check the column mapping below and change it if a column is wrong. Nothing is saved until you confirm.",
+      "Khatabook and OkCredit export formats are not confirmed. Check the column mapping below and change it if a column is wrong. Imported entries are stamped with the import time. The date from your file is kept in the note, not as the entry date. Nothing is saved until you confirm.",
     mapping: plan.mapping,
     fields: LEDGER_FIELDS.map((f) => ({ field: f, label: LEDGER_FIELD_LABELS[f] })),
     total_rows: plan.total_rows,
@@ -270,14 +273,14 @@ export type LedgerImportResult = { credits: number; payments: number; customers_
 
 const inFlight = new Set<string>();
 
+/**
+ * Idempotency is per row: each written entry and its `udhaar_file_row` action_log row (file hash, row, customer) commit in
+ * one transaction. Re-running the same file only writes rows that are not logged yet, so skipped parties and failed rows
+ * can be finished later and a crash midway never doubles entries. Once every row that can be written is logged, a repeat is a 409.
+ */
 export async function applyLedgerPlan(shopId: string, plan: LedgerPlan, resolutions: Resolutions = {}): Promise<LedgerImportResult> {
   if (plan.entries.length === 0) throw new HttpError(400, "Nothing to import. Fix the errors or the column mapping first");
   if (inFlight.has(plan.file_hash)) throw new HttpError(409, "This file is already being imported");
-  const done = await getPool().query(
-    `SELECT 1 FROM action_log WHERE shop_id = $1 AND action = 'udhaar_file_import' AND detail->>'file_hash' = $2 LIMIT 1`,
-    [shopId, plan.file_hash],
-  );
-  if (done.rows.length > 0) throw new HttpError(409, "This file was already imported. Importing it again would double every entry");
   inFlight.add(plan.file_hash);
   try {
     const target = new Map<string, string>();
@@ -290,7 +293,7 @@ export async function applyLedgerPlan(shopId: string, plan: LedgerPlan, resoluti
       } else if (party.status === "new" && choice !== "skip") {
         target.set(party.key, "new");
       } else if (choice === "skip" || choice == null) {
-        // Fuzzy and ambiguous parties are never written until the owner picks.
+        // Fuzzy, name-only and ambiguous parties are never written until the owner picks.
         skippedParties += 1;
       } else if (choice === "new") {
         target.set(party.key, "new");
@@ -300,35 +303,59 @@ export async function applyLedgerPlan(shopId: string, plan: LedgerPlan, resoluti
         throw new HttpError(400, `Choice for ${party.name} is not one of the suggested customers`);
       }
     }
+    const doneRows = await getPool().query(
+      `SELECT detail->>'row' AS row, detail->>'key' AS key, detail->>'customer_id' AS customer_id
+         FROM action_log WHERE shop_id = $1 AND action = 'udhaar_file_row' AND detail->>'file_hash' = $2`,
+      [shopId, plan.file_hash],
+    );
+    const done = new Set(doneRows.rows.map((r) => Number(r.row)));
+    const writable = plan.entries.filter((e) => target.has(e.key));
+    if (done.size > 0 && writable.every((e) => done.has(e.row))) {
+      throw new HttpError(409, "This file was already imported. Importing it again would double every entry");
+    }
     const result: LedgerImportResult = { credits: 0, payments: 0, customers_created: 0, skipped_parties: skippedParties, failed: [] };
     const ids = new Map<string, string>();
+    for (const r of doneRows.rows) if (r.customer_id) ids.set(String(r.key), String(r.customer_id));
     const ordered = [...plan.entries].sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || a.row - b.row);
     for (const e of ordered) {
       const choice = target.get(e.key);
-      if (!choice) continue;
+      if (!choice || done.has(e.row)) continue;
+      const conn = await getPool().connect();
       try {
+        await conn.query("BEGIN");
         let customerId = ids.get(e.key) ?? (choice === "new" ? null : choice);
+        let madeCustomer = false;
         if (!customerId) {
-          const inserted = await getPool().query(`INSERT INTO customers (shop_id, name, phone, language) VALUES ($1, $2, $3, 'en') RETURNING id`, [shopId, e.name, e.phone]);
+          const inserted = await conn.query(`INSERT INTO customers (shop_id, name, phone, language) VALUES ($1, $2, $3, 'en') RETURNING id`, [shopId, e.name, e.phone]);
           customerId = String(inserted.rows[0]!.id);
-          result.customers_created += 1;
+          madeCustomer = true;
         }
-        ids.set(e.key, customerId);
         const note = `Imported${e.date ? ` ${e.date}` : ""}${e.note ? `: ${e.note}` : ""}`;
-        if (e.kind === "credit") {
-          await addCredit(shopId, customerId, e.amountPaise, { note });
-          result.credits += 1;
-        } else {
-          await recordPayment(shopId, customerId, e.amountPaise, e.method, { note });
-          result.payments += 1;
-        }
+        if (e.kind === "credit") await addCredit(shopId, customerId, e.amountPaise, { note, client: conn });
+        else await recordPayment(shopId, customerId, e.amountPaise, e.method, { note, client: conn });
+        await conn.query(`INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'udhaar_file_row', $2::jsonb)`, [
+          shopId,
+          JSON.stringify({ file_hash: plan.file_hash, row: e.row, key: e.key, customer_id: customerId }),
+        ]);
+        await conn.query("COMMIT");
+        ids.set(e.key, customerId);
+        if (madeCustomer) result.customers_created += 1;
+        if (e.kind === "credit") result.credits += 1;
+        else result.payments += 1;
       } catch (err) {
+        try {
+          await conn.query("ROLLBACK");
+        } catch {
+          /* surface the original error */
+        }
         result.failed.push({ row: e.row, message: err instanceof Error ? err.message : "Entry failed" });
+      } finally {
+        conn.release();
       }
     }
     await getPool().query(`INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'udhaar_file_import', $2::jsonb)`, [
       shopId,
-      JSON.stringify({ file_hash: plan.file_hash, credits: result.credits, payments: result.payments, customers_created: result.customers_created, failed: result.failed.length }),
+      JSON.stringify({ file_hash: plan.file_hash, credits: result.credits, payments: result.payments, customers_created: result.customers_created, skipped_parties: skippedParties, failed: result.failed.length }),
     ]);
     return result;
   } finally {

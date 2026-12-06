@@ -83,3 +83,13 @@ describe("connectors entry in both modes", () => {
     expect(page.match(/--od-nav-user/g)?.length).toBe(1);
   });
 });
+
+describe("sidebar resize cleanup", () => {
+  it("removes drag listeners on pointercancel and unmount", async () => {
+    const { readFileSync } = await import("fs");
+    const src = readFileSync("app/owner/page.tsx", "utf8");
+    expect(src).toContain('addEventListener("pointercancel"');
+    expect(src).toContain('removeEventListener("pointercancel"');
+    expect(src).toMatch(/useEffect\(\(\) => \(\) => navDragCleanup\.current\?\.\(\)/);
+  });
+});

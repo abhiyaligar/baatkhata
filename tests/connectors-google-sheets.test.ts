@@ -21,7 +21,7 @@ describe("google sheets", () => {
     await expect(pushTable({ name: "T", headers: ["a"], rows: [] })).rejects.toMatchObject({ status: 400 });
   });
 
-  it("pushes guarded values as RAW through the Sheets API", async () => {
+  it("pushes values as RAW (no apostrophe), writes before trimming, and never clears before a failed write", async () => {
     process.env.GOOGLE_SERVICE_ACCOUNT_JSON = JSON.stringify({ client_email: "bot@x.iam.gserviceaccount.com", private_key: privateKey });
     process.env.GOOGLE_SHEETS_SPREADSHEET_ID = "sheet123";
     const calls: Array<{ url: string; init?: RequestInit }> = [];
@@ -34,7 +34,22 @@ describe("google sheets", () => {
     expect(out).toMatchObject({ tab: "Stock", rows: 1, spreadsheetId: "sheet123" });
     const put = calls.find((c) => c.init?.method === "PUT")!;
     expect(put.url).toContain("valueInputOption=RAW");
-    expect(JSON.parse(String(put.init!.body)).values[1]).toEqual(["A", "'=BAD()"]);
+    expect(JSON.parse(String(put.init!.body)).values[1]).toEqual(["A", "=BAD()"]);
+    const order = calls.filter((c) => !c.url.includes("oauth2")).map((c) => (c.init?.method === "PUT" ? "put" : c.url.endsWith(":clear") ? "clear" : "other"));
+    expect(order.indexOf("put")).toBeLessThan(order.indexOf("clear"));
     expect((put.init!.headers as Record<string, string>).authorization).toBe("Bearer tok");
+  });
+
+  it("keeps the old tab when the write fails", async () => {
+    process.env.GOOGLE_SERVICE_ACCOUNT_JSON = JSON.stringify({ client_email: "bot@x.iam.gserviceaccount.com", private_key: privateKey });
+    process.env.GOOGLE_SHEETS_SPREADSHEET_ID = "sheet123";
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      urls.push(String(url));
+      if (String(url).includes("oauth2")) return new Response(JSON.stringify({ access_token: "tok" }), { status: 200 });
+      return new Response("{}", { status: init?.method === "PUT" ? 500 : 200 });
+    });
+    await expect(pushTable({ name: "Stock", headers: ["a"], rows: [] })).rejects.toMatchObject({ status: 502 });
+    expect(urls.some((u) => u.endsWith(":clear"))).toBe(false);
   });
 });

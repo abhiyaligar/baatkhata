@@ -194,7 +194,8 @@ describe("udhaar file import", () => {
     const by = Object.fromEntries(preview.parties.map((p: { name: string }) => [p.name, p]));
     expect(by["Asha D"]).toMatchObject({ status: "matched", how: "phone", entries: 2 });
     expect(by["Asha D"].customer.customer_id).toBe(asha);
-    expect(by["ravi kumar"]).toMatchObject({ status: "matched", how: "name" });
+    expect(by["ravi kumar"]).toMatchObject({ status: "fuzzy", how: "name" });
+    expect(by["ravi kumar"].candidates).toHaveLength(1);
     expect(by["Ravee Kumar"].status).toBe("fuzzy");
     expect(by["Sunil Shah"].status).toBe("ambiguous");
     expect(by["Brand New"].status).toBe("new");
@@ -217,6 +218,39 @@ describe("udhaar file import", () => {
     expect(second.status).toBe(409);
     expect(await rows()).toBe(3);
     expect(Number((await sql(`SELECT count(*)::int AS n FROM action_log WHERE action = 'udhaar_file_import'`))[0]!.n)).toBe(1);
+  });
+
+  it("lets a skipped party be finished by re-running the same file, without doubling written rows", async () => {
+    const asha = await customer("Asha Devi", "9876500001");
+    const sunil = await customer("Sunil Shah", "9000000009");
+    await customer("Sunil Shah", "9000000008");
+    const csv = ["Name,Phone,Amount,Type", "Asha Devi,9876500001,500,credit", "Sunil Shah,,50,credit", "New Person,9222222222,40,credit", "New Person,9222222222,10,credit"].join("\n");
+    const confirm = async (resolutions?: Record<string, string>) =>
+      (await r("import/udhaar/confirm")).POST(upload(csv, { confirm: "yes", ...(resolutions ? { resolutions: JSON.stringify(resolutions) } : {}) }));
+    const first = await (await confirm()).json();
+    expect(first).toMatchObject({ credits: 3, skipped_parties: 1 });
+    const preview = await (await (await r("import/udhaar/preview")).POST(upload(csv))).json();
+    const key = preview.parties.find((p: { name: string }) => p.name === "Sunil Shah").key;
+    const second = await confirm({ [key]: sunil });
+    expect(second.status).toBe(200);
+    expect(await second.json()).toMatchObject({ credits: 1, customers_created: 0 });
+    expect((await getBalance(SHOP_ID, asha)).balance_paise).toBe(50000);
+    expect((await getBalance(SHOP_ID, sunil)).balance_paise).toBe(5000);
+    expect(await sql(`SELECT id FROM customers WHERE name = 'New Person'`)).toHaveLength(1);
+    expect((await confirm({ [key]: sunil })).status).toBe(409);
+  });
+
+  it("reads unpaid as money owed, not a payment", async () => {
+    await customer("Asha Devi", "9876500001");
+    const csv = "Name,Phone,Amount,Type\nAsha Devi,9876500001,100,Unpaid\n";
+    const preview = await (await (await r("import/udhaar/preview")).POST(upload(csv))).json();
+    expect(preview.credit_paise).toBe(10000);
+    expect(preview.payment_paise).toBe(0);
+  });
+
+  it("warns in the preview that file dates are not kept as entry dates", async () => {
+    const preview = await (await (await r("import/udhaar/preview")).POST(upload("Name,Amount\nA,5\n"))).json();
+    expect(preview.notice).toMatch(/import time/);
   });
 
   it("applies the owner's resolution for an ambiguous party and rejects ids that were not suggested", async () => {
