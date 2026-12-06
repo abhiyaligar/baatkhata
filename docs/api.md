@@ -409,7 +409,7 @@ Latest `action_log` rows (up to 60).
     "verify_token_set": false,
     "outbound_ready": false,
     "inbound_ready": false,
-    "inbound_gap": "Set WHATSAPP_TOKEN on the server. The token is not stored in the app."
+    "inbound_gap": "Save the WhatsApp access token in the owner dashboard (Channels) or set WHATSAPP_TOKEN on the server. Saved tokens are stored encrypted."
   },
   "telegram": {
     "configured": false,
@@ -423,7 +423,7 @@ Latest `action_log` rows (up to 60).
 }
 ```
 
-`configured` / `outbound_ready` are true when send/probe secrets are present (`WHATSAPP_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID`, or `TELEGRAM_USER_BOT_TOKEN`, legacy `TELEGRAM_BOT_TOKEN`, or a token saved in the dashboard). WhatsApp `inbound_ready` also needs `WHATSAPP_VERIFY_TOKEN` for the Meta GET handshake. `whatsapp.inbound_gap` / `telegram.inbound_gap` name the first missing secret (Telegram soft-fails; WhatsApp stays optional until Meta is wired). `telegram.webhook_url` is the relative inbound path. `verify_token_set` / `webhook_secret_set` reflect webhook handshake secrets. The response never includes the token.
+`configured` / `outbound_ready` are true when send/probe secrets are present (`WHATSAPP_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` or the same values saved in the dashboard, or `TELEGRAM_USER_BOT_TOKEN`, legacy `TELEGRAM_BOT_TOKEN`, or a token saved in the dashboard). WhatsApp `inbound_ready` also needs a verify token (`WHATSAPP_VERIFY_TOKEN` or saved in the dashboard) for the Meta GET handshake. `whatsapp.inbound_gap` / `telegram.inbound_gap` name the first missing secret (Telegram soft-fails; WhatsApp stays optional until Meta is wired). `telegram.webhook_url` is the relative inbound path. `verify_token_set` / `webhook_secret_set` reflect webhook handshake secrets. The response never includes the token.
 
 ## PUT /api/channels
 
@@ -461,17 +461,27 @@ Owner-only deepen path for live Telegram (or WhatsApp) order→pay when the webh
 
 Customer shopping lists can arrive from Telegram or WhatsApp Cloud API. Both routes map into the same order agent as `POST /api/inbound` (text, voice, or photo). The seeded shop is used (`NEXT_PUBLIC_SHOP_ID` when set). Replies are sent back on the same chat. Follow-ups (name, clarification, counter vs UPI) stay tied to that chat.
 
-Bot tokens are environment variables only. They are never stored in Postgres or returned by the API. A missing token is a **503** whose `error` names the variable.
+Bot tokens come from environment variables or from the owner dashboard (stored encrypted, see the Telegram and WhatsApp settings sections). They are never returned by the API. A missing token is a **503** whose `error` names the variable.
 
 ### GET/POST /api/webhooks/whatsapp
 
-**Verify (Meta):** `GET` with `hub.mode=subscribe`, `hub.verify_token`, and `hub.challenge`. The server compares `hub.verify_token` to `WHATSAPP_VERIFY_TOKEN` and returns the challenge as plain text.
+**Verify (Meta):** `GET` with `hub.mode=subscribe`, `hub.verify_token`, and `hub.challenge`. The server compares `hub.verify_token` (constant time) to the effective verify token (saved in the dashboard, else `WHATSAPP_VERIFY_TOKEN`) and returns the challenge as plain text. **503** when no verify token is set or saved settings cannot be read, **403** on a mismatch.
 
 **Receive:** `POST` JSON from the WhatsApp Cloud API. Supported message types: `text`, `audio` / `voice`, `image` (optional caption is kept with the photo). Other callbacks are acknowledged with `{ "ok": true, "ignored": true }`.
 
-Required env (optional until Meta is enabled): `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `WHATSAPP_VERIFY_TOKEN` for the GET handshake. Outbound owner notes / vendor POs need only the token and phone-number id.
+**Signature:** when an app secret is set (dashboard, else `WHATSAPP_APP_SECRET`), the route checks `X-Hub-Signature-256` (`sha256=` plus the HMAC-SHA256 of the raw body with the app secret, constant time compare) and answers **403** when it is missing or wrong. Without an app secret unsigned calls are accepted for backward compatibility, and `GET /api/owner/whatsapp` warns "App secret not set". When saved settings cannot be loaded, or a saved app secret cannot be decrypted, the route answers **503** instead of skipping the check.
 
-Configure the Meta app webhook callback URL to `https://<host>/api/webhooks/whatsapp` and subscribe to `messages`. Use the same string for Meta’s verify token and `WHATSAPP_VERIFY_TOKEN`.
+Required (optional until Meta is enabled): access token, phone number id, and a verify token for the GET handshake, each from the dashboard or `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`. Recommended: the app secret (`WHATSAPP_APP_SECRET`). Outbound owner notes / vendor POs need only the token and phone-number id.
+
+Configure the Meta app webhook callback URL to `https://<host>/api/webhooks/whatsapp` and subscribe to `messages`. Use the same string for Meta's verify token and the saved verify token.
+
+### WhatsApp settings from the dashboard
+
+Owner-only (owner session cookie, else **401**). Health tab, Channels group, WhatsApp card. Precedence per field: value saved here, then the env variable (`WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`). The token, verify token and app secret are stored AES-256-GCM encrypted (same key as the Telegram settings: `TELEGRAM_CONFIG_KEY` when set, else `SESSION_SECRET`). The phone number id is stored plain. No value is ever returned. A saved value that cannot be decrypted reports source `unreadable` and never falls back to env. Other instances may use an old value for up to 30 seconds (cache).
+
+- `GET /api/owner/whatsapp` returns `token_set`, `token_source`, `phone_number_id_set`, `phone_number_id_source`, `verify_token_set`, `verify_token_source`, `app_secret_set`, `app_secret_source` (sources: `dashboard`, `env`, `none`, `unreadable`), `unknown` (saved settings could not be read), `warnings` (short plain sentences) and `callback_url`.
+- `PUT /api/owner/whatsapp` body `{ token?, phone_number_id?, verify_token?, app_secret?, clear? }`. An omitted field keeps its saved value. `clear` lists `token`, `phone_number_id`, `verify_token`, `app_secret`. The phone number id is digits, the verify token uses letters, digits, `_` and `-` (8 to 256), the app secret is letters and digits. Returns the same status view. **400** on bad input, **503** when `SESSION_SECRET` is not set.
+- `POST /api/owner/whatsapp/test` calls the Graph API for the effective phone number id with the effective token. Always **200**: `{ "ok": true, "display_phone_number": "+91 ...", "verified_name": "..." }` or `{ "ok": false, "message": "..." }` with a short message that never contains the token.
 
 ### POST /api/webhooks/telegram
 
