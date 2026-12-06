@@ -186,6 +186,8 @@ export async function previewMedia(input: {
 function rethrowUnlessOutage(err: unknown): void {
   if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
   if (err instanceof SieRequestError && err.status < 500 && err.status !== 429 && err.status !== 408) throw err;
+  // Everything else becomes a MediaReadError for the user; keep the real cause in the server log.
+  console.warn("Media read failed:", err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 200) : "unknown");
 }
 
 export class ReadInputError extends Error {

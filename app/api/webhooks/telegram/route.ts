@@ -5,6 +5,7 @@ import { missingBotEnv } from "../../../../lib/channels";
 import { loadTelegramConfig } from "../../../../lib/telegram-config";
 import { httpFailure } from "../../../../lib/orders";
 import { SieAuthError, SieConfigError, SieRequestError } from "../../../../lib/sie";
+import { mediaFailedText, peerReplyLanguage } from "../../../../lib/peer-language";
 import { templatesFor } from "../../../../lib/reply-templates";
 import {
   claimTelegramUpdate,
@@ -82,7 +83,10 @@ export async function POST(request: Request) {
         err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 200) : "unknown",
       );
       try {
-        await sendTelegramText(described.remoteId, templatesFor("hinglish").unreadable);
+        // Only a read or download problem is "unreadable". Any other failure may follow saved work, so the
+        // shopper is asked to check the order before resending (a resend would create a second one).
+        const language = await peerReplyLanguage("telegram", described.remoteId);
+        await sendTelegramText(described.remoteId, mediaReadFailure(err) ? templatesFor(language).unreadable : mediaFailedText(language));
       } catch {
         // Soft-fail: the ack below still stops the retry loop.
       }

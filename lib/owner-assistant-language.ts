@@ -346,6 +346,12 @@ export function ownerStockListText(language: OwnerReplyLanguage): {
   which: (name: string, qty: number) => string;
   moreToAsk: (names: string[]) => string;
   noneFound: string;
+  /** Lines with a minus or decimal quantity, left out of the plan. */
+  unclear: (lines: string[]) => string;
+  /** The photo could not be read just now. */
+  ocrRetry: string;
+  /** A number that is not on the which-one list. */
+  badPick: string;
 } {
   switch (language) {
     case "hi":
@@ -354,6 +360,9 @@ export function ownerStockListText(language: OwnerReplyLanguage): {
         which: (name, qty) => `“${name}” (+${qty}) कौन सा है? नंबर भेजें:`,
         moreToAsk: (names) => `इन्हें बाद में नाम से भेजें: ${names.join(", ")}`,
         noneFound: "लिस्ट पढ़ी, पर कोई प्रोडक्ट नहीं मिला। नाम या SKU कोड भेजें।",
+        unclear: (lines) => `इन्हें नहीं जोड़ा (सिर्फ पूरी संख्या का + चलता है): ${lines.join("; ")}`,
+        ocrRetry: "फोटो अभी पढ़ नहीं पाई। कृपया थोड़ी देर में फिर भेजें।",
+        badPick: "यह नंबर लिस्ट में नहीं है। लिस्ट का कोई नंबर भेजें।",
       };
     case "kn":
       return {
@@ -361,6 +370,9 @@ export function ownerStockListText(language: OwnerReplyLanguage): {
         which: (name, qty) => `“${name}” (+${qty}) ಯಾವುದು? ಸಂಖ್ಯೆ ಕಳಿಸಿ:`,
         moreToAsk: (names) => `ಇವನ್ನು ಆಮೇಲೆ ಹೆಸರಿನಿಂದ ಕಳಿಸಿ: ${names.join(", ")}`,
         noneFound: "ಪಟ್ಟಿ ಓದಿದೆ, ಆದರೆ ಯಾವುದೇ product ಸಿಗಲಿಲ್ಲ. ಹೆಸರು ಅಥವಾ SKU code ಕಳಿಸಿ.",
+        unclear: (lines) => `ಇವನ್ನು ಸೇರಿಸಿಲ್ಲ (ಪೂರ್ಣ ಸಂಖ್ಯೆಯ + ಮಾತ್ರ): ${lines.join("; ")}`,
+        ocrRetry: "ಫೋಟೋ ಈಗ ಓದಲಾಗಲಿಲ್ಲ. ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಕಳಿಸಿ.",
+        badPick: "ಈ ಸಂಖ್ಯೆ ಪಟ್ಟಿಯಲ್ಲಿ ಇಲ್ಲ. ಪಟ್ಟಿಯ ಒಂದು ಸಂಖ್ಯೆ ಕಳಿಸಿ.",
       };
     case "kanglish":
       return {
@@ -368,6 +380,9 @@ export function ownerStockListText(language: OwnerReplyLanguage): {
         which: (name, qty) => `“${name}” (+${qty}) yavudu? Number kalisi:`,
         moreToAsk: (names) => `Ivannu aamele hesarinda kalisi: ${names.join(", ")}`,
         noneFound: "List odide, aadre yavudu product sigalilla. Hesaru athava SKU code kalisi.",
+        unclear: (lines) => `Ivannu serisilla (poorna number + maatra): ${lines.join("; ")}`,
+        ocrRetry: "Photo ippo odalaagalilla. Swalpa time nantara matte kalisi.",
+        badPick: "Ee number list alli illa. List nalli ond number kalisi.",
       };
     case "hinglish":
       return {
@@ -375,6 +390,9 @@ export function ownerStockListText(language: OwnerReplyLanguage): {
         which: (name, qty) => `“${name}” (+${qty}) kaun sa hai? Number bhejo:`,
         moreToAsk: (names) => `Inhe baad mein naam se bhejo: ${names.join(", ")}`,
         noneFound: "List padh li, par koi product nahi mila. Naam ya SKU code bhejo.",
+        unclear: (lines) => `Inhe nahi joda (sirf poore number ka + chalta hai): ${lines.join("; ")}`,
+        ocrRetry: "Photo abhi padh nahi paayi. Thodi der mein phir bhejo.",
+        badPick: "Yeh number list mein nahi hai. List ka koi number bhejo.",
       };
     default:
       return {
@@ -382,6 +400,9 @@ export function ownerStockListText(language: OwnerReplyLanguage): {
         which: (name, qty) => `Which one is “${name}” (+${qty})? Reply with its number:`,
         moreToAsk: (names) => `Send these again by name: ${names.join(", ")}`,
         noneFound: "I read the list but found no matching product. Send the product name or SKU code.",
+        unclear: (lines) => `Left out (only whole-number + lines are added): ${lines.join("; ")}`,
+        ocrRetry: "I could not read the photo just now. Please send it again in a moment.",
+        badPick: "That number is not on the list. Reply with a number from the list.",
       };
   }
 }

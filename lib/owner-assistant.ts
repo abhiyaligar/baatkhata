@@ -653,14 +653,17 @@ async function stockListFromPhoto(
   session: OwnerSessionMemory,
   language: OwnerReplyLanguage,
 ): Promise<Omit<OwnerAssistantResult, "activity_lines" | "recovery"> | null> {
+  const text = ownerStockListText(language);
   let parsed: ReturnType<typeof parseStockList>;
   try {
     parsed = parseStockList(await ocrImageText(imageDataUrl));
-  } catch {
-    return null; // OCR trouble: the pack-photo flow below still runs.
+  } catch (err) {
+    // Without the OCR text a stock note cannot be told from a pack, so do not guess: ask for a resend.
+    console.warn("Owner photo OCR failed:", err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 200) : "unknown");
+    return { message: text.ocrRetry, tool_trace: [], pending_action: null, session };
   }
   if (!parsed.isStockList) return null;
-  const text = ownerStockListText(language);
+  const unclear = parsed.skipped.length > 0 ? [text.unclear(parsed.skipped)] : [];
   const matches = await matchStockLines(shopId, parsed.lines);
   const resolved = matches.flatMap((m) => (m.kind === "resolved" ? [{ sku: m.sku, delta: m.line.qty }] : []));
   const notFound = matches.flatMap((m) => (m.kind === "not_found" ? [m.line.name] : []));
@@ -676,6 +679,7 @@ async function stockListFromPhoto(
     ];
     const later = [...ambiguous.slice(1).map((m) => m.line.name), ...notFound];
     if (later.length > 0) lines.push(text.moreToAsk(later));
+    lines.push(...unclear);
     return {
       message: lines.join("\n"),
       tool_trace: [],
@@ -689,9 +693,9 @@ async function stockListFromPhoto(
 
   const plan = await proposeStockPlan(shopId, resolved, session, language);
   if (!plan.pending) {
-    return { message: [text.noneFound, ...(notFound.length > 0 ? [text.notFound(notFound)] : [])].join("\n"), tool_trace: plan.trace, pending_action: null, session: plan.session };
+    return { message: [text.noneFound, ...(notFound.length > 0 ? [text.notFound(notFound)] : []), ...unclear].join("\n"), tool_trace: plan.trace, pending_action: null, session: plan.session };
   }
-  const extra = notFound.length > 0 ? `\n${text.notFound(notFound)}` : "";
+  const extra = [...(notFound.length > 0 ? [text.notFound(notFound)] : []), ...unclear].map((line) => `\n${line}`).join("");
   return {
     message: `${ownerConfirmHint(language, plan.pending.summary)}${extra}`,
     tool_trace: plan.trace,
@@ -1496,6 +1500,18 @@ async function runOwnerAssistantInner(
   if (!imageDataUrl && !confirmAction) {
     const picked = await resolveNumberedPick(shopId, history, userText, session);
     const stockPick = session.stock_pick;
+    if (stockPick && !picked && PICK_RE.test(userText.trim())) {
+      // A number that is not on the list: keep the resolved lines and ask again instead of dropping them.
+      return {
+        message: ownerStockListText(language).badPick,
+        tool_trace: toolTrace,
+        pending_action: null,
+        activity_lines: activityLines,
+        session,
+        recovery: null,
+      };
+    }
+    // Any other reply is a new request, so the half-built stock list is dropped.
     if (stockPick) session = mergeSessionMemory(session, { stock_pick: null });
     if (picked && stockPick) {
       // "1" after a stock-list photo's which-one list: add the line to the ones already matched, one Confirm.

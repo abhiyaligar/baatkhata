@@ -6,6 +6,7 @@ vi.mock("../lib/bot-inbound", () => ({ processBotInbound: bot.process }));
 import { POST } from "../app/api/webhooks/telegram/route";
 import { HttpError } from "../lib/orders";
 import { SieAuthError, SieRequestError } from "../lib/sie";
+import { mediaFailedText } from "../lib/peer-language";
 import { templatesFor } from "../lib/reply-templates";
 import { resetTelegramClaims } from "../lib/webhooks/telegram";
 
@@ -66,7 +67,8 @@ describe("customer Telegram photo always gets one reply", () => {
       bot.process.mockRejectedValue(err);
       const res = await post(photo);
       expect(res.status).toBe(200);
-      expect(sent).toEqual([templatesFor("hinglish").unreadable]);
+      const readProblem = err instanceof SieRequestError || err instanceof SieAuthError;
+      expect(sent).toEqual([readProblem ? templatesFor("hinglish").unreadable : mediaFailedText("hinglish")]);
       expect(sent.join(" ")).not.toContain("secret-detail");
     });
   }

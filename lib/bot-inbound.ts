@@ -5,6 +5,7 @@ import type { BotChannel } from "./channels";
 import { missingBotEnv } from "./channels";
 import type { MediaFile } from "./agent/read";
 import { resolveBotPeer } from "./chats";
+import { peerReplyLanguage } from "./peer-language";
 import { getShop, handleInbound, HttpError } from "./orders";
 import { isLanguageCommandWord } from "./chat-language-command";
 import { isLanguageId, type LanguageId } from "./languages";
@@ -205,7 +206,7 @@ async function finalizeBotResult(
   let reply = typeof result.message === "string" ? result.message : "";
   // A photo or voice note must never end in silence.
   if (!reply.trim() && (input.audio || input.image) && !input.skipReply) {
-    reply = templatesFor("hinglish").unreadable;
+    reply = templatesFor(await peerReplyLanguage(input.channel, input.remoteId)).unreadable;
   }
   let replyError: string | null = null;
   if (reply && !input.skipReply) {

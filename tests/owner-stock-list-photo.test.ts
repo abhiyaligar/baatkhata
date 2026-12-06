@@ -57,6 +57,12 @@ describe("parseStockList", () => {
     ]);
   });
 
+  it("reports subtraction and decimal lines instead of applying them", () => {
+    const parsed = parseStockList("parle +70\nAashirvad Atta 5kg -5\nsugar +2.5");
+    expect(parsed.lines.map((l) => [l.name, l.qty])).toEqual([["parle", 70]]);
+    expect(parsed.skipped).toEqual(["Aashirvad Atta 5kg -5", "sugar +2.5"]);
+  });
+
   it("reads x-quantity lines only under a stock header", () => {
     expect(parseStockList("Stock in\nmaggi x12\nparle x 5").lines.map((l) => l.qty)).toEqual([12, 5]);
     expect(parseStockList("maggi x12").isStockList).toBe(false);
@@ -135,10 +141,24 @@ describe("owner photo of a stock note", () => {
     expect(result.message).toContain("[draft");
   });
 
-  it("an OCR failure falls back to the pack flow", async () => {
-    ocrError = new Error("ocr down");
-    await runOwnerAssistant(SHOP_ID, [], "", PHOTO, { preferred_language: "en" });
-    expect(draftExtract).toHaveBeenCalledTimes(1);
+  it("an OCR failure asks for a resend and does not guess a pack", async () => {
+    ocrError = new Error("ocr down: secret-detail");
+    const result = await runOwnerAssistant(SHOP_ID, [], "", PHOTO, { preferred_language: "en" });
+    expect(draftExtract).not.toHaveBeenCalled();
+    expect(result.pending_action).toBeNull();
+    expect(result.message).toContain("send it again");
+    expect(result.message).not.toContain("secret-detail");
+  });
+
+  it("an out-of-range number keeps the saved lines and asks again", async () => {
+    const session = { last_sku: null, last_vendor_id: null, last_vendor_name: null, stock_pick: { delta: 5, rest: [{ sku: "SKU-1", delta: 3 }] }, pick_skus: ["A", "B"] };
+    const history: OwnerChatTurn[] = [
+      { role: "user", content: "[photo]" },
+      { role: "assistant", content: "Which one?\n1) A (A)\n2) B (B)" },
+    ];
+    const next = await runOwnerAssistant(SHOP_ID, history, "9", null, { preferred_language: "en", session });
+    expect(next.message).toContain("not on the list");
+    expect(next.session.stock_pick).toEqual(session.stock_pick);
   });
 });
 

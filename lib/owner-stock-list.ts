@@ -7,13 +7,16 @@ import { nearTieRows, searchProducts, type SearchRow } from "./agent/search";
 import { toAsciiDigits } from "./languages";
 
 export type StockLine = { text: string; name: string; qty: number };
-export type ParsedStockList = { isStockList: boolean; lines: StockLine[] };
+/** skipped: lines that look like a quantity change but are not a whole-number addition ("-5", "+2.5"). */
+export type ParsedStockList = { isStockList: boolean; lines: StockLine[]; skipped: string[] };
 
 const HEADER_RE =
   /^(?:new\s+stock|stock(?:\s+(?:in|list|received|update))?|restock(?:ing)?|received|receive|inward|purchase|delivery|ಸ್ಟಾಕ್|ಹೊಸ\s*ಸ್ಟಾಕ್|स्टॉक|नया\s*स्टॉक)\b[\s:.\-–]*$/iu;
 /** Words printed on a product pack, never on a stock note. */
 const PACK_WORDS_RE = /\bmrp\b|net\s*(?:wt|weight|qty|quantity)|\bmfd\b|\bbatch\b|best\s*before|\bexp(?:iry)?\b|fssai|\bbarcode\b/i;
-const PLUS_RE = /^(.*?[\p{L}\p{M}].*?)\s*\+\s*(\d+(?:\.\d+)?)\s*(?:pcs?|pkts?|packets?|units?|nos?|kg|ltr?)?\s*$/iu;
+const PLUS_RE = /^(.*?[\p{L}\p{M}].*?)\s*\+\s*(\d+)\s*(?:pcs?|pkts?|packets?|units?|nos?|kg|ltr?)?\s*$/iu;
+/** A signed quantity the list cannot apply: a subtraction, or a decimal. Reported back, never guessed. */
+const ODD_QTY_RE = /^(.*?[\p{L}\p{M}].*?)\s*(?:[+\-–]\s*\d+\.\d+|[\-–]\s*\d+)\s*[\p{L}]{0,6}\s*$/iu;
 const TIMES_RE = /^(.*?[\p{L}\p{M}].*?)\s+[x×]\s*(\d+)\s*(?:pcs?|pkts?|packets?|units?|nos?)?\s*$/iu;
 
 function cleanLine(raw: string): string {
@@ -29,11 +32,12 @@ function cleanLine(raw: string): string {
 
 /** Reads OCR text. A stock list has at least one "<name> +<qty>" line, or a stock header with "<name> x<qty>" lines. */
 export function parseStockList(ocrText: string): ParsedStockList {
-  const none: ParsedStockList = { isStockList: false, lines: [] };
+  const none: ParsedStockList = { isStockList: false, lines: [], skipped: [] };
   const rawLines = ocrText.replace(/\r\n/g, "\n").split("\n");
   let header = false;
   const plus: StockLine[] = [];
   const times: StockLine[] = [];
+  const skipped: string[] = [];
   for (const raw of rawLines) {
     const line = cleanLine(raw);
     if (!line) continue;
@@ -46,13 +50,17 @@ export function parseStockList(ocrText: string): ParsedStockList {
       plus.push({ text: line, name: p[1]!.replace(/[\s:,\-–]+$/, "").trim(), qty: Number(p[2]) });
       continue;
     }
+    if (ODD_QTY_RE.test(line)) {
+      skipped.push(line);
+      continue;
+    }
     const t = TIMES_RE.exec(line);
     if (t) times.push({ text: line, name: t[1]!.replace(/[\s:,\-–]+$/, "").trim(), qty: Number(t[2]) });
   }
   if (!header && PACK_WORDS_RE.test(ocrText)) return none;
   const lines = [...plus, ...(header ? times : [])].filter((line) => line.name && line.qty > 0);
   if (plus.length === 0 && !(header && times.length > 0)) return none;
-  return lines.length > 0 ? { isStockList: true, lines } : none;
+  return lines.length > 0 ? { isStockList: true, lines, skipped } : none;
 }
 
 export type StockMatch =
