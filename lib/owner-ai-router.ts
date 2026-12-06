@@ -318,6 +318,16 @@ export function hasWriteVerb(text: string): boolean {
   return anyMatch(WRITE_RES, normalize(text));
 }
 
+const EXPORT_RES = compileList([
+  "excel", "xlsx", "spreadsheet", "sheet", "csv", "download", "export", "tally", "report bhejo", "report bhej do", "report do",
+  "एक्सेल", "शीट", "सीएसवी", "डाउनलोड", "टैली", "ಎಕ್ಸೆಲ್", "ಶೀಟ್", "ಟ್ಯಾಲಿ", "எக்செல்", "ஷீட்", "டாலி", "ఎక్సెల్", "షీట్", "టాలీ", "എക്സൽ", "ഷീറ്റ്", "ടാലി",
+]);
+
+/** A request for a file (excel, csv, tally...). Always goes to the model, which has the export tools. */
+export function hasExportWord(text: string): boolean {
+  return anyMatch(EXPORT_RES, normalize(text));
+}
+
 export function hasWhyWord(text: string): boolean {
   return anyMatch(WHY_RES, normalize(text));
 }
@@ -567,6 +577,7 @@ export function routeOwnerQuestion(text: string, ctx: OwnerAiRouteContext = {}):
 
   const tier2 = classifyTier2(raw);
   if (tier2) return toModel(`tier2 candidate: ${tier2}`, 0.9, { would_be_tier2: tier2 });
+  if (hasExportWord(raw)) return toModel("export request", 0.1);
   if (hasWriteVerb(raw)) return toModel("write verb", 0.1);
   if (hasWhyWord(raw)) return toModel("why or how question", 0.1);
   if (isMultiPart(raw)) return toModel("multi-part question", 0.2);

@@ -2,7 +2,7 @@
 
 export type OwnerIconKey =
   | "overview" | "stock" | "shelf" | "catalogue" | "vendors" | "analytics"
-  | "orders" | "messages" | "activity" | "customers" | "udhaar" | "payables" | "channels" | "autonomy";
+  | "orders" | "messages" | "activity" | "customers" | "udhaar" | "payables" | "channels" | "autonomy" | "connectors";
 
 export type OwnerTab = {
   value: string;
@@ -143,6 +143,19 @@ export const OWNER_AREAS: readonly OwnerArea[] = [
         label: "Autonomy",
         icon: "autonomy",
         blurb: "When the desk may auto-confirm reorders without you.",
+      },
+    ],
+  },
+  {
+    id: "connectors",
+    label: "Connectors",
+    icon: "connectors",
+    tabs: [
+      {
+        value: "connectors",
+        label: "Connectors",
+        icon: "connectors",
+        blurb: "Export to Excel, CSV, Tally and Google Sheets, or import products and udhaar from a file.",
       },
     ],
   },

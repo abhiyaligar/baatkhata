@@ -11,8 +11,8 @@ export const OWNER_MODE_PARAM = "mode";
 export const DEFAULT_OWNER_MODE: OwnerMode = "normal";
 
 /** Views inside Chat mode. "chat" is the conversation itself. */
-export type OwnerChatView = "chat" | "tools" | "context" | "scheduled";
-export const OWNER_CHAT_VIEWS: readonly OwnerChatView[] = ["chat", "tools", "context", "scheduled"];
+export type OwnerChatView = "chat" | "tools" | "context" | "scheduled" | "connectors";
+export const OWNER_CHAT_VIEWS: readonly OwnerChatView[] = ["chat", "tools", "context", "scheduled", "connectors"];
 
 export function parseOwnerMode(value: unknown): OwnerMode | null {
   return value === "chat" || value === "normal" ? value : null;

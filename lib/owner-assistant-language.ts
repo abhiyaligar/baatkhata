@@ -196,6 +196,24 @@ const OWNER_TOOL_TRIGGERS: Record<OwnerReplyLanguage, string> = {
 };
 
 /**
+ * Words owners use to ask for a file, per reply language, so the model picks export_data or export_tally.
+ * NEEDS NATIVE-SPEAKER REVIEW for every non-English line.
+ */
+const OWNER_EXPORT_TRIGGERS: Record<OwnerReplyLanguage, string> = {
+  en: "Export triggers: excel, sheet, spreadsheet, csv, download, export, send me the report -> export_data; tally -> export_tally.",
+  hinglish: "Export triggers: excel, sheet, csv, download, export, report bhejo, stock ka excel, sales ki sheet, udhaar ka csv -> export_data; tally, tally ke liye -> export_tally.",
+  hi: "Export triggers: एक्सेल, शीट, सीएसवी, डाउनलोड, रिपोर्ट भेजो, excel, csv -> export_data; टैली, tally -> export_tally.",
+  kn: "Export triggers: ಎಕ್ಸೆಲ್, ಶೀಟ್, ಡೌನ್‌ಲೋಡ್, ರಿಪೋರ್ಟ್ ಕಳಿಸಿ, excel, csv -> export_data; ಟ್ಯಾಲಿ, tally -> export_tally.",
+  kanglish: "Export triggers: excel, sheet, csv, download, report kalisi -> export_data; tally -> export_tally.",
+  ta: "Export triggers: எக்செல், ஷீட், டவுன்லோட், ரிப்போர்ட் அனுப்பு, excel, csv -> export_data; டாலி, tally -> export_tally.",
+  tanglish: "Export triggers: excel, sheet, csv, download, report anuppu -> export_data; tally -> export_tally.",
+  te: "Export triggers: ఎక్సెల్, షీట్, డౌన్‌లోడ్, రిపోర్ట్ పంపండి, excel, csv -> export_data; టాలీ, tally -> export_tally.",
+  telgish: "Export triggers: excel, sheet, csv, download, report pampu -> export_data; tally -> export_tally.",
+  ml: "Export triggers: എക്സൽ, ഷീറ്റ്, ഡൗൺലോഡ്, റിപ്പോർട്ട് അയക്കൂ, excel, csv -> export_data; ടാലി, tally -> export_tally.",
+  malayalish: "Export triggers: excel, sheet, csv, download, report ayakku -> export_data; tally -> export_tally.",
+};
+
+/**
  * Words owners use for the daily brief, per reply language, so the model picks get_daily_brief (preview only).
  * NEEDS NATIVE-SPEAKER REVIEW for every non-English line.
  */
@@ -218,7 +236,7 @@ export function ownerLanguageSystemAddon(language: OwnerReplyLanguage): string {
     language === "en"
       ? ""
       : " Tool summary_sentence text is English and is for facts, not wording: never paste it into the reply. Restate the facts in the reply language, keeping every number, date, rupee amount, name and SKU code exactly as the tool gave it, and keep a tool's labelled sources apart (sales value from units x price versus recorded orders).";
-  return `${ownerReplyInstruction(language)}${factsRule} ${OWNER_TOOL_TRIGGERS[language] ?? OWNER_TOOL_TRIGGERS.hinglish} Brief triggers: ${OWNER_BRIEF_TRIGGERS[language] ?? OWNER_BRIEF_TRIGGERS.hinglish} -> get_daily_brief.`;
+  return `${ownerReplyInstruction(language)}${factsRule} ${OWNER_TOOL_TRIGGERS[language] ?? OWNER_TOOL_TRIGGERS.hinglish} ${OWNER_EXPORT_TRIGGERS[language] ?? OWNER_EXPORT_TRIGGERS.hinglish} Brief triggers: ${OWNER_BRIEF_TRIGGERS[language] ?? OWNER_BRIEF_TRIGGERS.hinglish} -> get_daily_brief.`;
 }
 
 function ownerReplyInstruction(language: OwnerReplyLanguage): string {

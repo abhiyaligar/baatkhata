@@ -71,6 +71,7 @@ const CHAT_MENU: { view: OwnerChatView; label: string; icon: string }[] = [
   { view: "tools", label: "Tools", icon: "M4 4h8v3H4zM4 9h8v3H4z" },
   { view: "context", label: "Context", icon: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 7v4M8 5v.1" },
   { view: "scheduled", label: "Scheduled", icon: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 5v3.2l2 1.3" },
+  { view: "connectors", label: "Connectors", icon: "M6 2.5v3M10 2.5v3M4.5 5.5h7v2.2a3.5 3.5 0 0 1-7 0ZM8 11.2v2.3" },
 ];
 
 function MenuIcon({ path }: { path: string }) {
@@ -81,7 +82,7 @@ function MenuIcon({ path }: { path: string }) {
   );
 }
 
-/** Chat mode sidebar body: New chat, Tools, Context, Scheduled, then Recent chats. */
+/** Chat mode sidebar body: New chat, Tools, Context, Scheduled, Connectors, then Recent chats. */
 export function ChatSidebarNav({
   view,
   busy,

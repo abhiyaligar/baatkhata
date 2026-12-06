@@ -224,8 +224,31 @@
    takes over at 900px. */
 @media (min-width: 1024px) {
   .owner-desk .od-desk-layout:not(.od-nav-hidden) {
-    --od-nav-width: min(25vw, 480px);
+    --od-nav-width: var(--od-nav-user, min(25vw, 480px));
   }
+}
+
+/* Drag handle on the sidebar's right edge. Same width in Normal and Chat mode (one layout, one variable). */
+.owner-desk .od-nav-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 30;
+  display: none;
+}
+@media (min-width: 1024px) {
+  .owner-desk .od-nav-resizer {
+    display: block;
+  }
+}
+.owner-desk .od-nav-resizer:hover,
+.owner-desk .od-nav-resizer:focus-visible {
+  background: color-mix(in srgb, var(--od-primary) 35%, transparent);
+  outline: none;
 }
 
 /* Collapsed / catalogue chat: rail completely gone (no icon strip / gap). */
@@ -4554,4 +4577,131 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
     width: 2.8rem;
     height: 2.8rem;
   }
+}
+
+/* Connectors panel. Same tokens as the rest of the desk, so light and dark both follow. */
+.owner-desk .od-conn-panel {
+  max-width: 64rem;
+}
+
+.owner-desk .od-conn-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.75rem;
+}
+
+.owner-desk .od-conn-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+  min-width: 0;
+  padding: 0.85rem;
+  border: 1px solid var(--od-line);
+  border-radius: var(--od-radius);
+  background: var(--od-surface-solid);
+}
+
+.owner-desk .od-conn-card.is-open {
+  grid-column: 1 / -1;
+}
+
+.owner-desk .od-conn-card[data-soon="true"] {
+  opacity: 0.75;
+}
+
+.owner-desk .od-conn-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.owner-desk .od-conn-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.owner-desk .od-conn-purpose,
+.owner-desk .od-conn-note {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--od-quiet);
+}
+
+.owner-desk .od-conn-chip {
+  flex: none;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--od-line);
+  border-radius: 999px;
+  background: var(--od-surface-low);
+  color: var(--od-quiet);
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.owner-desk .od-conn-chip[data-state="connected"],
+.owner-desk .od-conn-chip[data-state="ready"] {
+  border-color: color-mix(in srgb, var(--od-primary) 45%, var(--od-line));
+  background: color-mix(in srgb, var(--od-primary) 10%, var(--od-surface-solid));
+  color: var(--od-primary);
+}
+
+.owner-desk .od-conn-chip[data-state="needs_setup"],
+.owner-desk .od-conn-chip[data-state="limited"] {
+  border-color: color-mix(in srgb, var(--od-danger) 40%, var(--od-line));
+  color: var(--od-danger);
+}
+
+.owner-desk .od-conn-action {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.owner-desk .od-conn-body,
+.owner-desk .od-conn-wizard,
+.owner-desk .od-conn-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.owner-desk .od-conn-body h4,
+.owner-desk .od-conn-preview h5 {
+  margin: 0.3rem 0 0;
+  font-size: 0.88rem;
+}
+
+.owner-desk .od-conn-form,
+.owner-desk .od-conn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+
+.owner-desk .od-conn-form button,
+.owner-desk .od-conn-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.owner-desk .od-conn-msg {
+  margin: 0;
+  font-size: 0.84rem;
+}
+
+.owner-desk .od-conn-msg.is-error,
+.owner-desk .od-conn-error-row td {
+  color: var(--od-danger);
 }

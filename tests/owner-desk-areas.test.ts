@@ -17,6 +17,7 @@ describe("owner desk areas", () => {
       "customers",
       "payables",
       "channels",
+      "connectors",
     ]);
     expect(OWNER_TABS.map((tab) => tab.value)).toContain("payables");
     expect(OWNER_TABS.map((tab) => tab.value)).toContain("stock");

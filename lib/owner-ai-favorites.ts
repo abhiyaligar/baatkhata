@@ -20,6 +20,7 @@ export const OWNER_AI_DEFAULT_FAVORITES: OwnerAiFavorite[] = [
   { id: "price-suggestion", label: "Price suggestion", prompt: "what price should I keep for atta?", kind: "text" },
   { id: "clearance", label: "Clearance", prompt: "what should I put on clearance?", kind: "text" },
   { id: "daily-brief", label: "Daily brief", prompt: "show me my daily brief", kind: "text" },
+  { id: "export-stock", label: "Stock Excel", prompt: "stock ka Excel bhejo", kind: "text" },
   { id: "send-summary", label: "Send summary", prompt: "send me today's summary on Telegram", kind: "text" },
 ];
 

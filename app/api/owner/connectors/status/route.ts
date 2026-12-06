@@ -1,0 +1,10 @@
+import { connectorStatuses } from "../../../../../lib/connectors/status";
+import { json, ownerRoute } from "../../../../../lib/connectors/route";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+/** Owner-only. Connector cards with real status. */
+export async function GET() {
+  return ownerRoute(async () => json({ connectors: connectorStatuses() }));
+}

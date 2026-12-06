@@ -65,6 +65,17 @@ export function verifyOwnerSessionToken(token: string | null | undefined, nowMs 
   return safeEqual(signature, sign(payload, pin));
 }
 
+/** Sign an arbitrary short payload with the owner key (used for download links). Null when OWNER_PIN is unset. */
+export function signOwnerPayload(payload: string): string | null {
+  const pin = configuredPin();
+  return pin ? sign(payload, pin) : null;
+}
+
+export function verifyOwnerPayload(payload: string, signature: string): boolean {
+  const pin = configuredPin();
+  return pin != null && typeof signature === "string" && safeEqual(signature, sign(payload, pin));
+}
+
 export function readOwnerSessionCookie(cookies: CookieReader): string | undefined {
   return cookies.get(OWNER_SESSION_COOKIE)?.value;
 }
@@ -105,6 +116,7 @@ export function pathRequiresOwnerAuth(pathname: string, searchParams: URLSearchP
   }
   if (pathname.startsWith("/api/owner/orders/")) return true;
   if (pathname === "/api/owner/udhaar" || pathname.startsWith("/api/owner/udhaar/")) return true;
+  if (pathname === "/api/owner/connectors" || pathname.startsWith("/api/owner/connectors/")) return true;
   if (pathname === "/api/owner/daily-brief" || pathname.startsWith("/api/owner/daily-brief/")) return true;
   if (pathname === "/api/owner/vendor-payables" || pathname.startsWith("/api/owner/vendor-payables/")) return true;
   if (pathname === "/owner" || pathname.startsWith("/owner/")) return true;

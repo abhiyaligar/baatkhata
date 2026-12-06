@@ -26,6 +26,7 @@ import { OWNER_SKU_TOOLS } from "../lib/owner-assistant";
 import { OWNER_SALES_TOOLS } from "../lib/owner-assistant-sales";
 import { OWNER_REPORT_TOOLS } from "../lib/owner-assistant-reports";
 import { OWNER_ACTION_TOOLS } from "../lib/owner-assistant-actions";
+import { OWNER_EXPORT_TOOLS } from "../lib/owner-assistant-exports";
 import { OWNER_VENDOR_PAYABLES_TOOLS } from "../lib/owner-assistant-vendor-payables";
 import { OWNER_PRICING_TOOLS } from "../lib/owner-assistant-pricing";
 import { OWNER_BRIEF_TOOLS } from "../lib/owner-assistant-brief";
@@ -103,6 +104,7 @@ describe("Owner AI tools panel catalogue", () => {
     ...OWNER_VENDOR_PAYABLES_TOOLS,
     ...OWNER_PRICING_TOOLS,
     ...OWNER_BRIEF_TOOLS,
+    ...OWNER_EXPORT_TOOLS,
   ].map((tool) => tool.function.name);
 
   it("lists every registry tool in a group or deliberately groups it", () => {
