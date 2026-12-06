@@ -25,7 +25,7 @@ vi.mock("../lib/sie", async (orig) => {
 
 import { ownerLanguageSystemAddon } from "../lib/owner-assistant-language";
 import { checkReplyNumbers } from "../lib/owner-money-check";
-import { runOwnerAssistant } from "../lib/owner-assistant";
+import { asksForConfirmation, runOwnerAssistant } from "../lib/owner-assistant";
 import { shopCalendar } from "../lib/shop-calendar";
 import { SHOP_ID, resetOrders, sql } from "./helpers/transcript";
 
@@ -151,4 +151,52 @@ describe("owner assistant loop, Hinglish and Kannada replies", () => {
       expect(out.message).toContain("5");
     });
   }
+});
+
+describe("text-only confirm requests never leave the owner without a pending action", () => {
+  const KN_ASK = "Parle-G ಸ್ಟಾಕ್ ಅನ್ನು 10 ರಿಂದ 70 ಕ್ಕೆ ಏರಿಸಬೇಕೆ? ದಯವಿಟ್ಟು Confirm ಮಾಡಿ.";
+
+  beforeEach(async () => {
+    await resetOrders();
+    chatCalls = [];
+    script = [];
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+  });
+
+  async function firstSku(): Promise<string> {
+    return String((await sql(`SELECT sku FROM products WHERE shop_id = $1 AND active ORDER BY sku LIMIT 1`, [SHOP_ID]))[0]!.sku);
+  }
+
+  it("detects confirm requests in Latin and Kannada script", () => {
+    expect(asksForConfirmation(KN_ASK)).toBe(true);
+    expect(asksForConfirmation("Please confirm")).toBe(true);
+    expect(asksForConfirmation("ಸ್ಟಾಕ್ 40 ಇದೆ.")).toBe(false);
+  });
+
+  it("retries with a nudge and returns a real pending action (typed text path)", async () => {
+    const sku = await firstSku();
+    script = [{ text: KN_ASK }, { tool: { name: "adjust_stock", args: { sku, on_hand: 70 } } }, { text: "ಸರಿ" }];
+    const out = await runOwnerAssistant(SHOP_ID, [], "Parle-G stock 10 to 20", null, { preferred_language: "kn" });
+    expect(out.pending_action).not.toBeNull();
+    expect(JSON.stringify(chatCalls[1])).toContain("no Confirm button exists");
+  });
+
+  it("voice transcript with a changed amount goes through the same guard", async () => {
+    const sku = await firstSku();
+    script = [{ text: KN_ASK }, { tool: { name: "adjust_stock", args: { sku, on_hand: 70 } } }, { text: "ok" }];
+    const history = [
+      { role: "user" as const, content: "Parle-G stock 10 to 20" },
+      { role: "assistant" as const, content: "Parle-G ಸ್ಟಾಕ್ ಅನ್ನು 10 ರಿಂದ 20 ಕ್ಕೆ ಏರಿಸಬೇಕೆ? ದಯವಿಟ್ಟು Confirm ಮಾಡಿ." },
+    ];
+    const out = await runOwnerAssistant(SHOP_ID, history, "ಇಲ್ಲ 70 ಮಾಡಿ", null, { preferred_language: "kn" });
+    expect(out.pending_action?.tool).toBeTruthy();
+  });
+
+  it("falls back to an honest message when the model keeps asking in text", async () => {
+    script = [{ text: KN_ASK }, { text: KN_ASK }];
+    const out = await runOwnerAssistant(SHOP_ID, [], "Parle-G ಸ್ಟಾಕ್ 70 ಮಾಡಿ", null, { preferred_language: "kn" });
+    expect(out.pending_action).toBeNull();
+    expect(out.message).toContain("ಏನೂ ಬದಲಾಗಿಲ್ಲ");
+    expect(out.message).not.toMatch(/confirm/i);
+  });
 });

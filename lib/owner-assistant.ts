@@ -14,6 +14,7 @@ import { HttpError } from "./http-error";
 import {
   askMissingDraftFields,
   honestNoWriteMessage,
+  unpreparedConfirmMessage,
   ownerCancelledMessage,
   ownerConfirmHint,
   ownerGenericHelpMessage,
@@ -544,6 +545,14 @@ const WRITE_TOOLS = new Set([
 
 const TOOL_NUDGE =
   "Stop. You did not call a catalogue write tool. Call create_sku, update_sku, bulk_import_skus, bulk_retire_skus, bulk_update_aliases, bulk_set_substitute_groups, link_vendor_sku, or undo_last_change now with the fields I already gave you. Do not claim success until the tool returns.";
+
+const CONFIRM_NUDGE =
+  "Stop. You asked the owner to confirm, but you did not call a tool, so no Confirm button exists. Call adjust_stock, restock_sku, update_sku, bulk_price_change or the matching write tool now with the product and number the owner gave (the latest number wins). Do not ask for confirmation in text. The app shows the buttons after the tool returns needs_confirmation.";
+
+/** True when a reply asks the owner to confirm a change (Latin or Indic script). */
+export function asksForConfirmation(text: string): boolean {
+  return /confirm|कन्फ़र्म|कन्फर्म|पुष्टि|ಕನ್ಫರ್ಮ್|ಖಚಿತ|ದೃಢ|உறுதி|నిర్ధారి|സ്ഥിരീകരി|\b(reply|say|type|write) (yes|haan)\b|ಹೌದು ಬರೆಯಿರಿ|हाँ लिखें/i.test(text);
+}
 
 export type OwnerChatTurn = {
   role: "user" | "assistant";
@@ -1433,6 +1442,7 @@ async function runOwnerAssistantInner(
   meta.intent = route.would_be_tier2 ?? route.intent;
 
   let recoveredHallucination = false;
+  let retriedConfirmAsk = false;
   let cards: OwnerReplyCard[] = [];
   let listedSkuCount: number | null = null;
   let ambiguousSkus: string[] = [];
@@ -1478,6 +1488,16 @@ async function runOwnerAssistantInner(
           continue;
         }
         body = honestNoWriteMessage(language);
+      }
+      if (!pendingAction && !confirmAction && asksForConfirmation(body)) {
+        // A text-only "please confirm" has no stored action behind it, so a later "Confirm" would find nothing.
+        if (!retriedConfirmAsk) {
+          retriedConfirmAsk = true;
+          messages.push({ role: "assistant", content: body || completion.content.trim() || null });
+          messages.push({ role: "user", content: CONFIRM_NUDGE });
+          continue;
+        }
+        body = unpreparedConfirmMessage(language);
       }
       if (pendingAction && claimsMutatingOpsSuccess(body) && !hasConfirmedMutation(toolTrace)) {
         body = ownerConfirmHint(language, pendingAction.summary);
