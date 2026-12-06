@@ -108,7 +108,7 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
     channel: input.channel,
     remoteId: input.remoteId,
   });
-  const open = await findOpenPeerOrder(shopId, input.channel, input.remoteId, peer.customerId);
+  const open = await findOpenPeerOrder(shopId, input.channel, input.remoteId, peer.customerId, peer.chatThreadId);
 
   let result: Record<string, unknown>;
   if (open && OPEN_STATUSES.has(open.status)) {
@@ -127,15 +127,21 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
         blocked: false,
       };
     } else {
-      result = await handleInbound({
+      const base = {
         shopId,
         text: input.text,
         audio: input.audio,
         image: input.image,
-        orderId: open.id,
         customerId: peer.customerId,
         chatThreadId: peer.chatThreadId,
-      });
+      };
+      try {
+        result = await handleInbound({ ...base, orderId: open.id });
+      } catch (err) {
+        // The remembered order vanished between lookup and use: start a new draft instead of failing.
+        if (!(err instanceof HttpError) || err.status !== 404) throw err;
+        result = await handleInbound({ ...base, orderId: null });
+      }
     }
   } else {
     result = await handleInbound({
@@ -242,7 +248,10 @@ async function findOpenPeerOrder(
   channel: BotChannel,
   remoteId: string,
   customerId: string,
+  chatThreadId: string | null = null,
 ): Promise<{ id: string; status: string; language: LanguageId } | null> {
+  // An order tagged with this chat id can belong to another customer row (after /login) or another
+  // thread. handleInbound would reject it with 404, so only orders in this peer's scope count.
   const byPeer = await getPool().query(
     `SELECT o.id, o.status, o.language
      FROM orders o
@@ -254,9 +263,11 @@ async function findOpenPeerOrder(
            AND m.payload->>'channel' = $3
            AND m.payload->>'remote_id' = $4
        )
+       AND (o.customer_id IS NULL OR o.customer_id = $5)
+       AND ($6::uuid IS NULL OR o.chat_thread_id IS NULL OR o.chat_thread_id = $6::uuid)
      ORDER BY o.created_at DESC
      LIMIT 1`,
-    [shopId, [...OPEN_STATUSES], channel, remoteId],
+    [shopId, [...OPEN_STATUSES], channel, remoteId, customerId, chatThreadId],
   );
   if (byPeer.rows.length > 0) {
     return openOrderFrom(byPeer.rows[0]);
@@ -268,9 +279,10 @@ async function findOpenPeerOrder(
      WHERE o.shop_id = $1
        AND o.customer_id = $2
        AND o.status = ANY($3::text[])
+       AND ($4::uuid IS NULL OR o.chat_thread_id IS NULL OR o.chat_thread_id = $4::uuid)
      ORDER BY o.created_at DESC
      LIMIT 1`,
-    [shopId, customerId, [...OPEN_STATUSES]],
+    [shopId, customerId, [...OPEN_STATUSES], chatThreadId],
   );
   if (byCustomer.rows.length === 0) return null;
   return openOrderFrom(byCustomer.rows[0]);
