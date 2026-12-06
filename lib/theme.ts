@@ -38,3 +38,15 @@ export function resolveInitialDark(): boolean {
     return false;
   }
 }
+
+/** Label and pressed state for the owner sidebar theme switch. */
+export function themeSwitchState(dark: boolean): { label: string; pressed: boolean } {
+  return { label: dark ? "Switch to light theme" : "Switch to dark theme", pressed: dark };
+}
+
+/** Flip the theme through the shared storage key; returns the new dark flag. */
+export function toggleBkTheme(dark: boolean): boolean {
+  const next = !dark;
+  writeBkTheme(next ? "dark" : "light");
+  return next;
+}

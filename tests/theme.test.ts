@@ -56,3 +56,33 @@ describe("bk-theme storage", () => {
     expect(resolveInitialDark()).toBe(false);
   });
 });
+
+describe("owner theme switch", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("labels the action and pressed state from the current theme", async () => {
+    const { themeSwitchState } = await import("../lib/theme");
+    expect(themeSwitchState(false)).toEqual({ label: "Switch to dark theme", pressed: false });
+    expect(themeSwitchState(true)).toEqual({ label: "Switch to light theme", pressed: true });
+  });
+
+  it("toggleBkTheme writes the shared key and returns the new flag", async () => {
+    const { store } = installStorage();
+    const { toggleBkTheme } = await import("../lib/theme");
+    expect(toggleBkTheme(false)).toBe(true);
+    expect(store.get(BK_THEME_KEY)).toBe("dark");
+    expect(toggleBkTheme(true)).toBe(false);
+    expect(store.get(BK_THEME_KEY)).toBe("light");
+  });
+
+  it("owner sidebar renders the switch beside the mode pill, in both layouts", async () => {
+    const { readFileSync } = await import("node:fs");
+    const page = readFileSync("app/owner/page.tsx", "utf8");
+    const chat = readFileSync("app/owner/ChatMode.tsx", "utf8");
+    expect(page.match(/<ModeToggleRow /g)?.length).toBe(2);
+    expect(page).toContain("toggleBkTheme");
+    expect(chat).toContain("aria-pressed={state.pressed}");
+  });
+});

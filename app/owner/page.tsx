@@ -8,7 +8,7 @@ import { Overview } from "./Overview";
 import { OWNER_AREAS, areaIdForTab, tabBlurb, tabTitle } from "./desk-areas";
 import { DailyBriefCard } from "./DailyBriefCard";
 import { CloseIcon } from "../components/icons";
-import { ChatSidebarNav, ContextPanel, ModeToggle, ScheduledPanel, ToolsPanel } from "./ChatMode";
+import { ChatSidebarNav, ContextPanel, ModeToggleRow, ScheduledPanel, ToolsPanel } from "./ChatMode";
 import { useOwnerChats } from "./use-owner-chats";
 import {
   OWNER_MODE_PARAM,
@@ -52,7 +52,7 @@ import { CommandPalette, type CommandItem } from "../components/CommandPalette";
 import { badgeLabel, navBadgeCounts } from "../../lib/owner-nav-badges";
 import { applyBkFontScale, readBkFontScale } from "../../lib/font-scale";
 import { clearAllOwnerChats } from "../../lib/owner-ai-chats";
-import { resolveInitialDark } from "../../lib/theme";
+import { resolveInitialDark, toggleBkTheme } from "../../lib/theme";
 import {
   Activity,
   BarChart3,
@@ -1819,7 +1819,7 @@ export default function OwnerPage() {
                 <span className="od-nav-search-label">Search</span>
                 <kbd className="bk-cmdk-kbd">Ctrl K</kbd>
               </button>
-              <ModeToggle mode={mode} onChange={changeMode} />
+              <ModeToggleRow mode={mode} onChange={changeMode} dark={dark} onToggleTheme={() => setDark((prev) => toggleBkTheme(prev))} />
               {chatMode ? (
                 <ChatSidebarNav
                   view={chatView}
@@ -1916,7 +1916,7 @@ export default function OwnerPage() {
                 >
                   <span aria-hidden="true">&gt;&gt;</span>
                 </button>
-                {navCollapsed && !navMobileOpen ? <ModeToggle mode={mode} onChange={changeMode} compact /> : null}
+                {navCollapsed && !navMobileOpen ? <ModeToggleRow mode={mode} onChange={changeMode} dark={dark} onToggleTheme={() => setDark((prev) => toggleBkTheme(prev))} compact /> : null}
               </div>
               {chatMode ? (
                 chatView === "chat" ? (
