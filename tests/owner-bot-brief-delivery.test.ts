@@ -17,7 +17,7 @@ vi.mock("../lib/owner-auth", async (orig) => ({
 }));
 
 import { POST as ownerWebhook } from "../app/api/webhooks/telegram-owner/route";
-import { POST as sendRoute } from "../app/api/owner/daily-brief/send/route";
+import { POST as sendRoute } from "../app/api/owner/daily-brief/send-now/route";
 import { POST as cronRoute } from "../app/api/cron/daily-summary/route";
 import { tick, type SchedulerDeps } from "../lib/daily-brief-scheduler";
 import { sendDailySummary, summaryChannelGap } from "../lib/daily-summary";
@@ -129,6 +129,13 @@ describe("sending with the bot the chat belongs to", () => {
     expect((await getChannel(SHOP_ID)).telegram_bot).toBe("user");
   });
 
+  it("switching to WhatsApp and back keeps the owner-bot link", async () => {
+    await sql(`INSERT INTO shop_channels (shop_id, channel, telegram_chat_id, telegram_bot) VALUES ($1, 'telegram', '7001', 'owner')`, [SHOP_ID]);
+    await saveChannel(SHOP_ID, { channel: "whatsapp", telegram_chat_id: "" });
+    await saveChannel(SHOP_ID, { channel: "telegram", telegram_chat_id: "7001" });
+    expect(await channelRow()).toMatchObject({ channel: "telegram", telegram_chat_id: "7001", telegram_bot: "owner" });
+  });
+
   it("the cron route sends through the same owner bot path and still needs auth", async () => {
     await sql(`INSERT INTO shop_channels (shop_id, channel, telegram_chat_id, telegram_bot) VALUES ($1, 'telegram', '7001', 'owner')`, [SHOP_ID]);
     signedIn = false;
@@ -208,21 +215,23 @@ describe("Health: Send test brief now", () => {
 
   it("sends and answers with a friendly sentence", async () => {
     await sql(`INSERT INTO shop_channels (shop_id, channel, telegram_chat_id, telegram_bot) VALUES ($1, 'telegram', '7001', 'owner')`, [SHOP_ID]);
-    const body = await (await sendRoute(request({ shop_id: SHOP_ID }))).json();
-    expect(body).toMatchObject({ sent: true, message: "Brief sent on Telegram." });
+    const res = await sendRoute(request({ shop_id: SHOP_ID }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ channel: "telegram" });
   });
 
-  it("says plainly when there is no channel", async () => {
-    const body = await (await sendRoute(request({ shop_id: SHOP_ID }))).json();
-    expect(body.sent).toBe(false);
-    expect(body.message).toMatch(/not sent/i);
+  it("answers a failure status with a plain sentence when there is no channel", async () => {
+    const res = await sendRoute(request({ shop_id: SHOP_ID }));
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(typeof (await res.json()).error).toBe("string");
   });
 
   it("hides provider errors when Telegram refuses", async () => {
     await sql(`INSERT INTO shop_channels (shop_id, channel, telegram_chat_id, telegram_bot) VALUES ($1, 'telegram', '7001', 'owner')`, [SHOP_ID]);
     telegramOk = false;
-    const text = JSON.stringify(await (await sendRoute(request({ shop_id: SHOP_ID }))).json());
-    expect(text).toMatch(/not sent/i);
-    expect(text).not.toMatch(/AAAA|Forbidden/);
+    const res = await sendRoute(request({ shop_id: SHOP_ID }));
+    // The card shows a fixed sentence for 502; the API body may carry the scrubbed provider text but never the token.
+    expect(res.status).toBe(502);
+    expect(JSON.stringify(await res.json())).not.toMatch(/AAAA|222222|111111/);
   });
 });

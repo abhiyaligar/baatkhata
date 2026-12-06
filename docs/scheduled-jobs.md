@@ -19,7 +19,7 @@ The owner chat id comes from the owner bot (`@baatkhataownerbot`). A chat id onl
 - `lib/owner-channel-send.ts` sends with the owner bot token when `telegram_bot = 'owner'`. The daily brief, owner notes and the channel probe use it. The gap messages check the matching bot token.
 - A successful owner bot unlock links this chat automatically when the shop has no channel (or a Telegram channel without a chat id). It never overwrites an existing channel.
 - Owner bot commands: `/brief` sends today's brief now and says whether it went out. `/link` then `/link yes` moves the brief to the current chat.
-- Owner > Channels > Daily brief has a "Send test brief now" button (`POST /api/owner/daily-brief/send`, owner session only).
+- Owner > Channels > Daily brief has a "Send test brief now" button (`POST /api/owner/daily-brief/send-now`, owner session only).
 
 ## Optional backup trigger
 

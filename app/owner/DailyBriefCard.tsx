@@ -70,13 +70,15 @@ export function DailyBriefCard({ shopId }: { shopId?: string | null }) {
     setBusy(true);
     setMessage(null);
     try {
-      const res = await fetch("/api/owner/daily-brief/send", {
+      const res = await fetch("/api/owner/daily-brief/send-now", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ shop_id: shopId }),
       });
       const body = await res.json();
-      setMessage(String(body.message ?? body.error ?? "The brief was not sent."));
+      if (res.ok) setMessage(`Brief sent on ${body.channel === "telegram" ? "Telegram" : "WhatsApp"}.`);
+      else if (res.status === 400 && typeof body.error === "string") setMessage(`The brief was not sent. ${body.error}`);
+      else setMessage("The brief was not sent. The channel did not accept it. Check the channel settings and try again.");
       void load();
     } catch {
       setMessage("The brief was not sent. Try again in a moment.");

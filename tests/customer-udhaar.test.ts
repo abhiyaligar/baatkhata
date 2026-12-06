@@ -112,6 +112,20 @@ describe("balance reply: balance, recent entries and pay link", () => {
     expect(turn.reply).toContain("am=200");
   });
 
+  it("shows entry dates on the India calendar, not UTC", async () => {
+    const send = await handleInbound();
+    const a = await startChat(send, { name: "Asha" });
+    // 19:00 UTC on the 4th is 00:30 IST on the 5th.
+    await sql(
+      `INSERT INTO customer_ledger (shop_id, customer_id, kind, sign, amount_paise, created_by, created_at)
+       VALUES ($1, $2, 'credit', 1, 30000, 'owner', '2026-05-04T19:00:00Z')`,
+      [SHOP_ID, a.scope!.customerId],
+    );
+    const turn = await a.say("khata", { fresh: true });
+    expect(turn.reply).toContain("+₹300.00 2026-05-05");
+    expect(turn.reply).not.toContain("2026-05-04");
+  });
+
   it("keeps only the last five entries and skips reversed ones", async () => {
     const send = await handleInbound();
     const a = await startChat(send, { name: "Asha" });
@@ -231,6 +245,20 @@ describe("I paid", () => {
     expect(String(owner[0]!.body)).toContain("₹500.00");
     expect(String(owner[0]!.body)).toContain("telegram");
     expect(await sql(`SELECT action FROM action_log WHERE action = 'udhaar_paid_claimed'`)).toHaveLength(1);
+  });
+
+  it("repeated claims from one customer alert the owner once", async () => {
+    const send = await handleInbound();
+    const a = await startChat(send, { name: "Asha" });
+    for (let i = 0; i < 3; i += 1) {
+      const result = await send({
+        shopId: SHOP_ID, text: "maine udhaar chuka diya 500", audio: null, image: null, orderId: null,
+        customerId: a.scope!.customerId, chatThreadId: a.scope!.chatThreadId,
+      });
+      expect(String(result.message)).toContain(templatesFor("hinglish").qUdhaarPaid("₹500.00"));
+    }
+    expect(await sql(`SELECT count(*)::int AS n FROM messages WHERE audience = 'owner'`)).toEqual([{ n: 1 }]);
+    expect(await sql(`SELECT action FROM action_log WHERE action = 'udhaar_paid_claimed' AND detail->>'customer_id' = $1`, [a.scope!.customerId])).toHaveLength(1);
   });
 
   it("a bare 'paid' is still the order payment claim, not an udhaar claim", async () => {

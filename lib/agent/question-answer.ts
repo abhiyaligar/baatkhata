@@ -240,7 +240,8 @@ async function udhaarFacts(input: AnswerInput): Promise<QuestionFacts> {
   const entries = recent.map((row) => ({
     sign: Number(row.sign) < 0 ? (-1 as const) : (1 as const),
     amountPaise: Math.round(Number(row.amount_paise)),
-    date: new Date(row.created_at as string | Date).toISOString().slice(0, 10),
+    // Shop calendar is India time (UTC+5:30), so shift before taking the date.
+    date: new Date(new Date(row.created_at as string | Date).getTime() + 330 * 60_000).toISOString().slice(0, 10),
   }));
   return { kind: "udhaar", balancePaise, entries };
 }

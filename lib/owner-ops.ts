@@ -635,7 +635,10 @@ export async function saveChannel(shopId: string, body: Record<string, unknown>)
   }
   // The bot follows the chat id: an explicit value wins, an unchanged chat id keeps its bot, a new one is the customer bot.
   const existing = await query(`SELECT telegram_chat_id, telegram_bot FROM shop_channels WHERE shop_id = $1`, [shopId]);
-  const sameChat = existing[0] && chatId !== null && String(existing[0].telegram_chat_id ?? "") === chatId;
+  const keepSavedChat = chatId === null && channel !== "telegram" && existing[0]?.telegram_chat_id != null;
+  const sameChat = keepSavedChat || (existing[0] && chatId !== null && String(existing[0].telegram_chat_id ?? "") === chatId);
+  // Switching to WhatsApp or none sends a blank chat id. Keep the saved chat and its bot so switching back needs no /link.
+  if (keepSavedChat) chatId = String(existing[0].telegram_chat_id);
   const bot = chatId === null ? "user" : "telegram_bot" in body ? parseTelegramBotKind(body.telegram_bot) : sameChat ? parseTelegramBotKind(existing[0].telegram_bot) : "user";
   await query(
     `INSERT INTO shop_channels (shop_id, channel, telegram_chat_id, telegram_bot)

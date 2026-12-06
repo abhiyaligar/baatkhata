@@ -784,6 +784,8 @@ async function replyToPaymentClaim(
  * they can check and record the payment. Nothing is written to customer_ledger and no order is touched,
  * so the balance stays the same until the owner confirms. A guest gets the login prompt and nothing is stored.
  */
+const UDHAAR_CLAIM_WINDOW_MINUTES = 30;
+
 async function replyToUdhaarPaidClaim(shop: ShopRow, claim: UdhaarPaidClaim, text: string): Promise<Record<string, unknown>> {
   const scope = currentChatScope();
   const sessionProfile = await scopedCustomerProfile(shop.id);
@@ -802,6 +804,13 @@ async function replyToUdhaarPaidClaim(shop: ShopRow, claim: UdhaarPaidClaim, tex
     numberCheck: { ok: true, reason: "ok" },
   };
   const reply: ComposedReply = { sent: { body: templates.qUdhaarPaid(amount), blocked: false, verdict }, blocked: [] };
+  // One owner alert per customer per window. The customer still gets the same reply each time.
+  const recent = await query(
+    `SELECT 1 FROM action_log WHERE shop_id = $1 AND action = 'udhaar_paid_claimed'
+       AND detail->>'customer_id' = $2 AND created_at > now() - make_interval(mins => $3) LIMIT 1`,
+    [shop.id, scope.customerId, UDHAAR_CLAIM_WINDOW_MINUTES],
+  );
+  const alreadyAlerted = recent.length > 0;
   await withTransaction(async (client) => {
     await insertMessage(client, {
       shopId: shop.id,
@@ -815,6 +824,7 @@ async function replyToUdhaarPaidClaim(shop: ShopRow, claim: UdhaarPaidClaim, tex
       verdict: null,
     });
     await saveReply(client, shop.id, null, language, reply, { total_paise: 0, lines: [], udhaar_paid_claim: true });
+    if (alreadyAlerted) return;
     await insertMessage(client, {
       shopId: shop.id,
       orderId: null,
