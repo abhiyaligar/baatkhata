@@ -2826,7 +2826,6 @@ export function CatalogueAssistantPanel({
                   {copyNotice ? <p className="hint">{copyNotice}</p> : null}
                 </div>
               ) : null}
-              {busy ? <p className="hint od-assistant-busy">Working with Owner AI tools…</p> : null}
               {lastAssistantIndex < 0 && !busy ? suggestionChips("thread") : null}
               <div ref={bottomRef} />
             </div>

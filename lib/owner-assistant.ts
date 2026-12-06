@@ -567,6 +567,8 @@ export type OwnerAssistantResult = {
   cards?: OwnerReplyCard[];
   /** True when tier 1 answered from one owner tool with no model call. */
   instant?: boolean;
+  /** SIE model id that wrote the reply. Absent for the instant tier-1 path. */
+  model?: string;
   /** Set with instant: the tier that answered (1). */
   tier?: 1;
   /** Tap-to-send follow-ups the panel can show under the reply. text is what the chip sends. */
@@ -1460,6 +1462,7 @@ async function runOwnerAssistantInner(
         activity_lines: activityLines,
         session,
         recovery,
+        model: models.chat,
         ...(cards.length > 0 ? { cards } : {}),
       };
     }

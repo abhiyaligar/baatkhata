@@ -1,3 +1,5 @@
+import { thinkingLabel, usingToolsLabel, wakingUpLabel } from "./model-display";
+
 /**
  * Owner AI composer rules while an answer is still running. Chosen over queueing: the owner's text stays in the
  * box, nothing is sent twice or out of order, and a confirm-then-act plan cannot be overtaken by a second message.
@@ -5,8 +7,9 @@
  */
 export const SLOW_AFTER_MS = 15_000;
 
-export const BUSY_STATUS = "Owner AI is still answering…";
-export const SLOW_STATUS = "Waking up the AI model, this can take a couple of minutes the first time.";
+export const BUSY_STATUS = thinkingLabel();
+export const TOOLS_STATUS = usingToolsLabel();
+export const SLOW_STATUS = wakingUpLabel();
 
 export type ComposerState = { canSend: boolean; status: string | null };
 

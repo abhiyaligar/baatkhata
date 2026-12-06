@@ -2,14 +2,14 @@
 
 SIE is called through the official SDK, [`@superlinked/sie-sdk`](https://www.npmjs.com/package/@superlinked/sie-sdk), wrapped in `lib/sie.ts`. The wrapper keeps the `extract` / `encode` / `score` / `chat` / `generate` signatures and maps SDK errors to `SieConfigError`, `SieAuthError` and `SieRequestError`. Each call's `timeoutMs` is the SDK per-attempt timeout, `retry: false` turns off the SDK capacity wait (`waitForCapacity`), and a hard deadline (4 min with retry, `timeoutMs` without) caps the total. The SDK does not re-send chat or generate after a connection failure. The SDK is bundled into the Next server build and the backfill bundle, so the runner image needs no extra `node_modules`. The TypeScript SDK has no `warm_up`, so `warmUp()` in `lib/sie.ts` sends one tiny real request per model (1-token chat, one-item encode and score, a silent WAV for whisper, a 1x1 PNG for OCR). `instrumentation.ts` `register()` starts it in the background about 3 seconds after the server starts (Node runtime only, not during `next build`, not in tests, skipped without `SIE_API_KEY` or with `SIE_WARM_UP=0`). It warms chat primary, chat fallback, embed, rerank and guard, logs `sie warm-up: <model> ok|fail <ms>ms` per model, and never blocks or throws. `SIE_WARM_UP_MEDIA=1` adds whisper and OCR. `SIE_KEEP_WARM_MINUTES=N` (off by default; `render.yaml` sets 10 in production) re-runs chat primary, embed and rerank every N minutes on an unref'd timer, skipping a run while the previous one is in flight; each run is a few tiny billable calls (10 minutes is about 144 runs a day). `npm run doctor:sie -- --warm` runs the same warm-up by hand, and `npm run doctor:sie` warns about configured model ids that SIE does not list.
 
-SIE base URL: `https://api.superlinked.com` (override with `SIE_BASE_URL`). Auth header from `SIE_API_KEY`. Model ids live in one module, suggested path `lib/config/models.ts`, so a weak Hindi result is a one-line change.
+SIE base URL: `https://api.superlinked.com` (override with `SIE_BASE_URL`). Auth header from `SIE_API_KEY`. Model ids live in one module, `lib/config/models.ts`, so a weak Hindi result is a one-line change.
 
 The chat model does not pick the SKU and does not decide whether money or stock moves.
 
 ```mermaid
 flowchart TD
   inbound[Text voice or photo] --> specialist[Whisper or GLM-OCR]
-  specialist --> extract[Qwen structured lines]
+  specialist --> extract[Gemma structured lines]
   extract --> shortlist[bge-m3 plus pgvector]
   shortlist --> rerank[Qwen reranker]
   rerank --> unsure{Score and gap}
@@ -144,7 +144,7 @@ The shop sentence is the factual template for that purpose. It already contains 
 5. If the guard marks the template unsafe, that wording is saved with `blocked = true` and is not the sent bubble. The counter still receives the template, because the prices in it match the JSON and the shop cannot go silent.
 6. A missing name does not call the chat model. The sent sentence asks for the name.
 
-The counter can ask `/api/inbound` for a stream (`stream=1` or `Accept: text/event-stream`). Status events move through `Reading the list…`, `Pulling out the items…`, `Still reading the list…` (while extraction is slow), `Matching the shelf…`, and `Writing the reply…`, then the same JSON result as the ordinary response. Callers that do not ask for a stream still get one JSON body.
+The counter can ask `/api/inbound` for a stream (`stream=1` or `Accept: text/event-stream`). Status events name the SIE model doing the work and carry `text`, `model` and `stage`: `SIE · Google Gemma is reading the list…`, `SIE · Google Gemma is pulling out the items…`, `SIE · Google Gemma is still reading the list…` (while extraction is slow, or `SIE · Alibaba Qwen is still reading the list…` when the fallback serves), `SIE · bge-m3 is matching the shelf…`, and `SIE · Qwen Guard is checking the reply…`, then the same JSON result as the ordinary response. Display names come from `lib/model-display.ts`, which reads the ids in `lib/config/models.ts`. Counter labels are English only today. Callers that do not ask for a stream still get one JSON body.
 
 ## 7. Reorder, in code
 
@@ -166,6 +166,17 @@ The owner card shows avg daily, days of cover, suggested qty, confidence, and th
 - Yes on a `pending_owner` draft → `confirmed`. This demo does not invent a supplier API. When the vendor has a preferred Telegram or email contact (or legacy WhatsApp) and the matching server secrets, confirm also drafts a plain-text PO. Missing secrets soft-fail. The owner can retry with Send to vendor. Stock alerts can one-tap restock via `POST /api/reorders/restock`.
 - Mark delivered on a `confirmed` or `auto_created` draft → `delivered`, and a positive `stock_ledger` row with reason `delivery`.
 - No → `rejected`.
+
+## Owner AI routing (fast path and model)
+
+The Owner AI (`POST /api/owner/assistant`, `lib/owner-assistant.ts`) has two tiers.
+
+1. **Tier 1, instant.** `lib/owner-ai-router.ts` is pure rules with no I/O. A question gets tier 1 only when every word is a known keyword for exactly one intent, a period word or filler. Intents: sales, compare sales, profit, best margin, low stock, udhaar, vendor dues, lena-dena, top customers, busiest hour, slow movers, clearance, daily brief, SKU count, orders waiting and reorder cost. Periods: today, yesterday, 7 days, 30 days. `lib/owner-ai-fast-path.ts` then runs one read-only tool (17 allowed, all inside `OWNER_ONLY_TOOL_NAMES`) and fills a per-language template from the tool's structured result. No model is called, and every number is copied from the tool result. If the tool fails or returns an unexpected shape, the question goes to the model.
+2. **Model with tools.** Any leftover word (a product, customer or vendor name), a write, a multi-part question or a why/how question goes to `google/gemma-4-31B-it:h100-96k-hires-out8k-no-spec` with the owner tool list, up to 6 tool rounds. Greetings, "what can you do" and "explain that" are logged as `would_be_tier2` and still answered by the model.
+
+Calendar periods such as this week, last week, this month, last month and the day before yesterday come from `lib/shop-calendar.ts` (Monday-start weeks, Asia/Kolkata days). The model is given the computed ranges and does no date arithmetic. After the model replies, `lib/owner-money-check.ts` compares rupee amounts and counts with the tool results of the turn, and `correctSkuCount` fixes the catalogue count. A wrong total is replaced by the tool's number. Routing counts are kept in memory (`lib/owner-ai-metrics.ts`) and read from `GET /api/owner/ai-routing-stats`.
+
+Keyword lists and templates for the non-English languages have not had a native-speaker review. A missed keyword only costs speed, because the model answers.
 
 ## Owner AI product search
 

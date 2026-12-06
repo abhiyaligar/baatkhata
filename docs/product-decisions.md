@@ -5,7 +5,7 @@ These are locked. A later session may change one if the user asks. Until then, d
 ## Product
 
 - One kirana. Customers are B2C. The owner restocks from a supplier. That is the B2B side. Do not also build a distributor desk or an insurance claim agent.
-- Working name: **BaatKhata**. The repo stays `infrathon` until the user renames it.
+- Working name: **BaatKhata**. The repository is `abhiyaligar/baatkhata`.
 - Languages: the 22 scheduled languages of India, plus the Latin-script mixes shopkeepers receive (Hinglish, Kanglish, Telgish, Malayalish, Tanglish, Kokanish, and the other `*lish` forms). Hindi and Hinglish stay the owner’s default.
 - Inputs: text, voice, photo. PDF is not required.
 - Pay-at-counter versus contactless is the last question, after matching and stock.
@@ -14,8 +14,7 @@ These are locked. A later session may change one if the user asks. Until then, d
 
 ## How work is done
 
-- Coding runs on a Cursor Cloud Agent using a Grok model, on the Premium weekly usage pool.
-- GitHub is already connected. The agent uses its own branch and a pull request.
+- Work is done on feature branches and merged by pull request. CI runs typecheck and unit tests.
 - Do not install the app toolchain on Windows as the main plan.
 - Do not use Docker Cloud Sandboxes or Render Sandboxes.
 

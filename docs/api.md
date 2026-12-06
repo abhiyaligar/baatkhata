@@ -256,8 +256,10 @@ Owner session required. JSON or `multipart/form-data`.
 | image | Optional product photo (`multipart`). |
 | audio | Optional voice note (`multipart`). Uses the same Whisper path as Counter talk (`readInbound`). Send alone — not with text or image. |
 
-Runs Qwen chat with tool calling for catalogue + ops (`list_skus`, `get_sku`, `create_sku`, `update_sku`, `list_vendors`, `bulk_import_skus`, `bulk_retire_skus`, `bulk_update_aliases`, `bulk_set_substitute_groups`, `link_vendor_sku`, `undo_last_change`, `adjust_stock`, `restock_sku`, `list_stock_alerts`, `daily_sales`, `list_recent_orders`, `draft_vendor_email`, `restock_matching`, `bulk_price_change`, plus sales Q&A `compare_sales_days` and `explain_sku_sales`). Response: `{ "message": string, "tool_trace": [ { "name", "ok", "summary" } ], "pending_action": object|null, "activity_lines": string[], "session": { last_sku, last_vendor_id, last_vendor_name }, "transcript"? }`.
+A question first goes through the rule router (`lib/owner-ai-router.ts`). When the whole question is understood and needs one read-only tool, tier 1 answers it with no model call (`lib/owner-ai-fast-path.ts`). Everything else runs the chat model (`google/gemma-4-31B-it:h100-96k-hires-out8k-no-spec`, `Qwen/Qwen3.5-4B` as fallback) with tool calling, up to 6 tool rounds. The tool list is the `OWNER_ONLY_TOOL_NAMES` set in `lib/counter-guardrails.ts`: catalogue and stock (`list_skus`, `search_products`, `get_sku`, `create_sku`, `update_sku`, `bulk_*`, `link_vendor_sku`, `undo_last_change`, `adjust_stock`, `restock_sku`, `restock_matching`, `list_stock_alerts`), sales and reports (`daily_sales`, `sales_period`, `compare_sales_days`, `explain_sku_sales`, `weekly_sku_sales`, `margin_report`, `top_customers`, `customer_history`, `sales_by_hour`, `slow_movers`, `list_orders`, `list_recent_orders`), udhaar and vendor payables (`udhaar_balances`, `customer_udhaar`, `add_udhaar`, `record_udhaar_payment`, `send_udhaar_reminder`, `vendor_dues`, `vendor_account`, `add_vendor_bill`, `record_vendor_payment`, `payables_vs_receivables`), pricing (`bulk_price_change`, `best_margin_items`, `suggest_price`, `clearance_suggestions`), vendors and mail (`list_vendors`, `get_vendor`, `draft_vendor_email`, `send_vendor_email`, `send_owner_summary`, `estimate_reorder_cost`), and `get_daily_brief`, `export_data`, `export_tally`, `confirm_pending_action`. Response: `{ "message": string, "tool_trace": [ { "name", "ok", "summary" } ], "pending_action": object|null, "activity_lines": string[], "session": { last_sku, last_vendor_id, last_vendor_name }, "transcript"? }`.
 
+- Calendar periods ("last week", "this month") are computed in code from the shop calendar (`lib/shop-calendar.ts`, Monday-start weeks, Asia/Kolkata days). The model does not do date arithmetic.
+- After the model replies, `lib/owner-money-check.ts` compares rupee amounts and counts with the tool results of that turn and replaces a wrong total.
 - Pack photos are pre-read into a draft SKU (`name`, `pack`, `mrp_rupees`, `barcode`) via `lib/owner-vision-sku.ts`. The assistant asks only for fields still missing, then maps barcode→sku (or a name slug), pack→name/unit, MRP→`price_rupees`, and calls `create_sku`.
 - Replies follow Counter language detection for Hinglish / Hindi / Kannada / Kanglish (`lib/owner-assistant-language.ts`), falling back to the shop’s Settings default (`shops.owner_language`) when the turn is ambiguous.
 - `bulk_import_skus` creates many SKUs in one call (max 40). Incomplete rows are reported; successful creates are one undoable `sku_bulk_import` action.
@@ -268,7 +270,7 @@ Runs Qwen chat with tool calling for catalogue + ops (`list_skus`, `get_sku`, `c
 - `compare_sales_days` compares two shop days from `sales_daily` (honest when coverage is thin).
 - `explain_sku_sales` explains a SKU pattern/spike from `sales_daily` plus nearby Activity; says when shop logs do not explain the cause.
 - Create/update/import accept optional `substitute_group`.
-- Ops writes (`adjust_stock`, `restock_sku`, `restock_matching`, `bulk_price_change`, price via `update_sku`, `draft_vendor_email` with `send=true`) are confirm-then-act: tools return `needs_confirmation` / `pending_action` (with `steps[]` for multi-step plans). Multiple pending tools in one turn merge into one plan; the owner confirms once in the UI or chat before mutate.
+- Ops writes (`adjust_stock`, `restock_sku`, `restock_matching`, `bulk_price_change`, price via `update_sku`, `draft_vendor_email` with `send=true`, `add_udhaar`, `record_udhaar_payment`, `add_vendor_bill`, `record_vendor_payment`) are confirm-then-act: tools return `needs_confirmation` / `pending_action` (with `steps[]` for multi-step plans). Multiple pending tools in one turn merge into one plan; the owner confirms once in the UI or chat before mutate.
 - Failed sends (e.g. vendor email) return `recovery` with `can_retry`, optional `draft`, and `retry_action` for Retry / Copy draft.
 - Successful tools return short `activity_lines` (for example `Restocked MILK-1L +12`) for the chat and Activity refresh.
 - `list_stock_alerts` / `daily_sales` / `list_recent_orders` are live reads for stock-aware answers.
@@ -537,3 +539,37 @@ Owner only. `GET ?shop_id=` returns `{ enabled, send_time, channel, channel_gap,
 ## POST /api/inbound with `preview=1`
 
 Customer session. Send one `audio` or `image` file with `preview=1`. Returns `{ "format": "voice" | "image", "text" }` and builds nothing. The counter shows the text for correction and sends the edited text as a normal message.
+
+## Owner udhaar (customer credit)
+
+Owner only. Table `customer_ledger`, append-only (migration 024).
+
+- `GET /api/owner/udhaar?shop_id&q&sort=balance|name|oldest|recent&dir&limit&offset` returns `{ customers, total, limit, offset, total_outstanding_paise }`.
+- `GET /api/owner/udhaar/:customerId?shop_id&limit&offset` returns one customer's balance and entries, newest first.
+- `POST /api/owner/udhaar/:customerId` body `{ shop_id, action: "add_credit" | "record_payment" | "send_reminder", amount_rupees?, method?: "cash" | "upi", note? }`. The desk asks for confirmation first.
+- `POST /api/owner/udhaar/entries/:entryId` body `{ shop_id, note? }` reverses an entry by adding the opposite one.
+
+## Owner vendor payables
+
+Owner only. Table `vendor_ledger`, append-only (migration 025).
+
+- `GET /api/owner/vendor-payables?shop_id&q&sort=balance|name|oldest|due|overdue&dir&overdue=1&limit&offset` returns vendors with `total_outstanding_paise`, `total_overdue_paise` and whole-shop totals.
+- `GET /api/owner/vendor-payables/:vendorId?shop_id&limit&offset` returns balance, aging and entries.
+- `POST /api/owner/vendor-payables/:vendorId` body `{ shop_id, action: "add_bill" | "record_payment" | "set_credit_days", amount_rupees?, method?: "cash" | "upi" | "bank" | "cheque", bill_no?, due_date?, reorder_id?, advance?, reference?, credit_days?, note? }`.
+- `POST /api/owner/vendor-payables/entries/:entryId` body `{ shop_id, note? }` reverses an entry.
+
+## Owner connectors
+
+Owner only, under `/api/owner/connectors/`: `status`, `template`, `import/products/{preview,confirm}`, `import/udhaar/{preview,confirm}`, `export/:kind`, `tally`, `google-sheets/sync` and `download?token=`. Contracts, limits and safety rules are in [connectors.md](connectors.md).
+
+## GET /api/owner/counts?shop_id=
+
+Owner only. The numbers behind the desk nav badges (drafts, orders, alerts, udhaar, payables) in one small response.
+
+## GET /api/owner/warmup-status
+
+Owner only, read-only. SIE warm-up status for the Health tab: per model `ok` or `fail`, milliseconds, and `server_time`. No secrets.
+
+## GET /api/owner/ai-routing-stats
+
+Owner only, read-only. In-memory Owner AI routing counts (tier 1, would-be tier 2, model) and latency since the server started, plus `server_time`. No question text is kept. Counts reset on restart.

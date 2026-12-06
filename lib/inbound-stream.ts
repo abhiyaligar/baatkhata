@@ -1,11 +1,29 @@
-export const READING_STATUS = "Reading the list…";
-export const ITEMS_STATUS = "Pulling out the items…";
-export const MATCHING_STATUS = "Matching the shelf…";
-export const REPLY_STATUS = "Writing the reply…";
-export const STILL_READING_STATUS = "Still reading the list…";
+import { models } from "./config/models";
+import { matchingShelfLabel, checkingReplyLabel, sieLabel } from "./model-display";
+
+export const READING_STATUS = sieLabel(models.chat, "is reading the list…");
+export const ITEMS_STATUS = sieLabel(models.chat, "is pulling out the items…");
+export const MATCHING_STATUS = matchingShelfLabel();
+export const REPLY_STATUS = checkingReplyLabel();
+export const STILL_READING_STATUS = sieLabel(models.chat, "is still reading the list…");
+
+export type StatusInfo = { model?: string; stage?: string };
+export type StatusEmitter = (text: string, info?: StatusInfo) => void;
+
+const KNOWN_STATUS: Record<string, Required<StatusInfo>> = {
+  [READING_STATUS]: { model: models.chat, stage: "reading" },
+  [ITEMS_STATUS]: { model: models.chat, stage: "items" },
+  [STILL_READING_STATUS]: { model: models.chat, stage: "still_reading" },
+  [MATCHING_STATUS]: { model: models.embed, stage: "matching" },
+  [REPLY_STATUS]: { model: models.guard, stage: "reply" },
+};
+
+/** Status label for a model that serves the item extraction after the primary failed. */
+export function stillReadingStatus(modelId: string): string {
+  return sieLabel(modelId, "is still reading the list…");
+}
 
 export type SseEvent = { event: string; data: string };
-export type StatusEmitter = (text: string) => void;
 
 export function encodeSse(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -62,10 +80,15 @@ export function openInboundStream(
     },
   });
   let closed = false;
-  const emitStatus: StatusEmitter = (text) => {
+  const emitStatus: StatusEmitter = (text, info) => {
     if (closed || !text.trim()) return;
+    const known = KNOWN_STATUS[text];
+    const model = info?.model ?? known?.model;
+    const stage = info?.stage ?? known?.stage;
     try {
-      controller.enqueue(encoder.encode(encodeSse("status", { text })));
+      controller.enqueue(
+        encoder.encode(encodeSse("status", { text, ...(model ? { model } : {}), ...(stage ? { stage } : {}) })),
+      );
     } catch {
       // Stream already closed by the client.
     }
@@ -95,7 +118,7 @@ export function openInboundStream(
 
 export async function readInboundStream(
   response: Response,
-  onStatus: (text: string) => void,
+  onStatus: (text: string, info?: StatusInfo) => void,
 ): Promise<Record<string, unknown>> {
   if (!response.body) throw new Error("The shop did not send a stream.");
   const reader = response.body.getReader();
@@ -111,7 +134,12 @@ export async function readInboundStream(
     rest = taken.rest;
     for (const item of taken.events) {
       const payload = JSON.parse(item.data) as Record<string, unknown>;
-      if (item.event === "status" && typeof payload.text === "string") onStatus(payload.text);
+      if (item.event === "status" && typeof payload.text === "string") {
+        onStatus(payload.text, {
+          ...(typeof payload.model === "string" ? { model: payload.model } : {}),
+          ...(typeof payload.stage === "string" ? { stage: payload.stage } : {}),
+        });
+      }
       if (item.event === "result") result = payload;
       if (item.event === "error") failure = typeof payload.error === "string" ? payload.error : "Send failed.";
     }
