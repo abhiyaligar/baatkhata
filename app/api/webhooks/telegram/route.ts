@@ -73,6 +73,8 @@ export async function POST(request: Request) {
       text: inbound.text,
       audio: inbound.audio,
       image: inbound.image,
+      messageId: inbound.messageId,
+      isPrivate: inbound.isPrivate,
     });
     return NextResponse.json({ ok: true, result });
   } catch (err) {

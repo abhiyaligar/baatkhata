@@ -88,7 +88,8 @@ describe("connect", () => {
       pending_update_count: 2,
       last_error_message: "Telegram: Wrong response",
     });
-    expect(calls.map((c) => c.method)).toEqual(["getMe", "setWebhook", "getWebhookInfo"]);
+    expect(calls.map((c) => c.method)).toEqual(["getMe", "setWebhook", "setMyCommands", "getWebhookInfo"]);
+    expect((calls[2].payload.commands as Array<{ command: string }>).map((c) => c.command)).toEqual(["new", "login", "logout"]);
     expect(calls[1].payload).toMatchObject({ url: "https://shop.example.com/api/webhooks/telegram", secret_token: "sec_1" });
   });
 
@@ -99,12 +100,21 @@ describe("connect", () => {
     expect(calls[1].payload).not.toHaveProperty("secret_token");
   });
 
+  it("still connects the customer bot when setMyCommands fails", async () => {
+    process.env.TELEGRAM_BOT_TOKEN = TOKEN;
+    failMethod = "setMyCommands";
+    const res = await POST(post({ bot: "user" }));
+    expect(res.status).toBe(200);
+    expect(calls.map((c) => c.method)).toContain("getWebhookInfo");
+  });
+
   it("registers the owner bot at its own path", async () => {
     process.env.TELEGRAM_OWNER_BOT_TOKEN = TOKEN;
     process.env.TELEGRAM_OWNER_WEBHOOK_SECRET = "own_sec";
     process.env.RENDER_EXTERNAL_URL = "https://render.example.com";
     const res = await POST(post({ bot: "owner" }));
     expect(res.status).toBe(200);
+    expect(calls.map((c) => c.method)).not.toContain("setMyCommands");
     expect(calls[1].payload).toMatchObject({
       url: "https://render.example.com/api/webhooks/telegram-owner",
       secret_token: "own_sec",

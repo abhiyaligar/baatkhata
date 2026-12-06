@@ -7,6 +7,7 @@ import { resolveBotPeer } from "./chats";
 import { getShop, handleInbound, HttpError } from "./orders";
 import { isLanguageId, type LanguageId } from "./languages";
 import { templatesFor } from "./reply-templates";
+import { handleTelegramCustomerInput } from "./telegram-customer-commands";
 import { sendTelegramText } from "./webhooks/telegram";
 import { sendWhatsAppText } from "./webhooks/whatsapp";
 
@@ -18,6 +19,9 @@ export type BotMessageInput = {
   image: MediaFile | null;
   /** Owner/E2E simulate: run extract/match/pay without calling Telegram/WhatsApp send. */
   skipReply?: boolean;
+  /** Telegram only: id of the inbound message (so a typed password can be deleted) and whether the chat is private. */
+  messageId?: number | null;
+  isPrivate?: boolean;
 };
 
 export { paymentMethodFromText } from "./payment-choice";
@@ -47,6 +51,23 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
   if (gap) throw new HttpError(503, gap);
 
   const command = parseBotCommand(input.text);
+
+  // Telegram only: /new, /login, /logout and the login steps. Everything else falls through unchanged.
+  if (input.channel === "telegram") {
+    const handled = await handleTelegramCustomerInput(
+      {
+        remoteId: input.remoteId,
+        text: input.text,
+        hasMedia: Boolean(input.audio || input.image),
+        messageId: input.messageId,
+        isPrivate: input.isPrivate,
+      },
+      command ? command.command : null,
+      (shopId, chatId, customerId) => findOpenPeerOrder(shopId, "telegram", chatId, customerId),
+    );
+    if (handled) return finalizeBotResult(input, handled);
+  }
+
   if (command && !input.audio && !input.image) {
     return handleBotCommand(input, command.command);
   }

@@ -22,6 +22,12 @@ export type ConnectResult = {
 
 type TgBody = { ok?: boolean; result?: Record<string, unknown>; description?: string } | null;
 
+const USER_BOT_COMMANDS = [
+  { command: "new", description: "Start a fresh conversation" },
+  { command: "login", description: "Log in to your account" },
+  { command: "logout", description: "Log out of this chat" },
+];
+
 /** One Bot API call. The URL holds the token, so it is never logged and fetch errors are replaced by a plain message. */
 async function tgCall(token: string, method: string, payload?: Record<string, unknown>): Promise<TgBody> {
   let response: Response;
@@ -60,6 +66,14 @@ export async function connectTelegramBot(bot: unknown): Promise<ConnectResult> {
     // The owner bot handles messages and button taps only. The customer bot keeps Telegram's default.
     ...(which === "owner" ? { allowed_updates: ["message", "callback_query"] } : {}),
   });
+  if (which === "user") {
+    // The command menu is a convenience. A failure here must not fail Connect.
+    try {
+      await tgCall(token, "setMyCommands", { commands: USER_BOT_COMMANDS });
+    } catch {
+      // Ignored on purpose.
+    }
+  }
   const info = (await tgCall(token, "getWebhookInfo"))?.result ?? {};
   const lastError = typeof info.last_error_message === "string" && info.last_error_message ? info.last_error_message : null;
   return {
