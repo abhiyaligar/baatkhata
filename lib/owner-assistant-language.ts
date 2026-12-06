@@ -335,6 +335,57 @@ export function askMissingDraftFields(
   }
 }
 
+/** The reply with the internal "[draft ...]" marker removed. The stored history keeps it for recoverDraftFromHistory. */
+export function stripDraftMarker(text: string): string {
+  return text.replace(/[ \t]*\[draft[^\]]*\]/gi, "").replace(/[ \t]+$/gm, "").trim();
+}
+
+/** Strings for a stock-list photo reply. */
+export function ownerStockListText(language: OwnerReplyLanguage): {
+  notFound: (names: string[]) => string;
+  which: (name: string, qty: number) => string;
+  moreToAsk: (names: string[]) => string;
+  noneFound: string;
+} {
+  switch (language) {
+    case "hi":
+      return {
+        notFound: (names) => `ये नहीं मिले: ${names.join(", ")}`,
+        which: (name, qty) => `“${name}” (+${qty}) कौन सा है? नंबर भेजें:`,
+        moreToAsk: (names) => `इन्हें बाद में नाम से भेजें: ${names.join(", ")}`,
+        noneFound: "लिस्ट पढ़ी, पर कोई प्रोडक्ट नहीं मिला। नाम या SKU कोड भेजें।",
+      };
+    case "kn":
+      return {
+        notFound: (names) => `ಸಿಗಲಿಲ್ಲ: ${names.join(", ")}`,
+        which: (name, qty) => `“${name}” (+${qty}) ಯಾವುದು? ಸಂಖ್ಯೆ ಕಳಿಸಿ:`,
+        moreToAsk: (names) => `ಇವನ್ನು ಆಮೇಲೆ ಹೆಸರಿನಿಂದ ಕಳಿಸಿ: ${names.join(", ")}`,
+        noneFound: "ಪಟ್ಟಿ ಓದಿದೆ, ಆದರೆ ಯಾವುದೇ product ಸಿಗಲಿಲ್ಲ. ಹೆಸರು ಅಥವಾ SKU code ಕಳಿಸಿ.",
+      };
+    case "kanglish":
+      return {
+        notFound: (names) => `Sigalilla: ${names.join(", ")}`,
+        which: (name, qty) => `“${name}” (+${qty}) yavudu? Number kalisi:`,
+        moreToAsk: (names) => `Ivannu aamele hesarinda kalisi: ${names.join(", ")}`,
+        noneFound: "List odide, aadre yavudu product sigalilla. Hesaru athava SKU code kalisi.",
+      };
+    case "hinglish":
+      return {
+        notFound: (names) => `Nahi mile: ${names.join(", ")}`,
+        which: (name, qty) => `“${name}” (+${qty}) kaun sa hai? Number bhejo:`,
+        moreToAsk: (names) => `Inhe baad mein naam se bhejo: ${names.join(", ")}`,
+        noneFound: "List padh li, par koi product nahi mila. Naam ya SKU code bhejo.",
+      };
+    default:
+      return {
+        notFound: (names) => `Not found: ${names.join(", ")}`,
+        which: (name, qty) => `Which one is “${name}” (+${qty})? Reply with its number:`,
+        moreToAsk: (names) => `Send these again by name: ${names.join(", ")}`,
+        noneFound: "I read the list but found no matching product. Send the product name or SKU code.",
+      };
+  }
+}
+
 /** Compact machine-readable draft for history round-trips. */
 export function encodeDraftMarker(draft: DraftSku): string {
   const parts = [

@@ -10,6 +10,8 @@ import { chatFallbacks, models } from "./config/models";
 import { shouldTryNextModel } from "./agent/chat-fallback";
 import { ownerFallbackStatus, ownerThinkingStatus, ownerToolStatus, type OwnerStatusEvent } from "./owner-progress";
 import { getPool } from "./db";
+import { ocrImageText } from "./agent/read";
+import { matchStockLines, parseStockList } from "./owner-stock-list";
 import { HttpError } from "./http-error";
 import {
   askMissingDraftFields,
@@ -21,6 +23,7 @@ import {
   ownerLanguageSystemAddon,
   ownerNoPendingMessage,
   ownerProductNotFoundMessage,
+  ownerStockListText,
   parseDraftMarker,
   photoPromptFallback,
   replyLimitMessage,
@@ -615,6 +618,86 @@ export async function resolveNumberedPick(
 /** True when a reply asks the owner to confirm a change (Latin or Indic script). */
 export function asksForConfirmation(text: string): boolean {
   return /confirm|कन्फ़र्म|कन्फर्म|पुष्टि|ಕನ್ಫರ್ಮ್|ಖಚಿತ|ದೃಢ|உறுதி|నిర్ధారి|സ്ഥിരീകരി|\b(reply|say|type|write) (yes|haan)\b|ಹೌದು ಬರೆಯಿರಿ|हाँ लिखें/i.test(text);
+}
+
+/** One pending plan (one Confirm) adding each stock-list delta to its SKU. Same SKU twice is summed first. */
+async function proposeStockPlan(
+  shopId: string,
+  entries: Array<{ sku: string; delta: number }>,
+  session: OwnerSessionMemory,
+  language: OwnerReplyLanguage,
+): Promise<{ pending: PendingOwnerAction | null; skipped: string[]; trace: OwnerAssistantResult["tool_trace"]; session: OwnerSessionMemory }> {
+  const totals = new Map<string, number>();
+  for (const entry of entries) totals.set(entry.sku, (totals.get(entry.sku) ?? 0) + entry.delta);
+  let pending: PendingOwnerAction | null = null;
+  const skipped: string[] = [];
+  const trace: OwnerAssistantResult["tool_trace"] = [];
+  let next = session;
+  for (const [sku, delta] of totals) {
+    const proposed = await friendlyNotFound(() => proposeAdjustStock(shopId, { sku, delta }, next), language);
+    trace.push({ name: "adjust_stock", ok: proposed.ok, summary: proposed.summary });
+    if (!proposed.ok || !proposed.pending) {
+      skipped.push(proposed.summary);
+      continue;
+    }
+    pending = mergePendingActions(pending, proposed.pending);
+    next = mergeSessionMemory(next, proposed.session_patch);
+  }
+  return { pending, skipped, trace, session: next };
+}
+
+/** Photo of a written stock note: one Confirm for every line that matched. Null when the photo is not a stock list. */
+async function stockListFromPhoto(
+  shopId: string,
+  imageDataUrl: string,
+  session: OwnerSessionMemory,
+  language: OwnerReplyLanguage,
+): Promise<Omit<OwnerAssistantResult, "activity_lines" | "recovery"> | null> {
+  let parsed: ReturnType<typeof parseStockList>;
+  try {
+    parsed = parseStockList(await ocrImageText(imageDataUrl));
+  } catch {
+    return null; // OCR trouble: the pack-photo flow below still runs.
+  }
+  if (!parsed.isStockList) return null;
+  const text = ownerStockListText(language);
+  const matches = await matchStockLines(shopId, parsed.lines);
+  const resolved = matches.flatMap((m) => (m.kind === "resolved" ? [{ sku: m.sku, delta: m.line.qty }] : []));
+  const notFound = matches.flatMap((m) => (m.kind === "not_found" ? [m.line.name] : []));
+  const ambiguous = matches.flatMap((m) => (m.kind === "ambiguous" ? [m] : []));
+
+  if (ambiguous.length > 0) {
+    // Ask about the first unclear line; the resolved ones wait in session so one Confirm covers them all.
+    const first = ambiguous[0]!;
+    const options = first.options;
+    const lines = [
+      text.which(first.line.name, first.line.qty),
+      ...options.map((row, i) => `${i + 1}) ${row.name} (${row.sku})`),
+    ];
+    const later = [...ambiguous.slice(1).map((m) => m.line.name), ...notFound];
+    if (later.length > 0) lines.push(text.moreToAsk(later));
+    return {
+      message: lines.join("\n"),
+      tool_trace: [],
+      pending_action: null,
+      session: mergeSessionMemory(session, {
+        pick_skus: options.map((row) => row.sku),
+        stock_pick: { delta: first.line.qty, rest: resolved },
+      }),
+    };
+  }
+
+  const plan = await proposeStockPlan(shopId, resolved, session, language);
+  if (!plan.pending) {
+    return { message: [text.noneFound, ...(notFound.length > 0 ? [text.notFound(notFound)] : [])].join("\n"), tool_trace: plan.trace, pending_action: null, session: plan.session };
+  }
+  const extra = notFound.length > 0 ? `\n${text.notFound(notFound)}` : "";
+  return {
+    message: `${ownerConfirmHint(language, plan.pending.summary)}${extra}`,
+    tool_trace: plan.trace,
+    pending_action: plan.pending,
+    session: plan.session,
+  };
 }
 
 export type OwnerChatTurn = {
@@ -1398,6 +1481,7 @@ async function runOwnerAssistantInner(
 
   // Chat "yes" without a structured confirm payload cannot safely mutate.
   if (looksLikeConfirmation(userText) && !confirmAction && !imageDataUrl) {
+    if (session.stock_pick) session = mergeSessionMemory(session, { stock_pick: null });
     return {
       message: ownerNoPendingMessage(language),
       tool_trace: toolTrace,
@@ -1411,6 +1495,21 @@ async function runOwnerAssistantInner(
   // A bare "1" after a "which product?" list means that product: hand the model the SKU, not the digit.
   if (!imageDataUrl && !confirmAction) {
     const picked = await resolveNumberedPick(shopId, history, userText, session);
+    const stockPick = session.stock_pick;
+    if (stockPick) session = mergeSessionMemory(session, { stock_pick: null });
+    if (picked && stockPick) {
+      // "1" after a stock-list photo's which-one list: add the line to the ones already matched, one Confirm.
+      const plan = await proposeStockPlan(shopId, [...stockPick.rest, { sku: picked.sku, delta: stockPick.delta }], session, language);
+      session = mergeSessionMemory(plan.session, { pick_skus: [] });
+      return {
+        message: plan.pending ? ownerConfirmHint(language, plan.pending.summary) : plan.skipped.join("\n"),
+        tool_trace: plan.trace,
+        pending_action: plan.pending,
+        activity_lines: activityLines,
+        session,
+        recovery: null,
+      };
+    }
     if (picked) {
       session = mergeSessionMemory(session, { last_sku: picked.sku, pick_skus: [] });
       userText = `${picked.request ? `${picked.request}\n` : ""}(The owner chose option ${picked.index} from your list: ${picked.name}, SKU ${picked.sku}. Apply the request above to SKU ${picked.sku} now, with the numbers the owner already gave. Do not search or ask which product again.)`;
@@ -1478,6 +1577,12 @@ async function runOwnerAssistantInner(
   }
 
   if (imageDataUrl) {
+    // A photo of a written stock note is a restock request, not a product pack.
+    const stockList = await stockListFromPhoto(shopId, imageDataUrl, session, language);
+    if (stockList) {
+      meta.intent = "stock_list_photo";
+      return { ...stockList, activity_lines: activityLines, recovery: null };
+    }
     draft = mergeDraftFromOwnerText(await extractDraftSkuFromImage(imageDataUrl), userText);
   } else {
     const prior = recoverDraftFromHistory(history);

@@ -11,6 +11,7 @@ import {
   normalizeSessionMemory,
   parsePendingAction,
 } from "../../../../lib/owner-assistant-ops";
+import { stripDraftMarker } from "../../../../lib/owner-assistant-language";
 import { transcribeOwnerVoiceNote } from "../../../../lib/owner-assistant-voice";
 import { httpFailure } from "../../../../lib/orders";
 import { openStatusStream } from "../../../../lib/inbound-stream";
@@ -28,6 +29,20 @@ async function requireOwnerAssistantSession() {
     return NextResponse.json({ error: "Owner PIN required" }, { status: 401 });
   }
   return null;
+}
+
+/**
+ * The owner sees the reply without the internal "[draft ...]" marker. `history_message` carries the full text so
+ * the panel can send it back as history and recoverDraftFromHistory still finds the draft.
+ */
+function forOwner<T extends { message: string }>(result: T, transcript: string | null): Record<string, unknown> {
+  const shown = stripDraftMarker(result.message);
+  return {
+    ...result,
+    message: shown,
+    ...(shown !== result.message ? { history_message: result.message } : {}),
+    ...(transcript ? { transcript } : {}),
+  };
 }
 
 function asHistory(value: unknown): OwnerChatTurn[] {
@@ -176,14 +191,14 @@ export async function POST(request: Request) {
       return openStatusStream(async (emitStatus) => {
         try {
           const result = await run((event) => emitStatus(event.text, { model: event.model, stage: event.stage }));
-          return (transcript ? { ...result, transcript } : result) as unknown as Record<string, unknown>;
+          return forOwner(result, transcript) as unknown as Record<string, unknown>;
         } catch (err) {
           throw new Error(failureFor(err).body.error);
         }
       });
     }
     const result = await run();
-    return NextResponse.json(transcript ? { ...result, transcript } : result);
+    return NextResponse.json(forOwner(result, transcript));
   } catch (err) {
     return failureResponse(err);
   }

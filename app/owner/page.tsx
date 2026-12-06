@@ -1346,7 +1346,7 @@ export default function OwnerPage() {
     const text = opts.text ?? "";
     const image = opts.image ?? null;
     const audio = opts.audio ?? null;
-    const history = assistantTurns.map((turn) => ({ role: turn.role, content: turn.content }));
+    const history = assistantTurns.map((turn) => ({ role: turn.role, content: turn.historyContent ?? turn.content }));
     const userId = `u-${Date.now()}`;
     const userBubble =
       opts.historyText ??
@@ -1415,6 +1415,7 @@ export default function OwnerPage() {
           id: `a-${Date.now()}`,
           role: "assistant",
           content: message,
+          ...(typeof root?.history_message === "string" ? { historyContent: root.history_message } : {}),
           tools: toolHints,
           activity: activity.length > 0 ? activity : undefined,
           cards: mapCards(root?.cards),
