@@ -241,7 +241,7 @@ export function ImportWizard({ shopId, kind }: { shopId: string; kind: "products
       setFile(null);
       if (kind === "products") {
         const f = Array.isArray(done.failed) ? done.failed.length : 0;
-        return `Imported: ${done.added ?? 0} added, ${done.updated ?? 0} updated${f ? `, ${f} failed` : ""}. You can undo the last catalogue change in Catalogue AI.`;
+        return `Imported: ${done.added ?? 0} added, ${done.updated ?? 0} updated${f ? `, ${f} failed` : ""}. You can undo the last catalogue change in Chat.`;
       }
       return `Imported: ${done.credits ?? 0} credits and ${done.payments ?? 0} payments, ${done.customers_created ?? 0} new customers, ${done.skipped_parties ?? 0} skipped.`;
     });

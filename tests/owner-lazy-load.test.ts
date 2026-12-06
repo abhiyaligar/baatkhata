@@ -69,7 +69,7 @@ describe("what each view loads", () => {
     expect(sectionsForView({ mode: "normal", tab: "overview", chatView: "chat" }).sort()).toEqual(["analytics", "channels", "orders", "vendors"]);
   });
   it("tabs that page themselves, and the phrases panel, load nothing here", () => {
-    for (const tab of ["orders", "customers", "udhaar", "payables", "activity", "connectors", "catalogue", "vendors", "phrases"]) {
+    for (const tab of ["orders", "customers", "udhaar", "payables", "activity", "connectors", "vendors", "phrases"]) {
       expect(sectionsForView({ mode: "normal", tab, chatView: "chat" })).toEqual([]);
     }
   });
@@ -112,10 +112,10 @@ describe("owner desk source", () => {
     expect(item).toMatch(/jumpTab\("phrases"\)/);
   });
 
-  it("the floating Catalogue AI button is gone but Search and the tab still open the assistant", () => {
+  it("the floating AI button is gone but Search still opens the assistant", () => {
     expect(page).not.toContain("od-ai-fab");
     expect(read("app/owner/owner.css")).not.toContain("od-ai-fab");
-    expect(page).toContain('label: "Open Catalogue AI"');
+    expect(page).toContain('label: "Open Chat"');
   });
 
   it("the desk loads data through lazy sections, not one big load", () => {

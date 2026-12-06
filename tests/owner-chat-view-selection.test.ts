@@ -20,9 +20,9 @@ describe("Chat mode view selection", () => {
     for (const view of menuViews) expect(page).toContain(`chatView === "${view}"`);
   });
 
-  it("picking a view sets chatView directly and only new/open chat reset it to chat", () => {
+  it("picking a view sets chatView directly and new/open chat and the catalogue jump reset it to chat", () => {
     expect(page).toMatch(/onView=\{\(view\) => \{\s*setChatView\(view\);/);
-    expect(page.match(/setChatView\("chat"\)/g)).toHaveLength(2);
+    expect(page.match(/setChatView\("chat"\)/g)).toHaveLength(3);
     expect(page).toMatch(/function newOwnerChat\(\)[\s\S]*?setChatView\("chat"\)/);
     expect(page).toMatch(/function openOwnerChat\([\s\S]*?setChatView\("chat"\)/);
   });

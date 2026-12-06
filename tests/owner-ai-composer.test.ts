@@ -30,7 +30,7 @@ describe("Owner AI composer while busy", () => {
     const end = page.indexOf("async function sendAssistant");
     expect(page.slice(start, end)).not.toMatch(/Owner desk is busy/);
     const panels = readFileSync(join(process.cwd(), "app/owner/panels.tsx"), "utf8");
-    expect(panels).toMatch(/if \(busy\) return;/);
+    expect(panels).toMatch(/if \(busy || recording\) return;/);
     expect(panels).toMatch(/shouldClearComposer/);
   });
 });

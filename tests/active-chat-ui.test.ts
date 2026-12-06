@@ -16,7 +16,7 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(panels).toMatch(/Reply to Owner AI/);
     expect(panels).not.toMatch(/od-assistant-context-pill/);
     expect(panels).not.toMatch(/Hinglish \/ Kannada \+ Photo/);
-    expect(panels).toMatch(/aria-label="Voice note"/);
+    expect(panels).toMatch(/aria-label="Record voice note"/);
     expect(panels).toMatch(/aria-label="Photo"/);
     expect(panels).toMatch(/aria-label="Refresh"/);
     expect(panels).toMatch(/od-composer-more/);
@@ -36,15 +36,15 @@ describe("Active Catalogue / Counter message interface", () => {
     const counter = readFileSync(join(root, "app/counter/page.tsx"), "utf8");
     expect(page).toMatch(/onNewChat: newOwnerChat/);
     expect(page).toMatch(/setAssistantTurns\(\[\]\)/);
-    expect(page).toMatch(/tab !== "catalogue"/);
+    expect(page).toMatch(/const chatFocus = chatMode && chatView === "chat"/);
     expect(page).toMatch(/onRefresh: \(\) => void load\(\)/);
     expect(page).toMatch(/onCheckShelf: \(\) => void checkShelf\(\)/);
     expect(page).toMatch(/od-catalogue-focus/);
     expect(page).toMatch(/data-catalogue-open/);
-    // The floating bottom-right button is gone. Search and the Catalogue AI tab still open the assistant.
+    // The floating bottom-right button is gone. Search and Chat mode still open the assistant.
     expect(page).not.toMatch(/od-ai-fab/);
     expect(ownerCss).not.toMatch(/od-ai-fab/);
-    expect(page).toMatch(/Open Catalogue AI/);
+    expect(page).toMatch(/Open Chat/);
     expect(page).toMatch(/jumpTab\("catalogue"\)/);
     expect(counter).not.toMatch(/od-ai-fab/);
   });

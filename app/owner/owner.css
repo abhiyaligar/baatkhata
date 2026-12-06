@@ -4678,3 +4678,38 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* Voice recording, image paste preview, drag-and-drop */
+.owner-desk .od-voice-recording {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--border, currentColor);
+  border-radius: 0.6rem;
+  background: var(--card, transparent);
+  color: var(--foreground, inherit);
+  font-size: 0.85rem;
+}
+.owner-desk .od-voice-recording > span:nth-child(2) { flex: 1; font-variant-numeric: tabular-nums; }
+.owner-desk .od-voice-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--destructive, #dc2626);
+  animation: od-voice-pulse 1.1s ease-in-out infinite;
+}
+@keyframes od-voice-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .owner-desk .od-voice-dot { animation: none; } }
+.owner-desk .od-voice-error { margin: 0; font-size: 0.82rem; color: var(--destructive, #dc2626); }
+.owner-desk .od-attach-preview {
+  width: 3rem;
+  height: 3rem;
+  object-fit: cover;
+  border-radius: 0.45rem;
+  border: 1px solid var(--border, currentColor);
+}
+.owner-desk .od-assistant-form.is-dragover .od-assistant-composer {
+  outline: 2px dashed var(--ring, currentColor);
+  outline-offset: 2px;
+}
