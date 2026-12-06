@@ -107,6 +107,37 @@ describe("tier 1 end to end (SIE mocked)", () => {
     expect(out.tool_trace[0]!.name).toBe("sales_period");
   });
 
+  it("an exact rolling period is answered under its own label, never as a calendar period", async () => {
+    for (const [question, label] of [
+      ["sales this week", "Last 7 days"],
+      ["sales last 7 days", "Last 7 days"],
+      ["sales last 30 days", "Last 30 days"],
+      ["sales yesterday", "Yesterday"],
+      ["sales today", "Today"],
+    ] as const) {
+      const out = await ask(question);
+      expect(chatCalls, question).toHaveLength(0);
+      expect(out.message.startsWith(label), question).toBe(true);
+      expect(out.message, question).not.toMatch(/week|month|hafte|mahine/i);
+    }
+  });
+
+  it("orders waiting answers only for the period named, and says it", async () => {
+    const out = await ask("orders pending today");
+    expect(chatCalls).toHaveLength(0);
+    expect(out.message.startsWith("Today")).toBe(true);
+    expect(out.tool_trace).toEqual([expect.objectContaining({ name: "list_orders", ok: true })]);
+    const week = await ask("orders waiting for payment last 7 days");
+    expect(week.message.startsWith("Last 7 days")).toBe(true);
+  });
+
+  it("runFastPath refuses a hand-built route that exactSupport rejects", async () => {
+    const defaulted: OwnerAiRoute = { ...routeOwnerQuestion("orders pending today"), period: "today", period_defaulted: true };
+    expect(await runFastPath(SHOP_ID, defaulted, "en")).toBeNull();
+    const reorder: OwnerAiRoute = { ...routeOwnerQuestion("sales"), intent: "reorder_cost", period: null, period_defaulted: false };
+    expect(await runFastPath(SHOP_ID, reorder, "en")).toBeNull();
+  });
+
   it("chip text sent back is answered instantly for that period in every language", async () => {
     for (const language of CHAT_LANGUAGE_PREFERENCE_IDS) {
       const chips = fastPathChips(language);
@@ -121,19 +152,18 @@ describe("tier 1 end to end (SIE mocked)", () => {
     ["sales yesterday", "sales_period"],
     ["sales today vs yesterday", "compare_sales_days"],
     ["profit this week", "margin_report"],
-    ["best margin this month", "best_margin_items"],
+    ["best margin this week", "best_margin_items"],
     ["low stock", "list_stock_alerts"],
     ["udhaar list", "udhaar_balances"],
     ["vendor dues", "vendor_dues"],
     ["lena dena", "payables_vs_receivables"],
-    ["top customers this month", "top_customers"],
+    ["top customers last 30 days", "top_customers"],
     ["busiest hour", "sales_by_hour"],
     ["slow movers", "slow_movers"],
     ["clearance", "clearance_suggestions"],
     ["daily brief", "get_daily_brief"],
     ["how many products do I have", "list_skus"],
-    ["orders waiting for payment", "list_orders"],
-    ["reorder cost", "estimate_reorder_cost"],
+    ["orders waiting for payment today", "list_orders"],
   ];
   for (const [question, tool] of CASES) {
     it(`${JSON.stringify(question)} runs ${tool} and never calls the model`, async () => {
@@ -198,6 +228,21 @@ describe("falls back to the model unchanged", () => {
     });
   }
 
+  const NOT_EXACT_QUESTIONS = [
+    "sales last week", "sales last month", "pichle hafte ki bikri", "pichhle mahine ki bikri", "sales this month", "sales november",
+    "1 tarikh se bikri", "sales 1 to 15", "sales this year", "orders pending", "orders waiting for payment", "reorder cost",
+    "कल से पहले की बिक्री", "ಕಳೆದ ವಾರ ಮಾರಾಟ", "கடந்த மாதம் விற்பனை", "గత నెల అమ్మకాలు", "കഴിഞ്ഞ മാസം വിൽപ്പന",
+  ];
+  for (const question of NOT_EXACT_QUESTIONS) {
+    it(`${JSON.stringify(question)} goes to the model and runs no fast-path tool`, async () => {
+      const out = await ask(question);
+      expect(chatCalls.length).toBeGreaterThan(0);
+      expect(out.instant).toBeUndefined();
+      expect(out.tool_trace.map((row) => row.name)).not.toContain("sales_period");
+      expect(out.message).toBe("MODEL ANSWER");
+    });
+  }
+
   it("keeps the earlier turns, including a tier-1 reply, in the model context", async () => {
     const history: Array<{ role: "user" | "assistant"; content: string }> = [];
     const first = await ask("sales", history);
@@ -249,7 +294,7 @@ describe("replies in all 11 languages come from templates", () => {
       expect(sales!.message.startsWith(dict.today)).toBe(true);
       expect(sales!.suggestions).toEqual(fastPathChips(language));
 
-      for (const question of ["udhaar list", "vendor dues", "lena dena", "low stock", "how many products do I have", "daily brief", "slow movers", "clearance", "reorder cost"]) {
+      for (const question of ["udhaar list", "vendor dues", "lena dena", "low stock", "how many products do I have", "daily brief", "slow movers", "clearance"]) {
         const route = routeOwnerQuestion(question);
         const result = await runFastPath(SHOP_ID, route, language);
         expect(result, `${language} ${question}`).not.toBeNull();

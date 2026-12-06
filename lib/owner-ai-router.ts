@@ -61,7 +61,7 @@ type Tag =
   | "SALES" | "PROFIT" | "BEST" | "COMPARE" | "STOCK" | "LOW" | "STOCKLOW" | "UDHAAR" | "VENDOR" | "DUE"
   | "LENADENA" | "CUSTOMERS" | "BUSY" | "HOUR" | "BUSYHOUR" | "SLOW" | "CLEARANCE" | "BRIEF" | "HOWMANY"
   | "PRODUCTS" | "ORDERS" | "WAITING" | "REORDER" | "COST" | "TODAY" | "YESTERDAY" | "WEEK" | "MONTH"
-  | "PAYABLE" | "FILLER" | "GREET" | "HELP" | "EXPLAIN";
+  | "PAYABLE" | "OTHERPERIOD" | "FILLER" | "GREET" | "HELP" | "EXPLAIN";
 
 const VOCAB: Record<Tag, string[]> = {
   SALES: [
@@ -176,19 +176,40 @@ const VOCAB: Record<Tag, string[]> = {
     "yesterday", "yesterdays", "kal", "kal ka", "kal ki", "कल", "कल का", "कल की", "ನಿನ್ನೆ", "ನಿನ್ನೆಯ", "ninne", "ninneya", "நேற்று", "நேற்றைய",
     "netru", "netraya", "నిన్న", "నిన్నటి", "ninna", "ninnati", "ഇന്നലെ", "ഇന്നലത്തെ", "innale", "innalathe",
   ],
+  // WEEK and MONTH hold only periods the tools compute exactly: rolling 7 days and rolling 30 days.
+  // Everything else (last week, this month, a date, a range, a year, a quarter) is OTHERPERIOD and goes to the model.
   WEEK: [
-    "this week", "last week", "weekly", "week", "last 7 days", "past 7 days", "7 days", "7 din", "7 dino", "7 dinon", "pichhle 7 din",
-    "is hafte", "hafte", "hafta", "हफ्ते", "हफ्ता", "सप्ताह", "इस हफ्ते", "7 दिन", "7 दिनों", "ಈ ವಾರ", "ವಾರ", "7 ದಿನ", "ee vaara", "vaara",
-    "7 dina", "7 dinagala", "இந்த வாரம்", "வாரம்", "7 நாள்", "7 நாட்கள்", "intha vaaram", "vaaram", "7 naal", "7 naatkal", "ఈ వారం", "వారం",
-    "7 రోజుల", "7 రోజులు", "ee vaaram", "7 rojula", "7 rojulu", "ഈ ആഴ്ച", "ആഴ്ച", "7 ദിവസം", "7 ദിവസത്തെ", "ee azhcha", "azhcha", "7 divasam",
-    "7 divasathe",
+    "this week", "last 7 days", "past 7 days", "7 days", "7 din", "7 dino", "7 dinon", "pichhle 7 din", "pichle 7 din",
+    "is hafte", "इस हफ्ते", "7 दिन", "7 दिनों", "ಈ ವಾರ", "7 ದಿನ", "ee vaara", "7 dina", "7 dinagala", "இந்த வாரம்", "7 நாள்", "7 நாட்கள்",
+    "intha vaaram", "7 naal", "7 naatkal", "ఈ వారం", "7 రోజుల", "7 రోజులు", "ee vaaram", "7 rojula", "7 rojulu", "ഈ ആഴ്ച", "7 ദിവസം",
+    "7 ദിവസത്തെ", "ee azhcha", "7 divasam", "7 divasathe",
   ],
   MONTH: [
-    "this month", "last month", "monthly", "month", "last 30 days", "past 30 days", "30 days", "30 din", "30 dino", "30 dinon",
-    "is mahine", "mahina", "mahine", "महीने", "महीना", "इस महीने", "30 दिन", "30 दिनों", "ಈ ತಿಂಗಳು", "ತಿಂಗಳು", "30 ದಿನ", "ee tingalu", "tingalu",
-    "thingalu", "30 dina", "30 dinagala", "இந்த மாதம்", "மாதம்", "30 நாள்", "30 நாட்கள்", "intha maadham", "maadham", "30 naal", "30 naatkal",
-    "ఈ నెల", "నెల", "30 రోజుల", "30 రోజులు", "ee nela", "nela", "30 rojula", "30 rojulu", "ഈ മാസം", "മാസം", "30 ദിവസം", "30 ദിവസത്തെ", "ee maasam",
-    "maasam", "30 divasam", "30 divasathe",
+    "last 30 days", "past 30 days", "30 days", "30 din", "30 dino", "30 dinon", "30 दिन", "30 दिनों", "30 ದಿನ", "30 dina", "30 dinagala",
+    "30 நாள்", "30 நாட்கள்", "30 naal", "30 naatkal", "30 రోజుల", "30 రోజులు", "30 rojula", "30 rojulu", "30 ദിവസം", "30 ദിവസത്തെ",
+    "30 divasam", "30 divasathe",
+  ],
+  OTHERPERIOD: [
+    // week and month words (last/previous/this month, weekly, monthly, "weeks ago"), in all 11 languages
+    "week", "weeks", "weekly", "last week", "previous week", "prev week", "month", "months", "monthly", "last month", "previous month",
+    "this month", "fortnight", "hafta", "hafte", "haftah", "mahina", "mahine", "mahina", "pichla mahina", "pichhle mahine", "pichle hafte",
+    "pichhle hafte", "is mahine", "हफ्ते", "हफ्ता", "सप्ताह", "हफ्ते पहले", "पिछले हफ्ते", "महीने", "महीना", "पिछले महीने", "इस महीने",
+    "ವಾರ", "ಕಳೆದ ವಾರ", "ತಿಂಗಳು", "ಕಳೆದ ತಿಂಗಳು", "ಈ ತಿಂಗಳು", "vaara", "kalida vaara", "kaleda vaara", "tingalu", "thingalu", "kalida tingalu",
+    "kaleda tingalu", "ee tingalu", "வாரம்", "கடந்த வாரம்", "மாதம்", "கடந்த மாதம்", "இந்த மாதம்", "vaaram", "kadantha vaaram", "maadham",
+    "kadantha maadham", "intha maadham", "వారం", "గత వారం", "నెల", "గత నెల", "ఈ నెల", "gata vaaram", "gatha vaaram", "nela", "gata nela",
+    "gatha nela", "ee nela", "ആഴ്ച", "കഴിഞ്ഞ ആഴ്ച", "മാസം", "കഴിഞ്ഞ മാസം", "ഈ മാസം", "azhcha", "aazhcha", "kazhinja aazhcha", "maasam",
+    "kazhinja maasam", "ee maasam",
+    // other relative days
+    "kal se pehle", "parso", "parson", "day before yesterday", "day before", "कल से पहले", "परसों", "ಮೊನ್ನೆ", "monne", "நேற்று முன்தினம்",
+    "మొన్న", "monna", "മിനിഞ്ഞാന്ന്", "ago", "pehle", "पहले", "since", "tomorrow", "kal subah", "parso tak",
+    // specific dates and ranges
+    "tarikh", "tareekh", "tarik", "date", "dates", "तारीख", "तारिख", "तारीख से", "ತಾರೀಖು", "ದಿನಾಂಕ", "தேதி", "తేదీ", "തീയതി",
+    "january", "february", "march", "april", "june", "july", "august", "september", "october", "november", "december", "jan", "feb", "mar", "apr",
+    "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "जनवरी", "फरवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर",
+    "अक्टूबर", "नवंबर", "दिसंबर",
+    // years and quarters
+    "year", "yearly", "annual", "this year", "last year", "is saal", "pichle saal", "pichhle saal", "saal bhar", "varsh", "साल", "वर्ष", "ವರ್ಷ",
+    "வருடம்", "ஆண்டு", "సంవత్సరం", "ఏడాది", "വർഷം", "quarter", "quarterly", "q1", "q2", "q3", "q4", "तिमाही",
   ],
   FILLER: [
     "the", "a", "an", "my", "me", "i", "we", "our", "us", "show", "tell", "give", "get", "see", "check", "what", "whats", "what's", "is", "are",
@@ -335,7 +356,63 @@ export function classifyTier2(text: string): Tier2Kind | null {
   return "explain_previous";
 }
 
-const PERIOD_TAGS: Tag[] = ["TODAY", "YESTERDAY", "WEEK", "MONTH"];
+const EXACT_PERIOD_TAGS: Tag[] = ["TODAY", "YESTERDAY", "WEEK", "MONTH"];
+/** Every period word an intent may contain. OTHERPERIOD is allowed here only so the exactness check can name it. */
+const PERIOD_TAGS: Tag[] = [...EXACT_PERIOD_TAGS, "OTHERPERIOD"];
+
+/**
+ * The single place that decides whether the fast path answers a (intent, period) pair EXACTLY, with the period
+ * the owner asked for and the label the reply shows. Anything not listed here goes to the model. A new intent
+ * is unsupported until it is added to this table. The fast path calls this too, as a second guard.
+ *
+ * Tool facts behind the table (resolvePeriod in owner-assistant-reports.ts): period is today, yesterday, rolling
+ * 7d (today and the 6 days before), rolling 30d, or a custom from/to. An omitted period silently means 7d, so
+ * the fast path must always pass one. Calendar week, calendar month to date, "currently waiting regardless of
+ * date" and open-ended ranges are not computed by any fast-path tool call.
+ */
+type Support = { periods: readonly OwnerAiPeriod[] | null; defaultOk: boolean; reason: string };
+const ROLLING: readonly OwnerAiPeriod[] = ["today", "yesterday", "7d", "30d"];
+const EXACT_SUPPORT: Record<OwnerAiIntent, Support> = {
+  // Period intents: default is labelled in the reply ("Today" / "Last 7 days"), so a defaulted period is still exact.
+  sales: { periods: ROLLING, defaultOk: true, reason: "period_not_exact" },
+  profit: { periods: ROLLING, defaultOk: true, reason: "period_not_exact" },
+  best_margin: { periods: ROLLING, defaultOk: true, reason: "period_not_exact" },
+  top_customers: { periods: ROLLING, defaultOk: true, reason: "period_not_exact" },
+  busiest_hour: { periods: ROLLING, defaultOk: true, reason: "period_not_exact" },
+  // list_orders needs a window. "Orders waiting" with no period means all currently waiting orders, which the tool
+  // cannot return (no period = last 7 days), so an explicit period is required.
+  orders_waiting: { periods: ROLLING, defaultOk: false, reason: "period_not_exact" },
+  // Fixed-window or no-period intents: the reply states the window the tool used (slow movers and clearance say 30 days).
+  compare_sales: { periods: null, defaultOk: true, reason: "period_not_exact" },
+  daily_brief: { periods: null, defaultOk: true, reason: "period_not_exact" },
+  low_stock: { periods: null, defaultOk: true, reason: "period_not_exact" },
+  udhaar: { periods: null, defaultOk: true, reason: "period_not_exact" },
+  vendor_dues: { periods: null, defaultOk: true, reason: "period_not_exact" },
+  lena_dena: { periods: null, defaultOk: true, reason: "period_not_exact" },
+  slow_movers: { periods: null, defaultOk: true, reason: "period_not_exact" },
+  clearance: { periods: null, defaultOk: true, reason: "period_not_exact" },
+  sku_count: { periods: null, defaultOk: true, reason: "period_not_exact" },
+  // The tool prices "open drafts" or "alerts". A bare "reorder cost" does not say which, so it is not exact.
+  reorder_cost: { periods: [], defaultOk: false, reason: "scope_not_exact" },
+};
+
+export function exactSupport(
+  intent: OwnerAiIntent | "none",
+  period: OwnerAiPeriod | null,
+  defaulted: boolean,
+): { exact: boolean; reason: string } {
+  const rule = intent === "none" ? undefined : EXACT_SUPPORT[intent];
+  if (!rule) return { exact: false, reason: "period_not_exact" };
+  if (rule.periods === null) return { exact: period === null || intent === "compare_sales", reason: rule.reason };
+  if (defaulted && !rule.defaultOk) return { exact: false, reason: rule.reason };
+  if (period === null || !rule.periods.includes(period)) return { exact: false, reason: rule.reason };
+  return { exact: true, reason: "" };
+}
+
+/** Dates, ranges and counts of days other than 7 and 30 ("15 din", "1 se 15", "5 Dec"): any digit left after scanning. */
+function hasUnscannedNumber(residual: string[]): boolean {
+  return residual.some((word) => /\p{N}/u.test(word));
+}
 
 type Rule = {
   intent: OwnerAiIntent;
@@ -431,7 +508,7 @@ const RULES: Rule[] = [
 ];
 
 function periodFromTags(tags: Set<Tag>): { period: OwnerAiPeriod | null; conflict: boolean } {
-  const found = PERIOD_TAGS.filter((tag) => tags.has(tag));
+  const found = EXACT_PERIOD_TAGS.filter((tag) => tags.has(tag));
   if (found.length === 0) return { period: null, conflict: false };
   if (found.length > 1) return { period: null, conflict: true };
   const tag = found[0]!;
@@ -461,6 +538,9 @@ export function routeOwnerQuestion(text: string, ctx: OwnerAiRouteContext = {}):
   if (matched.length > 1) return toModel(`ambiguous intents: ${matched.map((rule) => rule.intent).join(", ")}`, 0.3);
   const rule = matched[0]!;
 
+  if (tags.has("OTHERPERIOD") || hasUnscannedNumber(residual)) {
+    return toModel("period_not_exact", 0.4, { intent: rule.intent });
+  }
   if (residual.length > 0) {
     return toModel(`unknown words (possible product, customer or vendor name) after ${rule.intent}`, 0.4, { intent: rule.intent });
   }
@@ -476,15 +556,19 @@ export function routeOwnerQuestion(text: string, ctx: OwnerAiRouteContext = {}):
     return toModel("period not supported for this answer", 0.4, { intent: rule.intent });
   }
 
-  let confidence = 0.95;
   const defaulted = rule.defaultPeriod !== null && period === null;
+  const resolved = rule.defaultPeriod === null && rule.intent !== "compare_sales" ? null : (period ?? rule.defaultPeriod);
+  const support = exactSupport(rule.intent, resolved, defaulted);
+  if (!support.exact) return toModel(support.reason, 0.4, { intent: rule.intent });
+
+  let confidence = 0.95;
   if (defaulted) confidence = 0.9;
   if (tags.size === 1 && tags.has("FILLER")) confidence = 0;
 
   const route: OwnerAiRoute = {
     tier: confidence >= FAST_PATH_MIN_CONFIDENCE ? 1 : "gemma",
     intent: rule.intent,
-    period: rule.defaultPeriod === null && rule.intent !== "compare_sales" ? null : (period ?? rule.defaultPeriod),
+    period: resolved,
     period_defaulted: defaulted,
     confidence,
     reason: defaulted ? `${rule.intent}, period defaulted to ${rule.defaultPeriod}` : `${rule.intent} matched`,
