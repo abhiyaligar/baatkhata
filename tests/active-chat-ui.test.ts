@@ -41,11 +41,11 @@ describe("Active Catalogue / Counter message interface", () => {
     expect(page).toMatch(/onCheckShelf: \(\) => void checkShelf\(\)/);
     expect(page).toMatch(/od-catalogue-focus/);
     expect(page).toMatch(/data-catalogue-open/);
-    expect(page).toMatch(/od-ai-fab/);
+    // The floating bottom-right button is gone. Search and the Catalogue AI tab still open the assistant.
+    expect(page).not.toMatch(/od-ai-fab/);
+    expect(ownerCss).not.toMatch(/od-ai-fab/);
     expect(page).toMatch(/Open Catalogue AI/);
     expect(page).toMatch(/jumpTab\("catalogue"\)/);
-    expect(ownerCss).toMatch(/\.owner-desk \.od-ai-fab/);
-    expect(ownerCss).toMatch(/position:\s*fixed/);
     expect(counter).not.toMatch(/od-ai-fab/);
   });
 

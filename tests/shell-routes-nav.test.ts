@@ -106,7 +106,7 @@ describe("Shell routes + settings nav", () => {
     const panel = readFileSync(join(root, "app/owner/VendorPayablesPanel.tsx"), "utf8");
     const panels = readFileSync(join(root, "app/owner/panels.tsx"), "utf8");
     expect(owner).toMatch(/<TabsContent value="payables"/);
-    expect(owner).toMatch(/payablesOwed/);
+    expect(owner).toMatch(/navBadgesFromCounts/);
     expect(panel).toMatch(/\/api\/owner\/vendor-payables/);
     expect(panel).toMatch(/Pager/);
     expect(panel).toMatch(/window\.confirm/);
@@ -121,7 +121,7 @@ describe("Shell routes + settings nav", () => {
     const owner = readFileSync(join(root, "app/owner/page.tsx"), "utf8");
     const panel = readFileSync(join(root, "app/owner/UdhaarPanel.tsx"), "utf8");
     expect(owner).toMatch(/<TabsContent value="udhaar"/);
-    expect(owner).toMatch(/udhaarOwing/);
+    expect(owner).toMatch(/navBadgesFromCounts/);
     expect(panel).toMatch(/\/api\/owner\/udhaar/);
     expect(panel).toMatch(/Pager/);
     expect(panel).toMatch(/window\.confirm/);

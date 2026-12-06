@@ -2173,6 +2173,16 @@ export async function countPendingOrders(shopId: string): Promise<number> {
   return Number(rows[0]?.total ?? 0);
 }
 
+/** Reorder drafts waiting on the owner. Feeds the Shelf nav badge without loading the drafts. */
+export async function countPendingReorders(shopId: string): Promise<number> {
+  assertUuid(shopId, "shop_id");
+  const rows = await query(
+    `SELECT count(*)::int AS total FROM reorder_drafts WHERE shop_id = $1 AND status = 'pending_owner'`,
+    [shopId],
+  );
+  return Number(rows[0]?.total ?? 0);
+}
+
 export async function listOrders(
   shopId: string,
   page: { limit: number; offset: number } = { limit: 50, offset: 0 },
