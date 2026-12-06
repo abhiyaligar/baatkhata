@@ -120,9 +120,11 @@ describe("owner desk source", () => {
 
   it("the desk loads data through lazy sections, not one big load", () => {
     const fetchSection = page.slice(page.indexOf("const fetchSection"), page.indexOf("const fetchCounts"));
-    for (const path of ["/api/reorders", "/api/messages", "/api/orders", "/api/suppliers", "/api/ledger", "/api/channels", "/api/analytics", "/api/autonomy"]) {
+    for (const path of ["/api/reorders", "/api/orders", "/api/suppliers", "/api/ledger", "/api/channels", "/api/analytics", "/api/autonomy"]) {
       expect(fetchSection).toContain(`"${path}"`);
     }
+    // Messages are paged by MessagesPanel itself, so the desk never loads them all.
+    expect(fetchSection).not.toContain('"/api/messages"');
     const load = page.slice(page.indexOf("const load = useCallback"), page.indexOf("// Lazy loading:"));
     // load() itself fetches the shop and the counts; every other data set goes through fetchSection.
     expect(load.match(/fetch\(/g)).toHaveLength(1);

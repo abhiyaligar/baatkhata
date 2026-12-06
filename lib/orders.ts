@@ -2157,6 +2157,25 @@ export async function listMessages(
   return rows.map(mapMessageRow);
 }
 
+/** One page of owner-bound messages, newest first, with the exact total. */
+export async function listOwnerMessagesPage(
+  shopId: string,
+  page: { limit: number; offset: number },
+): Promise<{ items: Array<Record<string, unknown>>; total: number }> {
+  assertUuid(shopId, "shop_id");
+  const [rows, count] = await Promise.all([
+    query(
+      `SELECT id, direction, audience, language, body, blocked, payload, order_id, reorder_id, customer_id, chat_thread_id, created_at
+       FROM messages WHERE shop_id = $1 AND audience = 'owner'
+       ORDER BY created_at DESC, id DESC
+       LIMIT $2 OFFSET $3`,
+      [shopId, page.limit, page.offset],
+    ),
+    query(`SELECT count(*)::int AS total FROM messages WHERE shop_id = $1 AND audience = 'owner'`, [shopId]),
+  ]);
+  return { items: rows.map(mapMessageRow), total: Number(count[0]?.total ?? 0) };
+}
+
 function mapMessageRow(row: Row): Record<string, unknown> {
   return {
     id: String(row.id),

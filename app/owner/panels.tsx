@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { splitDownloadLinks } from "../../lib/owner-ai-download-links";
 import { Pager, SortTh, useTableView } from "./table-view";
 import { useServerPage } from "./use-server-page";
+import { OwnerCharts } from "./OwnerCharts";
 import { nextSort, sortRows, type SortState } from "../../lib/table-view";
 import { approvableDraftIds, draftStatusLabel, draftTone, groupDraftsBySku } from "../../lib/shelf-drafts";
 import { ReorderCard } from "../components/ReorderCard";
@@ -396,7 +397,7 @@ export function StockPanel({
 
   return (
     <div className="grid gap-4">
-      <div className="od-sticky-filters" role="search">
+      <div className="od-sticky-filters od-filters-static" role="search">
         <label className="od-filter-field">
           <span>Catalogue search</span>
           <input
@@ -1130,6 +1131,8 @@ function VendorFormFields({
   );
 }
 
+const VENDOR_LAYOUT_KEY = "baatkhata-owner-vendor-layout";
+
 export function VendorsPanel({
   shopId,
   refreshKey = 0,
@@ -1155,6 +1158,22 @@ export function VendorsPanel({
   const [fields, setFields] = useState<VendorFields>(emptyVendorFields);
   const [sku, setSku] = useState("");
   const [query, setQuery] = useState("");
+  const [layout, setLayout] = useState<"list" | "grid">("list");
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(VENDOR_LAYOUT_KEY) === "grid") setLayout("grid");
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+  function chooseLayout(next: "list" | "grid") {
+    setLayout(next);
+    try {
+      window.localStorage.setItem(VENDOR_LAYOUT_KEY, next);
+    } catch {
+      /* ignore */
+    }
+  }
   const list = useServerPage({ url: "/api/suppliers", shopId, listKey: "vendors", map: mapVendor, query, refreshKey });
   const vendors = list.rows.filter((vendor) => vendor.id);
   const editing = vendors.find((vendor) => vendor.id === editId) ?? null;
@@ -1190,17 +1209,32 @@ export function VendorsPanel({
           </CardAction>
         </CardHeader>
         <CardContent className="grid gap-3">
-          <label className="od-filter-field">
-            <span>Search</span>
-            <input
-              type="search"
-              data-owner-search
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Vendor name or phone"
-              aria-label="Search vendors"
-            />
-          </label>
+          <div className="od-vendor-toolbar">
+            <label className="od-filter-field">
+              <span>Search</span>
+              <input
+                type="search"
+                data-owner-search
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Vendor name or phone"
+                aria-label="Search vendors"
+              />
+            </label>
+            <div className="od-layout-toggle" role="group" aria-label="Vendor layout">
+              {(["list", "grid"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="od-row-btn"
+                  aria-pressed={layout === value}
+                  onClick={() => chooseLayout(value)}
+                >
+                  {value === "list" ? "List" : "Grid"}
+                </button>
+              ))}
+            </div>
+          </div>
           {list.error ? (
             <p className="error" role="alert">
               {list.error}
@@ -1213,6 +1247,7 @@ export function VendorsPanel({
               <EmptyNext title="No vendors" next="Add a vendor so Restock can draft Telegram/email POs." />
             )
           ) : null}
+          <div className={`od-vendor-items od-vendor-${layout}`} data-layout={layout}>
           {vendors.map((vendor) => (
             <article key={vendor.id} className="reorder-card">
               <header className="section-head">
@@ -1249,6 +1284,7 @@ export function VendorsPanel({
               </div>
             </article>
           ))}
+          </div>
           <Pager page={list.page} onPage={list.setPage} pageSize={list.pageSize} onPageSize={list.setPageSize} label="Vendor pages" />
         </CardContent>
       </Card>
@@ -1440,19 +1476,47 @@ export function VendorsPanel({
   );
 }
 
+type OwnerMessageView = { id: string; direction: string; body: string; blocked: boolean; language?: string };
+
+function mapOwnerMessage(raw: Record<string, unknown>): OwnerMessageView {
+  return {
+    id: typeof raw.id === "string" ? raw.id : "",
+    direction: typeof raw.direction === "string" ? raw.direction : "",
+    body: typeof raw.body === "string" ? raw.body : "",
+    blocked: raw.blocked === true || raw.blocked === "true" || raw.blocked === 1,
+    language: typeof raw.language === "string" ? raw.language : undefined,
+  };
+}
+
 export function MessagesPanel({
-  messages,
+  shopId,
+  refreshKey = 0,
   ownerPhone,
   hrefFor,
 }: {
-  messages: Array<{ id: string; direction: string; body: string; blocked: boolean; language?: string }>;
+  shopId: string | null;
+  refreshKey?: number;
   ownerPhone: string | null;
   hrefFor: (phone: string, body: string) => string | null;
 }) {
+  const list = useServerPage({
+    url: "/api/messages",
+    shopId,
+    listKey: "messages",
+    map: mapOwnerMessage,
+    params: { audience: "owner" },
+    refreshKey,
+  });
+  const messages = list.rows;
   return (
     <section className="panel" aria-labelledby="messages-heading">
       <h2 id="messages-heading">Owner messages</h2>
-      {messages.length === 0 ? (
+      {list.error ? (
+        <p className="error" role="alert">
+          {list.error}
+        </p>
+      ) : null}
+      {messages.length === 0 && !list.loading ? (
         <EmptyNext title="No owner messages" next="Notes appear when the messaging loop writes to the owner thread." />
       ) : (
         <ul className="owner-messages">
@@ -1495,6 +1559,7 @@ export function MessagesPanel({
           })}
         </ul>
       )}
+      <Pager page={list.page} onPage={list.setPage} pageSize={list.pageSize} onPageSize={list.setPageSize} label="Message pages" />
     </section>
   );
 }
@@ -1507,13 +1572,24 @@ function coverTone(display: string): "critical" | "warn" | null {
   return null;
 }
 
-export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null }) {
+export function AnalyticsPanel({
+  analytics,
+  shopId = null,
+  refreshKey = 0,
+}: {
+  analytics: AnalyticsView | null;
+  shopId?: string | null;
+  refreshKey?: number;
+}) {
   if (!analytics || !analytics.sales) {
     return (
-      <section className="panel" aria-labelledby="analytics-heading">
-        <h2 id="analytics-heading">Analytics</h2>
-        <EmptyNext title="No analytics yet" next="Complete a held or UPI sale today — then refresh for the daily snapshot." />
-      </section>
+      <div className="grid gap-4">
+        <section className="panel" aria-labelledby="analytics-heading">
+          <h2 id="analytics-heading">Analytics</h2>
+          <EmptyNext title="No analytics yet" next="Complete a held or UPI sale today — then refresh for the daily snapshot." />
+        </section>
+        <OwnerCharts shopId={shopId} refreshKey={refreshKey} />
+      </div>
     );
   }
   const { sales, daily, topSkus, alertCount } = analytics;
@@ -1721,6 +1797,8 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
           </div>
         )}
       </section>
+
+      <OwnerCharts shopId={shopId} refreshKey={refreshKey} />
     </div>
   );
 }

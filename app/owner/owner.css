@@ -4557,3 +4557,124 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 .owner-desk .od-conn-error-row td {
   color: var(--od-danger);
 }
+
+/* Catalogue search: normal flow, not sticky */
+.owner-desk .od-sticky-filters.od-filters-static {
+  position: static;
+  top: auto;
+  z-index: auto;
+}
+
+/* Stock alerts: roomier rows */
+.owner-desk .od-main .od-stock-alerts .od-dense-table th,
+.owner-desk .od-main .od-stock-alerts .od-dense-table td {
+  padding: 0.8rem 1rem;
+  vertical-align: middle;
+  line-height: 1.4;
+}
+.owner-desk .od-main .od-stock-alerts .od-dense-table tbody tr + tr td {
+  border-top: 1px solid var(--od-line);
+}
+.owner-desk .od-stock-alerts .od-row-actions {
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+}
+.owner-desk .od-stock-alerts .od-row-btn {
+  padding: 0.4rem 0.8rem !important;
+  white-space: nowrap;
+}
+
+/* Vendors: list / grid toggle */
+.owner-desk .od-vendor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+  justify-content: space-between;
+}
+.owner-desk .od-vendor-toolbar .od-filter-field {
+  flex: 1 1 14rem;
+}
+.owner-desk .od-layout-toggle {
+  display: inline-flex;
+  gap: 0.35rem;
+}
+.owner-desk .od-layout-toggle .od-row-btn {
+  padding: 0.4rem 0.9rem !important;
+}
+.owner-desk .od-layout-toggle .od-row-btn[aria-pressed="true"] {
+  background: var(--od-primary) !important;
+  color: var(--od-surface-solid) !important;
+}
+.owner-desk .od-vendor-items {
+  display: grid;
+  gap: 0.75rem;
+}
+.owner-desk .od-vendor-grid {
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+}
+.owner-desk .od-vendor-list {
+  grid-template-columns: 1fr;
+}
+
+/* Analytics charts (plain SVG, theme variables) */
+.owner-desk .od-chart {
+  display: block;
+  width: 100%;
+  height: 11rem;
+}
+.owner-desk .od-chart-line {
+  fill: none;
+  stroke: var(--od-primary);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.owner-desk .od-chart-area {
+  fill: color-mix(in srgb, var(--od-primary) 16%, transparent);
+  stroke: none;
+}
+.owner-desk .od-chart-axis {
+  stroke: var(--od-line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.owner-desk .od-chart-tick {
+  fill: color-mix(in srgb, var(--od-ink) 65%, transparent);
+  font-size: 10px;
+}
+.owner-desk .od-bar-list {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.owner-desk .od-bar-list li {
+  display: grid;
+  grid-template-columns: minmax(6rem, 14rem) 1fr auto;
+  gap: 0.75rem;
+  align-items: center;
+  font-size: 0.85rem;
+}
+.owner-desk .od-bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: capitalize;
+}
+.owner-desk .od-bar-track {
+  height: 0.6rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--od-primary) 12%, transparent);
+  overflow: hidden;
+}
+.owner-desk .od-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--od-primary);
+}
+.owner-desk .od-bar-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

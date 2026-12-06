@@ -33,3 +33,21 @@ export async function soldSkuLines(shopId: string, from: string, to: string): Pr
     cost_is_placeholder: r.cost_is_placeholder === true,
   }));
 }
+
+export type DailySalesValue = { day: string; units: number; revenue_paise: number };
+
+/** Per-day units and sales value (units x current price) on the same basis as soldSkuLines. Days with no sales are absent. */
+export async function dailySalesValue(shopId: string, from: string, to: string): Promise<DailySalesValue[]> {
+  const result = await getPool().query(
+    `SELECT to_char(sd.day, 'YYYY-MM-DD') AS day,
+            sum(sd.qty)::numeric AS units,
+            round(sum(sd.qty * p.price_paise))::bigint AS revenue
+     FROM sales_daily sd
+     JOIN products p ON p.id = sd.product_id
+     WHERE sd.shop_id = $1 AND sd.qty > 0 AND sd.day BETWEEN $2::date AND $3::date
+     GROUP BY sd.day
+     ORDER BY sd.day`,
+    [shopId, from, to],
+  );
+  return result.rows.map((r) => ({ day: String(r.day), units: Number(r.units ?? 0), revenue_paise: Number(r.revenue ?? 0) }));
+}
