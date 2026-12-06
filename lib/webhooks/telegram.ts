@@ -7,12 +7,15 @@ export type TelegramInbound = {
   text: string | null;
   audio: MediaFile | null;
   image: MediaFile | null;
+  messageId: number | null;
+  isPrivate: boolean;
 };
 
 export type TelegramFile = { file_id: string; mime_type?: string; file_name?: string; file_size?: number };
 export type TelegramPhoto = { file_id: string; file_size?: number; width?: number; height?: number };
 type TelegramMessage = {
-  chat?: { id?: number | string };
+  message_id?: number;
+  chat?: { id?: number | string; type?: string };
   text?: string;
   caption?: string;
   voice?: TelegramFile;
@@ -71,6 +74,8 @@ export function telegramSecretOk(headerValue: string | null): boolean {
 
 export function describeTelegramUpdate(body: unknown): {
   remoteId: string;
+  messageId: number | null;
+  isPrivate: boolean;
   text: string | null;
   voiceFileId: string | null;
   voiceMime: string | null;
@@ -87,11 +92,15 @@ export function describeTelegramUpdate(body: unknown): {
   const voice = message.voice ?? message.audio ?? audioDocument(message.document);
   const photo = largestPhoto(message.photo) ?? imageDocument(message.document);
   const text = trimOrNull(message.text);
+  const messageId = typeof message.message_id === "number" ? message.message_id : null;
+  const isPrivate = message.chat?.type === "private";
   const caption = trimOrNull(message.caption);
 
   if (photo) {
     return {
       remoteId: String(chatId),
+      messageId,
+      isPrivate,
       // Keep captions with photos (Counter/WhatsApp parity for captioned lists).
       text: caption,
       voiceFileId: null,
@@ -104,6 +113,8 @@ export function describeTelegramUpdate(body: unknown): {
   if (voice) {
     return {
       remoteId: String(chatId),
+      messageId,
+      isPrivate,
       text: null,
       voiceFileId: voice.file_id,
       voiceMime: voice.mime_type || "audio/ogg",
@@ -115,6 +126,8 @@ export function describeTelegramUpdate(body: unknown): {
   if (!text && !caption) return null;
   return {
     remoteId: String(chatId),
+    messageId,
+    isPrivate,
     text: text ?? caption,
     voiceFileId: null,
     voiceMime: null,
@@ -133,7 +146,7 @@ export async function loadTelegramInbound(body: unknown): Promise<TelegramInboun
       described.voiceMime || "audio/ogg",
       "voice.ogg",
     );
-    return { remoteId: described.remoteId, text: null, audio, image: null };
+    return { remoteId: described.remoteId, text: null, audio, image: null, messageId: described.messageId, isPrivate: described.isPrivate };
   }
   if (described.photoFileId) {
     const image = await downloadTelegramFile(
@@ -141,10 +154,10 @@ export async function loadTelegramInbound(body: unknown): Promise<TelegramInboun
       described.photoMime || "image/jpeg",
       described.photoName || "photo.jpg",
     );
-    return { remoteId: described.remoteId, text: described.text, audio: null, image };
+    return { remoteId: described.remoteId, text: described.text, audio: null, image, messageId: described.messageId, isPrivate: described.isPrivate };
   }
   if (described.text) {
-    return { remoteId: described.remoteId, text: described.text, audio: null, image: null };
+    return { remoteId: described.remoteId, text: described.text, audio: null, image: null, messageId: described.messageId, isPrivate: described.isPrivate };
   }
   return null;
 }
@@ -182,6 +195,20 @@ export async function sendTelegramText(chatId: string, text: string, botToken?: 
   const body = await response.json().catch(() => null);
   if (!response.ok || (body && typeof body === "object" && (body as { ok?: boolean }).ok === false)) {
     throw new Error(providerFailureMessage("Telegram", body, "Telegram did not accept the reply."));
+  }
+}
+
+/** Remove a message from a chat (used to take a typed password out of view). Customer bot unless `botToken` is given. */
+export async function deleteTelegramMessage(chatId: string, messageId: number, botToken?: string): Promise<void> {
+  const token = await resolveToken(botToken);
+  const response = await fetch(`https://api.telegram.org/bot${token}/deleteMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, message_id: messageId }),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || (body && typeof body === "object" && (body as { ok?: boolean }).ok === false)) {
+    throw new Error("Telegram did not delete the message.");
   }
 }
 

@@ -47,6 +47,17 @@ describe("bot webhook parsing", () => {
     expect(parsed).toMatchObject({ remoteId: "42", text: "Maggi 2", voiceFileId: null, photoFileId: null });
   });
 
+  it("reads the message id and private chat flag", () => {
+    expect(describeTelegramUpdate({ message: { message_id: 9, chat: { id: 42, type: "private" }, text: "hi" } })).toMatchObject({
+      messageId: 9,
+      isPrivate: true,
+    });
+    expect(describeTelegramUpdate({ message: { message_id: 3, chat: { id: -5, type: "group" }, text: "hi" } })).toMatchObject({
+      messageId: 3,
+      isPrivate: false,
+    });
+  });
+
   it("keeps telegram photo captions with the image", () => {
     const parsed = describeTelegramUpdate({
       message: {
