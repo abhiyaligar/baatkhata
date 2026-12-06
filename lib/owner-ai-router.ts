@@ -13,6 +13,8 @@
  * This module must never be imported by Counter (customer) code. Tests enforce that.
  */
 
+import type { CalendarPeriodKey } from "./shop-calendar";
+
 export type OwnerAiIntent =
   | "sales"
   | "compare_sales"
@@ -318,6 +320,43 @@ export function hasWriteVerb(text: string): boolean {
 
 export function hasWhyWord(text: string): boolean {
   return anyMatch(WHY_RES, normalize(text));
+}
+
+const CALENDAR_PHRASES: Array<[CalendarPeriodKey, string[]]> = [
+  ["day_before_yesterday", [
+    "day before yesterday", "kal se pehle", "parso", "parson", "परसों", "कल से पहले", "ಮೊನ್ನೆ", "monne", "நேற்று முன்தினம்", "మొన్న", "monna", "മിനിഞ്ഞാന്ന്",
+  ]],
+  ["last_week", [
+    "last week", "previous week", "prev week", "pichle hafte", "pichhle hafte", "pichla hafta", "pichle hafta", "पिछले हफ्ते", "पिछले सप्ताह",
+    "ಕಳೆದ ವಾರ", "kalida vaara", "kaleda vaara", "கடந்த வாரம்", "kadantha vaaram", "గత వారం", "gata vaaram", "gatha vaaram", "കഴിഞ്ഞ ആഴ്ച",
+    "kazhinja aazhcha", "kazhinja azhcha",
+  ]],
+  ["last_month", [
+    "last month", "previous month", "pichle mahine", "pichhle mahine", "pichla mahina", "pichle mahina", "पिछले महीने", "ಕಳೆದ ತಿಂಗಳು",
+    "kalida tingalu", "kaleda tingalu", "கடந்த மாதம்", "kadantha maadham", "గత నెల", "gata nela", "gatha nela", "കഴിഞ്ഞ മാസം", "kazhinja maasam",
+  ]],
+  ["this_month", [
+    "this month", "is mahine", "इस महीने", "ಈ ತಿಂಗಳು", "ee tingalu", "இந்த மாதம்", "intha maadham", "ఈ నెల", "ee nela", "ഈ മാസം", "ee maasam",
+  ]],
+];
+const CALENDAR_RES = CALENDAR_PHRASES.map(([key, words]) => [key, compileList(words)] as const);
+const EXPLICIT_ROLLING_RE = /\b(7|30)\s*(din|dino|dinon|days?)\b|7 दिन|30 दिन/iu;
+
+/** True when the question names a period the tools do not compute as a rolling 7 or 30 days (the router's OTHERPERIOD). */
+export function hasOtherPeriod(text: string): boolean {
+  return scan(typeof text === "string" ? text : "").tags.has("OTHERPERIOD");
+}
+
+/**
+ * The calendar period the owner asked for, when it is one we can compute exactly (last week, last month, this month,
+ * day before yesterday). null for anything else, and when the owner explicitly says 7 or 30 days.
+ */
+export function detectCalendarPeriod(text: string): CalendarPeriodKey | null {
+  const raw = typeof text === "string" ? text : "";
+  if (!hasOtherPeriod(raw) || EXPLICIT_ROLLING_RE.test(raw)) return null;
+  const norm = normalize(raw);
+  for (const [key, res] of CALENDAR_RES) if (anyMatch(res, norm)) return key;
+  return null;
 }
 
 /** More than one question or clause: "and"/"aur", commas, several question marks, "+" or "&". */
