@@ -144,7 +144,7 @@ The shop sentence is the factual template for that purpose. It already contains 
 5. If the guard marks the template unsafe, that wording is saved with `blocked = true` and is not the sent bubble. The counter still receives the template, because the prices in it match the JSON and the shop cannot go silent.
 6. A missing name does not call the chat model. The sent sentence asks for the name.
 
-The counter can ask `/api/inbound` for a stream (`stream=1` or `Accept: text/event-stream`). Status events move through `Reading the list…`, `Pulling out the items…`, `Still reading the list…` (while extraction is slow), `Matching the shelf…`, and `Writing the reply…`, then the same JSON result as the ordinary response. Callers that do not ask for a stream still get one JSON body.
+The counter can ask `/api/inbound` for a stream (`stream=1` or `Accept: text/event-stream`). Status events name the SIE model doing the work and carry `text`, `model` and `stage`: `SIE · Google Gemma is reading the list…`, `SIE · Google Gemma is pulling out the items…`, `SIE · Google Gemma is still reading the list…` (while extraction is slow, or `SIE · Alibaba Qwen is still reading the list…` when the fallback serves), `SIE · bge-m3 is matching the shelf…`, and `SIE · Qwen Guard is checking the reply…`, then the same JSON result as the ordinary response. Display names come from `lib/model-display.ts`, which reads the ids in `lib/config/models.ts`. Counter labels are English only today. Callers that do not ask for a stream still get one JSON body.
 
 ## 7. Reorder, in code
 

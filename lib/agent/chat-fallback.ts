@@ -43,7 +43,8 @@ export function shouldTryNextModel(err: unknown): boolean {
 export async function chatWithFallback(
   body: Omit<ChatBody, "model">,
   options: {
-    onFallback?: () => void;
+    /** Called before a retry or fallback, with the model that will be tried next. */
+    onFallback?: (nextModel: string) => void;
     models?: readonly string[];
     log?: (message: string) => void;
   } = {},
@@ -66,7 +67,7 @@ export async function chatWithFallback(
         // One cold-start retry on the primary before dropping to the weaker fallback model.
         if (index !== 0 || !(err instanceof SieRequestError) || err.status !== 504) throw err;
         log(`[extract] ${model} failed (${failureReason(err)}); retrying once`);
-        options.onFallback?.();
+        options.onFallback?.(model);
         const started = Date.now();
         const result = await chat({ ...body, model }, call);
         log(`[extract] served by ${model} in ${Date.now() - started}ms (after retry)`);
@@ -76,7 +77,7 @@ export async function chatWithFallback(
       lastError = err;
       if (index < chain.length - 1 && shouldTryNextModel(err)) {
         log(`[extract] ${chain[index]} failed (${failureReason(err)}); falling back to ${chain[index + 1]}`);
-        options.onFallback?.();
+        options.onFallback?.(chain[index + 1]!);
         continue;
       }
       log(`[extract] ${chain[index]} failed (${failureReason(err)}); no more models`);

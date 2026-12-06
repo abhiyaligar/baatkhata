@@ -1,5 +1,5 @@
 import { extractDeadlineMs, extractPrimaryCall } from "../config/timeouts";
-import { ITEMS_STATUS, STILL_READING_STATUS, withStatusTicks, type StatusEmitter } from "../inbound-stream";
+import { ITEMS_STATUS, STILL_READING_STATUS, stillReadingStatus, withStatusTicks, type StatusEmitter } from "../inbound-stream";
 import { detectLanguage, isLanguageId, toAsciiDigits, type LanguageId } from "../languages";
 import {
   hasAdditiveCue,
@@ -142,7 +142,9 @@ export async function extractOrder(rawText: string, options: ExtractOptions = {}
         [ITEMS_STATUS, STILL_READING_STATUS, STILL_READING_STATUS],
         async () => {
           // Primary model, then the fallback chain on MODEL_NOT_FOUND / 5xx / timeout.
-          return chatWithFallback(body, { onFallback: () => options.onStatus?.(STILL_READING_STATUS) });
+          return chatWithFallback(body, {
+            onFallback: (model) => options.onStatus?.(stillReadingStatus(model), { model, stage: "still_reading" }),
+          });
         },
       ),
       // The whole chain fits inside the hard stop; rules answer after that.

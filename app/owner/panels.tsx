@@ -10,7 +10,7 @@ import { approvableDraftIds, draftStatusLabel, draftTone, groupDraftsBySku } fro
 import { ReorderCard } from "../components/ReorderCard";
 import { formatRupees, showValue } from "../components/OrderCard";
 import { htmlLang } from "../../lib/languages";
-import { composerState, shouldClearComposer, textAfterSend } from "../../lib/owner-ai-composer";
+import { TOOLS_STATUS, composerState, shouldClearComposer, textAfterSend } from "../../lib/owner-ai-composer";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { OWNER_AI_DEFAULT_FAVORITES, THREAD_CHIP_LIMIT, visibleFavorites, type OwnerAiFavorite } from "@/lib/owner-ai-favorites";
@@ -2826,7 +2826,7 @@ export function CatalogueAssistantPanel({
                   {copyNotice ? <p className="hint">{copyNotice}</p> : null}
                 </div>
               ) : null}
-              {busy ? <p className="hint od-assistant-busy">Working with Owner AI tools…</p> : null}
+              {busy ? <p className="hint od-assistant-busy">{TOOLS_STATUS}</p> : null}
               {lastAssistantIndex < 0 && !busy ? suggestionChips("thread") : null}
               <div ref={bottomRef} />
             </div>
