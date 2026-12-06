@@ -396,7 +396,7 @@ export function StockPanel({
 
   return (
     <div className="grid gap-4">
-      <div className="od-sticky-filters" role="search">
+      <div className="od-sticky-filters od-filters-static" role="search">
         <label className="od-filter-field">
           <span>Catalogue search</span>
           <input
@@ -1130,6 +1130,8 @@ function VendorFormFields({
   );
 }
 
+const VENDOR_LAYOUT_KEY = "baatkhata-owner-vendor-layout";
+
 export function VendorsPanel({
   shopId,
   refreshKey = 0,
@@ -1155,6 +1157,22 @@ export function VendorsPanel({
   const [fields, setFields] = useState<VendorFields>(emptyVendorFields);
   const [sku, setSku] = useState("");
   const [query, setQuery] = useState("");
+  const [layout, setLayout] = useState<"list" | "grid">("list");
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(VENDOR_LAYOUT_KEY) === "grid") setLayout("grid");
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+  function chooseLayout(next: "list" | "grid") {
+    setLayout(next);
+    try {
+      window.localStorage.setItem(VENDOR_LAYOUT_KEY, next);
+    } catch {
+      /* ignore */
+    }
+  }
   const list = useServerPage({ url: "/api/suppliers", shopId, listKey: "vendors", map: mapVendor, query, refreshKey });
   const vendors = list.rows.filter((vendor) => vendor.id);
   const editing = vendors.find((vendor) => vendor.id === editId) ?? null;
@@ -1190,17 +1208,32 @@ export function VendorsPanel({
           </CardAction>
         </CardHeader>
         <CardContent className="grid gap-3">
-          <label className="od-filter-field">
-            <span>Search</span>
-            <input
-              type="search"
-              data-owner-search
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Vendor name or phone"
-              aria-label="Search vendors"
-            />
-          </label>
+          <div className="od-vendor-toolbar">
+            <label className="od-filter-field">
+              <span>Search</span>
+              <input
+                type="search"
+                data-owner-search
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Vendor name or phone"
+                aria-label="Search vendors"
+              />
+            </label>
+            <div className="od-layout-toggle" role="group" aria-label="Vendor layout">
+              {(["list", "grid"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="od-row-btn"
+                  aria-pressed={layout === value}
+                  onClick={() => chooseLayout(value)}
+                >
+                  {value === "list" ? "List" : "Grid"}
+                </button>
+              ))}
+            </div>
+          </div>
           {list.error ? (
             <p className="error" role="alert">
               {list.error}
@@ -1213,6 +1246,7 @@ export function VendorsPanel({
               <EmptyNext title="No vendors" next="Add a vendor so Restock can draft Telegram/email POs." />
             )
           ) : null}
+          <div className={`od-vendor-items od-vendor-${layout}`} data-layout={layout}>
           {vendors.map((vendor) => (
             <article key={vendor.id} className="reorder-card">
               <header className="section-head">
@@ -1249,6 +1283,7 @@ export function VendorsPanel({
               </div>
             </article>
           ))}
+          </div>
           <Pager page={list.page} onPage={list.setPage} pageSize={list.pageSize} onPageSize={list.setPageSize} label="Vendor pages" />
         </CardContent>
       </Card>

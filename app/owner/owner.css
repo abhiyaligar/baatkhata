@@ -4557,3 +4557,62 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 .owner-desk .od-conn-error-row td {
   color: var(--od-danger);
 }
+
+/* Catalogue search: normal flow, not sticky */
+.owner-desk .od-sticky-filters.od-filters-static {
+  position: static;
+  top: auto;
+  z-index: auto;
+}
+
+/* Stock alerts: roomier rows */
+.owner-desk .od-main .od-stock-alerts .od-dense-table th,
+.owner-desk .od-main .od-stock-alerts .od-dense-table td {
+  padding: 0.8rem 1rem;
+  vertical-align: middle;
+  line-height: 1.4;
+}
+.owner-desk .od-main .od-stock-alerts .od-dense-table tbody tr + tr td {
+  border-top: 1px solid var(--od-line);
+}
+.owner-desk .od-stock-alerts .od-row-actions {
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+}
+.owner-desk .od-stock-alerts .od-row-btn {
+  padding: 0.4rem 0.8rem !important;
+  white-space: nowrap;
+}
+
+/* Vendors: list / grid toggle */
+.owner-desk .od-vendor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+  justify-content: space-between;
+}
+.owner-desk .od-vendor-toolbar .od-filter-field {
+  flex: 1 1 14rem;
+}
+.owner-desk .od-layout-toggle {
+  display: inline-flex;
+  gap: 0.35rem;
+}
+.owner-desk .od-layout-toggle .od-row-btn {
+  padding: 0.4rem 0.9rem !important;
+}
+.owner-desk .od-layout-toggle .od-row-btn[aria-pressed="true"] {
+  background: var(--od-primary) !important;
+  color: var(--od-surface-solid) !important;
+}
+.owner-desk .od-vendor-items {
+  display: grid;
+  gap: 0.75rem;
+}
+.owner-desk .od-vendor-grid {
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+}
+.owner-desk .od-vendor-list {
+  grid-template-columns: 1fr;
+}
