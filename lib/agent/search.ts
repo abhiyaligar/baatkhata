@@ -259,8 +259,27 @@ export async function searchProducts(shopId: string, query: string, opts: Search
   return { query: text, count: ranked.length, results, ambiguous, degraded };
 }
 
+/** How many ranked SKUs have a name or SKU code that equals the query (case and punctuation ignored). */
+function exactMatches(query: string, latin: string, ranked: Hit[]): number {
+  const forms = new Set<string>();
+  for (const source of [query, latin]) {
+    if (!source) continue;
+    const full = softNorm(source);
+    if (full) forms.add(full);
+    const trimmed = full.split(" ").filter((token) => !QUERY_FILLER.has(token)).join(" ");
+    if (trimmed) forms.add(trimmed);
+  }
+  if (forms.size === 0) return 0;
+  return ranked.filter((hit) =>
+    [hit.product.name, hit.product.sku].some((value) => forms.has(softNorm(value))),
+  ).length;
+}
+
 function isAmbiguous(query: string, latin: string, ranked: Hit[]): boolean {
   if (ranked.length < 2) return false;
+  // An exact name or SKU code is a decision (aliases are not: "atta" is an alias of one SKU and a word of many), not a guess: "Parle-G" is Parle-G even though
+  // "Parle Monaco 100g" also carries the words "parle" and "g".
+  if (exactMatches(query, latin, ranked) === 1) return false;
   // SKUs that carry every product word the owner said. Two or more of them (a generic word like
   // "atta" or "dal", or a brand with several packs) means the words alone cannot pick one.
   // One SKU carrying all the words beats partial hits ("fortune atta" is not also "atta").

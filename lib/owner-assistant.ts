@@ -20,6 +20,7 @@ import {
   ownerGenericHelpMessage,
   ownerLanguageSystemAddon,
   ownerNoPendingMessage,
+  ownerProductNotFoundMessage,
   parseDraftMarker,
   photoPromptFallback,
   replyLimitMessage,
@@ -549,6 +550,68 @@ const TOOL_NUDGE =
 const CONFIRM_NUDGE =
   "Stop. You asked the owner to confirm, but you did not call a tool, so no Confirm button exists. Call adjust_stock, restock_sku, update_sku, bulk_price_change or the matching write tool now with the product and number the owner gave (the latest number wins). Do not ask for confirmation in text. The app shows the buttons after the tool returns needs_confirmation.";
 
+/** Runs a propose step; a 404 from the product lookup becomes a localized "not found" result instead of a raw HttpError. */
+async function friendlyNotFound<T extends { ok: boolean; content: string; summary: string }>(
+  run: () => Promise<T>,
+  language: OwnerReplyLanguage,
+): Promise<T | { ok: false; content: string; summary: string; pending?: undefined; session_patch?: undefined }> {
+  try {
+    return await run();
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status !== 404) throw err;
+    const message = ownerProductNotFoundMessage(language);
+    return { ok: false, content: JSON.stringify({ error: err.message }), summary: message };
+  }
+}
+
+/** A raw lookup error ("Product not found") the model copied into its reply instead of explaining it. */
+const RAW_NOT_FOUND = /^\W*(product|sku) not found( in this shop)?\W*$/i;
+
+const PICK_RE = /^\W*(?:option|number|no\.?|#)?\s*(\d{1,2})\s*[.)]?\W*$/i;
+
+/**
+ * "1" after a "which product?" list: the SKU the owner means. Reads the numbered line the owner saw in the last
+ * assistant turn and matches its name against the catalogue; falls back to the SKU list kept in session memory.
+ */
+export async function resolveNumberedPick(
+  shopId: string,
+  history: OwnerChatTurn[],
+  userText: string,
+  session: OwnerSessionMemory,
+): Promise<{ sku: string; name: string; index: number; request: string } | null> {
+  const match = PICK_RE.exec(userText.trim());
+  if (!match) return null;
+  const index = Number(match[1]);
+  const last = history.length > 0 ? history[history.length - 1]! : null;
+  if (index < 1 || !last || last.role !== "assistant") return null;
+  const listed = new Map<number, string>();
+  for (const line of last.content.split(/\r?\n/)) {
+    const row = /^\s*(\d{1,2})[.)]\s+(.+)$/.exec(line);
+    if (!row) continue;
+    const name = row[2]!.replace(/[*_`]/g, "").split(/\s+[(\u20b9\u2014\u2013-]\s*|\s*,\s+|\s+\u20b9/)[0]!.trim();
+    if (name) listed.set(Number(row[1]), name);
+  }
+  if (listed.size === 0 && !session.pick_skus?.length) return null;
+  const request = [...history].reverse().find((turn) => turn.role === "user" && !PICK_RE.test(turn.content.trim()))?.content.trim() ?? "";
+  const shownName = listed.get(index);
+  if (shownName) {
+    const found = await searchProducts(shopId, shownName, { limit: 5 });
+    const want = shownName.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const hit =
+      found.results.find((row) => row.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() === want) ??
+      (found.results.length === 1 ? found.results[0] : undefined);
+    if (hit) return { sku: hit.sku, name: hit.name, index, request };
+  }
+  const sku = listed.size === 0 ? session.pick_skus?.[index - 1] : undefined;
+  if (!sku) return null;
+  try {
+    const product = await getProductBySku(shopId, sku);
+    return { sku: String(product.sku), name: String(product.name), index, request };
+  } catch {
+    return null;
+  }
+}
+
 /** True when a reply asks the owner to confirm a change (Latin or Indic script). */
 export function asksForConfirmation(text: string): boolean {
   return /confirm|कन्फ़र्म|कन्फर्म|पुष्टि|ಕನ್ಫರ್ಮ್|ಖಚಿತ|ದೃಢ|உறுதி|నిర్ధారి|സ്ഥിരീകരി|\b(reply|say|type|write) (yes|haan)\b|ಹೌದು ಬರೆಯಿರಿ|हाँ लिखें/i.test(text);
@@ -802,8 +865,10 @@ async function runTool(
           summary: found.count === 0 ? `No match for "${query}"` : `Found ${found.count} for "${query}"`,
           ambiguous_skus: found.ambiguous && found.results.length > 1 ? found.results.map((row) => row.sku) : [],
           ...(found.results.length > 0 && (found.results.length === 1 || !found.ambiguous)
-            ? { session_patch: { last_sku: found.results[0]!.sku } }
-            : {}),
+            ? { session_patch: { last_sku: found.results[0]!.sku, pick_skus: [] } }
+            : found.ambiguous && found.results.length > 1
+              ? { session_patch: { pick_skus: found.results.map((row) => row.sku) } }
+              : {}),
         };
       }
       case "get_sku": {
@@ -1343,11 +1408,20 @@ async function runOwnerAssistantInner(
     };
   }
 
+  // A bare "1" after a "which product?" list means that product: hand the model the SKU, not the digit.
+  if (!imageDataUrl && !confirmAction) {
+    const picked = await resolveNumberedPick(shopId, history, userText, session);
+    if (picked) {
+      session = mergeSessionMemory(session, { last_sku: picked.sku, pick_skus: [] });
+      userText = `${picked.request ? `${picked.request}\n` : ""}(The owner chose option ${picked.index} from your list: ${picked.name}, SKU ${picked.sku}. Apply the request above to SKU ${picked.sku} now, with the numbers the owner already gave. Do not search or ask which product again.)`;
+    }
+  }
+
   // Deterministic session follow-ups — do not rely on the model when last_sku is set.
   if (!imageDataUrl && session.last_sku) {
     const makeIt = parseMakeItOnHand(userText);
     if (makeIt != null) {
-      const proposed = await proposeAdjustStock(shopId, { sku: session.last_sku, on_hand: makeIt }, session);
+      const proposed = await friendlyNotFound(() => proposeAdjustStock(shopId, { sku: session.last_sku!, on_hand: makeIt }, session), language);
       toolTrace.push({ name: "adjust_stock", ok: proposed.ok, summary: proposed.summary });
       session = mergeSessionMemory(session, proposed.session_patch);
       pendingAction = proposed.pending ?? null;
@@ -1363,7 +1437,7 @@ async function runOwnerAssistantInner(
       };
     }
     if (looksLikeRestockIt(userText)) {
-      const proposed = await proposeRestockSku(shopId, { sku: session.last_sku }, session);
+      const proposed = await friendlyNotFound(() => proposeRestockSku(shopId, { sku: session.last_sku! }, session), language);
       toolTrace.push({ name: "restock_sku", ok: proposed.ok, summary: proposed.summary });
       session = mergeSessionMemory(session, proposed.session_patch);
       pendingAction = proposed.pending ?? null;
@@ -1489,6 +1563,7 @@ async function runOwnerAssistantInner(
         }
         body = honestNoWriteMessage(language);
       }
+      if (RAW_NOT_FOUND.test(body) && !pendingAction) body = ownerProductNotFoundMessage(language);
       if (!pendingAction && !confirmAction && asksForConfirmation(body)) {
         // A text-only "please confirm" has no stored action behind it, so a later "Confirm" would find nothing.
         if (!retriedConfirmAsk) {

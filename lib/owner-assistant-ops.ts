@@ -20,6 +20,8 @@ export type OwnerSessionMemory = {
   last_sku: string | null;
   last_vendor_id: string | null;
   last_vendor_name: string | null;
+  /** SKUs of the last "which one?" list, in the order the owner saw them, so a bare "1" or "2" can pick one. */
+  pick_skus?: string[];
 };
 
 export type PendingOwnerStepTool =
@@ -122,7 +124,14 @@ export function normalizeSessionMemory(value: unknown): OwnerSessionMemory {
       typeof row.last_vendor_name === "string" && row.last_vendor_name.trim()
         ? row.last_vendor_name.trim()
         : null,
+    ...pickSkusField(row.pick_skus),
   };
+}
+
+function pickSkusField(value: unknown): { pick_skus?: string[] } {
+  if (!Array.isArray(value)) return {};
+  const skus = value.filter((v): v is string => typeof v === "string" && v.trim().length > 0).map((v) => v.trim()).slice(0, 10);
+  return skus.length > 0 ? { pick_skus: skus } : {};
 }
 
 export function mergeSessionMemory(
@@ -130,7 +139,9 @@ export function mergeSessionMemory(
   patch?: Partial<OwnerSessionMemory> | null,
 ): OwnerSessionMemory {
   if (!patch) return current;
+  const pick = patch.pick_skus !== undefined ? patch.pick_skus : current.pick_skus;
   return {
+    ...(pick && pick.length > 0 ? { pick_skus: pick } : {}),
     last_sku: patch.last_sku !== undefined ? patch.last_sku : current.last_sku,
     last_vendor_id: patch.last_vendor_id !== undefined ? patch.last_vendor_id : current.last_vendor_id,
     last_vendor_name:
