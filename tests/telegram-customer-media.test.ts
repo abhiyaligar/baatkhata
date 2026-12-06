@@ -10,6 +10,7 @@ vi.mock("../lib/orders", () => ({
 }));
 
 import { POST } from "../app/api/webhooks/telegram/route";
+import { SieRequestError } from "../lib/sie";
 import { templatesFor } from "../lib/reply-templates";
 import { resetTelegramClaims } from "../lib/webhooks/telegram";
 
@@ -88,7 +89,7 @@ describe("customer Telegram voice and photo", () => {
   });
 
   it("answers unreadable media with the unreadable template and a 200, not ask_list", async () => {
-    bot.process.mockRejectedValue(new Error("SIE says whisper-large-v3 option task unsupported"));
+    bot.process.mockRejectedValue(new SieRequestError("SIE says whisper-large-v3 option task unsupported", 500));
     const res = await post(voice, 600);
     expect(res.status).toBe(200);
     const sent = calls.filter((c) => c.url.endsWith("/sendMessage"));
@@ -114,6 +115,16 @@ describe("customer Telegram voice and photo", () => {
     expect(res.status).toBe(200);
     expect(bot.process).not.toHaveBeenCalled();
     expect(calls.filter((c) => c.url.endsWith("/sendMessage"))).toHaveLength(1);
+  });
+
+  it("does not call media unreadable when the failure came after the read", async () => {
+    bot.process.mockRejectedValueOnce(new Error("database write failed"));
+    const res = await post(voice, 650);
+    expect(res.status).toBe(502);
+    expect(calls.filter((c) => c.url.endsWith("/sendMessage"))).toHaveLength(0);
+    // The claim was released, so Telegram's retry is processed.
+    expect((await post(voice, 650)).status).toBe(200);
+    expect(bot.process).toHaveBeenCalledTimes(2);
   });
 
   it("lets a failed text message be redelivered", async () => {

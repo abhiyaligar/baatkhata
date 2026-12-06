@@ -501,6 +501,7 @@ Setup:
 
 1. In Telegram open `@BotFather`, send `/newbot`, name it, and pick the username `baatkhataownerbot`. Copy the token.
 2. On Render set `TELEGRAM_OWNER_BOT_TOKEN=<TOKEN>` and `TELEGRAM_OWNER_WEBHOOK_SECRET=<SECRET>` (any random string of letters, digits, `_` or `-`). Redeploy.
+   Optional: set `OWNER_TELEGRAM_CHAT_IDS` to a comma separated list of Telegram chat ids. Only those chats may try the password, which stops strangers from guessing it. Wrong passwords are limited per chat (5 per 15 minutes), so one stranger cannot lock the owner out. The password travels through Telegram as a chat message and the bot deletes it right after checking.
 3. Register the webhook:
 
 ```bash

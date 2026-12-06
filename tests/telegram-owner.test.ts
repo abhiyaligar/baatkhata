@@ -36,6 +36,14 @@ vi.mock("../lib/db", () => ({
         });
         return { rows: [] };
       }
+      if (sql.includes("RETURNING pending_action")) {
+        const row = store.rows.get(String(params[0]));
+        const pending = row?.pending_action as { nonce?: string } | null | undefined;
+        if (!row || !pending || pending.nonce !== params[1]) return { rows: [] };
+        const claimed = row.pending_action;
+        row.pending_action = null;
+        return { rows: [{ pending_action: claimed }] };
+      }
       if (sql.includes("UPDATE owner_telegram_sessions")) {
         const row = store.rows.get(String(params[0]));
         if (row) {
@@ -195,6 +203,41 @@ describe("locked chat", () => {
     expect(assistant.run).not.toHaveBeenCalled();
   });
 
+  it("another chat's failures do not lock this chat out", async () => {
+    for (let i = 0; i < 8; i += 1) {
+      await POST(
+        new Request("http://localhost/x", {
+          method: "POST",
+          headers: { "x-telegram-bot-api-secret-token": SECRET },
+          body: JSON.stringify({ update_id: 9000 + i, message: { message_id: i + 1, chat: { id: 555, type: "private" }, text: "wrong" } }),
+        }),
+      );
+    }
+    calls = [];
+    await post(textMsg(PASSWORD, 5));
+    expect(store.rows.has(String(CHAT))).toBe(true);
+  });
+
+  it("a burst of parallel wrong passwords cannot exceed the attempt limit", async () => {
+    await Promise.all(Array.from({ length: 12 }, (_, i) => post(textMsg("wrong", 40 + i))));
+    expect(login.accepts.mock.calls.length).toBeLessThanOrEqual(5);
+  });
+
+  it("OWNER_TELEGRAM_CHAT_IDS restricts which chats may try the password", async () => {
+    process.env.OWNER_TELEGRAM_CHAT_IDS = "111, 222";
+    try {
+      await post(textMsg(PASSWORD, 8));
+      expect(login.accepts).not.toHaveBeenCalled();
+      expect(store.rows.size).toBe(0);
+      expect(sentTexts().at(-1)).toMatch(/private/i);
+      process.env.OWNER_TELEGRAM_CHAT_IDS = `111, ${CHAT}`;
+      await post(textMsg(PASSWORD, 9));
+      expect(store.rows.has(String(CHAT))).toBe(true);
+    } finally {
+      delete process.env.OWNER_TELEGRAM_CHAT_IDS;
+    }
+  });
+
   it("right password creates a session and deletes the message without storing it", async () => {
     await post(textMsg(PASSWORD, 7));
     expect(calls.some((c) => c.method === "deleteMessage" && c.body.message_id === 7)).toBe(true);
@@ -287,6 +330,55 @@ describe("unlocked chat", () => {
     const no = (send.body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard[0][1].callback_data;
     await post({ callback_query: { id: "c", data: no, message: { message_id: 99, chat: { id: CHAT, type: "private" } } } });
     expect(assistant.run.mock.calls[1][4]).toMatchObject({ confirm_action: null, cancel_pending: true });
+  });
+
+  it("a double tap on Confirm runs the action once", async () => {
+    await unlock();
+    const action = { id: "a1", tool: "adjust_stock", summary: "Add 5 rice", args: {}, steps: [] };
+    assistant.run.mockResolvedValueOnce(result({ message: "Add 5 rice?", pending_action: action }));
+    await post(textMsg("add 5 rice"));
+    const send = calls.filter((c) => c.method === "sendMessage").at(-1)!;
+    const ok = (send.body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard[0][0].callback_data;
+    assistant.run.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return result({ message: "Done." });
+    });
+    const cb = (id: string) => post({ callback_query: { id, data: ok, message: { message_id: 99, chat: { id: CHAT, type: "private" } } } });
+    await Promise.all([cb("c1"), cb("c2")]);
+    expect(assistant.run).toHaveBeenCalledTimes(2); // the pending request plus exactly one confirm
+  });
+
+  it("does not claim nothing changed when the reply fails after a confirmed write", async () => {
+    await unlock();
+    const action = { id: "a1", tool: "adjust_stock", summary: "Add 5 rice", args: {}, steps: [] };
+    assistant.run.mockResolvedValueOnce(result({ message: "Add 5 rice?", pending_action: action }));
+    await post(textMsg("add 5 rice"));
+    const send = calls.filter((c) => c.method === "sendMessage").at(-1)!;
+    const ok = (send.body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard[0][0].callback_data;
+    assistant.run.mockResolvedValueOnce(result({ message: "Done." }));
+    let sends = 0;
+    (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = String(url).split("/").pop() as string;
+      calls.push({ method, body: init?.body ? JSON.parse(String(init.body)) : {} });
+      if (method === "sendMessage" && (sends += 1) === 1) return new Response("{}", { status: 500 });
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 99 } }), { status: 200 });
+    });
+    await post({ callback_query: { id: "c", data: ok, message: { message_id: 99, chat: { id: CHAT, type: "private" } } } });
+    expect(sentTexts().join("\n")).not.toMatch(/Nothing was changed/);
+    expect(sentTexts().at(-1)).toMatch(/check the latest state/i);
+  });
+
+  it("an unexpected failure during a confirm says the result is unknown", async () => {
+    await unlock();
+    const action = { id: "a1", tool: "adjust_stock", summary: "Add 5 rice", args: {}, steps: [] };
+    assistant.run.mockResolvedValueOnce(result({ message: "Add 5 rice?", pending_action: action }));
+    await post(textMsg("add 5 rice"));
+    const send = calls.filter((c) => c.method === "sendMessage").at(-1)!;
+    const ok = (send.body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard[0][0].callback_data;
+    assistant.run.mockRejectedValueOnce(new Error("socket hang up"));
+    await post({ callback_query: { id: "c", data: ok, message: { message_id: 99, chat: { id: CHAT, type: "private" } } } });
+    expect(sentTexts().at(-1)).toMatch(/may or may not/);
+    expect(sentTexts().at(-1)).not.toMatch(/Nothing was changed/);
   });
 
   it("callback from a locked chat is rejected", async () => {

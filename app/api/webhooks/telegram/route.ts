@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { MediaReadError, ReadInputError } from "../../../../lib/agent/read";
 import { processBotInbound } from "../../../../lib/bot-inbound";
 import { missingBotEnv } from "../../../../lib/channels";
 import { httpFailure } from "../../../../lib/orders";
+import { SieAuthError, SieConfigError, SieRequestError } from "../../../../lib/sie";
 import { templatesFor } from "../../../../lib/reply-templates";
 import {
   claimTelegramUpdate,
@@ -15,6 +17,16 @@ import {
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+function mediaReadFailure(err: unknown): boolean {
+  return (
+    err instanceof MediaReadError ||
+    err instanceof ReadInputError ||
+    err instanceof SieConfigError ||
+    err instanceof SieAuthError ||
+    err instanceof SieRequestError
+  );
+}
 
 export async function POST(request: Request) {
   // Soft-fail: missing Telegram secrets do not take down Counter; this route alone reports the gap.
@@ -41,8 +53,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, duplicate: true });
   }
 
+  let downloadFailure = false;
   try {
-    const inbound = await loadTelegramInbound(body);
+    let inbound;
+    try {
+      inbound = await loadTelegramInbound(body);
+    } catch (err) {
+      downloadFailure = true;
+      throw err;
+    }
     if (!inbound) {
       return NextResponse.json({ ok: true, ignored: true });
     }
@@ -56,7 +75,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, result });
   } catch (err) {
     const failure = httpFailure(err);
-    if (isMedia) {
+    // Only a failed download or read means "unreadable". Any other failure (for example after an order was
+    // saved) keeps the normal path so the shopper is not told their media was unreadable.
+    if (isMedia && (mediaReadFailure(err) || downloadFailure)) {
       // A voice note or photo that failed to download, save or read gets one friendly reply and a 200.
       // A non-2xx here makes Telegram resend the same media and the shopper gets the reply again.
       try {
