@@ -74,6 +74,15 @@ const CHAT_MENU: { view: OwnerChatView; label: string; icon: string }[] = [
   { view: "connectors", label: "Connectors", icon: "M6 2.5v3M10 2.5v3M4.5 5.5h7v2.2a3.5 3.5 0 0 1-7 0ZM8 11.2v2.3" },
 ];
 
+const TOOL_ICON_PATHS: Record<string, string> = {
+  reports: "M3 13V8M7 13V3.5M11 13V6M2.5 13.5h11",
+  stock: "M2.5 5.5 8 3l5.5 2.5v5L8 13l-5.5-2.5zM2.5 5.5 8 8l5.5-2.5M8 8v5",
+  udhaar: "M4 2.5h8v11H4zM6.5 6h3M6.5 9h3",
+  payables: "M2.5 4.5h11v7h-11zM2.5 7h11M10.5 9.5h1.5",
+  pricing: "M8.5 2.5h5v5l-6 6-5-5zM11 5v.1",
+  brief: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 5v3.2l2 1.3",
+};
+
 function MenuIcon({ path }: { path: string }) {
   return (
     <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
@@ -186,12 +195,17 @@ export function ToolsPanel({ busy, onStart }: { busy: boolean; onStart: (prompt:
       </div>
       <ul className="od-chat-tool-list">
         {OWNER_TOOL_GROUPS.map((group) => (
-          <li key={group.id} className="od-chat-tool-card">
-            <h3>{group.label}</h3>
-            <p>{group.description}</p>
-            <button type="button" className="od-chat-tool-example od-chat-ui" disabled={busy} onClick={() => onStart(group.example)}>
-              Try: &ldquo;{group.example}&rdquo;
-            </button>
+          <li key={group.id} className="od-chat-tool-row">
+            <span className="od-list-icon" aria-hidden="true">
+              <MenuIcon path={TOOL_ICON_PATHS[group.id] ?? TOOL_ICON_PATHS.reports} />
+            </span>
+            <div className="od-chat-tool-text">
+              <h3>{group.label}</h3>
+              <p>{group.description}</p>
+              <button type="button" className="od-chat-tool-example od-chat-ui" disabled={busy} onClick={() => onStart(group.example)}>
+                Try: &ldquo;{group.example}&rdquo;
+              </button>
+            </div>
           </li>
         ))}
       </ul>

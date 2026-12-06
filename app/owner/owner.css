@@ -4291,31 +4291,66 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   margin: 0 auto;
 }
 
-.owner-desk .od-chat-tool-list {
+.owner-desk .od-chat-tool-list,
+.owner-desk .od-conn-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-  gap: 0.75rem;
-}
-
-.owner-desk .od-chat-tool-card {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.85rem;
   border: 1px solid var(--od-line);
   border-radius: var(--od-radius);
   background: var(--od-surface-solid);
+  overflow: hidden;
 }
 
-.owner-desk .od-chat-tool-card h3 {
+.owner-desk .od-chat-tool-row,
+.owner-desk .od-conn-row-item {
+  min-width: 0;
+  padding: 0.6rem 0.85rem;
+  border-top: 1px solid var(--od-line);
+}
+
+.owner-desk .od-chat-tool-row:first-child,
+.owner-desk .od-conn-row-item:first-child {
+  border-top: 0;
+}
+
+.owner-desk .od-chat-tool-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+}
+
+.owner-desk .od-chat-tool-row:hover,
+.owner-desk .od-conn-row-item:hover {
+  background: var(--od-surface-low);
+}
+
+.owner-desk .od-list-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  color: var(--od-quiet);
+}
+
+.owner-desk .od-chat-tool-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.owner-desk .od-chat-tool-text h3 {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: 0.92rem;
 }
 
-.owner-desk .od-chat-tool-card p {
+.owner-desk .od-chat-tool-text p {
   margin: 0;
   color: var(--od-quiet);
   font-size: 0.82rem;
@@ -4323,8 +4358,8 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 
 .owner-desk .od-chat-tool-example {
   appearance: none;
-  margin-top: auto;
-  padding: 0.4rem 0.6rem;
+  margin-top: 0.1rem;
+  padding: 0.2rem 0.55rem;
   border: 1px solid var(--od-line);
   border-radius: 999px;
   background: var(--od-surface-low);
@@ -4395,46 +4430,45 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   max-width: 64rem;
 }
 
-.owner-desk .od-conn-grid {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
-  gap: 0.75rem;
-}
-
-.owner-desk .od-conn-card {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.45rem;
-  min-width: 0;
-  padding: 0.85rem;
-  border: 1px solid var(--od-line);
-  border-radius: var(--od-radius);
-  background: var(--od-surface-solid);
-}
-
-.owner-desk .od-conn-card.is-open {
-  grid-column: 1 / -1;
-}
-
-.owner-desk .od-conn-card[data-soon="true"] {
+.owner-desk .od-conn-row-item[data-soon="true"] {
   opacity: 0.75;
 }
 
-.owner-desk .od-conn-head {
+.owner-desk .od-conn-line {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  width: 100%;
+  gap: 0.7rem;
+  min-width: 0;
 }
 
-.owner-desk .od-conn-head h3 {
+.owner-desk .od-conn-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.owner-desk .od-conn-text h3 {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: 0.92rem;
+}
+
+.owner-desk .od-conn-text .od-conn-purpose {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 640px) {
+  .owner-desk .od-conn-line {
+    flex-wrap: wrap;
+  }
+
+  .owner-desk .od-conn-text {
+    flex-basis: calc(100% - 3rem);
+  }
+
+  .owner-desk .od-conn-text .od-conn-purpose {
+    white-space: normal;
+  }
 }
 
 .owner-desk .od-conn-purpose,
@@ -4470,10 +4504,17 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 }
 
 .owner-desk .od-conn-action {
-  margin-top: auto;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+}
+
+.owner-desk .od-conn-row-item > .od-conn-body,
+.owner-desk .od-conn-row-item > .od-conn-msg {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--od-line);
 }
 
 .owner-desk .od-conn-body,

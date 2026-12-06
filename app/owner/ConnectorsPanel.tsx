@@ -35,6 +35,27 @@ async function downloadFile(url: string): Promise<void> {
   URL.revokeObjectURL(href);
 }
 
+const CONNECTOR_ICON_PATHS: Record<string, string> = {
+  excel: "M3 2.5h7l3 3v8H3zM10 2.5v3h3M5.5 8h5M5.5 10.5h5",
+  tally: "M3 3h10v10H3zM3 6.5h10M7 6.5V13",
+  khatabook: "M4 2.5h8v11H4zM6.5 5.5h3M6.5 8h3",
+  telegram: "M13.5 3 2.5 7.5l3.5 1.5 1 3.5 2-2.2 3 2.2zM6 9l7.5-6",
+  whatsapp: "M8 2.5a5.5 5.5 0 0 0-4.7 8.3L2.5 13.5l2.8-.8A5.5 5.5 0 1 0 8 2.5Z",
+  email: "M2.5 4h11v8h-11zM2.5 4.5 8 9l5.5-4.5",
+  google_sheets: "M3 3h10v10H3zM3 6.5h10M3 9.8h10M7 3v10",
+  razorpay: "M3 4h10v8H3zM3 7h10M5 10h2",
+  upi_apps: "M5 2.5h6v11H5zM7.5 11.5h1",
+  ondc_gbp: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2.5 8h11M8 2.5c-2 1.7-2 9.3 0 11M8 2.5c2 1.7 2 9.3 0 11",
+};
+
+function ConnectorIcon({ id }: { id: string }) {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+      <path d={CONNECTOR_ICON_PATHS[id] ?? CONNECTOR_ICON_PATHS.excel} fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function ChevronIcon({ open }: { open: boolean }) {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
@@ -477,31 +498,36 @@ export function ConnectorCards({
 }) {
   const cards = resolveCards(statuses);
   return (
-    <ul className="od-conn-grid">
+    <ul className="od-conn-list">
       {cards.map((card) => {
         const open = openId === card.id;
         const soon = card.action === "none";
         const working = card.action !== "health" && !soon;
+        // Excel, Tally and Khatabook notes are static copy that repeats the purpose line. Show live notes only.
+        const showNote = Boolean(card.note) && (soon || !["excel", "tally", "khatabook"].includes(card.action));
+        const detail = [card.purpose, showNote ? card.note : "", card.state === "needs_setup" && card.action === "sheets" ? "Needs keys: add them on the server, then push." : ""]
+          .filter(Boolean)
+          .join(" ");
         return (
-          <li key={card.id} className={`od-conn-card${open ? " is-open" : ""}`} data-state={card.state} data-soon={soon ? "true" : "false"}>
-            <div className="od-conn-head">
-              <h3>{card.name}</h3>
+          <li key={card.id} className={`od-conn-row-item${open ? " is-open" : ""}`} data-state={card.state} data-soon={soon ? "true" : "false"}>
+            <div className="od-conn-line">
+              <span className="od-list-icon" aria-hidden="true"><ConnectorIcon id={card.id} /></span>
+              <div className="od-conn-text">
+                <h3>{card.name}</h3>
+                <p className="od-conn-purpose" title={detail}>{detail}</p>
+              </div>
               <span className="od-conn-chip" data-state={card.state}>{card.label}</span>
+              <button
+                type="button"
+                className="bk-btn od-pill od-conn-action"
+                disabled={soon}
+                aria-expanded={working ? open : undefined}
+                onClick={() => (card.action === "health" ? onOpenHealth() : onToggle(card.id))}
+              >
+                {card.actionLabel}
+                {working ? <ChevronIcon open={open} /> : null}
+              </button>
             </div>
-            <p className="od-conn-purpose">{card.purpose}</p>
-            {card.note && !soon ? <p className="od-conn-note">{card.note}</p> : null}
-            {soon ? <p className="od-conn-note">{card.note}</p> : null}
-            {card.state === "needs_setup" && card.action === "sheets" ? <p className="od-conn-note">Needs keys: add them on the server, then push.</p> : null}
-            <button
-              type="button"
-              className="bk-btn od-pill od-conn-action"
-              disabled={soon}
-              aria-expanded={working ? open : undefined}
-              onClick={() => (card.action === "health" ? onOpenHealth() : onToggle(card.id))}
-            >
-              {card.actionLabel}
-              {working ? <ChevronIcon open={open} /> : null}
-            </button>
             {open && working ? (
               shopId ? (
                 <ConnectorBody action={card.action} shopId={shopId} card={card} />
