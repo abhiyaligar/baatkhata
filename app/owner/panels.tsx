@@ -211,10 +211,10 @@ function ConfirmActionDialog({
         </DialogHeader>
         {children}
         <DialogFooter>
-          <button type="button" className="secondary" disabled={busy} onClick={() => onOpenChange(false)}>
+          <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => onOpenChange(false)}>
             Cancel
           </button>
-          <button
+          <button className="od-btn od-btn-primary"
             type="button"
             disabled={busy}
             onClick={() => {
@@ -583,10 +583,10 @@ export function StockPanel({
                     : "—"}
               </p>
               <DialogFooter>
-                <button type="button" className="secondary" disabled={busy} onClick={() => setAdjustSku(null)}>
+                <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => setAdjustSku(null)}>
                   Cancel
                 </button>
-                <button type="submit" disabled={busy}>
+                <button className="od-btn od-btn-primary" type="submit" disabled={busy}>
                   {busy ? "Saving…" : "Save stock"}
                 </button>
               </DialogFooter>
@@ -1138,7 +1138,7 @@ export function VendorsPanel({
             Lead time drives the shelf check. Preferred channel and contact draft a confirmed PO on Telegram or email (not SMS).
           </CardDescription>
           <CardAction>
-            <button type="button" disabled={busy} onClick={openCreate}>
+            <button className="od-btn od-btn-primary" type="button" disabled={busy} onClick={openCreate}>
               Add vendor
             </button>
           </CardAction>
@@ -1194,10 +1194,10 @@ export function VendorsPanel({
                 <p className="hint">{vendor.products.map((product) => product.sku).join(", ")}</p>
               ) : null}
               <div className="row-actions">
-                <button type="button" className="secondary" disabled={busy} onClick={() => openEdit(vendor)}>
+                <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => openEdit(vendor)}>
                   Edit
                 </button>
-                <button type="button" className="secondary" disabled={busy} onClick={() => openAssign(vendor)}>
+                <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => openAssign(vendor)}>
                   Assign SKU
                 </button>
               </div>
@@ -1251,10 +1251,10 @@ export function VendorsPanel({
               onTelegramChatId={(value) => setFields((prev) => ({ ...prev, telegramChatId: value }))}
             />
             <DialogFooter>
-              <button type="button" className="secondary" disabled={busy} onClick={() => setCreateOpen(false)}>
+              <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => setCreateOpen(false)}>
                 Cancel
               </button>
-              <button type="submit" disabled={busy}>
+              <button className="od-btn od-btn-primary" type="submit" disabled={busy}>
                 {busy ? "Saving…" : "Add vendor"}
               </button>
             </DialogFooter>
@@ -1312,7 +1312,7 @@ export function VendorsPanel({
               <DialogFooter className="sm:flex-wrap">
                 <button
                   type="button"
-                  className="secondary"
+                  className="od-btn od-btn-secondary secondary"
                   disabled={busy}
                   onClick={() =>
                     void onSave(editing.id, {
@@ -1331,10 +1331,10 @@ export function VendorsPanel({
                 >
                   {editing.active ? "Mark inactive" : "Mark active"}
                 </button>
-                <button type="button" className="secondary" disabled={busy} onClick={() => setEditId(null)}>
+                <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => setEditId(null)}>
                   Cancel
                 </button>
-                <button type="submit" disabled={busy}>
+                <button className="od-btn od-btn-primary" type="submit" disabled={busy}>
                   {busy ? "Saving…" : "Save vendor"}
                 </button>
               </DialogFooter>
@@ -1379,10 +1379,10 @@ export function VendorsPanel({
                 </select>
               </label>
               <DialogFooter>
-                <button type="button" className="secondary" disabled={busy} onClick={() => setAssignId(null)}>
+                <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => setAssignId(null)}>
                   Cancel
                 </button>
-                <button type="submit" disabled={busy || !sku}>
+                <button className="od-btn od-btn-primary" type="submit" disabled={busy || !sku}>
                   {busy ? "Saving…" : "Assign SKU"}
                 </button>
               </DialogFooter>
@@ -1723,7 +1723,7 @@ export function AutonomyPanel({
     <section className="panel" aria-labelledby="autonomy-heading">
       <div className="section-head">
         <h2 id="autonomy-heading">Autonomy</h2>
-        <button type="button" disabled={busy} onClick={() => setOpen(true)}>
+        <button className="od-btn od-btn-secondary" type="button" disabled={busy} onClick={() => setOpen(true)}>
           Edit autonomy
         </button>
       </div>
@@ -1823,14 +1823,14 @@ export function AutonomyPanel({
                     disabled={busy || rule.blocked}
                     onChange={(event) => onSkuRules(skuRules.map((r, i) => (i === index ? { ...r, maxRupees: event.target.value } : r)))}
                   />
-                  <button type="button" className="secondary" disabled={busy} onClick={() => onSkuRules(skuRules.filter((_, i) => i !== index))}>
+                  <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => onSkuRules(skuRules.filter((_, i) => i !== index))}>
                     Remove
                   </button>
                 </div>
               ))}
               <button
                 type="button"
-                className="secondary"
+                className="od-btn od-btn-secondary secondary"
                 disabled={busy || skuOptions.length === 0}
                 onClick={() => onSkuRules([...skuRules, { sku: skuOptions[0]?.sku ?? "", blocked: true, maxRupees: "" }])}
               >
@@ -1838,10 +1838,10 @@ export function AutonomyPanel({
               </button>
             </fieldset>
             <DialogFooter>
-              <button type="button" className="secondary" disabled={busy} onClick={() => setOpen(false)}>
+              <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => setOpen(false)}>
                 Cancel
               </button>
-              <button type="submit" disabled={busy}>
+              <button className="od-btn od-btn-primary" type="submit" disabled={busy}>
                 {busy ? "Saving…" : "Save"}
               </button>
             </DialogFooter>
@@ -3112,10 +3112,10 @@ export function ChannelsPanel({
       {channel?.gap ? <p className="hint">{channel.gap}</p> : null}
 
       <div className="row-actions">
-        <button type="button" className="secondary" disabled={busy} onClick={() => void onProbe()}>
+        <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => void onProbe()}>
           Check connection
         </button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void onNotify()}>
+        <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => void onNotify()}>
           Send latest note
         </button>
       </div>
@@ -3161,10 +3161,10 @@ export function ChannelsPanel({
               {channel?.gap ? ` ${channel.gap}` : ""}
             </p>
             <DialogFooter>
-              <button type="button" className="secondary" disabled={busy} onClick={() => setOpen(false)}>
+              <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => setOpen(false)}>
                 Cancel
               </button>
-              <button type="submit" disabled={busy}>
+              <button className="od-btn od-btn-primary" type="submit" disabled={busy}>
                 {busy ? "Saving…" : "Save channel"}
               </button>
             </DialogFooter>

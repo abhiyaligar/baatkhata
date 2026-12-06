@@ -219,6 +219,15 @@
   transition: grid-template-columns var(--od-dur-enter) var(--od-ease);
 }
 
+/* Laptop and wider: expanded sidebar is at least 25% of the viewport. Capped at 480px (25vw at 1920px)
+   so ultrawide screens do not get an oversized rail. Below 1024px the 200px default applies; the drawer
+   takes over at 900px. */
+@media (min-width: 1024px) {
+  .owner-desk .od-desk-layout:not(.od-nav-hidden) {
+    --od-nav-width: min(25vw, 480px);
+  }
+}
+
 /* Collapsed / catalogue chat: rail completely gone (no icon strip / gap). */
 .owner-desk .od-desk-layout.od-nav-hidden {
   grid-template-columns: minmax(0, 1fr);
@@ -2156,20 +2165,145 @@
   padding-bottom: 0.3rem;
 }
 
-/* Only bare action buttons — never Cmd+K, KPI tiles, nav chrome, or filters */
-.owner-desk button:not([data-slot]):not(.od-chat-ui):not(.od-pill):not(.od-icon-btn):not(.od-nav-btn):not(.linkish):not(.od-kpi-button):not(.bk-cmdk-scrim):not(.bk-cmdk-item):not(.bk-btn):not(.bk-icon-btn):not(.bk-cmdk-trigger):not(.bk-alert-btn):not(.od-nav-search):not(.od-nav-search-tab):not(.od-nav-collapse):not(.od-nav-close):not(.od-nav-backdrop):not(.od-row-btn):not(.od-undo-btn):not(.od-assistant-favorite-run):not(.od-assistant-favorite-pin):not(.od-assistant-suggest):not(.od-assistant-new-chat):not(.od-composer-tool):not(.od-composer-more-trigger) {
-  background: var(--od-pill);
-  color: var(--od-pill-text);
-  border: 1px solid transparent;
-  border-radius: var(--od-radius-sm);
-  padding: 0.55rem 0.95rem;
-  font-weight: 650;
+/* Owner button system. Primary = soft brand green, secondary = quiet outline, danger = red text/outline.
+   Variants: .od-btn-primary (also .bk-btn-primary, .od-pill-primary), .od-btn-secondary (also .secondary,
+   .od-pill, plain .bk-btn), .od-btn-danger (modifier on a secondary), .od-row-btn (compact table action). */
+.owner-desk {
+  --od-btn-radius: var(--od-radius-sm);
+  --od-btn-pad-y: 0.45rem;
+  --od-btn-pad-x: 0.85rem;
+  --od-btn-weight: 600;
+  --od-btn-ring: 0 0 0 3px color-mix(in srgb, var(--od-primary) 30%, transparent);
+  --od-btn-bg: var(--od-surface-solid);
+  --od-btn-border: var(--od-line);
+  --od-btn-ink: var(--od-primary);
+  --od-btn-hover-bg: color-mix(in srgb, var(--od-primary) 8%, var(--od-surface-solid));
+  --od-btn-hover-border: color-mix(in srgb, var(--od-primary) 45%, var(--od-line));
+  --od-btn-press-bg: color-mix(in srgb, var(--od-primary) 15%, var(--od-surface-solid));
+  --od-btn-danger: var(--od-danger);
 }
 
-.owner-desk button.secondary:not([data-slot]) {
-  background: var(--od-surface-solid);
-  color: var(--od-ink);
-  border-color: var(--od-line);
+.owner-desk button.od-btn,
+.owner-desk button.secondary:not([data-slot]),
+.owner-desk button.od-pill,
+.owner-desk button.bk-btn:not(.od-composer-send):not(.od-composer-shelf) {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  background: var(--od-btn-bg);
+  color: var(--od-btn-ink);
+  border: 1px solid var(--od-btn-border);
+  border-radius: var(--od-btn-radius);
+  padding: var(--od-btn-pad-y) var(--od-btn-pad-x);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: var(--od-btn-weight);
+  line-height: 1.25;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background var(--od-dur) var(--od-ease-state), border-color var(--od-dur) var(--od-ease-state),
+    color var(--od-dur) var(--od-ease-state), transform var(--od-dur) var(--od-ease-state),
+    box-shadow var(--od-dur) var(--od-ease-state), opacity var(--od-dur) var(--od-ease-state);
+}
+
+.owner-desk button.od-btn:hover:not(:disabled),
+.owner-desk button.secondary:not([data-slot]):hover:not(:disabled),
+.owner-desk button.od-pill:hover:not(:disabled),
+.owner-desk button.bk-btn:not(.od-composer-send):not(.od-composer-shelf):hover:not(:disabled) {
+  background: var(--od-btn-hover-bg);
+  border-color: var(--od-btn-hover-border);
+  transform: translateY(-1px);
+}
+
+.owner-desk button.od-btn:active:not(:disabled),
+.owner-desk button.secondary:not([data-slot]):active:not(:disabled),
+.owner-desk button.od-pill:active:not(:disabled),
+.owner-desk button.bk-btn:not(.od-composer-send):not(.od-composer-shelf):active:not(:disabled) {
+  background: var(--od-btn-press-bg);
+  transform: none;
+}
+
+.owner-desk button.od-btn:focus-visible,
+.owner-desk button.secondary:not([data-slot]):focus-visible,
+.owner-desk button.od-pill:focus-visible,
+.owner-desk button.bk-btn:not(.od-composer-send):not(.od-composer-shelf):focus-visible,
+.owner-desk button.od-row-btn:focus-visible {
+  outline: 2px solid var(--od-primary);
+  outline-offset: 2px;
+  box-shadow: var(--od-btn-ring);
+}
+
+.owner-desk button.od-btn:disabled,
+.owner-desk button.secondary:not([data-slot]):disabled,
+.owner-desk button.od-pill:disabled,
+.owner-desk button.bk-btn:not(.od-composer-send):not(.od-composer-shelf):disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Primary: brand green, softened with a 1px border that tracks the fill. */
+.owner-desk button.od-btn-primary,
+.owner-desk button.od-pill-primary,
+.owner-desk button.bk-btn-primary:not(.od-composer-send):not(.od-composer-shelf) {
+  background: var(--od-primary);
+  color: var(--od-on-primary);
+  border-color: color-mix(in srgb, var(--od-primary) 80%, #000);
+}
+
+.owner-desk button.od-btn-primary:hover:not(:disabled),
+.owner-desk button.od-pill-primary:hover:not(:disabled),
+.owner-desk button.bk-btn-primary:not(.od-composer-send):not(.od-composer-shelf):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--od-primary) 90%, var(--od-on-primary));
+  border-color: color-mix(in srgb, var(--od-primary) 80%, #000);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--od-primary) 30%, transparent);
+}
+
+.owner-desk button.od-btn-primary:active:not(:disabled),
+.owner-desk button.od-pill-primary:active:not(:disabled),
+.owner-desk button.bk-btn-primary:not(.od-composer-send):not(.od-composer-shelf):active:not(:disabled) {
+  background: color-mix(in srgb, var(--od-primary) 82%, #000);
+  box-shadow: none;
+}
+
+/* Destructive: red text and outline on the quiet surface, never a solid red block. */
+.owner-desk button.od-btn-danger {
+  --od-btn-ink: var(--od-btn-danger);
+  --od-btn-border: color-mix(in srgb, var(--od-danger) 40%, var(--od-line));
+  --od-btn-hover-bg: color-mix(in srgb, var(--od-danger) 8%, var(--od-surface-solid));
+  --od-btn-hover-border: color-mix(in srgb, var(--od-danger) 60%, var(--od-line));
+  --od-btn-press-bg: color-mix(in srgb, var(--od-danger) 14%, var(--od-surface-solid));
+  --od-btn-ring: 0 0 0 3px color-mix(in srgb, var(--od-danger) 28%, transparent);
+}
+
+.owner-desk button.od-btn-danger:focus-visible {
+  outline-color: var(--od-danger);
+}
+
+/* Table inputs rows stay compact: smaller buttons inside tables. */
+.owner-desk td button.od-btn,
+.owner-desk td button.od-pill,
+.owner-desk td button.bk-btn {
+  padding: 0.28rem 0.6rem;
+  font-size: 0.8rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .owner-desk button.od-btn,
+  .owner-desk button.secondary,
+  .owner-desk button.od-pill,
+  .owner-desk button.bk-btn {
+    transition: none;
+  }
+
+  .owner-desk button.od-btn:hover:not(:disabled),
+  .owner-desk button.secondary:hover:not(:disabled),
+  .owner-desk button.od-pill:hover:not(:disabled),
+  .owner-desk button.bk-btn:hover:not(:disabled) {
+    transform: none;
+  }
 }
 
 .owner-desk .od-kpi-button {
@@ -2487,10 +2621,9 @@
 }
 
 .owner-desk .reorder-card .row-actions .bk-btn-primary,
-.owner-desk .reorder-card .row-actions button:not(.secondary) {
+.owner-desk .reorder-card .row-actions .od-btn-primary {
   background: var(--od-primary);
   color: var(--od-on-primary);
-  border-color: transparent;
 }
 
 /* Owner messages — badge chips + WhatsApp link */
@@ -2751,7 +2884,7 @@
   appearance: none;
   border: 1px solid var(--od-line) !important;
   background: var(--od-surface-solid) !important;
-  color: var(--od-ink) !important;
+  color: var(--od-primary) !important;
   border-radius: var(--od-radius) !important;
   padding: 0.22rem 0.42rem !important;
   font: inherit;
@@ -2767,9 +2900,9 @@
 }
 
 .owner-desk .od-row-btn-primary {
-  background: var(--od-pill) !important;
-  color: var(--od-pill-text) !important;
-  border-color: transparent !important;
+  background: color-mix(in srgb, var(--od-primary) 10%, var(--od-surface-solid)) !important;
+  color: var(--od-primary) !important;
+  border-color: color-mix(in srgb, var(--od-primary) 40%, var(--od-line)) !important;
 }
 
 .owner-desk .od-row-btn:disabled {
@@ -3213,7 +3346,7 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   appearance: none;
   border: 1px solid var(--od-line) !important;
   background: var(--od-surface-solid) !important;
-  color: var(--od-ink) !important;
+  color: var(--od-primary) !important;
   border-radius: var(--od-radius) !important;
   padding: 0.22rem 0.42rem !important;
   font: inherit;
@@ -3229,9 +3362,9 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 }
 
 .owner-desk .od-row-btn-primary {
-  background: var(--od-pill) !important;
-  color: var(--od-pill-text) !important;
-  border-color: transparent !important;
+  background: color-mix(in srgb, var(--od-primary) 10%, var(--od-surface-solid)) !important;
+  color: var(--od-primary) !important;
+  border-color: color-mix(in srgb, var(--od-primary) 40%, var(--od-line)) !important;
 }
 
 .owner-desk .od-row-btn:disabled {
