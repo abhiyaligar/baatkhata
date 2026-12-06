@@ -28,7 +28,7 @@ The product docs live in this folder. Application code, schema, UI, and API rout
 | Item | State |
 | --- | --- |
 | Product shape and tech choices | Decided. See product-decisions.md. |
-| Repository | `abhiyaligar/baatkhata`. Must be public with an Apache 2.0 or MIT `LICENSE` before submit. |
+| Repository | `abhiyaligar/baatkhata`. Must be public before submit. Licensed MIT (`LICENSE` at the repo root). |
 | Application code, Dockerfile, UI, API | On `main`. |
 | Schema migrations | `db/migrations/001` to `027`, applied by `scripts/migrate.mjs` on Render boot and by `npm run seed` / `npm run migrate`. See [infrastructure.md](infrastructure.md). |
 | Fixtures and proof script | `fixtures/case-01..04`, `expected.md`, `scripts/seed.ts`, `scripts/run-cases.ts` (`npm run cases`). |

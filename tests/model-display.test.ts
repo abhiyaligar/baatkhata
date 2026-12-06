@@ -12,7 +12,7 @@ import {
   wakingUpLabel,
 } from "../lib/model-display";
 import { encodeSse, openInboundStream, readInboundStream, stillReadingStatus } from "../lib/inbound-stream";
-import { BUSY_STATUS, SLOW_STATUS, TOOLS_STATUS, composerState } from "../lib/owner-ai-composer";
+import { BUSY_STATUS, SLOW_STATUS, composerState } from "../lib/owner-ai-composer";
 
 describe("model display names", () => {
   it("maps ids to vendor and family", () => {
@@ -47,7 +47,6 @@ describe("owner chat labels", () => {
   it("shows SIE labels while busy and when slow", () => {
     expect(composerState({ busy: true, busyForMs: 1000, hasContent: true }).status).toBe(BUSY_STATUS);
     expect(composerState({ busy: true, busyForMs: 20_000, hasContent: true }).status).toBe(SLOW_STATUS);
-    expect(TOOLS_STATUS).toBe(`SIE · ${modelDisplayName(models.chat)} is using tools…`);
   });
 });
 

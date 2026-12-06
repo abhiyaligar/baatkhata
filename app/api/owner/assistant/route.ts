@@ -13,6 +13,8 @@ import {
 } from "../../../../lib/owner-assistant-ops";
 import { transcribeOwnerVoiceNote } from "../../../../lib/owner-assistant-voice";
 import { httpFailure } from "../../../../lib/orders";
+import { openStatusStream } from "../../../../lib/inbound-stream";
+import type { OwnerStatusEvent } from "../../../../lib/owner-progress";
 import { hasValidOwnerSession } from "../../../../lib/owner-auth";
 import { SieAuthError, SieConfigError } from "../../../../lib/sie";
 
@@ -84,6 +86,7 @@ export async function POST(request: Request) {
     let cancelPending = false;
     let audio: MediaFile | null = null;
     let transcript: string | null = null;
+    let streamFlag = false;
 
     if (contentType.includes("multipart/form-data")) {
       const form = await request.formData();
@@ -116,6 +119,7 @@ export async function POST(request: Request) {
       cancelPending = String(form.get("cancel_pending") ?? "") === "true";
       imageDataUrl = await imageDataUrlFrom(form);
       audio = await audioField(form.get("audio"));
+      streamFlag = String(form.get("stream") ?? "") === "1";
     } else {
       const body = await request.json().catch(() => null);
       if (!body || typeof body !== "object") {
@@ -129,6 +133,7 @@ export async function POST(request: Request) {
       confirmAction = asConfirmAction(record.confirm_action);
       cancelPending = record.cancel_pending === true;
       imageDataUrl = typeof record.image_data_url === "string" ? record.image_data_url : null;
+      streamFlag = record.stream === 1 || record.stream === "1" || record.stream === true;
     }
 
     if (!shopId) return NextResponse.json({ error: "shop_id is required" }, { status: 400 });
@@ -157,29 +162,45 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await runOwnerAssistant(shopId, history, text, imageDataUrl, {
-      session,
-      confirm_action: confirmAction,
-      cancel_pending: cancelPending,
-    });
+    const accept = request.headers.get("accept") ?? "";
+    const wantsStream = streamFlag || new URL(request.url).searchParams.get("stream") === "1" || accept.includes("text/event-stream");
+    const run = (onStatus?: (event: OwnerStatusEvent) => void) =>
+      runOwnerAssistant(shopId, history, text, imageDataUrl, {
+        session,
+        confirm_action: confirmAction,
+        cancel_pending: cancelPending,
+        ...(onStatus ? { onStatus } : {}),
+      });
+    if (wantsStream) {
+      // Same owner session gate as above. Status events carry only the model and a plain phrase.
+      return openStatusStream(async (emitStatus) => {
+        try {
+          const result = await run((event) => emitStatus(event.text, { model: event.model, stage: event.stage }));
+          return (transcript ? { ...result, transcript } : result) as unknown as Record<string, unknown>;
+        } catch (err) {
+          throw new Error(failureFor(err).body.error);
+        }
+      });
+    }
+    const result = await run();
     return NextResponse.json(transcript ? { ...result, transcript } : result);
   } catch (err) {
-    if (err instanceof ReadInputError) {
-      return NextResponse.json({ error: err.message }, { status: 400 });
-    }
-    if (err instanceof MediaReadError) {
-      return NextResponse.json({ error: err.message }, { status: 502 });
-    }
-    if (err instanceof SieConfigError || err instanceof SieAuthError) {
-      return NextResponse.json({ error: err.message }, { status: 503 });
-    }
-    if (err && typeof err === "object" && "status" in err && Number((err as { status: number }).status) === 400) {
-      return NextResponse.json(
-        { error: err instanceof Error ? err.message : "Bad request" },
-        { status: 400 },
-      );
-    }
-    const failure = httpFailure(err);
-    return NextResponse.json(failure.body, { status: failure.status });
+    return failureResponse(err);
   }
+}
+
+/** Maps a failure to the JSON error response. The stream path uses the same mapping for its `error` event. */
+function failureFor(err: unknown): { status: number; body: { error: string } } {
+  if (err instanceof ReadInputError) return { status: 400, body: { error: err.message } };
+  if (err instanceof MediaReadError) return { status: 502, body: { error: err.message } };
+  if (err instanceof SieConfigError || err instanceof SieAuthError) return { status: 503, body: { error: err.message } };
+  if (err && typeof err === "object" && "status" in err && Number((err as { status: number }).status) === 400) {
+    return { status: 400, body: { error: err instanceof Error ? err.message : "Bad request" } };
+  }
+  return httpFailure(err);
+}
+
+function failureResponse(err: unknown) {
+  const failure = failureFor(err);
+  return NextResponse.json(failure.body, { status: failure.status });
 }

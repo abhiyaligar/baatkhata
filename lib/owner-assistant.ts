@@ -4,7 +4,9 @@
  * parallel PRs can extend tools without rewriting those paths.
  */
 import { parseChatLanguagePreference } from "./chat-language-preference";
-import { models } from "./config/models";
+import { chatFallbacks, models } from "./config/models";
+import { shouldTryNextModel } from "./agent/chat-fallback";
+import { ownerFallbackStatus, ownerThinkingStatus, ownerToolStatus, type OwnerStatusEvent } from "./owner-progress";
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
 import {
@@ -581,6 +583,8 @@ export type OwnerAssistantOptions = {
   cancel_pending?: boolean;
   /** Settings default (shops.owner_language). Detection still wins when clear. */
   preferred_language?: OwnerReplyLanguage | null;
+  /** Progress events for the owner stream. Not called on the instant tier-1 path. */
+  onStatus?: (event: OwnerStatusEvent) => void;
 };
 
 export function hasSuccessfulWrite(trace: OwnerAssistantResult["tool_trace"]): boolean {
@@ -1414,19 +1418,29 @@ async function runOwnerAssistantInner(
   let ambiguousSkus: string[] = [];
   const verifiedResults: VerifiedToolResult[] = [];
 
+  let servingModel: string = models.chat;
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     meta.modelCalled = true;
-    const completion = await chat(
-      {
-        model: models.chat,
+    options.onStatus?.(ownerThinkingStatus(servingModel));
+    const completionBody = {
+        model: servingModel,
         temperature: 0.2,
         max_tokens: 700,
         messages,
         tools: [...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS, ...OWNER_REPORT_TOOLS, ...OWNER_ACTION_TOOLS, ...OWNER_VENDOR_PAYABLES_TOOLS, ...OWNER_PRICING_TOOLS, ...OWNER_BRIEF_TOOLS, ...OWNER_EXPORT_TOOLS],
-        tool_choice: "auto",
-      },
-      { timeoutMs: 90_000, retry: true },
-    );
+        tool_choice: "auto" as const,
+    };
+    let completion: Awaited<ReturnType<typeof chat>>;
+    try {
+      completion = await chat(completionBody, { timeoutMs: 90_000, retry: true });
+    } catch (err) {
+      const fallback = chatFallbacks.find((id) => id && id !== servingModel);
+      if (!fallback || !shouldTryNextModel(err)) throw err;
+      // The primary is down or too slow: the next model answers the rest of this question.
+      servingModel = fallback;
+      options.onStatus?.(ownerFallbackStatus(fallback));
+      completion = await chat({ ...completionBody, model: fallback }, { timeoutMs: 45_000, retry: false });
+    }
 
     if (completion.toolCalls.length === 0) {
       let body = stripAssistantMarkdown(completion.content.trim());
@@ -1462,7 +1476,7 @@ async function runOwnerAssistantInner(
         activity_lines: activityLines,
         session,
         recovery,
-        model: models.chat,
+        model: servingModel,
         ...(cards.length > 0 ? { cards } : {}),
       };
     }
@@ -1473,6 +1487,7 @@ async function runOwnerAssistantInner(
       const fix = correctPeriodCall(userText, modelCall, calendar);
       if (fix) periodFix = fix;
       const call = fix ? fix.call : modelCall;
+      options.onStatus?.(ownerToolStatus(call.function.name, servingModel));
       const result =
         SKU_WRITE_TOOLS.has(call.function.name) && writesAmbiguousSku(call, ambiguousSkus)
           ? ambiguousWriteRejected()
