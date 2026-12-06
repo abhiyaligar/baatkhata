@@ -81,8 +81,9 @@ export async function POST(request: Request) {
       saved = (await loadSessionCustomer(session))?.language ?? null;
       const state = await loadCustomerLanguageState(session.customerId, session.shopId);
       locked = state?.locked ? state.language : null;
-    } catch {
+    } catch (err) {
       // Best effort. The default language still reads fine.
+      console.warn(`[chat-language] could not load language lock for progress labels: ${err instanceof Error ? err.message : "unknown"}`);
     }
     const statusLanguage = resolveReplyLanguage({ latest: text ?? "", saved, locked });
     return openInboundStream(async (emitStatus) => {

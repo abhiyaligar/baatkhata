@@ -40,7 +40,8 @@ export async function loadOwnerLanguageState(shopId: string): Promise<LanguageCo
     const res = await getPool().query(`SELECT owner_language, owner_language_locked FROM shops WHERE id = $1 LIMIT 1`, [shopId]);
     const row = res.rows[0];
     return { language: parseChatLanguagePreference(row?.owner_language, "hi"), locked: row?.owner_language_locked === true };
-  } catch {
+  } catch (err) {
+    console.warn(`[chat-language] could not load owner language lock (is migration 032 applied?): ${err instanceof Error ? err.message : "unknown"}`);
     return { language: "hinglish", locked: false };
   }
 }

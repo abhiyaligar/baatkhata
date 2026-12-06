@@ -379,8 +379,9 @@ async function applyChatLanguage(shopId: string, text: string | null): Promise<R
   let state: LanguageCommandState = { language: DEFAULT_CHAT_LANGUAGE, locked: false };
   try {
     state = (await loadCustomerLanguageState(scope.customerId, shopId)) ?? state;
-  } catch {
+  } catch (err) {
     // Best effort. Without the saved lock the message falls back to per-message detection.
+    console.warn(`[chat-language] could not load customer language lock (is migration 032 applied?): ${err instanceof Error ? err.message : "unknown"}`);
   }
   scope.lockedLanguage = state.locked ? state.language : null;
   if (!command) return null;
