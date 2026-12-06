@@ -58,6 +58,8 @@ import { BRIEF_SYSTEM_ADDON, OWNER_BRIEF_TOOLS, tryRunBriefTool } from "./owner-
 import { OWNER_PRICING_TOOLS, PRICING_SYSTEM_ADDON, tryRunPricingTool } from "./owner-assistant-pricing";
 import { OWNER_VENDOR_PAYABLES_TOOLS, VENDOR_PAYABLES_SYSTEM_ADDON, tryRunVendorPayablesTool } from "./owner-assistant-vendor-payables";
 import { ACTION_SYSTEM_ADDON, OWNER_ACTION_TOOLS, tryRunActionTool } from "./owner-assistant-actions";
+import { correctPeriodCall, withRange, type PeriodCorrection } from "./owner-period-check";
+import { calendarPromptBlock, shopCalendar } from "./shop-calendar";
 import { bodyHasSentence, checkReplyNumbers, type VerifiedToolResult } from "./owner-money-check";
 import { OWNER_REPORT_TOOLS, REPORT_SYSTEM_ADDON, tryRunReportTool } from "./owner-assistant-reports";
 import { searchProducts } from "./agent/search";
@@ -1382,10 +1384,12 @@ async function runOwnerAssistantInner(
     };
   }
 
+  const calendar = shopCalendar();
+  let periodFix: PeriodCorrection | null = null;
   const messages: ChatMessage[] = [
     {
       role: "system",
-      content: `${SYSTEM_PROMPT}\n${ownerLanguageSystemAddon(language)}\n\n${sessionPromptBlock(session)}`,
+      content: `${SYSTEM_PROMPT}\n${calendarPromptBlock(calendar)}\n${ownerLanguageSystemAddon(language)}\n\n${sessionPromptBlock(session)}`,
     },
     ...history
       .filter((turn) => turn.content.trim())
@@ -1422,6 +1426,7 @@ async function runOwnerAssistantInner(
       let body = stripAssistantMarkdown(completion.content.trim());
       if (listedSkuCount !== null) body = correctSkuCount(body, listedSkuCount);
       body = checkReplyNumbers(body, verifiedResults, userText);
+      if (periodFix) body = withRange(body, periodFix);
       if (claimsWriteSuccess(body) && !hasSuccessfulWrite(toolTrace) && !pendingAction) {
         if (!recoveredHallucination) {
           recoveredHallucination = true;
@@ -1457,7 +1462,10 @@ async function runOwnerAssistantInner(
 
     recoveredHallucination = false;
     messages.push(completion.message);
-    for (const call of completion.toolCalls) {
+    for (const modelCall of completion.toolCalls) {
+      const fix = correctPeriodCall(userText, modelCall, calendar);
+      if (fix) periodFix = fix;
+      const call = fix ? fix.call : modelCall;
       const result =
         SKU_WRITE_TOOLS.has(call.function.name) && writesAmbiguousSku(call, ambiguousSkus)
           ? ambiguousWriteRejected()
