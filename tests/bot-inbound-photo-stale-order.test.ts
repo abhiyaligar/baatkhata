@@ -64,6 +64,12 @@ describe("Telegram photo with a stale remembered order", () => {
     expect(m.send).toHaveBeenCalledWith("7", "Naam bataiye");
   });
 
+  it("passes the bot channel as the order source", async () => {
+    stored(null);
+    await photo();
+    expect(m.handle.mock.calls[0][0].source).toBe("telegram");
+  });
+
   it("starts a new draft when the remembered order is in another thread", async () => {
     stored({ id: "old-order", customer_id: "cust-new", chat_thread_id: "thread-old" });
     await photo();

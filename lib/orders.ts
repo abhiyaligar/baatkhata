@@ -108,6 +108,16 @@ export type ChatScope = {
 
 const chatScope = new AsyncLocalStorage<ChatScope>();
 
+/** Where an order came from. Stored in orders.source. */
+export type OrderSource = "web" | "telegram" | "whatsapp" | "owner" | "unknown";
+
+const sourceScope = new AsyncLocalStorage<OrderSource>();
+
+/** Source for new orders in this request. The web counter sends no source, so it defaults to web. */
+function currentOrderSource(): OrderSource {
+  return sourceScope.getStore() ?? "web";
+}
+
 export function runWithChatScope<T>(scope: ChatScope, fn: () => Promise<T>): Promise<T> {
   return chatScope.run(scope, fn);
 }
@@ -344,9 +354,14 @@ export async function handleInbound(
     orderId: string | null;
     customerId?: string | null;
     chatThreadId?: string | null;
+    source?: OrderSource;
   },
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
+  if (input.source && sourceScope.getStore() !== input.source) {
+    const source = input.source;
+    return sourceScope.run(source, () => handleInbound({ ...input, source }, options));
+  }
   const scopeCustomerId = input.customerId?.trim() || options.customerId?.trim() || "";
   const scopeThreadId = input.chatThreadId?.trim() || options.chatThreadId?.trim() || "";
   if (Boolean(scopeCustomerId) !== Boolean(scopeThreadId)) {
@@ -1744,9 +1759,9 @@ async function saveNeedsName(
   const orderId = await withTransaction(async (client) => {
     const inserted = await rowsOf(
       client,
-      `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
-       VALUES ($1, $2, $3, 'needs_name', 0, 0, $4, $5, $6, $7) RETURNING id`,
-      [shop.id, scopedCustomerId(), scopedChatThreadId(), format, extraction.language, text, uploadPath],
+      `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path, source)
+       VALUES ($1, $2, $3, 'needs_name', 0, 0, $4, $5, $6, $7, $8) RETURNING id`,
+      [shop.id, scopedCustomerId(), scopedChatThreadId(), format, extraction.language, text, uploadPath, currentOrderSource()],
     );
     const id = String(inserted[0].id);
     await insertThreadOn(client, id, shop.id, text, extraction, reply, null);
@@ -1799,8 +1814,8 @@ async function saveSettled(
     if (!id) {
       const inserted = await rowsOf(
         client,
-        `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+        `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
         [
           shop.id,
           customerId,
@@ -1812,6 +1827,7 @@ async function saveSettled(
           input.language,
           input.text,
           input.uploadPath,
+          currentOrderSource(),
         ],
       );
       id = String(inserted[0].id);
@@ -1915,9 +1931,9 @@ async function saveUnreadable(
     if (!idValue) {
       const inserted = await rowsOf(
         client,
-        `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
-         VALUES ($1, $2, $3, 'rejected', 0, 0, $4, $5, $6, $7) RETURNING id`,
-        [shop.id, scopedCustomerId(), scopedChatThreadId(), format, language, text, uploadPath],
+        `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path, source)
+         VALUES ($1, $2, $3, 'rejected', 0, 0, $4, $5, $6, $7, $8) RETURNING id`,
+        [shop.id, scopedCustomerId(), scopedChatThreadId(), format, language, text, uploadPath, currentOrderSource()],
       );
       idValue = String(inserted[0].id);
     }
