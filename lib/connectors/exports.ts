@@ -108,7 +108,7 @@ export async function salesTable(shopId: string, range: DateRange): Promise<Tabl
 
 export async function ordersTable(shopId: string, range: DateRange): Promise<Table> {
   const result = await getPool().query(
-    `SELECT o.id, to_char(o.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') AS at, o.status, o.pay_method, o.total_paise, o.input_format,
+    `SELECT o.id, to_char(o.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') AS at, o.status, o.pay_method, o.total_paise, o.input_format, o.source,
             c.name AS customer, (SELECT count(*) FROM order_lines l WHERE l.order_id = o.id)::int AS lines
      FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
      WHERE o.shop_id = $1
@@ -117,9 +117,9 @@ export async function ordersTable(shopId: string, range: DateRange): Promise<Tab
      LIMIT ${MAX_EXPORT_ROWS + 1}`,
     [shopId, range.from, range.to],
   );
-  const rows = result.rows.map((r) => [String(r.id), String(r.at), r.customer ? String(r.customer) : "", String(r.status), r.pay_method ? String(r.pay_method) : "", Number(r.lines), moneyCell(Number(r.total_paise)), String(r.input_format)]);
+  const rows = result.rows.map((r) => [String(r.id), String(r.at), r.customer ? String(r.customer) : "", String(r.status), r.pay_method ? String(r.pay_method) : "", Number(r.lines), moneyCell(Number(r.total_paise)), String(r.input_format), String(r.source ?? "unknown")]);
   capRows(rows);
-  return { name: "Orders", headers: ["Order id", "Date (IST)", "Customer", "Status", "Payment", "Lines", "Total (Rs)", "Input"], rows };
+  return { name: "Orders", headers: ["Order id", "Date (IST)", "Customer", "Status", "Payment", "Lines", "Total (Rs)", "Input", "Channel"], rows };
 }
 
 export async function udhaarTable(shopId: string): Promise<Table> {

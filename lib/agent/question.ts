@@ -226,6 +226,8 @@ type Detected = { intent: QuestionIntent; strong: boolean; consumed: Set<number>
 /** True for an own-balance question. A product, quantity or cart edit next to the word makes it an order. */
 function isUdhaarQuestion(tokens: string[], hasQ: boolean): boolean {
   if (tokens.some((token) => /^\d/.test(token))) return false;
+  // "how much do I owe", "what do I owe the shop": English has no ledger word here, "owe" is the signal.
+  if (tokens.includes("owe") && (tokens.includes("i") || tokens.includes("we")) && (hasQ || tokens.some((token) => INTERROGATIVES.has(token)))) return true;
   const strong = tokens.some((token) => UDHAAR_STRONG.has(token));
   const weak = tokens.some((token) => UDHAAR_WEAK.has(token));
   if (!strong && !weak) return false;

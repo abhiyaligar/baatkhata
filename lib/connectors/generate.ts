@@ -11,7 +11,8 @@ export type DownloadTarget =
   | { kind: "export"; shop_id: string; export_kind: ExportKind; format: SheetFormat; period?: string; from?: string; to?: string; customer_id?: string; vendor_id?: string }
   | { kind: "tally"; shop_id: string; format: "xml" | "csv"; period?: string; from?: string; to?: string; mode?: string; company?: string; sales_ledger?: string; purchase_ledger?: string; cash_ledger?: string; upi_ledger?: string };
 
-const stamp = () => new Date().toISOString().slice(0, 10);
+/** Date stamp for filenames on India time, so a file made after 18:30 UTC is not named for yesterday. */
+export const stamp = (now = Date.now()) => new Date(now + 330 * 60_000).toISOString().slice(0, 10);
 
 export function parseFormat(value: string | null | undefined): SheetFormat {
   if (!value || value === "xlsx") return "xlsx";

@@ -76,7 +76,8 @@ import {
 import { loadCustomerEmailForOrder, sendOrderReceiptEmail } from "./trust-email";
 import { ownerReorderResolvedMessage } from "./owner-messages";
 import { pickOpenDraft } from "./rules/reorder-dedupe";
-import { parseShopProfile, type ShopProfileInput } from "./shop-profile";
+import { parseShopProfile, upiVpaNeedsSetup, type ShopProfileInput } from "./shop-profile";
+import { detectUdhaarPaidClaim, type UdhaarPaidClaim } from "./customer-udhaar";
 import { SHOP_TIMEZONE, sqlShopToday } from "./shop-time";
 import { formatPercent } from "./format";
 import { AsyncLocalStorage } from "async_hooks";
@@ -107,6 +108,16 @@ export type ChatScope = {
 };
 
 const chatScope = new AsyncLocalStorage<ChatScope>();
+
+/** Where an order came from. Stored in orders.source. */
+export type OrderSource = "web" | "telegram" | "whatsapp" | "owner" | "unknown";
+
+const sourceScope = new AsyncLocalStorage<OrderSource>();
+
+/** Source for new orders in this request. The web counter sends no source, so it defaults to web. */
+function currentOrderSource(): OrderSource {
+  return sourceScope.getStore() ?? "web";
+}
 
 export function runWithChatScope<T>(scope: ChatScope, fn: () => Promise<T>): Promise<T> {
   return chatScope.run(scope, fn);
@@ -344,9 +355,14 @@ export async function handleInbound(
     orderId: string | null;
     customerId?: string | null;
     chatThreadId?: string | null;
+    source?: OrderSource;
   },
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
+  if (input.source && sourceScope.getStore() !== input.source) {
+    const source = input.source;
+    return sourceScope.run(source, () => handleInbound({ ...input, source }, options));
+  }
   const scopeCustomerId = input.customerId?.trim() || options.customerId?.trim() || "";
   const scopeThreadId = input.chatThreadId?.trim() || options.chatThreadId?.trim() || "";
   if (Boolean(scopeCustomerId) !== Boolean(scopeThreadId)) {
@@ -413,6 +429,9 @@ async function handleInboundScoped(
     if (!read.text.trim()) return saveUnreadable(shop, read.format, read.uploadPath, "");
     let text = read.text;
     let mixed: MixedQuestion[] = [];
+    // "maine udhaar chuka diya": tells the owner, never changes the ledger or starts an order.
+    const udhaarPaid = detectUdhaarPaidClaim(text);
+    if (udhaarPaid) return replyToUdhaarPaidClaim(shop, udhaarPaid, text);
     if (!input.orderId) {
       // "payment kar diya" after the bill is held is about that bill. It never starts an order or asks a name.
       if (isPaymentClaimText(text)) return replyToPaymentClaim(shop, null, text);
@@ -527,6 +546,12 @@ async function questionAnswers(
       } else {
         facts = { ...facts, offerAdd: false };
       }
+    }
+    if (facts.kind === "udhaar" && facts.balancePaise > 0) {
+      // Pay link for the whole balance. A placeholder or empty UPI ID never produces a link.
+      facts = upiVpaNeedsSetup(shop.upiVpa)
+        ? { ...facts, payLink: null, payLater: true }
+        : { ...facts, payLink: buildUpiLink(shop.upiVpa, facts.balancePaise, "Udhaar", shop.name), payLater: false };
     }
     parts.push(renderQuestionAnswer(language, facts));
   }
@@ -752,6 +777,72 @@ async function replyToPaymentClaim(
   });
   const dto = orderId ? await getOrder(orderId) : null;
   return { ...inboundBody(dto, reply), language, payment_claim: true };
+}
+
+/**
+ * The customer says they paid their udhaar. The owner gets an inbox message (and an action log line) so
+ * they can check and record the payment. Nothing is written to customer_ledger and no order is touched,
+ * so the balance stays the same until the owner confirms. A guest gets the login prompt and nothing is stored.
+ */
+const UDHAAR_CLAIM_WINDOW_MINUTES = 30;
+
+async function replyToUdhaarPaidClaim(shop: ShopRow, claim: UdhaarPaidClaim, text: string): Promise<Record<string, unknown>> {
+  const scope = currentChatScope();
+  const sessionProfile = await scopedCustomerProfile(shop.id);
+  const language = resolveReplyLanguage({ latest: text, saved: sessionProfile?.language, locked: scope?.lockedLanguage });
+  const templates = templatesFor(language);
+  if (!scope?.customerId) return { message: templates.qUdhaarLogin, language, blocked: false, udhaar_paid_claim: false };
+  const amount = claim.amountPaise ? formatPaise(claim.amountPaise) : null;
+  const names = await query(`SELECT name FROM customers WHERE id = $1 AND shop_id = $2`, [scope.customerId, shop.id]);
+  const who = String(names[0]?.name ?? "").trim() || "A customer";
+  const channel = sourceScope.getStore() ?? "web";
+  const ownerBody = `${who} says they paid their udhaar${amount ? ` (${amount})` : ""} via ${channel}. Check your UPI or cash, then record the payment in Udhaar. Their balance has not changed.`;
+  const verdict: GuardVerdict = {
+    label: "unavailable",
+    categories: [],
+    raw: "Fixed udhaar paid-claim copy. No model output to check.",
+    numberCheck: { ok: true, reason: "ok" },
+  };
+  const reply: ComposedReply = { sent: { body: templates.qUdhaarPaid(amount), blocked: false, verdict }, blocked: [] };
+  // One owner alert per customer per window. The customer still gets the same reply each time.
+  const recent = await query(
+    `SELECT 1 FROM action_log WHERE shop_id = $1 AND action = 'udhaar_paid_claimed'
+       AND detail->>'customer_id' = $2 AND created_at > now() - make_interval(mins => $3) LIMIT 1`,
+    [shop.id, scope.customerId, UDHAAR_CLAIM_WINDOW_MINUTES],
+  );
+  const alreadyAlerted = recent.length > 0;
+  await withTransaction(async (client) => {
+    await insertMessage(client, {
+      shopId: shop.id,
+      orderId: null,
+      direction: "in",
+      audience: "customer",
+      language,
+      body: text,
+      blocked: false,
+      payload: { udhaar_paid_claim: true },
+      verdict: null,
+    });
+    await saveReply(client, shop.id, null, language, reply, { total_paise: 0, lines: [], udhaar_paid_claim: true });
+    if (alreadyAlerted) return;
+    await insertMessage(client, {
+      shopId: shop.id,
+      orderId: null,
+      direction: "in",
+      audience: "owner",
+      language: shop.ownerLanguage,
+      body: ownerBody,
+      blocked: false,
+      payload: { udhaar_paid_claim: true, customer_id: scope.customerId, amount_paise: claim.amountPaise, channel },
+      verdict: null,
+    });
+    await rowsOf(
+      client,
+      `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'agent', 'udhaar_paid_claimed', $2::jsonb)`,
+      [shop.id, JSON.stringify({ customer_id: scope.customerId, amount_paise: claim.amountPaise, channel })],
+    );
+  });
+  return { message: reply.sent.body, language, blocked: false, udhaar_paid_claim: true };
 }
 
 async function assertOrderInChatScope(order: Row): Promise<void> {
@@ -1744,9 +1835,9 @@ async function saveNeedsName(
   const orderId = await withTransaction(async (client) => {
     const inserted = await rowsOf(
       client,
-      `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
-       VALUES ($1, $2, $3, 'needs_name', 0, 0, $4, $5, $6, $7) RETURNING id`,
-      [shop.id, scopedCustomerId(), scopedChatThreadId(), format, extraction.language, text, uploadPath],
+      `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path, source)
+       VALUES ($1, $2, $3, 'needs_name', 0, 0, $4, $5, $6, $7, $8) RETURNING id`,
+      [shop.id, scopedCustomerId(), scopedChatThreadId(), format, extraction.language, text, uploadPath, currentOrderSource()],
     );
     const id = String(inserted[0].id);
     await insertThreadOn(client, id, shop.id, text, extraction, reply, null);
@@ -1799,8 +1890,8 @@ async function saveSettled(
     if (!id) {
       const inserted = await rowsOf(
         client,
-        `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+        `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
         [
           shop.id,
           customerId,
@@ -1812,6 +1903,7 @@ async function saveSettled(
           input.language,
           input.text,
           input.uploadPath,
+          currentOrderSource(),
         ],
       );
       id = String(inserted[0].id);
@@ -1915,9 +2007,9 @@ async function saveUnreadable(
     if (!idValue) {
       const inserted = await rowsOf(
         client,
-        `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path)
-         VALUES ($1, $2, $3, 'rejected', 0, 0, $4, $5, $6, $7) RETURNING id`,
-        [shop.id, scopedCustomerId(), scopedChatThreadId(), format, language, text, uploadPath],
+        `INSERT INTO orders (shop_id, customer_id, chat_thread_id, status, subtotal_paise, total_paise, input_format, language, raw_text, upload_path, source)
+         VALUES ($1, $2, $3, 'rejected', 0, 0, $4, $5, $6, $7, $8) RETURNING id`,
+        [shop.id, scopedCustomerId(), scopedChatThreadId(), format, language, text, uploadPath, currentOrderSource()],
       );
       idValue = String(inserted[0].id);
     }

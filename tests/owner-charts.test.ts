@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetOrders, sql, SHOP_ID } from "./helpers/transcript";
-import { fillDays, runningBalance } from "../lib/owner-charts";
+import { fillDays, runningBalance, sourceLabel } from "../lib/owner-charts";
 
 vi.mock("../lib/db", async () => (await import("./helpers/transcript")).dbMock());
 
@@ -37,6 +37,29 @@ describe("getOwnerCharts", () => {
     expect(charts.top_skus[0]?.sku).toBe(product!.sku);
     expect(charts.udhaar).toHaveLength(30);
     expect(charts.stock.total).toBeGreaterThan(0);
+  });
+
+  it("splits orders by payment and by source channel", async () => {
+    const { getOwnerCharts } = await import("../lib/owner-charts");
+    const now = new Date("2026-06-15T06:00:00Z");
+    const add = (source: string, pay: string | null) =>
+      sql(
+        `INSERT INTO orders (shop_id, status, pay_method, subtotal_paise, total_paise, input_format, raw_text, source, created_at)
+         VALUES ($1, 'held_for_counter', $2, 0, 0, 'text', 'x', $3, '2026-06-14T06:00:00Z')`,
+        [SHOP_ID, pay, source],
+      );
+    await add("telegram", "upi");
+    await add("telegram", null);
+    await add("web", "counter");
+    const charts = await getOwnerCharts(SHOP_ID, now);
+    expect(charts.orders_by_channel).toEqual([{ label: "Telegram", count: 2 }, { label: "Web", count: 1 }]);
+    expect(Object.fromEntries(charts.orders_by_payment.map((r) => [r.label, r.count]))).toEqual({ upi: 1, unpaid: 1, counter: 1 });
+  });
+
+  it("humanizes source labels", () => {
+    expect(["web", "telegram", "whatsapp", "owner", "unknown", "zzz"].map(sourceLabel)).toEqual([
+      "Web", "Telegram", "WhatsApp", "Owner", "Unknown", "Unknown",
+    ]);
   });
 
   it("rejects a bad shop id", async () => {

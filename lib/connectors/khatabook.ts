@@ -159,7 +159,7 @@ export async function planLedgerImport(shopId: string, sheet: ParsedSheet, bytes
   }
 
   sheet.rows.forEach((cells, i) => {
-    const row = i + 2;
+    const row = sheet.rowNumbers?.[i] ?? i + 2;
     const get = (f: LedgerField) => (f in cols ? (cells[cols[f]!] ?? "").trim() : "");
     const name = get("name").replace(/\s+/g, " ").slice(0, 80);
     const phoneRaw = get("phone");

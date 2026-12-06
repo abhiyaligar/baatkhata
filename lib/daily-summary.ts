@@ -1,4 +1,4 @@
-import { channelGap, parseChannel } from "./channels";
+import { channelGap, parseChannel, parseTelegramBotKind } from "./channels";
 import { parseChatLanguagePreference } from "./chat-language-preference";
 import { buildBriefData, renderBrief } from "./daily-brief";
 import { getPool } from "./db";
@@ -6,7 +6,7 @@ import { loadTelegramConfig } from "./telegram-config";
 import { loadWhatsAppConfig } from "./whatsapp-config";
 import { HttpError } from "./http-error";
 import { getChannel } from "./owner-ops";
-import { sendTelegramText } from "./webhooks/telegram";
+import { sendTelegramToOwner } from "./owner-channel-send";
 import { sendWhatsAppText } from "./webhooks/whatsapp";
 
 /**
@@ -32,7 +32,7 @@ export async function summaryChannelGap(shopId: string): Promise<string | null> 
   if (channel === "telegram" && !String(saved.telegram_chat_id ?? "").trim()) {
     return "No Telegram chat is configured for this shop. Add the chat id in the owner desk first.";
   }
-  return channelGap(channel);
+  return channelGap(channel, parseTelegramBotKind(saved.telegram_bot));
 }
 
 /** Send today's summary to the owner on the shop's saved channel (Telegram or WhatsApp). */
@@ -42,12 +42,12 @@ export async function sendDailySummary(shopId: string): Promise<{ ok: true; chan
   const saved = await getChannel(shopId);
   const channel = parseChannel(saved.channel);
   if (channel === "none") throw new HttpError(400, "Choose WhatsApp or Telegram first.");
-  const gap = channelGap(channel);
+  const gap = channelGap(channel, parseTelegramBotKind(saved.telegram_bot));
   if (gap) throw new HttpError(400, gap);
   const text = await composeDailySummary(shopId);
   try {
     if (channel === "telegram") {
-      await sendTelegramText(String(saved.telegram_chat_id ?? ""), text);
+      await sendTelegramToOwner(saved, text);
     } else {
       const to = String(saved.owner_phone ?? "");
       if (!to.replace(/\D/g, "")) throw new HttpError(400, "The shop has no owner phone for WhatsApp.");

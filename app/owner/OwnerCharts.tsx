@@ -9,6 +9,7 @@ type Charts = {
   sales: Array<{ day: string; units: number; revenue_paise: number }>;
   top_skus: Array<{ sku: string; name: string; units: number; revenue_paise: number }>;
   orders_by_status: Array<{ label: string; count: number }>;
+  orders_by_payment: Array<{ label: string; count: number }>;
   orders_by_channel: Array<{ label: string; count: number }>;
   udhaar: Array<{ day: string; balance_paise: number }>;
   stock: { total: number; out_of_stock: number; in_stock: number };
@@ -159,16 +160,23 @@ export function OwnerCharts({ shopId, refreshKey = 0 }: { shopId: string | null;
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <h3>By status</h3>
+              <h3>Orders by status</h3>
               <BarList
                 rows={data.orders_by_status.map((r) => ({ key: r.label, label: humanize(r.label), value: r.count }))}
                 format={String}
               />
             </div>
             <div>
-              <h3>By payment</h3>
+              <h3>Orders by channel</h3>
               <BarList
-                rows={data.orders_by_channel.map((r) => ({ key: r.label, label: humanize(r.label), value: r.count }))}
+                rows={data.orders_by_channel.map((r) => ({ key: r.label, label: r.label, value: r.count }))}
+                format={String}
+              />
+            </div>
+            <div>
+              <h3>Orders by payment</h3>
+              <BarList
+                rows={data.orders_by_payment.map((r) => ({ key: r.label, label: humanize(r.label), value: r.count }))}
                 format={String}
               />
             </div>

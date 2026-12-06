@@ -134,6 +134,7 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
         image: input.image,
         customerId: peer.customerId,
         chatThreadId: peer.chatThreadId,
+        source: input.channel,
       };
       try {
         result = await handleInbound({ ...base, orderId: open.id });
@@ -152,6 +153,7 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
       orderId: null,
       customerId: peer.customerId,
       chatThreadId: peer.chatThreadId,
+      source: input.channel,
     });
   }
 

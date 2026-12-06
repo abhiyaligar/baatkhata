@@ -14,6 +14,7 @@ async function view(shopId: string) {
   return {
     ...(await getBriefSettings(shopId)),
     channel: channel.channel,
+    telegram_bot: channel.telegram_bot,
     channel_gap: await summaryChannelGap(shopId),
     last_send: await getLastBriefSend(shopId),
   };

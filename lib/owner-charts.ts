@@ -6,12 +6,26 @@ import { addDays, shopCalendar } from "./shop-calendar";
 
 export const CHART_DAYS = 30;
 
+const SOURCE_LABELS: Record<string, string> = {
+  web: "Web",
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+  owner: "Owner",
+  unknown: "Unknown",
+};
+
+/** Owner-facing name for an orders.source value. Pure. */
+export function sourceLabel(source: string): string {
+  return SOURCE_LABELS[source] ?? "Unknown";
+}
+
 export type OwnerCharts = {
   from: string;
   to: string;
   sales: Array<{ day: string; units: number; revenue_paise: number }>;
   top_skus: Array<{ sku: string; name: string; units: number; revenue_paise: number }>;
   orders_by_status: Array<{ label: string; count: number }>;
+  orders_by_payment: Array<{ label: string; count: number }>;
   orders_by_channel: Array<{ label: string; count: number }>;
   udhaar: Array<{ day: string; balance_paise: number }>;
   stock: { total: number; out_of_stock: number; in_stock: number };
@@ -43,7 +57,7 @@ export async function getOwnerCharts(shopId: string, now: Date = new Date()): Pr
   const from = addDays(to, -(CHART_DAYS - 1));
   const pool = getPool();
 
-  const [sales, skus, statuses, channels, ledgerOpen, ledgerDays, stock] = await Promise.all([
+  const [sales, skus, statuses, payments, sources, ledgerOpen, ledgerDays, stock] = await Promise.all([
     dailySalesValue(shopId, from, to),
     soldSkuLines(shopId, from, to),
     pool.query(
@@ -56,6 +70,12 @@ export async function getOwnerCharts(shopId: string, now: Date = new Date()): Pr
       `SELECT coalesce(pay_method, 'unpaid') AS label, count(*)::int AS count FROM orders
        WHERE shop_id = $1 AND (created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2::date AND $3::date
        GROUP BY coalesce(pay_method, 'unpaid') ORDER BY count DESC, label`,
+      [shopId, from, to],
+    ),
+    pool.query(
+      `SELECT source AS label, count(*)::int AS count FROM orders
+       WHERE shop_id = $1 AND (created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2::date AND $3::date
+       GROUP BY source ORDER BY count DESC, source`,
       [shopId, from, to],
     ),
     pool.query(
@@ -89,7 +109,8 @@ export async function getOwnerCharts(shopId: string, now: Date = new Date()): Pr
       .slice(0, 8)
       .map((s) => ({ sku: s.sku, name: s.name, units: s.units, revenue_paise: s.revenue_paise })),
     orders_by_status: statuses.rows.map((r) => ({ label: String(r.label), count: Number(r.count) })),
-    orders_by_channel: channels.rows.map((r) => ({ label: String(r.label), count: Number(r.count) })),
+    orders_by_payment: payments.rows.map((r) => ({ label: String(r.label), count: Number(r.count) })),
+    orders_by_channel: sources.rows.map((r) => ({ label: sourceLabel(String(r.label)), count: Number(r.count) })),
     udhaar: runningBalance(
       from,
       to,

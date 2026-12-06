@@ -49,3 +49,10 @@ Set `GOOGLE_SERVICE_ACCOUNT_JSON` (service account key) and `GOOGLE_SHEETS_SPREA
 ## Coming soon
 
 Razorpay, PhonePe / Paytm / Google Pay for Business, ONDC and Google Business Profile are status cards only.
+
+## Audit notes (file import and export)
+
+- Error rows in an import preview use the real spreadsheet row number, even when blank rows are skipped.
+- Excel numbers are read with float noise removed (19.990000000000002 reads as 19.99). UTF-16 CSV files saved by Excel are accepted.
+- Export filenames are date stamped on India time. The orders export has a Channel column (web, telegram, whatsapp, owner, unknown).
+- Known leftovers: semicolon-separated CSV is not detected, and text cells that start with = + - @ are exported with a leading apostrophe (re-import removes it).

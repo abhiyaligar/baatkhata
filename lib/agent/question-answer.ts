@@ -16,6 +16,7 @@ import { canonicalGenericPhrase } from "./generic-words";
 
 export type ProductFact = { sku: string; name: string; pricePaise: number; onHand: number; unit: string };
 export type OptionFact = { name: string; pricePaise: number; onHand: number };
+export type UdhaarEntryFact = { sign: 1 | -1; amountPaise: number; date: string };
 export type OrderLineFact = { name: string; qty: number; lineTotalPaise: number | null };
 
 export type QuestionFacts =
@@ -27,7 +28,16 @@ export type QuestionFacts =
   | { kind: "order"; status: QuestionOrderStatus; totalPaise: number; itemCount: number; lines: OrderLineFact[] }
   | { kind: "no_order" }
   | { kind: "hours"; hours: string | null }
-  | { kind: "udhaar"; balancePaise: number }
+  | {
+      kind: "udhaar";
+      balancePaise: number;
+      /** Newest first, reversed entries left out. */
+      entries: UdhaarEntryFact[];
+      /** UPI link for the balance, or null. Set by the caller from the shop profile. */
+      payLink?: string | null;
+      /** True when the shop has no real UPI ID yet, so the reply says the shop will share payment details. */
+      payLater?: boolean;
+    }
   | { kind: "udhaar_login" };
 
 export type QuestionScope = { customerId?: string | null; orderId?: string | null };
@@ -45,6 +55,7 @@ export type AnswerInput = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_OPTIONS = 4;
 const MAX_LINES = 8;
+const RECENT_ENTRIES = 5;
 
 const STATUS_VIEW: Record<string, QuestionOrderStatus> = {
   needs_name: "open",
@@ -210,7 +221,29 @@ async function udhaarFacts(input: AnswerInput): Promise<QuestionFacts> {
      )`,
     [input.shopId, kept],
   );
-  return { kind: "udhaar", balancePaise: Math.round(Number(rows[0]?.balance ?? 0)) };
+  const balancePaise = Math.round(Number(rows[0]?.balance ?? 0));
+  const recent = await input.query(
+    `SELECT l.sign, l.amount_paise, l.created_at FROM customer_ledger l
+     WHERE l.shop_id = $1 AND l.reversed_of IS NULL
+       AND NOT EXISTS (SELECT 1 FROM customer_ledger r WHERE r.reversed_of = l.id)
+       AND l.customer_id IN (
+         WITH RECURSIVE grp(id) AS (
+           SELECT id FROM customers WHERE id = $2 AND shop_id = $1
+           UNION
+           SELECT c.id FROM customers c JOIN grp g ON c.merged_into = g.id WHERE c.shop_id = $1
+         )
+         SELECT id FROM grp
+       )
+     ORDER BY l.created_at DESC, l.id DESC LIMIT ${RECENT_ENTRIES}`,
+    [input.shopId, kept],
+  );
+  const entries = recent.map((row) => ({
+    sign: Number(row.sign) < 0 ? (-1 as const) : (1 as const),
+    amountPaise: Math.round(Number(row.amount_paise)),
+    // Shop calendar is India time (UTC+5:30), so shift before taking the date.
+    date: new Date(new Date(row.created_at as string | Date).getTime() + 330 * 60_000).toISOString().slice(0, 10),
+  }));
+  return { kind: "udhaar", balancePaise, entries };
 }
 
 /** Structured facts for one counter question. Reads only. */
@@ -259,8 +292,21 @@ export function renderQuestionAnswer(language: LanguageId, facts: QuestionFacts)
     case "hours":
       return facts.hours ? t.qHours(facts.hours) : t.qHoursUnknown;
     case "udhaar":
-      return facts.balancePaise > 0 ? t.qUdhaar(formatPaise(facts.balancePaise)) : t.qUdhaarClear;
+      return facts.balancePaise > 0 ? renderUdhaarOwing(t, facts) : t.qUdhaarClear;
     case "udhaar_login":
       return t.qUdhaarLogin;
   }
+}
+
+function renderUdhaarOwing(t: ReturnType<typeof templatesFor>, facts: Extract<QuestionFacts, { kind: "udhaar" }>): string {
+  const lines = [t.qUdhaar(formatPaise(facts.balancePaise))];
+  if (facts.entries.length > 0) {
+    lines.push(t.qUdhaarRecent);
+    for (const entry of facts.entries) {
+      lines.push(`${entry.sign > 0 ? "+" : "-"}${formatPaise(entry.amountPaise)} ${entry.date}`);
+    }
+  }
+  if (facts.payLink) lines.push(t.qUdhaarPay(facts.payLink));
+  else if (facts.payLater) lines.push(t.qUdhaarPayLater);
+  return lines.join("\n");
 }

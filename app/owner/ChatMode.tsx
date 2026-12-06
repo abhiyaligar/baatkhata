@@ -311,6 +311,7 @@ type BriefLite = {
   enabled: boolean;
   send_time: string;
   channel: string;
+  telegram_bot?: string;
   last_send: { brief_day: string; status: string; sent_at: string | null } | null;
 };
 type WarmLite = { enabled: boolean; keep_warm: string; next_keep_warm_at: string | null };
@@ -342,7 +343,7 @@ export function ScheduledPanel({ shopId, onEditInNormal }: { shopId: string | nu
     };
   }, [shopId]);
 
-  const channel = brief?.channel === "telegram" ? "Telegram" : brief?.channel === "whatsapp" ? "WhatsApp" : "no channel";
+  const channel = brief?.channel === "telegram" ? (brief.telegram_bot === "owner" ? "Telegram (owner bot)" : "Telegram (customer bot)") : brief?.channel === "whatsapp" ? "WhatsApp" : "no channel";
   const last = brief?.last_send;
 
   return (
@@ -373,6 +374,10 @@ export function ScheduledPanel({ shopId, onEditInNormal }: { shopId: string | nu
                   ? `${last.brief_day}, ${last.status}${last.sent_at ? ` at ${new Date(last.sent_at).toLocaleString()}` : ""}`
                   : "Not sent yet"}
             </dd>
+          </div>
+          <div className="od-chat-context-row">
+            <dt>Udhaar reminders</dt>
+            <dd>Only when you send them. Nothing goes out automatically.</dd>
           </div>
           <div className="od-chat-context-row">
             <dt>Keep warm</dt>

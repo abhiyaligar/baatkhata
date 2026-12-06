@@ -88,6 +88,12 @@ export type Templates = {
   qUdhaar: (amount: string) => string;
   qUdhaarClear: string;
   qUdhaarLogin: string;
+  /** Header for the last few ledger lines, then the pay link or the shop-will-share line. */
+  qUdhaarRecent: string;
+  qUdhaarPay: (link: string) => string;
+  qUdhaarPayLater: string;
+  /** Reply to "I paid my udhaar": the owner is told and confirms. The balance is not changed. */
+  qUdhaarPaid: (amount: string | null) => string;
   /** Bot message after the customer saves pickup or delivery. NEEDS NATIVE-SPEAKER REVIEW for non-English copy. */
   fulfilPickup: string;
   fulfilDelivery: (address: string) => string;
@@ -171,6 +177,10 @@ const hinglish: Templates = {
   qUdhaar: (amount) => `Aapka udhaar abhi ${amount} baaki hai.`,
   qUdhaarClear: "Aapka koi udhaar baaki nahi hai.",
   qUdhaarLogin: "Udhaar dekhne ke liye pehle login karo.",
+  qUdhaarRecent: "Haal ke entries (+ udhaar, - payment):",
+  qUdhaarPay: (link) => `Is link se UPI se pay karo: ${link}`,
+  qUdhaarPayLater: "Dukaan aapko payment details bhej degi.",
+  qUdhaarPaid: (amount) => (amount ? `Maine dukaan ko bata diya hai. Dukaan payment confirm karegi, tab tak aapka baaki badlega nahi. (${amount})` : "Maine dukaan ko bata diya hai. Dukaan payment confirm karegi, tab tak aapka baaki badlega nahi."),
   // NEEDS NATIVE-SPEAKER REVIEW.
   fulfilPickup: "Shop se pickup note kar liya.",
   fulfilDelivery: (address) => `${address} par delivery note kar li.`,
@@ -254,6 +264,10 @@ const hindi: Templates = {
   qUdhaar: (amount) => `आपका उधार अभी ${amount} बाकी है।`,
   qUdhaarClear: "आपका कोई उधार बाकी नहीं है।",
   qUdhaarLogin: "उधार देखने के लिए पहले लॉगिन कीजिए।",
+  qUdhaarRecent: "हाल की एंट्री (+ उधार, - भुगतान):",
+  qUdhaarPay: (link) => `UPI से भुगतान के लिए यह लिंक खोलिए: ${link}`,
+  qUdhaarPayLater: "दुकान आपको भुगतान की जानकारी भेज देगी।",
+  qUdhaarPaid: (amount) => (amount ? `मैंने दुकान को बता दिया है। दुकान भुगतान की पुष्टि करेगी, तब तक आपका बाकी नहीं बदलेगा। (${amount})` : "मैंने दुकान को बता दिया है। दुकान भुगतान की पुष्टि करेगी, तब तक आपका बाकी नहीं बदलेगा।"),
   // NEEDS NATIVE-SPEAKER REVIEW.
   fulfilPickup: "दुकान से पिकअप नोट कर लिया गया है।",
   fulfilDelivery: (address) => `${address} पर डिलीवरी नोट कर ली गई है।`,
@@ -336,6 +350,10 @@ const english: Templates = {
   qUdhaar: (amount) => `Your udhaar balance is ${amount}.`,
   qUdhaarClear: "You have no udhaar due.",
   qUdhaarLogin: "Please log in to see your udhaar balance.",
+  qUdhaarRecent: "Recent entries (+ credit, - payment):",
+  qUdhaarPay: (link) => `Pay by UPI with this link: ${link}`,
+  qUdhaarPayLater: "The shop will share payment details with you.",
+  qUdhaarPaid: (amount) => (amount ? `I have told the shop. The shop will confirm your payment, and your balance stays the same until then. (${amount})` : "I have told the shop. The shop will confirm your payment, and your balance stays the same until then."),
   // NEEDS NATIVE-SPEAKER REVIEW.
   fulfilPickup: "Pickup at the shop noted.",
   fulfilDelivery: (address) => `Delivery to ${address} noted.`,
@@ -419,6 +437,10 @@ const kannada: Templates = {
   qUdhaar: (amount) => `ನಿಮ್ಮ ಉದ್ದಾರ್ ಬಾಕಿ ${amount}.`,
   qUdhaarClear: "ನಿಮ್ಮ ಉದ್ದಾರ್ ಬಾಕಿ ಇಲ್ಲ.",
   qUdhaarLogin: "ಉದ್ದಾರ್ ನೋಡಲು ಮೊದಲು ಲಾಗಿನ್ ಮಾಡಿ.",
+  qUdhaarRecent: "ಇತ್ತೀಚಿನ ದಾಖಲೆ (+ ಉದ್ದಾರ್, - ಪಾವತಿ):",
+  qUdhaarPay: (link) => `UPI ಮೂಲಕ ಪಾವತಿಸಲು ಈ ಲಿಂಕ್ ತೆರೆಯಿರಿ: ${link}`,
+  qUdhaarPayLater: "ಅಂಗಡಿ ನಿಮಗೆ ಪಾವತಿ ವಿವರಗಳನ್ನು ಕಳುಹಿಸುತ್ತದೆ.",
+  qUdhaarPaid: (amount) => (amount ? `ನಾನು ಅಂಗಡಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ. ಅಂಗಡಿ ಪಾವತಿಯನ್ನು ಖಚಿತಪಡಿಸುತ್ತದೆ, ಅಲ್ಲಿಯವರೆಗೆ ನಿಮ್ಮ ಬಾಕಿ ಬದಲಾಗುವುದಿಲ್ಲ. (${amount})` : "ನಾನು ಅಂಗಡಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ. ಅಂಗಡಿ ಪಾವತಿಯನ್ನು ಖಚಿತಪಡಿಸುತ್ತದೆ, ಅಲ್ಲಿಯವರೆಗೆ ನಿಮ್ಮ ಬಾಕಿ ಬದಲಾಗುವುದಿಲ್ಲ."),
   // NEEDS NATIVE-SPEAKER REVIEW.
   fulfilPickup: "ಅಂಗಡಿಯಲ್ಲಿ ಪಿಕಪ್ ಎಂದು ನೋಟ್ ಮಾಡಲಾಗಿದೆ.",
   fulfilDelivery: (address) => `${address} ಗೆ ಡೆಲಿವರಿ ಎಂದು ನೋಟ್ ಮಾಡಲಾಗಿದೆ.`,
@@ -502,6 +524,10 @@ const kanglish: Templates = {
   qUdhaar: (amount) => `Nimma udhaar baaki ${amount} ide.`,
   qUdhaarClear: "Nimma udhaar baaki illa.",
   qUdhaarLogin: "Udhaar nodoke modalu login madi.",
+  qUdhaarRecent: "Ivattina entries (+ udhaar, - payment):",
+  qUdhaarPay: (link) => `UPI inda pay madalu ee link open madi: ${link}`,
+  qUdhaarPayLater: "Angadi nimage payment vivara kaluhisuttade.",
+  qUdhaarPaid: (amount) => (amount ? `Nanu angadige heliddene. Angadi payment confirm madutte, tanaka nimma baaki badalagalla. (${amount})` : "Nanu angadige heliddene. Angadi payment confirm madutte, tanaka nimma baaki badalagalla."),
   // NEEDS NATIVE-SPEAKER REVIEW.
   fulfilPickup: "Angadi alli pickup anta note madide.",
   fulfilDelivery: (address) => `${address} ge delivery anta note madide.`,
@@ -585,6 +611,10 @@ const tamil: Templates = {
   qUdhaar: (amount) => `உங்கள் உதார் பாக்கி ${amount}.`,
   qUdhaarClear: "உங்களுக்கு உதார் பாக்கி இல்லை.",
   qUdhaarLogin: "உதாரை பார்க்க முதலில் உள்நுழையுங்கள்.",
+  qUdhaarRecent: "சமீபத்திய பதிவுகள் (+ உதார், - பணம் செலுத்தியது):",
+  qUdhaarPay: (link) => `UPI மூலம் செலுத்த இந்த இணைப்பைத் திறக்கவும்: ${link}`,
+  qUdhaarPayLater: "கடை உங்களுக்கு பணம் செலுத்தும் விவரங்களை அனுப்பும்.",
+  qUdhaarPaid: (amount) => (amount ? `கடைக்கு தெரிவித்துவிட்டேன். கடை பணத்தை உறுதிப்படுத்தும், அதுவரை உங்கள் பாக்கி மாறாது. (${amount})` : "கடைக்கு தெரிவித்துவிட்டேன். கடை பணத்தை உறுதிப்படுத்தும், அதுவரை உங்கள் பாக்கி மாறாது."),
   // NEEDS NATIVE-SPEAKER REVIEW.
   fulfilPickup: "கடையில் பிக்அப் என்று குறித்துக்கொண்டோம்.",
   fulfilDelivery: (address) => `${address} முகவரிக்கு டெலிவரி என்று குறித்துக்கொண்டோம்.`,
@@ -668,6 +698,10 @@ const tanglish: Templates = {
   qUdhaar: (amount) => `Ungal udhaar baaki ${amount}.`,
   qUdhaarClear: "Ungalukku udhaar baaki illa.",
   qUdhaarLogin: "Udhaar paarka mudhalil login pannunga.",
+  qUdhaarRecent: "Sameepatha entries (+ udhaar, - payment):",
+  qUdhaarPay: (link) => `UPI la pay panna intha link open pannunga: ${link}`,
+  qUdhaarPayLater: "Kadai ungalukku payment details anuppum.",
+  qUdhaarPaid: (amount) => (amount ? `Kadaikku solliten. Kadai payment confirm pannum, athuvarai ungal baaki maaraathu. (${amount})` : "Kadaikku solliten. Kadai payment confirm pannum, athuvarai ungal baaki maaraathu."),
   // NEEDS NATIVE-SPEAKER REVIEW.
   fulfilPickup: "Kadaila pickup nu note pannitom.",
   fulfilDelivery: (address) => `${address} ku delivery nu note pannitom.`,
@@ -751,6 +785,10 @@ const telugu: Templates = {
   qUdhaar: (amount) => `మీ ఉద్దారు బాకీ ${amount}.`,
   qUdhaarClear: "మీకు ఉద్దారు బాకీ లేదు.",
   qUdhaarLogin: "ఉద్దారు చూడటానికి ముందు లాగిన్ అవ్వండి.",
+  qUdhaarRecent: "ఇటీవలి ఎంట్రీలు (+ ఉద్దారు, - చెల్లింపు):",
+  qUdhaarPay: (link) => `UPI ద్వారా చెల్లించడానికి ఈ లింక్ తెరవండి: ${link}`,
+  qUdhaarPayLater: "దుకాణం మీకు చెల్లింపు వివరాలు పంపుతుంది.",
+  qUdhaarPaid: (amount) => (amount ? `నేను దుకాణానికి చెప్పాను. దుకాణం చెల్లింపును నిర్ధారిస్తుంది, అప్పటివరకు మీ బాకీ మారదు. (${amount})` : "నేను దుకాణానికి చెప్పాను. దుకాణం చెల్లింపును నిర్ధారిస్తుంది, అప్పటివరకు మీ బాకీ మారదు."),
   // NEEDS NATIVE-SPEAKER REVIEW.
   fulfilPickup: "షాప్‌లో పికప్ అని నోట్ చేశాము.",
   fulfilDelivery: (address) => `${address} కి డెలివరీ అని నోట్ చేశాము.`,
@@ -834,6 +872,10 @@ const telgish: Templates = {
   qUdhaar: (amount) => `Mee udhaar baaki ${amount} undi.`,
   qUdhaarClear: "Meeku udhaar baaki ledu.",
   qUdhaarLogin: "Udhaar chudataniki mundu login avvandi.",
+  qUdhaarRecent: "Mee ee madhya entries (+ udhaar, - payment):",
+  qUdhaarPay: (link) => `UPI tho pay cheyadaniki ee link open cheyandi: ${link}`,
+  qUdhaarPayLater: "Dukanam meeku payment details pampistundi.",
+  qUdhaarPaid: (amount) => (amount ? `Nenu dukananiki cheppanu. Dukanam payment confirm chestundi, appativaraku mee baaki maaradu. (${amount})` : "Nenu dukananiki cheppanu. Dukanam payment confirm chestundi, appativaraku mee baaki maaradu."),
   // NEEDS NATIVE-SPEAKER REVIEW.
   fulfilPickup: "Shop lo pickup ani note chesamu.",
   fulfilDelivery: (address) => `${address} ki delivery ani note chesamu.`,
@@ -917,6 +959,10 @@ const malayalam: Templates = {
   qUdhaar: (amount) => `നിങ്ങളുടെ ഉധാർ ബാക്കി ${amount} ആണ്.`,
   qUdhaarClear: "നിങ്ങൾക്ക് ഉധാർ ബാക്കി ഇല്ല.",
   qUdhaarLogin: "ഉധാർ കാണാൻ ആദ്യം ലോഗിൻ ചെയ്യൂ.",
+  qUdhaarRecent: "സമീപകാല എൻട്രികൾ (+ ഉധാർ, - പേയ്മെന്റ്):",
+  qUdhaarPay: (link) => `UPI വഴി അടയ്ക്കാൻ ഈ ലിങ്ക് തുറക്കൂ: ${link}`,
+  qUdhaarPayLater: "കട നിങ്ങൾക്ക് പേയ്മെന്റ് വിവരങ്ങൾ അയയ്ക്കും.",
+  qUdhaarPaid: (amount) => (amount ? `ഞാൻ കടയെ അറിയിച്ചിട്ടുണ്ട്. കട പേയ്മെന്റ് സ്ഥിരീകരിക്കും, അതുവരെ നിങ്ങളുടെ ബാക്കി മാറില്ല. (${amount})` : "ഞാൻ കടയെ അറിയിച്ചിട്ടുണ്ട്. കട പേയ്മെന്റ് സ്ഥിരീകരിക്കും, അതുവരെ നിങ്ങളുടെ ബാക്കി മാറില്ല."),
   // NEEDS NATIVE-SPEAKER REVIEW.
   fulfilPickup: "കടയിൽ നിന്ന് പിക്കപ്പ് എന്ന് രേഖപ്പെടുത്തി.",
   fulfilDelivery: (address) => `${address} ലേക്ക് ഡെലിവറി എന്ന് രേഖപ്പെടുത്തി.`,
@@ -1000,6 +1046,10 @@ const malayalish: Templates = {
   qUdhaar: (amount) => `Ningalude udhaar baaki ${amount} aanu.`,
   qUdhaarClear: "Ningalkku udhaar baaki illa.",
   qUdhaarLogin: "Udhaar kaanan aadyam login cheyyu.",
+  qUdhaarRecent: "Sameepa entries (+ udhaar, - payment):",
+  qUdhaarPay: (link) => `UPI vazhi adakkan ee link thurakku: ${link}`,
+  qUdhaarPayLater: "Kada ningalkku payment vivarangal ayakkum.",
+  qUdhaarPaid: (amount) => (amount ? `Njan kadaye ariyichittund. Kada payment confirm cheyyum, athuvare ningalude baaki maarilla. (${amount})` : "Njan kadaye ariyichittund. Kada payment confirm cheyyum, athuvare ningalude baaki maarilla."),
   // NEEDS NATIVE-SPEAKER REVIEW.
   fulfilPickup: "Kadayil ninnu pickup ennu note cheythu.",
   fulfilDelivery: (address) => `${address} ilekku delivery ennu note cheythu.`,
