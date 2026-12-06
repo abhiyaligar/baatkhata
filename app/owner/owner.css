@@ -224,8 +224,31 @@
    takes over at 900px. */
 @media (min-width: 1024px) {
   .owner-desk .od-desk-layout:not(.od-nav-hidden) {
-    --od-nav-width: min(25vw, 480px);
+    --od-nav-width: var(--od-nav-user, min(25vw, 480px));
   }
+}
+
+/* Drag handle on the sidebar's right edge. Same width in Normal and Chat mode (one layout, one variable). */
+.owner-desk .od-nav-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 30;
+  display: none;
+}
+@media (min-width: 1024px) {
+  .owner-desk .od-nav-resizer {
+    display: block;
+  }
+}
+.owner-desk .od-nav-resizer:hover,
+.owner-desk .od-nav-resizer:focus-visible {
+  background: color-mix(in srgb, var(--od-primary) 35%, transparent);
+  outline: none;
 }
 
 /* Collapsed / catalogue chat: rail completely gone (no icon strip / gap). */

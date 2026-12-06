@@ -19,7 +19,7 @@ describe("owner chat mode chrome", () => {
 
   it("the expanded sidebar is at least 25vw on laptop and wider", () => {
     const css = read("app/owner/owner.css");
-    expect(css).toMatch(/@media \(min-width: 1024px\) \{\s*\.owner-desk \.od-desk-layout:not\(\.od-nav-hidden\) \{\s*--od-nav-width: min\(25vw, 480px\);/);
+    expect(css).toMatch(/@media \(min-width: 1024px\) \{\s*\.owner-desk \.od-desk-layout:not\(\.od-nav-hidden\) \{\s*--od-nav-width: var\(--od-nav-user, min\(25vw, 480px\)\);/);
   });
 
   it("the search row is transparent with a quiet kbd hint", () => {

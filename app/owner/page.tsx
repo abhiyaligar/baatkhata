@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { OrdersDesk, mapOrder, type DeskOrder } from "./OrdersDesk";
 import { UdhaarPanel } from "./UdhaarPanel";
 import { VendorPayablesPanel } from "./VendorPayablesPanel";
@@ -10,6 +10,9 @@ import { DailyBriefCard } from "./DailyBriefCard";
 import { CloseIcon } from "../components/icons";
 import { ChatSidebarNav, ContextPanel, ModeToggleRow, ScheduledPanel, ToolsPanel } from "./ChatMode";
 import { useOwnerChats } from "./use-owner-chats";
+
+const NAV_MIN_PX = 220;
+const NAV_MAX_PX = 560;
 import {
   OWNER_MODE_PARAM,
   readStoredMode,
@@ -460,10 +463,35 @@ export default function OwnerPage() {
   const [dark, setDark] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [navMobileOpen, setNavMobileOpen] = useState(false);
+  // One sidebar width for Normal and Chat mode. null = default (25vw, max 480px). Desktop only; the owner can drag or use arrow keys.
+  const [navWidth, setNavWidth] = useState<number | null>(null);
   const [skuFormSignal, setSkuFormSignal] = useState(0);
   const [undoAdjust, setUndoAdjust] = useState<{ sku: string; previous: number } | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const lock = useRef(false);
+  const clampNav = (value: number) => Math.min(NAV_MAX_PX, Math.max(NAV_MIN_PX, Math.round(value)));
+  const saveNavWidth = (value: number | null) => {
+    setNavWidth(value);
+    try {
+      if (value == null) window.localStorage.removeItem("baatkhata-owner-nav-width");
+      else window.localStorage.setItem("baatkhata-owner-nav-width", String(value));
+    } catch {
+      /* storage blocked: width still applies for this visit */
+    }
+  };
+  const startNavResize = (event: ReactPointerEvent<HTMLElement>) => {
+    event.preventDefault();
+    const layout = event.currentTarget.closest(".od-desk-layout") as HTMLElement | null;
+    const left = layout?.getBoundingClientRect().left ?? 0;
+    const move = (e: PointerEvent) => setNavWidth(clampNav(e.clientX - left));
+    const up = (e: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      saveNavWidth(clampNav(e.clientX - left));
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
   const autonomyReady = useRef(false);
 
   useEffect(() => {
@@ -472,6 +500,8 @@ export default function OwnerPage() {
       setDark(resolveInitialDark());
       applyBkFontScale(readBkFontScale());
       if (window.localStorage.getItem("baatkhata-owner-nav") === "collapsed") setNavCollapsed(true);
+      const savedWidth = Number(window.localStorage.getItem("baatkhata-owner-nav-width"));
+      if (Number.isFinite(savedWidth) && savedWidth >= NAV_MIN_PX && savedWidth <= NAV_MAX_PX) setNavWidth(savedWidth);
     } catch {
       /* ignore */
     }
@@ -1755,6 +1785,7 @@ export default function OwnerPage() {
         {deskReady ? (
           <Tabs
             className={`od-tabs od-desk-layout${navCollapsed ? " od-nav-hidden" : ""}${navMobileOpen ? " od-nav-open" : ""}${chatFocus ? " od-catalogue-focus" : ""}${chatMode ? " od-chat-mode" : ""}`}
+            style={navWidth != null ? ({ "--od-nav-user": `${navWidth}px` } as CSSProperties) : undefined}
             orientation="vertical"
             value={tab}
             onValueChange={jumpTab}
@@ -1892,6 +1923,28 @@ export default function OwnerPage() {
                   </p>
                 ) : null}
               </div>
+              {!navCollapsed ? (
+                <div
+                  className="od-nav-resizer"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize sidebar. Arrow keys adjust, Home resets."
+                  aria-valuemin={NAV_MIN_PX}
+                  aria-valuemax={NAV_MAX_PX}
+                  aria-valuenow={navWidth ?? undefined}
+                  tabIndex={0}
+                  onPointerDown={startNavResize}
+                  onDoubleClick={() => saveNavWidth(null)}
+                  onKeyDown={(event) => {
+                    const base = navWidth ?? Math.min(Math.round(window.innerWidth * 0.25), 480);
+                    if (event.key === "ArrowLeft") saveNavWidth(clampNav(base - 16));
+                    else if (event.key === "ArrowRight") saveNavWidth(clampNav(base + 16));
+                    else if (event.key === "Home") saveNavWidth(null);
+                    else return;
+                    event.preventDefault();
+                  }}
+                />
+              ) : null}
             </aside>
             <main className="od-main stack">
               <div className="od-nav-reopen-row" data-nav-collapsed={navCollapsed ? "true" : "false"}>
