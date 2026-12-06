@@ -8,10 +8,18 @@ import { ChatSidebarNav } from "../app/owner/ChatMode";
 const read = (file: string) => readFileSync(path.join(__dirname, "..", file), "utf8");
 
 describe("owner chat mode chrome", () => {
-  it("the sidebar search row is not caught by the generic solid-button rule", () => {
+  it("the sidebar search row is not caught by a broad solid-button rule", () => {
     const css = read("app/owner/owner.css");
-    const generic = css.split("\n").find((line) => line.includes("button:not([data-slot])") && line.includes(":not(.od-nav-search)"));
-    expect(generic).toContain(":not(.od-nav-search-tab)");
+    expect(css.split("\n").find((line) => line.includes("button:not([data-slot])") && line.includes(":not(.od-nav-search)"))).toBeUndefined();
+    const system = css.slice(css.indexOf("/* Owner button system"), css.indexOf(".owner-desk .od-kpi-button {"));
+    expect(system).not.toContain("od-nav-search-tab");
+    expect(system).toContain("button.od-btn-primary");
+    expect(system).toContain("button.od-btn-danger");
+  });
+
+  it("the expanded sidebar is at least 25vw on laptop and wider", () => {
+    const css = read("app/owner/owner.css");
+    expect(css).toMatch(/@media \(min-width: 1024px\) \{\s*\.owner-desk \.od-desk-layout:not\(\.od-nav-hidden\) \{\s*--od-nav-width: min\(25vw, 480px\);/);
   });
 
   it("the search row is transparent with a quiet kbd hint", () => {

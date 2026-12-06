@@ -313,7 +313,7 @@ export function OrdersDesk({
                           {availableOwnerActions(order.status).includes("cancel") ? (
                             <button
                               type="button"
-                              className="bk-btn od-pill"
+                              className="bk-btn od-pill od-btn-danger"
                               disabled={working !== null}
                               onClick={() => act(order, "cancel")}
                             >

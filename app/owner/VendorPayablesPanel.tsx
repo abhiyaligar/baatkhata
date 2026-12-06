@@ -318,7 +318,7 @@ function VendorDetail({ shopId, vendor, onBack, onChanged }: { shopId: string; v
                 <td data-label="Note">{entry.note || "—"}</td>
                 <td data-label="Actions">
                   {entry.reversed || entry.reversedOf ? null : (
-                    <button type="button" className="bk-btn od-pill" disabled={working} onClick={() => reverse(entry)}>
+                    <button type="button" className="bk-btn od-pill od-btn-danger" disabled={working} onClick={() => reverse(entry)}>
                       Reverse
                     </button>
                   )}

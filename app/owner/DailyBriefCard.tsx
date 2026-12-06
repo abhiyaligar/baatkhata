@@ -108,10 +108,10 @@ export function DailyBriefCard({ shopId }: { shopId?: string | null }) {
           ) : null}
           <p className="hint">Last send: {lastSendText(view.last_send)}</p>
           <div className="od-row-actions">
-            <button type="button" disabled={busy || !time} onClick={() => void save()}>
+            <button className="od-btn od-btn-primary" type="button" disabled={busy || !time} onClick={() => void save()}>
               Save
             </button>
-            <button type="button" className="secondary" disabled={busy} onClick={() => void showPreview()}>
+            <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => void showPreview()}>
               Preview brief
             </button>
           </div>
