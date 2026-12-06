@@ -625,12 +625,12 @@ export function StockPanel({
           <div>
             <h2 id="stock-heading">Catalogue</h2>
             <p className="hint">
-              {filteredProducts.length} of {products.length} SKUs. Press <kbd>n</kbd> for Add SKU, or open Catalogue AI for photos and bulk import.
+              {filteredProducts.length} of {products.length} SKUs. Press <kbd>n</kbd> for Add SKU, or switch to Chat for photos and bulk import.
             </p>
           </div>
         </div>
         {products.length === 0 ? (
-          <EmptyNext title="No products yet" next="Add first SKU — or jump to Catalogue AI with a pack photo." />
+          <EmptyNext title="No products yet" next="Add first SKU — or switch to Chat and send a pack photo." />
         ) : filteredProducts.length === 0 ? (
           <EmptyNext title="No SKUs match" next="Clear the catalogue search above." />
         ) : (
@@ -2748,7 +2748,7 @@ export function CatalogueAssistantPanel({
   return (
     <section
       className={`panel od-assistant${empty ? " is-empty" : " is-active"}`}
-      aria-label="Catalogue AI"
+      aria-label="Owner chat"
     >
       {onNewChat ? (
         <div className="od-assistant-context">

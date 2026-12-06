@@ -201,8 +201,8 @@ describe("owner desk wiring for Normal | Chat", () => {
     expect(page).toMatch(/history\.replaceState/);
   });
 
-  it("reuses the Catalogue AI panel in both modes without forking it", () => {
-    expect(page.match(/<CatalogueAssistantPanel/g)?.length).toBe(2);
+  it("renders the assistant panel only in Chat mode", () => {
+    expect(page.match(/<CatalogueAssistantPanel/g)?.length).toBe(1);
     expect(page).toMatch(/\{\.\.\.assistantPanelProps\}/);
   });
 

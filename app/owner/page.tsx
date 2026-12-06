@@ -393,7 +393,6 @@ const OWNER_NAV_ICONS: Record<OwnerIconKey, LucideIcon> = {
   overview: LayoutDashboard,
   stock: Boxes,
   shelf: PackageSearch,
-  catalogue: Sparkles,
   vendors: Truck,
   analytics: BarChart3,
   orders: ShoppingBag,
@@ -549,7 +548,7 @@ export default function OwnerPage() {
 
       if (event.key === "/") {
         event.preventDefault();
-        const preferred = tab === "catalogue" ? "catalogue" : tab === "orders" ? "orders" : "stock";
+        const preferred = tab === "orders" ? "orders" : "stock";
         if (tab !== preferred) {
           setTab(preferred);
           setNavMobileOpen(false);
@@ -592,18 +591,16 @@ export default function OwnerPage() {
 
   function jumpTab(next: string) {
     // Desk tabs live in Normal mode; picking one from search or a link leaves Chat.
+    // The old "catalogue" tab now lives in Chat mode.
+    if (next === "catalogue") {
+      if (mode !== "chat") changeMode("chat");
+      setChatView("chat");
+      setNavMobileOpen(false);
+      return;
+    }
     if (mode === "chat") changeMode("normal");
     setTab(next);
     setNavMobileOpen(false);
-    // Catalogue / Owner chat is whole-screen — hide the desk rail until Desk is tapped.
-    if (next === "catalogue") {
-      setNavCollapsed(true);
-      try {
-        window.localStorage.setItem("baatkhata-owner-nav", "collapsed");
-      } catch {
-        /* ignore */
-      }
-    }
   }
 
   // Sections already fetched this visit. Refresh and mutations refetch only these.
@@ -1664,7 +1661,7 @@ export default function OwnerPage() {
       for (const item of area.tabs) {
         commandItems.push({
           id: `tab-${item.value}`,
-          label: item.value === "catalogue" ? "Catalogue AI" : item.label,
+          label: item.label,
           hint: item.value === tab ? "Current" : area.label,
           group: "Desk",
           keywords: [item.value, item.icon, area.id, area.label, "tab", "section"],
@@ -1686,7 +1683,7 @@ export default function OwnerPage() {
       },
       {
         id: "action-open-ai",
-        label: "Open Catalogue AI",
+        label: "Open Chat",
         hint: "Assistant",
         group: "Actions",
         keywords: ["ai", "vision", "catalogue", "assistant"],
@@ -1763,7 +1760,7 @@ export default function OwnerPage() {
     onNewChat: newOwnerChat,
   };
   const chatMode = mode === "chat";
-  const chatFocus = chatMode ? chatView === "chat" : tab === "catalogue";
+  const chatFocus = chatMode && chatView === "chat";
   const navBadges = navBadgesFromCounts(counts);
 
   return (
@@ -2051,7 +2048,7 @@ export default function OwnerPage() {
               </div>
               {chatMode ? (
                 chatView === "chat" ? (
-                  // Chat mode has New chat in the sidebar. Normal mode's Catalogue AI tab (below) has no sidebar entry.
+                  // Chat mode has New chat in the sidebar.
                   <CatalogueAssistantPanel {...assistantPanelProps} onNewChat={undefined} />
                 ) : (
                   <div className="od-chat-panel-wrap">
@@ -2090,7 +2087,7 @@ export default function OwnerPage() {
                   </div>
                 )
               ) : null}
-              {!chatMode && tab !== "catalogue" ? (
+              {!chatMode ? (
                 <div className="bk-hero od-hero">
                   <div>
                     <p className="od-area-eyebrow">{OWNER_AREAS.find((area) => area.id === activeArea)?.label ?? "Desk"}</p>
@@ -2154,9 +2151,6 @@ export default function OwnerPage() {
                   onAdjustStock={adjustStock}
                   onJump={jumpTab}
                 />
-              </TabsContent>
-              <TabsContent value="catalogue" data-owner-panel="catalogue">
-                <CatalogueAssistantPanel {...assistantPanelProps} />
               </TabsContent>
               <TabsContent value="analytics" data-owner-panel="analytics">
                 <AnalyticsPanel analytics={analytics} shopId={shopId} refreshKey={refreshKey} />

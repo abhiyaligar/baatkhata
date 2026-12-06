@@ -1,7 +1,7 @@
 /** Owner desk navigation: focused areas instead of one flat tab strip. */
 
 export type OwnerIconKey =
-  | "overview" | "stock" | "shelf" | "catalogue" | "vendors" | "analytics"
+  | "overview" | "stock" | "shelf" | "vendors" | "analytics"
   | "orders" | "messages" | "activity" | "customers" | "udhaar" | "payables" | "channels" | "autonomy" | "connectors";
 
 export type OwnerTab = {
@@ -49,12 +49,6 @@ export const OWNER_AREAS: readonly OwnerArea[] = [
         label: "Shelf",
         icon: "shelf",
         blurb: "Confirm reorder drafts, send vendor POs, and mark deliveries as received.",
-      },
-      {
-        value: "catalogue",
-        label: "Catalogue AI",
-        icon: "catalogue",
-        blurb: "Chat to create, bulk-import, link vendors, or undo the last catalogue change.",
       },
       {
         value: "vendors",
@@ -175,7 +169,6 @@ export const OWNER_SEARCH_ONLY_TABS: readonly (OwnerTab & { areaId: string })[] 
 ];
 
 export function tabTitle(value: string): string {
-  if (value === "catalogue") return "Catalogue AI";
   const tab = OWNER_TABS.find((item) => item.value === value) ?? OWNER_SEARCH_ONLY_TABS.find((item) => item.value === value);
   return tab?.label ?? "Overview";
 }

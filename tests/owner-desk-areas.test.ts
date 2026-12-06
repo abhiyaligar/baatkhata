@@ -29,7 +29,7 @@ describe("owner desk areas", () => {
   });
 
   it("resolves area and titles for nested tabs", () => {
-    expect(areaIdForTab("catalogue")).toBe("stock");
+    expect(OWNER_TABS.map((tab) => tab.value)).not.toContain("catalogue");
     expect(areaIdForTab("activity")).toBe("orders");
     expect(areaIdForTab("autonomy")).toBe("channels");
     expect(areaIdForTab("udhaar")).toBe("customers");
@@ -37,7 +37,6 @@ describe("owner desk areas", () => {
     expect(areaIdForTab("payables")).toBe("payables");
     expect(tabTitle("payables")).toBe("Vendor dues");
     expect(defaultTabForArea("stock")).toBe("stock");
-    expect(tabTitle("catalogue")).toBe("Catalogue AI");
     expect(tabBlurb("orders")).toMatch(/filter/i);
   });
 });
