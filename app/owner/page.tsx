@@ -89,14 +89,6 @@ import "./owner.css";
 
 type Draft = DraftView;
 
-type OwnerMessage = {
-  id: string;
-  direction: string;
-  body: string;
-  blocked: boolean;
-  language?: string;
-};
-
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
     return value as Record<string, unknown>;
@@ -207,16 +199,6 @@ function productsFrom(body: unknown): Record<string, unknown>[] {
 
 function isBlocked(value: unknown): boolean {
   return value === true || value === "true" || value === 1;
-}
-
-function mapMessage(raw: Record<string, unknown>, index: number): OwnerMessage {
-  return {
-    id: typeof raw.id === "string" && raw.id ? raw.id : `message-${index}`,
-    direction: typeof raw.direction === "string" ? raw.direction : "",
-    body: typeof raw.body === "string" ? raw.body : "",
-    blocked: isBlocked(raw.blocked),
-    language: typeof raw.language === "string" ? raw.language : undefined,
-  };
 }
 
 function draftId(raw: Record<string, unknown>): string | null {
@@ -441,7 +423,6 @@ export default function OwnerPage() {
   const upiMissing = upiVpa !== null && upiVpaNeedsSetup(upiVpa);
   const [products, setProducts] = useState<Record<string, unknown>[]>([]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [messages, setMessages] = useState<OwnerMessage[]>([]);
   const [orders, setOrders] = useState<DeskOrder[]>([]);
   const [vendors, setVendors] = useState<VendorView[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
@@ -645,8 +626,7 @@ export default function OwnerPage() {
         break;
       }
       case "messages": {
-        const body = await get("/api/messages", "&audience=owner");
-        if (!signal?.aborted) setMessages(listFrom(body, ["messages"]).map(mapMessage));
+        // MessagesPanel fetches its own page from the server when the tab opens.
         break;
       }
       case "orders": {
@@ -2179,7 +2159,7 @@ export default function OwnerPage() {
                 <CatalogueAssistantPanel {...assistantPanelProps} />
               </TabsContent>
               <TabsContent value="analytics" data-owner-panel="analytics">
-                <AnalyticsPanel analytics={analytics} />
+                <AnalyticsPanel analytics={analytics} shopId={shopId} refreshKey={refreshKey} />
               </TabsContent>
               <TabsContent value="shelf" data-owner-panel="shelf">
                 <ShelfPanel
@@ -2206,7 +2186,7 @@ export default function OwnerPage() {
                 />
               </TabsContent>
               <TabsContent value="messages" data-owner-panel="messages">
-                <MessagesPanel messages={messages} ownerPhone={ownerPhone} hrefFor={channel?.whatsappConfigured ? whatsAppHref : () => null} />
+                <MessagesPanel shopId={shopId} refreshKey={refreshKey} ownerPhone={ownerPhone} hrefFor={channel?.whatsappConfigured ? whatsAppHref : () => null} />
               </TabsContent>
               <TabsContent value="autonomy" data-owner-panel="autonomy">
                 <AutonomyPanel
