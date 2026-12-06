@@ -259,7 +259,7 @@ describe("Owner AI list_skus cap", () => {
       () => ({ content: "", tool: { name: "list_skus", args } }),
       () => ({ content: "done" }),
     ];
-    await runOwnerAssistant(SHOP_ID, [], "kitne SKU hain", null, { preferred_language: "hinglish" });
+    await runOwnerAssistant(SHOP_ID, [], "kitne SKU hain aur list dikhao", null, { preferred_language: "hinglish" });
     return lastTool(seen[seen.length - 1]!) as {
       count: number; returned: number; offset: number; has_more: boolean; summary_sentence: string; note: string; products: Row[];
     };
