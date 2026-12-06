@@ -148,6 +148,19 @@ export function ownerNoPendingMessage(language: OwnerReplyLanguage): string {
   }
 }
 
+export function ownerProductNotFoundMessage(language: OwnerReplyLanguage): string {
+  switch (language) {
+    case "hi":
+      return "मुझे वह प्रोडक्ट नहीं मिला। प्रोडक्ट का नाम या SKU कोड फिर से बताएं।";
+    case "kn":
+      return "ಆ product ಸಿಗಲಿಲ್ಲ. product ಹೆಸರು ಅಥವಾ SKU code ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ.";
+    case "kanglish":
+      return "Aa product sigalilla. Product hesaru athava SKU code matte heli.";
+    default:
+      return "I could not find that product. Tell me the product name or SKU code again.";
+  }
+}
+
 export function ownerConfirmHint(language: OwnerReplyLanguage, summary: string): string {
   switch (language) {
     case "hi":
