@@ -148,7 +148,7 @@ describe("webhook secrets and missing env", () => {
   it("names the missing telegram token", () => {
     stashEnv();
     delete process.env.TELEGRAM_BOT_TOKEN;
-    expect(missingBotEnv("telegram")).toMatch(/TELEGRAM_BOT_TOKEN/);
+    expect(missingBotEnv("telegram")).toMatch(/TELEGRAM_USER_BOT_TOKEN/);
     expect(() => requireEnv("TELEGRAM_BOT_TOKEN")).toThrow(/TELEGRAM_BOT_TOKEN/);
   });
 
@@ -219,7 +219,7 @@ describe("webhook secrets and missing env", () => {
     stashEnv();
     delete process.env.TELEGRAM_BOT_TOKEN;
     expect(channelInboundReady("telegram")).toBe(false);
-    expect(telegramInboundGap()).toMatch(/TELEGRAM_BOT_TOKEN/);
+    expect(telegramInboundGap()).toMatch(/TELEGRAM_USER_BOT_TOKEN/);
     process.env.TELEGRAM_BOT_TOKEN = "bot-token";
     expect(channelInboundReady("telegram")).toBe(true);
     expect(telegramInboundGap()).toBeNull();

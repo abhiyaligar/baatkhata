@@ -238,6 +238,23 @@ describe("locked chat", () => {
     }
   });
 
+  it("admits no chat when saved settings cannot be loaded, so the allowlist cannot silently open", async () => {
+    const before = process.env.SESSION_SECRET;
+    process.env.SESSION_SECRET = "unit-test-session-secret";
+    // The mock rejects the telegram_bot_config query, which is a load failure.
+    const { resetTelegramConfigCache } = await import("../lib/telegram-config");
+    resetTelegramConfigCache();
+    try {
+      await post(textMsg(PASSWORD, 10));
+      expect(login.accepts).not.toHaveBeenCalled();
+      expect(store.rows.size).toBe(0);
+    } finally {
+      if (before === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = before;
+      resetTelegramConfigCache();
+    }
+  });
+
   it("right password creates a session and deletes the message without storing it", async () => {
     await post(textMsg(PASSWORD, 7));
     expect(calls.some((c) => c.method === "deleteMessage" && c.body.message_id === 7)).toBe(true);

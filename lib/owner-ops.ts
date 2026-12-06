@@ -17,6 +17,7 @@ import {
   type SkuSalesRow,
 } from "./analytics";
 import { getPool } from "./db";
+import { loadTelegramConfig, userBotToken } from "./telegram-config";
 import {
   channelEnv,
   channelGap,
@@ -576,6 +577,7 @@ export async function getAutonomy(shopId: string): Promise<Record<string, unknow
 }
 
 export async function getChannel(shopId: string): Promise<Record<string, unknown>> {
+  await loadTelegramConfig();
   assertUuid(shopId, "shop_id");
   const shops = await query(`SELECT owner_phone FROM shops WHERE id = $1`, [shopId]);
   if (shops.length === 0) throw new HttpError(404, "Shop not found");
@@ -635,6 +637,7 @@ export async function saveChannel(shopId: string, body: Record<string, unknown>)
 }
 
 export async function probeChannel(shopId: string): Promise<Record<string, unknown>> {
+  await loadTelegramConfig();
   const saved = await getChannel(shopId);
   const channel = parseChannel(saved.channel);
   const gap = channelGap(channel);
@@ -645,7 +648,8 @@ export async function probeChannel(shopId: string): Promise<Record<string, unkno
 }
 
 async function probeTelegram(): Promise<Record<string, unknown>> {
-  const token = process.env.TELEGRAM_BOT_TOKEN?.trim() ?? "";
+  await loadTelegramConfig();
+  const token = userBotToken();
   const response = await fetch(`https://api.telegram.org/bot${token}/getMe`);
   const body = (await response.json().catch(() => null)) as { ok?: boolean; result?: { username?: string }; description?: string } | null;
   if (!response.ok || !body?.ok) {
@@ -671,6 +675,7 @@ async function probeWhatsApp(): Promise<Record<string, unknown>> {
 }
 
 export async function notifyOwner(shopId: string): Promise<Record<string, unknown>> {
+  await loadTelegramConfig();
   const saved = await getChannel(shopId);
   const channel = parseChannel(saved.channel);
   const gap = channelGap(channel);
@@ -717,6 +722,7 @@ export async function notifyVendorForReorder(
   options: { requireSend?: boolean } = {},
 ): Promise<VendorNotifyResult> {
   assertUuid(id, "reorder id");
+  await loadTelegramConfig();
   const requireSend = options.requireSend === true;
   const rows = await query(
     `SELECT d.id, d.shop_id, d.status, d.suggested_qty, d.supplier_id,

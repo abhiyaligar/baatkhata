@@ -25,7 +25,7 @@ describe("owner channel and vendor input", () => {
   it("names the missing server secret without echoing a token", () => {
     const previous = process.env.TELEGRAM_BOT_TOKEN;
     delete process.env.TELEGRAM_BOT_TOKEN;
-    expect(channelGap("telegram")).toMatch(/TELEGRAM_BOT_TOKEN/);
+    expect(channelGap("telegram")).toMatch(/TELEGRAM_USER_BOT_TOKEN/);
     expect(channelGap("telegram")).not.toMatch(/bot\d+:/);
     if (previous == null) delete process.env.TELEGRAM_BOT_TOKEN;
     else process.env.TELEGRAM_BOT_TOKEN = previous;

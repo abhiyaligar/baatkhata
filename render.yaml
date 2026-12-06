@@ -54,9 +54,11 @@ services:
         value: https://baatkhata.onrender.com
       - key: NEXT_PUBLIC_SHOP_ID
         sync: false
-      - key: TELEGRAM_BOT_TOKEN
+      # Customer bot. Legacy names TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET still work when these are unset.
+      # Values saved from the owner dashboard (Channels) take priority over all env values.
+      - key: TELEGRAM_USER_BOT_TOKEN
         sync: false
-      - key: TELEGRAM_WEBHOOK_SECRET
+      - key: TELEGRAM_USER_WEBHOOK_SECRET
         sync: false
       - key: TELEGRAM_OWNER_BOT_TOKEN
         sync: false

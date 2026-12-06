@@ -1,5 +1,6 @@
 import type { MediaFile } from "../agent/read";
-import { missingBotEnv, providerFailureMessage, requireEnv } from "../channels";
+import { missingBotEnv, providerFailureMessage } from "../channels";
+import { loadTelegramConfig, userBotToken, userSecretMustBlock, userWebhookSecret } from "../telegram-config";
 
 export type TelegramInbound = {
   remoteId: string;
@@ -59,9 +60,11 @@ export function resetTelegramClaims(): void {
   claimedUpdates.clear();
 }
 
-/** When TELEGRAM_WEBHOOK_SECRET is set, require the matching Telegram header. */
+/** When a customer bot webhook secret is set, require the matching Telegram header. */
 export function telegramSecretOk(headerValue: string | null): boolean {
-  const expected = process.env.TELEGRAM_WEBHOOK_SECRET?.trim() ?? "";
+  // Fail closed when a saved secret cannot be read or the saved settings could not be loaded.
+  if (userSecretMustBlock()) return false;
+  const expected = userWebhookSecret();
   if (!expected) return true;
   return Boolean(headerValue && headerValue === expected);
 }
@@ -153,7 +156,7 @@ export async function downloadTelegramFile(
   filename: string,
   botToken?: string,
 ): Promise<MediaFile> {
-  const token = resolveToken(botToken);
+  const token = await resolveToken(botToken);
   const metaRes = await fetch(`https://api.telegram.org/bot${token}/getFile`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -170,7 +173,7 @@ export async function downloadTelegramFile(
 }
 
 export async function sendTelegramText(chatId: string, text: string, botToken?: string): Promise<void> {
-  const token = resolveToken(botToken);
+  const token = await resolveToken(botToken);
   const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -182,11 +185,12 @@ export async function sendTelegramText(chatId: string, text: string, botToken?: 
   }
 }
 
-function resolveToken(botToken?: string): string {
+async function resolveToken(botToken?: string): Promise<string> {
   if (botToken) return botToken;
+  await loadTelegramConfig();
   const gap = missingBotEnv("telegram");
   if (gap) throw new Error(gap);
-  return requireEnv("TELEGRAM_BOT_TOKEN");
+  return userBotToken();
 }
 
 export function largestPhoto(photos: TelegramPhoto[] | undefined): (TelegramPhoto & { mime_type?: string; file_name?: string }) | null {

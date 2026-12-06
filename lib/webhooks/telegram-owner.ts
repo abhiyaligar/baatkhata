@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { MediaFile } from "../agent/read";
-import { requireEnv } from "../channels";
+import { OWNER_TOKEN_GAP } from "../channels";
+import { ownerBotTokenValue, ownerWebhookSecret } from "../telegram-config-values";
 import {
   audioDocument,
   downloadTelegramFile,
@@ -56,7 +57,7 @@ export type OwnerTgEvent =
 
 /** The secret is required for this bot. A missing or different header is rejected. Constant time compare. */
 export function ownerTelegramSecretOk(headerValue: string | null): boolean {
-  const expected = process.env.TELEGRAM_OWNER_WEBHOOK_SECRET?.trim() ?? "";
+  const expected = ownerWebhookSecret();
   if (!expected || !headerValue) return false;
   const a = Buffer.from(headerValue);
   const b = Buffer.from(expected);
@@ -120,7 +121,9 @@ export function describeOwnerTelegramUpdate(body: unknown): OwnerTgEvent | null 
 }
 
 export function ownerBotToken(): string {
-  return requireEnv("TELEGRAM_OWNER_BOT_TOKEN");
+  const token = ownerBotTokenValue();
+  if (!token) throw new Error(OWNER_TOKEN_GAP);
+  return token;
 }
 
 export function downloadOwnerTelegramFile(fileId: string, mime: string, filename: string): Promise<MediaFile> {

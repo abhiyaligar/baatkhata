@@ -13,7 +13,7 @@ import { planFromSteps, type OpsToolResult } from "./owner-assistant-ops";
 import { ambiguousCustomerResult, findUdhaarCustomer, type UdhaarCustomer } from "./owner-assistant-reports";
 import { getBalance, listBalances } from "./udhaar";
 import { rupeesToPaise as parseRupeesToPaise } from "./udhaar-input";
-import { loadReminderTargets, noChannelMessage, pickReminderChannel, reminderSetup } from "./udhaar-reminders";
+import { loadReminderTargets, noChannelMessage, pickReminderChannel, loadReminderSetup } from "./udhaar-reminders";
 
 export const OWNER_ACTION_TOOLS: ChatToolDefinition[] = [
   {
@@ -414,7 +414,7 @@ export async function sendUdhaarReminderTool(shopId: string, args: Record<string
     totalPaise = balance;
     label = `${picked.customer.name} (${formatPaiseDisplay(balance)})`;
   }
-  const setup = reminderSetup();
+  const setup = await loadReminderSetup();
   const targets = await loadReminderTargets(shopId, ids);
   const reachable = targets.filter((t) => pickReminderChannel(t, setup));
   const unreachable = targets.filter((t) => !pickReminderChannel(t, setup));

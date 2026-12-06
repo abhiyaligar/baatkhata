@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { MediaReadError, ReadInputError } from "../../../../lib/agent/read";
 import { processBotInbound } from "../../../../lib/bot-inbound";
 import { missingBotEnv } from "../../../../lib/channels";
+import { loadTelegramConfig } from "../../../../lib/telegram-config";
 import { httpFailure } from "../../../../lib/orders";
 import { SieAuthError, SieConfigError, SieRequestError } from "../../../../lib/sie";
 import { templatesFor } from "../../../../lib/reply-templates";
@@ -30,13 +31,14 @@ function mediaReadFailure(err: unknown): boolean {
 
 export async function POST(request: Request) {
   // Soft-fail: missing Telegram secrets do not take down Counter; this route alone reports the gap.
+  await loadTelegramConfig();
   const gap = missingBotEnv("telegram");
   if (gap) {
     return NextResponse.json({ ok: false, skipped: true, error: gap }, { status: 503 });
   }
 
   if (!telegramSecretOk(request.headers.get("x-telegram-bot-api-secret-token"))) {
-    return NextResponse.json({ error: "Telegram webhook secret did not match TELEGRAM_WEBHOOK_SECRET." }, { status: 403 });
+    return NextResponse.json({ error: "Telegram webhook secret did not match the saved webhook secret." }, { status: 403 });
   }
 
   const body = await request.json().catch(() => null);

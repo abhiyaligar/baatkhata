@@ -26,7 +26,8 @@ async function main(): Promise<void> {
 
   if (!OWNER_PIN) {
     push("owner: skipped (set OWNER_PIN to probe channels; never commit the value)");
-    push("telegram_token_local: " + (process.env.TELEGRAM_BOT_TOKEN?.trim() ? "set" : "missing"));
+    push("telegram_user_token_local: " + ((process.env.TELEGRAM_USER_BOT_TOKEN ?? process.env.TELEGRAM_BOT_TOKEN)?.trim() ? "set" : "missing (env only; the dashboard may hold one)"));
+    push("telegram_owner_token_local: " + (process.env.TELEGRAM_OWNER_BOT_TOKEN?.trim() ? "set" : "missing (env only; the dashboard may hold one)"));
     push("whatsapp_token_local: " + (process.env.WHATSAPP_TOKEN?.trim() ? "set" : "missing"));
     console.log(lines.join("\n"));
     process.exit(health.ok ? 0 : 1);

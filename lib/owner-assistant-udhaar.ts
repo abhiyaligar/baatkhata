@@ -6,7 +6,7 @@ import { formatPaiseDisplay } from "./analytics";
 import { getPool } from "./db";
 import type { OpsToolResult, PendingOwnerStep } from "./owner-assistant-ops";
 import { addCredit, getBalance, recordPayment, resolveCustomerId, type UdhaarMethod } from "./udhaar";
-import { loadReminderTargets, pickReminderChannel, reminderSetup, sendReminderTo, udhaarReminderText } from "./udhaar-reminders";
+import { loadReminderTargets, pickReminderChannel, loadReminderSetup, sendReminderTo, udhaarReminderText } from "./udhaar-reminders";
 
 /** A customer who got a reminder this recently is skipped, so a repeated Confirm does not message them twice. */
 export const REMINDER_COOLDOWN_HOURS = 6;
@@ -65,7 +65,7 @@ export async function runUdhaarStep(shopId: string, step: PendingOwnerStep): Pro
   if (ids.length === 0) return bad("Invalid reminder plan");
   const shop = await getPool().query(`SELECT name FROM shops WHERE id = $1`, [shopId]);
   const shopName = String(shop.rows[0]?.name ?? "Your shop");
-  const setup = reminderSetup();
+  const setup = await loadReminderSetup();
   // One message per kept customer, even if the plan lists a merged duplicate too.
   const keptIds = new Set<string>();
   for (const id of ids) {

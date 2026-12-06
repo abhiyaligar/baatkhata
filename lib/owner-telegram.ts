@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { MediaReadError, ReadInputError } from "./agent/read";
 import { getPool } from "./db";
+import { loadTelegramConfig, ownerChatIds, telegramConfigUnknown } from "./telegram-config";
 import { OWNER_SESSION_MAX_AGE_SEC } from "./owner-auth";
 import {
   runOwnerAssistant,
@@ -168,9 +169,10 @@ async function replyError(chatId: string, err: unknown, afterConfirm = false): P
 
 /** Optional allowlist of Telegram chat ids. Empty or unset means any chat may try the password. */
 function chatAllowed(chatId: string): boolean {
-  const raw = process.env.OWNER_TELEGRAM_CHAT_IDS?.trim();
-  if (!raw) return true;
-  return raw.split(",").map((id) => id.trim()).filter(Boolean).includes(chatId);
+  // If saved settings could not be loaded, whether an allowlist exists is unknown, so nobody gets in.
+  if (telegramConfigUnknown()) return false;
+  const ids = ownerChatIds();
+  return ids.length === 0 || ids.includes(chatId);
 }
 
 function command(text: string | null): string | null {
@@ -353,6 +355,7 @@ async function handleCallback(stored: StoredSession, event: Extract<OwnerTgEvent
 
 /** Entry point for one parsed update. Per-message failures are handled here and never thrown. */
 export async function handleOwnerTelegramEvent(event: OwnerTgEvent): Promise<void> {
+  await loadTelegramConfig();
   if (alreadySeen(event.updateId)) return;
   const chatId = event.chatId;
   try {

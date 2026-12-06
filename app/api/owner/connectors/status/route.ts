@@ -1,3 +1,4 @@
+import { loadTelegramConfig } from "../../../../../lib/telegram-config";
 import { connectorStatuses } from "../../../../../lib/connectors/status";
 import { json, ownerRoute } from "../../../../../lib/connectors/route";
 
@@ -6,5 +7,8 @@ export const runtime = "nodejs";
 
 /** Owner-only. Connector cards with real status. */
 export async function GET() {
-  return ownerRoute(async () => json({ connectors: connectorStatuses() }));
+  return ownerRoute(async () => {
+    await loadTelegramConfig();
+    return json({ connectors: connectorStatuses() });
+  });
 }

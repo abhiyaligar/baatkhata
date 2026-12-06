@@ -1,3 +1,5 @@
+import { ownerBotTokenValue, ownerWebhookSecret, userBotToken, userWebhookSecret } from "./telegram-config-values";
+
 export const CHANNELS = ["none", "whatsapp", "telegram"] as const;
 export type ShopChannel = (typeof CHANNELS)[number];
 export type BotChannel = "whatsapp" | "telegram";
@@ -25,6 +27,9 @@ export function parseTelegramChatId(value: unknown): string | null {
   return trimmed;
 }
 
+const TELEGRAM_GAP =
+  "Set TELEGRAM_USER_BOT_TOKEN on the server or save the bot token in the owner dashboard (Channels). Saved tokens are stored encrypted.";
+
 function envFlag(name: string): boolean {
   return Boolean(process.env[name]?.trim());
 }
@@ -38,11 +43,11 @@ export function channelEnv(): {
   telegramWebhookSecret: boolean;
 } {
   return {
-    telegram: envFlag("TELEGRAM_BOT_TOKEN"),
+    telegram: Boolean(userBotToken()),
     whatsapp: envFlag("WHATSAPP_TOKEN"),
     whatsappPhoneId: envFlag("WHATSAPP_PHONE_NUMBER_ID"),
     whatsappVerify: envFlag("WHATSAPP_VERIFY_TOKEN"),
-    telegramWebhookSecret: envFlag("TELEGRAM_WEBHOOK_SECRET"),
+    telegramWebhookSecret: Boolean(userWebhookSecret()),
   };
 }
 
@@ -75,7 +80,7 @@ export function whatsappInboundGap(): string | null {
  */
 export function telegramInboundGap(): string | null {
   const env = channelEnv();
-  if (!env.telegram) return "Set TELEGRAM_BOT_TOKEN on the server. The token is not stored in the app.";
+  if (!env.telegram) return TELEGRAM_GAP;
   return null;
 }
 
@@ -110,7 +115,7 @@ function scrubProviderText(text: string): string {
 export function channelGap(channel: ShopChannel): string | null {
   const env = channelEnv();
   if (channel === "telegram" && !env.telegram) {
-    return "Set TELEGRAM_BOT_TOKEN on the server. The token is not stored in the app.";
+    return TELEGRAM_GAP;
   }
   if (channel === "whatsapp" && !env.whatsapp) {
     return "Set WHATSAPP_TOKEN on the server. The token is not stored in the app.";
@@ -132,7 +137,7 @@ export function requireEnv(name: string): string {
 
 export function missingBotEnv(channel: BotChannel): string | null {
   if (channel === "telegram") {
-    return channelEnv().telegram ? null : "Set TELEGRAM_BOT_TOKEN on the server. The token is not stored in the app.";
+    return channelEnv().telegram ? null : TELEGRAM_GAP;
   }
   const env = channelEnv();
   if (!env.whatsapp) return "Set WHATSAPP_TOKEN on the server. The token is not stored in the app.";
@@ -226,14 +231,17 @@ export function whatsappUiVisibility(input: {
 }
 
 /** Owner bot (@baatkhataownerbot) env. Flags only, the values are never returned. */
+export const OWNER_TOKEN_GAP =
+  "Set TELEGRAM_OWNER_BOT_TOKEN on the server or save the owner bot token in the owner dashboard (Channels). Saved tokens are stored encrypted.";
+
 export function ownerBotEnv(): { token: boolean; webhookSecret: boolean } {
-  return { token: envFlag("TELEGRAM_OWNER_BOT_TOKEN"), webhookSecret: envFlag("TELEGRAM_OWNER_WEBHOOK_SECRET") };
+  return { token: Boolean(ownerBotTokenValue()), webhookSecret: Boolean(ownerWebhookSecret()) };
 }
 
 /** Why the owner bot webhook cannot serve requests, or null when it can. */
 export function ownerBotGap(): string | null {
   const env = ownerBotEnv();
-  if (!env.token) return "Set TELEGRAM_OWNER_BOT_TOKEN on the server. The token is not stored in the app.";
-  if (!env.webhookSecret) return "Set TELEGRAM_OWNER_WEBHOOK_SECRET on the server and pass it as secret_token to setWebhook.";
+  if (!env.token) return OWNER_TOKEN_GAP;
+  if (!env.webhookSecret) return "Set TELEGRAM_OWNER_WEBHOOK_SECRET on the server or save the webhook secret in the owner dashboard, then connect the bot.";
   return null;
 }
