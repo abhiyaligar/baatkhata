@@ -5,6 +5,9 @@
  * grand total is swapped for the tool's, anything else unverified gets the tool's own sentence appended.
  */
 
+import type { OwnerReplyLanguage } from "./owner-assistant-language";
+import { fastPathTemplates } from "./owner-ai-fast-path";
+
 export type VerifiedToolResult = { name: string; content: string };
 
 const RUPEE_RE = /(?:₹|\bRs\.?|\bINR)\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(?:rupees|rupaye|rupay)\b/gi;
@@ -44,11 +47,54 @@ function collect(value: unknown, key: string, paise: Set<number>, ints: Set<numb
   }
 }
 
-export function checkReplyNumbers(body: string, results: VerifiedToolResult[], userText = ""): string {
+function fillTemplate(template: string, vars: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (_, key: string) => String(vars[key] ?? ""));
+}
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+
+/**
+ * One correction line in the reply language for a tool result, from the fast-path templates (so it carries the
+ * same facts as a tier-1 answer). Null when no template covers this tool or a field is missing.
+ */
+function localizedSentence(name: string, record: Record<string, unknown>, language: OwnerReplyLanguage): string | null {
+  const dict = fastPathTemplates(language);
+  const text = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  if (name === "sales_period" || name === "daily_sales") {
+    const src = name === "daily_sales" ? asRecord(record.daily) : record;
+    const p = name === "daily_sales" ? text(src.day) : text(asRecord(record.period).label);
+    const value = text(src.sales_value_display);
+    const orderValue = text(src.order_value_display);
+    const units = n(name === "daily_sales" ? src.units_sold : src.units_total);
+    const orders = n(src.order_count);
+    if (!p || !value || !orderValue || units === null || orders === null) return null;
+    return fillTemplate(dict.sales, { p, value, units, orders, orderValue });
+  }
+  if (name === "margin_report") {
+    const profit = text(record.profit_display);
+    const revenue = text(record.revenue_display);
+    const cost = text(record.cost_display);
+    const margin = n(record.margin_percent);
+    const p = text(asRecord(record.period).label);
+    if (!p || !profit || !revenue || !cost || margin === null || n(record.revenue_paise) === 0) return null;
+    return fillTemplate(dict.profit, { p, profit, margin, revenue, cost });
+  }
+  return null;
+}
+
+export function checkReplyNumbers(
+  body: string,
+  results: VerifiedToolResult[],
+  userText = "",
+  language: OwnerReplyLanguage = "en",
+): string {
   if (!body.trim() || results.length === 0) return body;
   const paise = new Set<number>();
   const ints = new Set<number>();
   const sentences: string[] = [];
+  const localized: string[] = [];
   const totals: Array<{ paise: number; display: string }> = [];
   for (const result of results) {
     let parsed: unknown;
@@ -61,7 +107,13 @@ export function checkReplyNumbers(body: string, results: VerifiedToolResult[], u
     const record = parsed as Record<string, unknown>;
     if (record.error) continue;
     collect(record, "", paise, ints);
-    if (typeof record.summary_sentence === "string") sentences.push(record.summary_sentence);
+    if (typeof record.summary_sentence === "string") {
+      sentences.push(record.summary_sentence);
+      if (language !== "en") {
+        const line = localizedSentence(result.name, record, language);
+        if (line) localized.push(line);
+      }
+    }
     for (const key of TOTAL_KEYS) {
       if (typeof record[key] === "number") {
         totals.push({ paise: record[key] as number, display: `₹${((record[key] as number) / 100).toFixed(2)}` });
@@ -81,6 +133,24 @@ export function checkReplyNumbers(body: string, results: VerifiedToolResult[], u
     fixed = true;
   }
   const wrongCounts = [...body.matchAll(COUNT_RE)].filter((m) => !ints.has(Number(m[1])));
+  if (!fixed && language !== "en" && (wrongAmounts.length > 0 || wrongCounts.length > 0)) {
+    // Never append an English sentence to a non-English reply: use the reply-language template, else only the
+    // tool's rupee amounts that the reply does not already show.
+    const lines = localized.filter((line) => !bodyHasSentence(out, line));
+    if (lines.length > 0) return `${out}\n${lines.join(" ")}`;
+    if (localized.length > 0) return out;
+    const shown = new Set([...out.matchAll(RUPEE_RE)].map((m) => toPaise(m[1] ?? m[2]!)));
+    const figures: string[] = [];
+    for (const sentence of sentences) {
+      for (const m of sentence.matchAll(RUPEE_RE)) {
+        const value = toPaise(m[1] ?? m[2]!);
+        if (shown.has(value)) continue;
+        shown.add(value);
+        figures.push(`₹${(value / 100).toFixed(2)}`);
+      }
+    }
+    return figures.length > 0 ? `${out}\n${figures.join(", ")}` : out;
+  }
   if (!fixed && (wrongAmounts.length > 0 || wrongCounts.length > 0)) {
     const seen = new Set<string>();
     const normalizedBody = normalizeSentence(out);

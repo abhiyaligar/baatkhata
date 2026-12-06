@@ -92,10 +92,10 @@ describe("tier 1 end to end (SIE mocked)", () => {
 
     const tool = JSON.parse((await dailySalesTool(SHOP_ID)).content) as { daily: Record<string, unknown> };
     expect(out.message).toBe(
-      `Today: sales ${tool.daily.order_value_display}, orders ${tool.daily.order_count}, units sold ${tool.daily.units_sold}.`,
+      `Today: sales ${tool.daily.sales_value_display} (${tool.daily.units_sold} units sold). Orders recorded: ${tool.daily.order_count}, worth ${tool.daily.order_value_display}.`,
     );
     expect(tool.daily.units_sold).toBe(7);
-    expect(out.message).toContain("units sold 7");
+    expect(out.message).toContain("(7 units sold)");
   });
 
   it("an explicit period gets no chips and states that period", async () => {
@@ -287,7 +287,8 @@ describe("replies in all 11 languages come from templates", () => {
       expect(sales!.message).toBe(
         dict.sales
           .replace("{p}", dict.today)
-          .replace("{value}", String(tool.daily.order_value_display))
+          .replace("{value}", String(tool.daily.sales_value_display))
+          .replace("{orderValue}", String(tool.daily.order_value_display))
           .replace("{orders}", String(tool.daily.order_count))
           .replace("{units}", String(tool.daily.units_sold)),
       );

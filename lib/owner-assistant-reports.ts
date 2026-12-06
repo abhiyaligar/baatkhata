@@ -102,7 +102,7 @@ export const OWNER_REPORT_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "sales_period",
       description:
-        "Units sold (sales_daily) plus counted order value over a period, grouped by day or by sku. Use for sales this month / between two dates / best sellers over a period.",
+        "Units sold and sales value (sales_daily x current price) plus, separately, the count and value of counted orders over a period, grouped by day or by sku. Use for sales this month / between two dates / best sellers over a period.",
       parameters: {
         type: "object",
         properties: {
@@ -202,8 +202,8 @@ export const OWNER_REPORT_TOOLS: ChatToolDefinition[] = [
 
 export const REPORT_TOOL_NAMES: readonly string[] = OWNER_REPORT_TOOLS.map((tool) => tool.function.name);
 
-export const REPORT_SYSTEM_ADDON = `Report tools (read-only): margin_report for profit and margin (say which SKUs have no cost set); top_customers; customer_history; sales_by_hour; sales_period (group_by day or sku); slow_movers(days) for "30 din se nahi bike"; get_vendor; list_orders (say status_label as given, use the counts); udhaar_balances and customer_udhaar for who owes money.
-Quote each result's summary_sentence and its numbers exactly. Never compute your own totals. If a result has ambiguous=true, ask the owner which candidate they mean and do not guess.`;
+export const REPORT_SYSTEM_ADDON = `Report tools (read-only): margin_report for profit and margin (say which SKUs have no cost set); top_customers; customer_history; sales_by_hour; sales_period (group_by day or sku; units_total and sales_value_* come from one source, orders and order_value_* are the separate recorded orders, so never pair units with order value); slow_movers(days) for "30 din se nahi bike"; get_vendor; list_orders (say status_label as given, use the counts); udhaar_balances and customer_udhaar for who owes money.
+Quote each result's numbers exactly (summary_sentence carries the facts; in a non-English reply restate them in that language). Never compute your own totals. If a result has ambiguous=true, ask the owner which candidate they mean and do not guess.`;
 
 // ---------------------------------------------------------------------------
 // Pure helpers
@@ -639,31 +639,44 @@ export async function salesByHourTool(shopId: string, args: Record<string, unkno
   });
 }
 
+export const SALES_BASIS = "sales_value = units sold (sales_daily) x current selling price";
+export const ORDERS_BASIS = "orders = counted orders (held, UPI, confirmed, on credit, paid) with their own total; may be fewer than sales_daily when history has no orders";
+
 export async function salesPeriodTool(shopId: string, args: Record<string, unknown>): Promise<ReportToolResult> {
   const p = await periodFrom(args);
   if ("error" in p) return fail(p.error);
   const groupBy = args.group_by === "sku" ? "sku" : "day";
-  const totals = await query(
-    `SELECT coalesce(sum(qty), 0)::numeric AS units FROM sales_daily
-     WHERE shop_id = $1 AND day BETWEEN $2::date AND $3::date`,
-    [shopId, p.period.from, p.period.to],
-  );
+  // Units and sales value come from one source (sales_daily x current price, lib/sales-source.ts), the same as
+  // Analytics margin and margin_report. Orders are a separate, labelled count and value, so demo history that has
+  // sales_daily rows but no orders still shows a real sales value.
+  const soldLines = await soldSkuLines(shopId, p.period.from, p.period.to);
   const orderTotals = await query(
     `SELECT count(*)::int AS orders, coalesce(sum(total_paise), 0)::bigint AS value
      FROM orders WHERE shop_id = $1 AND status = ANY($4::text[])
        AND ${sqlShopDate("created_at")} BETWEEN $2::date AND $3::date`,
     [shopId, p.period.from, p.period.to, COUNTED],
   );
-  const units = Number(totals[0]?.units ?? 0);
+  const units = soldLines.reduce((sum, line) => sum + line.units, 0);
+  const salesPaise = soldLines.reduce((sum, line) => sum + line.revenue_paise, 0);
   const orderCount = Number(orderTotals[0]?.orders ?? 0);
   const valuePaise = Number(orderTotals[0]?.value ?? 0);
-  const head = `${units} units sold and ${orderCount} counted order${orderCount === 1 ? "" : "s"} worth ${formatPaiseDisplay(valuePaise)} in ${p.period.label}`;
+  const totalsFields = {
+    units_total: units,
+    sales_value_paise: salesPaise,
+    sales_value_display: formatPaiseDisplay(salesPaise),
+    sales_basis: SALES_BASIS,
+    order_count: orderCount,
+    order_value_paise: valuePaise,
+    order_value_display: formatPaiseDisplay(valuePaise),
+    orders_basis: ORDERS_BASIS,
+  };
+  const head = `Sales in ${p.period.label}: ${units} units sold, worth ${formatPaiseDisplay(salesPaise)} (units x current price). Orders recorded: ${orderCount} order${orderCount === 1 ? "" : "s"} worth ${formatPaiseDisplay(valuePaise)}`;
   if (groupBy === "sku") {
     const limit = clampInt(args.limit, 15, 1, 50);
     const rows = await query(
-      `SELECT p.sku, p.name, sum(sd.qty)::numeric AS units
+      `SELECT p.sku, p.name, sum(sd.qty)::numeric AS units, round(sum(sd.qty * p.price_paise))::bigint AS revenue
        FROM sales_daily sd JOIN products p ON p.id = sd.product_id
-       WHERE sd.shop_id = $1 AND sd.day BETWEEN $2::date AND $3::date
+       WHERE sd.shop_id = $1 AND sd.qty > 0 AND sd.day BETWEEN $2::date AND $3::date
        GROUP BY p.sku, p.name HAVING sum(sd.qty) > 0
        ORDER BY units DESC, p.sku ASC LIMIT $4`,
       [shopId, p.period.from, p.period.to, limit],
@@ -672,19 +685,25 @@ export async function salesPeriodTool(shopId: string, args: Record<string, unkno
     return result({
       period: p.period,
       group_by: "sku",
-      units_total: units,
-      order_count: orderCount,
-      order_value_display: formatPaiseDisplay(valuePaise),
-      skus: rows.map((r) => ({ sku: String(r.sku), name: String(r.name), units: Number(r.units ?? 0) })),
+      ...totalsFields,
+      skus: rows.map((r) => ({
+        sku: String(r.sku),
+        name: String(r.name),
+        units: Number(r.units ?? 0),
+        sales_value_paise: Number(r.revenue ?? 0),
+        sales_value_display: formatPaiseDisplay(Number(r.revenue ?? 0)),
+      })),
       summary_sentence: top
         ? `${head}. Best seller is ${String(top.name)} (${String(top.sku)}) with ${Number(top.units)} units.`
         : `${head}.`,
     });
   }
   const dayUnits = await query(
-    `SELECT to_char(day, 'YYYY-MM-DD') AS day, sum(qty)::numeric AS units
-     FROM sales_daily WHERE shop_id = $1 AND day BETWEEN $2::date AND $3::date
-     GROUP BY day ORDER BY day ASC`,
+    `SELECT to_char(sd.day, 'YYYY-MM-DD') AS day, sum(sd.qty)::numeric AS units,
+            round(sum(sd.qty * p.price_paise))::bigint AS revenue
+     FROM sales_daily sd JOIN products p ON p.id = sd.product_id
+     WHERE sd.shop_id = $1 AND sd.qty > 0 AND sd.day BETWEEN $2::date AND $3::date
+     GROUP BY sd.day ORDER BY sd.day ASC`,
     [shopId, p.period.from, p.period.to],
   );
   const dayOrders = await query(
@@ -695,10 +714,13 @@ export async function salesPeriodTool(shopId: string, args: Record<string, unkno
      GROUP BY 1 ORDER BY 1 ASC`,
     [shopId, p.period.from, p.period.to, COUNTED],
   );
-  const days = new Map<string, { day: string; units: number; order_count: number; value_paise: number }>();
-  for (const r of dayUnits) days.set(String(r.day), { day: String(r.day), units: Number(r.units ?? 0), order_count: 0, value_paise: 0 });
+  type DayRow = { day: string; units: number; sales_value_paise: number; order_count: number; value_paise: number };
+  const days = new Map<string, DayRow>();
+  for (const r of dayUnits) {
+    days.set(String(r.day), { day: String(r.day), units: Number(r.units ?? 0), sales_value_paise: Number(r.revenue ?? 0), order_count: 0, value_paise: 0 });
+  }
   for (const r of dayOrders) {
-    const row = days.get(String(r.day)) ?? { day: String(r.day), units: 0, order_count: 0, value_paise: 0 };
+    const row = days.get(String(r.day)) ?? { day: String(r.day), units: 0, sales_value_paise: 0, order_count: 0, value_paise: 0 };
     row.order_count = Number(r.orders ?? 0);
     row.value_paise = Number(r.value ?? 0);
     days.set(row.day, row);
@@ -707,10 +729,12 @@ export async function salesPeriodTool(shopId: string, args: Record<string, unkno
   return result({
     period: p.period,
     group_by: "day",
-    units_total: units,
-    order_count: orderCount,
-    order_value_display: formatPaiseDisplay(valuePaise),
-    days: series.map((d) => ({ ...d, value_display: formatPaiseDisplay(d.value_paise) })),
+    ...totalsFields,
+    days: series.map((d) => ({
+      ...d,
+      sales_value_display: formatPaiseDisplay(d.sales_value_paise),
+      value_display: formatPaiseDisplay(d.value_paise),
+    })),
     summary_sentence: `${head}.`,
   });
 }

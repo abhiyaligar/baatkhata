@@ -231,6 +231,36 @@ describe("report tools on seeded data", () => {
     expect((await run("sales_period", { period: "custom", from: "bad", to: "x" }))._ok).toBe(false);
   });
 
+  it("sales_period reports a non-zero sales value for a period with sales_daily rows and no orders, and labels both sources", async () => {
+    await resetOrders();
+    await sql(`DELETE FROM sales_daily WHERE shop_id = $1`, [SHOP_ID]);
+    await sql(
+      `INSERT INTO sales_daily (shop_id, product_id, day, qty, is_observed)
+       SELECT $1, id, (now() AT TIME ZONE 'Asia/Kolkata')::date - 2, $3, false FROM products WHERE shop_id = $1 AND sku = $2`,
+      [SHOP_ID, skuA, 6],
+    );
+    const [{ price_paise }] = (await sql(`SELECT price_paise FROM products WHERE shop_id = $1 AND sku = $2`, [SHOP_ID, skuA])) as Array<{ price_paise: number }>;
+    const expected = 6 * Number(price_paise);
+    expect(expected).toBeGreaterThan(0);
+
+    const byDay = await run("sales_period", { period: "7d" });
+    expect(byDay.units_total).toBe(6);
+    expect(byDay.sales_value_paise).toBe(expected);
+    expect(Number.isInteger(byDay.sales_value_paise)).toBe(true);
+    expect(byDay.order_count).toBe(0);
+    expect(byDay.order_value_paise).toBe(0);
+    expect(String(byDay.sales_basis)).toContain("sales_daily");
+    expect(String(byDay.orders_basis)).toContain("counted orders");
+    expect((byDay.days as Array<{ sales_value_paise: number }>)[0]!.sales_value_paise).toBe(expected);
+    const sentence = String(byDay.summary_sentence);
+    expect(sentence).toContain(`6 units sold, worth ${byDay.sales_value_display} (units x current price)`);
+    expect(sentence).toContain("Orders recorded: 0 orders worth ₹0.00");
+
+    const bySku = await run("sales_period", { period: "7d", group_by: "sku" });
+    expect(bySku.sales_value_paise).toBe(expected);
+    expect((bySku.skus as Array<{ sales_value_paise: number }>)[0]!.sales_value_paise).toBe(expected);
+  });
+
   it("slow_movers lists active SKUs with no sales in N days", async () => {
     await sql(`DELETE FROM sales_daily WHERE shop_id = $1`, [SHOP_ID]);
     await sql(
