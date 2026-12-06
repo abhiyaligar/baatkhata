@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { OWNER_TOOL_GROUPS } from "../../lib/owner-ai-tools-catalogue";
 import { CloseIcon, PlusIcon } from "../components/icons";
 import { OWNER_MODES, modeForKey, modeSegmentState, type OwnerChatView, type OwnerMode } from "../../lib/owner-mode";
+import { themeSwitchState } from "../../lib/theme";
 import type { OwnerChatRecord } from "../../lib/owner-ai-chats";
 
 /** Normal | Chat pill. One tab stop (roving tabindex), arrows switch, selected segment is raised. */
@@ -40,6 +41,28 @@ export function ModeToggle({ mode, onChange, compact = false }: { mode: OwnerMod
         </button>
         );
       })}
+    </div>
+  );
+}
+
+/** Compact theme icon button (one icon in both states). aria-pressed is true while the dark theme is on. */
+export function ThemeSwitch({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
+  const state = themeSwitchState(dark);
+  return (
+    <button type="button" className="od-theme-switch od-chat-ui" aria-label={state.label} aria-pressed={state.pressed} title={state.label} onClick={onToggle}>
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
+        <path d="M13.2 9.6A5.4 5.4 0 0 1 6.4 2.8a5.4 5.4 0 1 0 6.8 6.8Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      </svg>
+    </button>
+  );
+}
+
+/** Normal | Chat pill with the theme switch right beside it. */
+export function ModeToggleRow({ mode, onChange, dark, onToggleTheme, compact = false }: { mode: OwnerMode; onChange: (mode: OwnerMode) => void; dark: boolean; onToggleTheme: () => void; compact?: boolean }) {
+  return (
+    <div className={`od-mode-row${compact ? " is-compact" : ""}`}>
+      <ModeToggle mode={mode} onChange={onChange} compact={compact} />
+      <ThemeSwitch dark={dark} onToggle={onToggleTheme} />
     </div>
   );
 }

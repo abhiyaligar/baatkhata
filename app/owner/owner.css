@@ -4152,6 +4152,74 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
   flex-shrink: 0;
 }
 
+.owner-desk .od-mode-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.owner-desk .od-mode-row .od-mode-toggle {
+  flex: 1 1 0;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.owner-desk .od-mode-row .od-mode-segment {
+  min-width: 0;
+  padding: 0 0.4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.owner-desk .od-mode-row.is-compact .od-mode-toggle {
+  flex: 0 1 auto;
+}
+
+.owner-desk .od-mode-row.is-compact .od-mode-segment {
+  padding: 0 0.5rem;
+}
+
+.owner-desk .od-theme-switch {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+  border: 1px solid var(--od-rail-line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--od-surface-container) 70%, var(--od-line));
+  color: var(--od-rail-muted);
+  cursor: pointer;
+  transition: background var(--od-dur) var(--od-ease-state), color var(--od-dur) var(--od-ease-state);
+}
+
+.owner-desk .od-mode-row.is-compact .od-theme-switch {
+  width: 2.3rem;
+  height: 2.3rem;
+}
+
+.owner-desk .od-theme-switch:hover {
+  color: var(--od-rail-ink);
+  background: color-mix(in srgb, var(--od-primary) 10%, var(--od-surface-container));
+}
+
+.owner-desk .od-theme-switch:focus-visible {
+  outline: 2px solid var(--od-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .owner-desk .od-theme-switch {
+    transition: none;
+  }
+}
+
 .owner-desk .od-mode-segment {
   appearance: none;
   min-height: 1.9rem;
@@ -4480,5 +4548,10 @@ html:has(.owner-desk.dark) [data-slot="dialog-content"].od-sheet textarea {
 @media (max-width: 900px) {
   .owner-desk .od-mode-segment {
     min-height: 2.4rem;
+  }
+  .owner-desk .od-theme-switch,
+  .owner-desk .od-mode-row.is-compact .od-theme-switch {
+    width: 2.8rem;
+    height: 2.8rem;
   }
 }
