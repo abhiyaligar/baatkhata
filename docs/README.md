@@ -4,39 +4,41 @@ Read this file first. These documents are the source of truth for the hackathon 
 
 Working name: **BaatKhata**. One kirana shop. A counter agent turns a messy shopping list into a held order. A shelf agent drafts restock orders for the owner. Both share one catalogue, one stock count, and one confidence idea.
 
-The product docs live in this folder. Application code, schema, UI, and API routes are on `main` from merged specialist PRs. Live SIE and Render credentials are still pending.
+The product docs live in this folder. Application code, schema, UI, and API routes are on `main`. The project README ([../README.md](../README.md)) opens with the four required lines, the architecture diagram, and a "How to evaluate" table.
 
 ## Read in this order
 
-1. [PRD.md](PRD.md) — what the product does and what it refuses to do.
-2. [product-decisions.md](product-decisions.md) — choices already made. Do not reopen them unless the user asks.
-3. [agent-pipeline.md](agent-pipeline.md) — SIE calls, match rules, stock rules, reorder rules.
-4. [database-schema.md](database-schema.md) — Postgres tables.
-5. [backend-architecture.md](backend-architecture.md) — server modules and request flow.
-6. [api.md](api.md) — HTTP contracts.
-7. [frontend-architecture.md](frontend-architecture.md) — screens and what each one shows.
-8. [demo-cases.md](demo-cases.md) — the five cases the demo must pass.
-9. [infrastructure.md](infrastructure.md) — Docker on Render, disk, Postgres, and where secrets are set.
+1. [architecture.md](architecture.md): system diagrams, sequences, ER diagram, safety, performance, deployment.
+2. [tech-stack.md](tech-stack.md): versions and why each was chosen.
+3. [evaluation.md](evaluation.md): the judge script, step by step.
+4. [PRD.md](PRD.md): what the product does and what it refuses to do.
+5. [product-decisions.md](product-decisions.md): choices already made. Do not reopen them unless the user asks.
+6. [agent-pipeline.md](agent-pipeline.md): SIE calls, match rules, stock rules, reorder rules.
+7. [database-schema.md](database-schema.md): Postgres tables and migrations.
+8. [backend-architecture.md](backend-architecture.md): server modules and request flow.
+9. [api.md](api.md): HTTP contracts.
+10. [frontend-architecture.md](frontend-architecture.md): screens and what each one shows.
+11. [demo-cases.md](demo-cases.md): the five cases the demo must pass.
+12. [connectors.md](connectors.md): imports and exports, Tally, Google Sheets.
+13. [customer-auth.md](customer-auth.md) and [email-trust.md](email-trust.md): counter accounts, receipts and reset notices.
+14. [infrastructure.md](infrastructure.md): Docker on Render, disk, Postgres, environment variables, daily brief scheduling.
 
 ## Status
 
 | Item | State |
 | --- | --- |
 | Product shape and tech choices | Decided. See product-decisions.md. |
-| Docs | This folder. |
-| GitHub repo `abhiyaligar/infrathon` | Exists. Private. Must be public before submit. |
-| Application code, schema migration, Dockerfile, UI, API | On `main` (PRs #1–#5 merged). |
-| Fixtures / proof script | case-01..04 plus `expected.md`, `scripts/seed.ts`, `scripts/run-cases.ts` on the seed/scripts branch. |
-| Schema migrations | `db/migrations/*.sql` applied by `scripts/migrate.mjs` on Render boot and by `npm run seed` / `npm run migrate`. See [infrastructure.md](infrastructure.md). |
+| Repository | `abhiyaligar/baatkhata`. Must be public with an Apache 2.0 or MIT `LICENSE` before submit. |
+| Application code, Dockerfile, UI, API | On `main`. |
+| Schema migrations | `db/migrations/001` to `027`, applied by `scripts/migrate.mjs` on Render boot and by `npm run seed` / `npm run migrate`. See [infrastructure.md](infrastructure.md). |
+| Fixtures and proof script | `fixtures/case-01..04`, `expected.md`, `scripts/seed.ts`, `scripts/run-cases.ts` (`npm run cases`). |
 | CI | GitHub Actions: `tsc --noEmit` + Vitest. Not the live SIE proof script. |
-| Product embeddings | Filled by `npm run seed` after DATABASE_URL + SIE_API_KEY are available. |
-| SIE account and `SIE_API_KEY` | Add in Cursor secrets / agent env. Optional `SIE_BASE_URL`. |
-| Render Postgres and web service | Live in workspace Main (Ohio). Blueprint in `render.yaml` includes uploads disk + manual PR previews. See [infrastructure.md](infrastructure.md). |
-| Luma registration | Not confirmed in this repo. |
+| Product embeddings | Filled by `npm run seed` and `npm run backfill:variants` with `DATABASE_URL` and `SIE_API_KEY` set. |
+| Live deployment | [baatkhata.onrender.com](https://baatkhata.onrender.com) on Render (Ohio). Blueprint in `render.yaml`. |
 
 ## Rules for any later coding session
 
-- Build in the order in `docs/implementation-plan.md` on this machine. That file is gitignored, so it is a local checklist and is not in the remote repo. Do not skip the proof script.
+- Run `npx tsc --noEmit` and `npx vitest run` before a change is done. Keep `npm run cases` passing when matching or stock rules change.
 - The model that writes the reply does not choose the SKU. Matching is embeddings, pgvector, and a reranker. Stock, payment, and reorder decisions are code.
 - Do not invent a customer name. Do not guess a product under the match threshold.
 - Do not add a payment gateway, promotions, Supabase, Redis, a second paid LLM, Render free Postgres, or a Render free web service.

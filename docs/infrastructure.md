@@ -1,6 +1,6 @@
 # Infrastructure
 
-Render credits pay for the web service, its disk, and Postgres. SIE credits pay for model calls. Cursor Premium pays for the Cloud Agent. Do not add another host.
+Render pays for the web service, its disk, and Postgres. SIE credits pay for model calls. Do not add another host. For the whole system see [architecture.md](architecture.md).
 
 ## Web service
 
@@ -123,6 +123,31 @@ When the file is written, it should declare:
 - Migrate uses `connectionTimeoutMillis` (15s) and logs the DB host before connecting. If migrate fails, the entrypoint still starts `server.js` bound to `0.0.0.0:$PORT` so health checks are not stuck with no listener.
 - Boot fails closed if `UPLOAD_DIR` is not writable by `nextjs`.
 
+## Environment variables
+
+Set these as Render secrets (`sync: false` in `render.yaml`) or in a local `.env`. Never commit values. [.env.example](../.env.example) lists them with comments.
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Postgres. Render injects the internal URL. Scripts use the external URL with `sslmode=require`. |
+| `SIE_API_KEY`, `SIE_BASE_URL` | SIE Serverless key and optional base URL override. |
+| `SIE_WARM_UP` | `0` turns off the boot warm-up of chat, embed, rerank and guard. |
+| `SIE_WARM_UP_MEDIA` | `1` also warms Whisper and OCR. |
+| `SIE_KEEP_WARM_MINUTES` | Repeats a smaller warm-up every N minutes. Off by default. `render.yaml` sets 10 in production, about 144 tiny billable runs a day. |
+| `SIE_WHISPER_MODELS` | Comma separated Whisper ids to try. Default is turbo only. |
+| `OWNER_PIN` | Locks `/owner` and owner APIs. |
+| `SESSION_SECRET` | Signs customer and owner session cookies. Render generates it. |
+| `NEXT_PUBLIC_SHOP_ID` | The seeded shop id. |
+| `NEXT_PUBLIC_SITE_URL` | Public origin for OG and Twitter image URLs. Baked in at build time. Falls back to `RENDER_EXTERNAL_URL`, then the production URL. |
+| `UPLOAD_DIR` | Uploads mount, `/var/data/uploads` on Render. |
+| `TRUSTED_PROXY_HOPS` | Number of proxies that append to `X-Forwarded-For` (Render is 1). Used for rate-limit keys. |
+| `CRON_SECRET` | Bearer secret for `POST /api/cron/daily-summary`. |
+| `DAILY_BRIEF_SCHEDULER` | `0` turns off the built-in daily brief scheduler. |
+| `MAIL_FROM` or `EMAIL_FROM`, `RESEND_API_KEY` or `SENDGRID_API_KEY` | Optional mail. Soft-fail when unset. |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` | Optional Telegram bot. |
+| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` | Optional WhatsApp Cloud API. |
+| `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_SHEETS_SPREADSHEET_ID` | Optional Google Sheets connector. See [connectors.md](connectors.md). |
+
 ## Schema migrations
 
 SQL files live in `db/migrations/` and are named so lexical order is apply order (`001_init.sql`, `002_owner_ops.sql`, …).
@@ -135,7 +160,7 @@ SQL files live in `db/migrations/` and are named so lexical order is apply order
 | Local seed | `npm run seed` calls the same migrator before SQL seed + SIE embed. |
 | Migrate without embed | `npm run migrate` or `npx tsx scripts/seed.ts --migrate-only`. |
 
-Do not paste connection strings or keys into the repo. Set `DATABASE_URL` and `SIE_API_KEY` in the environment (Render dashboard secrets, Cursor secrets, or a local `.env` that stays gitignored).
+Do not paste connection strings or keys into the repo. Set `DATABASE_URL` and `SIE_API_KEY` in the environment (Render dashboard secrets, or a local `.env` that stays gitignored).
 
 Databases that already had `001_init.sql` applied before tracking existed are bootstrapped: `001_init.sql` is recorded without re-running when `products` already exists. Later files still apply normally.
 
