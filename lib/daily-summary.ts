@@ -3,6 +3,7 @@ import { parseChatLanguagePreference } from "./chat-language-preference";
 import { buildBriefData, renderBrief } from "./daily-brief";
 import { getPool } from "./db";
 import { loadTelegramConfig } from "./telegram-config";
+import { loadWhatsAppConfig } from "./whatsapp-config";
 import { HttpError } from "./http-error";
 import { getChannel } from "./owner-ops";
 import { sendTelegramText } from "./webhooks/telegram";
@@ -24,6 +25,7 @@ export async function composeDailySummary(shopId: string, _shopName?: string): P
  */
 export async function summaryChannelGap(shopId: string): Promise<string | null> {
   await loadTelegramConfig();
+  await loadWhatsAppConfig();
   const saved = await getChannel(shopId);
   const channel = parseChannel(saved.channel);
   if (channel === "none") return "No Telegram chat is set up for this shop. Choose a channel in the owner desk first.";
@@ -36,6 +38,7 @@ export async function summaryChannelGap(shopId: string): Promise<string | null> 
 /** Send today's summary to the owner on the shop's saved channel (Telegram or WhatsApp). */
 export async function sendDailySummary(shopId: string): Promise<{ ok: true; channel: string; sent: true }> {
   await loadTelegramConfig();
+  await loadWhatsAppConfig();
   const saved = await getChannel(shopId);
   const channel = parseChannel(saved.channel);
   if (channel === "none") throw new HttpError(400, "Choose WhatsApp or Telegram first.");

@@ -18,6 +18,7 @@ import {
 } from "./analytics";
 import { getPool } from "./db";
 import { loadTelegramConfig, userBotToken } from "./telegram-config";
+import { loadWhatsAppConfig, whatsappPhoneNumberId, whatsappToken } from "./whatsapp-config";
 import {
   channelEnv,
   channelGap,
@@ -25,6 +26,7 @@ import {
   channelOutboundReady,
   formatVendorPoMessage,
   formatVendorPoSubject,
+  missingBotEnv,
   parseChannel,
   parseTelegramChatId,
   parseVendorChannel,
@@ -578,6 +580,7 @@ export async function getAutonomy(shopId: string): Promise<Record<string, unknow
 
 export async function getChannel(shopId: string): Promise<Record<string, unknown>> {
   await loadTelegramConfig();
+  await loadWhatsAppConfig();
   assertUuid(shopId, "shop_id");
   const shops = await query(`SELECT owner_phone FROM shops WHERE id = $1`, [shopId]);
   if (shops.length === 0) throw new HttpError(404, "Shop not found");
@@ -638,6 +641,7 @@ export async function saveChannel(shopId: string, body: Record<string, unknown>)
 
 export async function probeChannel(shopId: string): Promise<Record<string, unknown>> {
   await loadTelegramConfig();
+  await loadWhatsAppConfig();
   const saved = await getChannel(shopId);
   const channel = parseChannel(saved.channel);
   const gap = channelGap(channel);
@@ -659,23 +663,52 @@ async function probeTelegram(): Promise<Record<string, unknown>> {
 }
 
 async function probeWhatsApp(): Promise<Record<string, unknown>> {
-  const token = process.env.WHATSAPP_TOKEN?.trim() ?? "";
-  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() ?? "";
-  const response = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  const probe = await probeWhatsAppCloud();
+  if (!probe.ok) throw new HttpError(502, probe.message);
+  return { ok: true, channel: "whatsapp", display_phone_number: probe.display_phone_number };
+}
+
+export type WhatsAppProbe =
+  | { ok: true; display_phone_number: string | null; verified_name: string | null }
+  | { ok: false; message: string };
+
+/**
+ * Ask the Meta Graph API about the effective phone number id with the effective token (dashboard first, then env).
+ * Never throws for provider or network failures; the message is short and scrubbed of secrets.
+ */
+export async function probeWhatsAppCloud(): Promise<WhatsAppProbe> {
+  await loadWhatsAppConfig();
+  const gap = missingBotEnv("whatsapp");
+  if (gap) return { ok: false, message: gap };
+  const token = whatsappToken();
+  const phoneId = whatsappPhoneNumberId();
+  let response: Response;
+  try {
+    response = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}?fields=display_phone_number,verified_name`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+  } catch {
+    return { ok: false, message: "Could not reach WhatsApp. Try again in a moment." };
+  }
   const body = (await response.json().catch(() => null)) as {
     display_phone_number?: string;
+    verified_name?: string;
     error?: unknown;
   } | null;
   if (!response.ok) {
-    throw new HttpError(502, providerFailureMessage("WhatsApp", body, "WhatsApp did not accept the token."));
+    return { ok: false, message: providerFailureMessage("WhatsApp", body, "WhatsApp did not accept the token.") };
   }
-  return { ok: true, channel: "whatsapp", display_phone_number: body?.display_phone_number ?? null };
+  return {
+    ok: true,
+    display_phone_number: typeof body?.display_phone_number === "string" ? body.display_phone_number : null,
+    verified_name: typeof body?.verified_name === "string" ? body.verified_name : null,
+  };
 }
 
 export async function notifyOwner(shopId: string): Promise<Record<string, unknown>> {
   await loadTelegramConfig();
+  await loadWhatsAppConfig();
   const saved = await getChannel(shopId);
   const channel = parseChannel(saved.channel);
   const gap = channelGap(channel);
@@ -723,6 +756,7 @@ export async function notifyVendorForReorder(
 ): Promise<VendorNotifyResult> {
   assertUuid(id, "reorder id");
   await loadTelegramConfig();
+  await loadWhatsAppConfig();
   const requireSend = options.requireSend === true;
   const rows = await query(
     `SELECT d.id, d.shop_id, d.status, d.suggested_qty, d.supplier_id,

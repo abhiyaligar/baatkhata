@@ -27,7 +27,7 @@ export function connectorStatuses(): ConnectorStatus[] {
   const sheets = googleSheetsConfig();
   return [
     card("telegram", "Telegram", tgGap ? "needs_setup" : "connected", tgGap ?? "Bot token is set on the server."),
-    card("whatsapp", "WhatsApp", !env.whatsapp ? "needs_setup" : waGap ? "limited" : "connected", waGap ?? "WhatsApp Cloud keys are set on the server."),
+    card("whatsapp", "WhatsApp", !env.whatsapp ? "needs_setup" : waGap ? "limited" : "connected", waGap ?? "WhatsApp Cloud keys are set."),
     card(
       "email",
       "Email",

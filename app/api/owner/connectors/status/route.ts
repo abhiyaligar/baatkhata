@@ -1,4 +1,5 @@
 import { loadTelegramConfig } from "../../../../../lib/telegram-config";
+import { loadWhatsAppConfig } from "../../../../../lib/whatsapp-config";
 import { connectorStatuses } from "../../../../../lib/connectors/status";
 import { json, ownerRoute } from "../../../../../lib/connectors/route";
 
@@ -9,6 +10,7 @@ export const runtime = "nodejs";
 export async function GET() {
   return ownerRoute(async () => {
     await loadTelegramConfig();
+    await loadWhatsAppConfig();
     return json({ connectors: connectorStatuses() });
   });
 }
