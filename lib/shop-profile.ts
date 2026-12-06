@@ -25,6 +25,11 @@ function text(value: unknown, label: string, max: number): string {
   return trimmed;
 }
 
+/** True when the value (after trimming) looks like name@bank. Same rule the server applies on save. */
+export function isValidUpiVpa(value: string): boolean {
+  return UPI_RE.test(value.replace(/\s+/g, " ").trim());
+}
+
 /** Validate the owner-editable shop profile. Hours and GST are optional. */
 export function parseShopProfile(input: ShopProfileInput): ShopProfile {
   const name = text(input.name, "name", 80);
@@ -46,4 +51,4 @@ export function upiVpaNeedsSetup(vpa: string | null | undefined): boolean {
   return value === "" || value === PLACEHOLDER_UPI_VPA;
 }
 
-export const UPI_SETUP_WARNING = "Shop UPI ID is not set. UPI drafts still go out, but payments cannot reach you until you set it in Settings.";
+export const UPI_SETUP_WARNING = "Shop UPI ID is not set. UPI drafts still go out, but payments cannot reach you until you set it on the Channels tab.";

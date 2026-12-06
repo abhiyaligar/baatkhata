@@ -1,7 +1,7 @@
 /** Shop UPI ID: placeholder warning in the brief, UPI link with payee name. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SHOP_ID, resetOrders, sql, startChat } from "./helpers/transcript";
-import { upiVpaNeedsSetup, UPI_SETUP_WARNING } from "../lib/shop-profile";
+import { isValidUpiVpa, upiVpaNeedsSetup, UPI_SETUP_WARNING } from "../lib/shop-profile";
 import { buildBriefData, renderBrief, briefSummarySentence } from "../lib/daily-brief";
 import { parseUpiLink } from "../lib/order-labels";
 
@@ -73,4 +73,11 @@ describe("daily brief warning", () => {
     await sql(`UPDATE shops SET upi_vpa = '' WHERE id = $1`, [SHOP_ID]);
     expect((await buildBriefData(SHOP_ID)).upi_vpa_missing).toBe(true);
   });
+});
+
+describe("isValidUpiVpa", () => {
+  it.each([["ramesh@okhdfc", true], ["  ramesh@okhdfc ", true], ["shop@upi", true], ["ramesh", false], ["@bank", false], ["", false], ["a b@bank", false]])(
+    "%s -> %s",
+    (value, expected) => expect(isValidUpiVpa(value)).toBe(expected),
+  );
 });
