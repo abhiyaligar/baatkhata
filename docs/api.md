@@ -481,6 +481,10 @@ Telegram does not use a GET challenge. Production webhook URL:
 
 Set the bot webhook with `setWebhook` to that URL (or `https://<host>/api/webhooks/telegram` on another host). Supported updates: text, voice/audio, photo, and image documents. Captions stay with photos (same extract/match/pay path as Counter).
 
+This URL is for the customer bot (`@baatkhatabot`) only. The owner bot (`@baatkhataownerbot`) must use `/api/webhooks/telegram-owner` below. Pointing the owner bot at the customer URL makes its messages run as customer orders, so voice notes and photos get the shopper "what would you like to order" prompt. Check each bot with `getWebhookInfo`.
+
+Each `update_id` is processed once per server process. Telegram resends an update until it gets a 2xx, and voice notes and photos are slow, so a re-delivery is acknowledged with `{ "ok": true, "duplicate": true }` and gets no second reply. A voice note or photo that cannot be downloaded or read gets one short "could not read this" reply and a 200, never a raw provider error.
+
 Optional: set `TELEGRAM_WEBHOOK_SECRET` and pass the same value as `secret_token` to `setWebhook`. The route then requires header `X-Telegram-Bot-Api-Secret-Token`.
 
 Required env: `TELEGRAM_BOT_TOKEN`. When it is missing the route soft-fails with **503** `{ "ok": false, "skipped": true, "error": "…" }` naming the variable; Counter keeps working. WhatsApp remains optional.

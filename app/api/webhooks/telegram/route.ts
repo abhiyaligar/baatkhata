@@ -2,7 +2,16 @@ import { NextResponse } from "next/server";
 import { processBotInbound } from "../../../../lib/bot-inbound";
 import { missingBotEnv } from "../../../../lib/channels";
 import { httpFailure } from "../../../../lib/orders";
-import { loadTelegramInbound, telegramSecretOk } from "../../../../lib/webhooks/telegram";
+import { templatesFor } from "../../../../lib/reply-templates";
+import {
+  claimTelegramUpdate,
+  describeTelegramUpdate,
+  loadTelegramInbound,
+  releaseTelegramUpdate,
+  sendTelegramText,
+  telegramSecretOk,
+  telegramUpdateId,
+} from "../../../../lib/webhooks/telegram";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -18,11 +27,23 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Telegram webhook secret did not match TELEGRAM_WEBHOOK_SECRET." }, { status: 403 });
   }
 
+  const body = await request.json().catch(() => null);
+  const described = describeTelegramUpdate(body);
+  if (!described) {
+    // Non-message updates (edited captions without content, etc.) must ack.
+    return NextResponse.json({ ok: true, ignored: true });
+  }
+  const isMedia = Boolean(described.voiceFileId || described.photoFileId);
+
+  // A re-delivered update (Telegram retries slow webhooks) is acked without a second reply.
+  const updateId = telegramUpdateId(body);
+  if (!claimTelegramUpdate(updateId)) {
+    return NextResponse.json({ ok: true, duplicate: true });
+  }
+
   try {
-    const body = await request.json().catch(() => null);
     const inbound = await loadTelegramInbound(body);
     if (!inbound) {
-      // Non-message updates (edited captions without content, etc.) must ack.
       return NextResponse.json({ ok: true, ignored: true });
     }
     const result = await processBotInbound({
@@ -35,8 +56,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, result });
   } catch (err) {
     const failure = httpFailure(err);
-    // Ack transport errors that are not config gaps so Telegram does not hammer retries
-    // for a single bad message, but surface missing-token and bad-request clearly.
+    if (isMedia) {
+      // A voice note or photo that failed to download, save or read gets one friendly reply and a 200.
+      // A non-2xx here makes Telegram resend the same media and the shopper gets the reply again.
+      try {
+        await sendTelegramText(described.remoteId, templatesFor("hinglish").unreadable);
+      } catch {
+        // Soft-fail: the ack below still stops the retry loop.
+      }
+      return NextResponse.json({ ok: false, unreadable: true });
+    }
+    // Text failed before any reply went out, so let Telegram deliver it again.
+    releaseTelegramUpdate(updateId);
     if (failure.status === 503 || failure.status === 400 || failure.status === 403) {
       return NextResponse.json(
         failure.status === 503 ? { ok: false, skipped: true, ...failure.body } : failure.body,

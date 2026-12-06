@@ -25,6 +25,40 @@ type TelegramUpdate = {
   edited_message?: TelegramMessage;
 };
 
+/**
+ * Telegram re-sends an update until the webhook answers 2xx, and a voice note or photo takes long
+ * enough (download, Whisper or OCR, extract, reply) to trip that retry. Each update_id is claimed
+ * once per process, so a re-delivery is acked without a second reply. Single instance on Render.
+ */
+const CLAIM_LIMIT = 1000;
+const claimedUpdates = new Map<number, true>();
+
+export function telegramUpdateId(body: unknown): number | null {
+  const id = body && typeof body === "object" ? (body as { update_id?: unknown }).update_id : null;
+  return typeof id === "number" && Number.isFinite(id) ? id : null;
+}
+
+/** True when this update was not seen before. Updates without an id are always processed. */
+export function claimTelegramUpdate(updateId: number | null): boolean {
+  if (updateId == null) return true;
+  if (claimedUpdates.has(updateId)) return false;
+  claimedUpdates.set(updateId, true);
+  if (claimedUpdates.size > CLAIM_LIMIT) {
+    const oldest = claimedUpdates.keys().next().value;
+    if (oldest !== undefined) claimedUpdates.delete(oldest);
+  }
+  return true;
+}
+
+/** Let a failed update be processed again when Telegram re-sends it. */
+export function releaseTelegramUpdate(updateId: number | null): void {
+  if (updateId != null) claimedUpdates.delete(updateId);
+}
+
+export function resetTelegramClaims(): void {
+  claimedUpdates.clear();
+}
+
 /** When TELEGRAM_WEBHOOK_SECRET is set, require the matching Telegram header. */
 export function telegramSecretOk(headerValue: string | null): boolean {
   const expected = process.env.TELEGRAM_WEBHOOK_SECRET?.trim() ?? "";
