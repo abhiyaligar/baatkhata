@@ -69,7 +69,7 @@ type Dict = {
   /** Chip label and the text a chip sends. The text must route back to tier 1 as sales for that period. */
   chip7: { label: string; text: string };
   chip30: { label: string; text: string };
-  sales: string; // {p} {value} {orders} {units}
+  sales: string; // {p} {value} {units} {orders} {orderValue}: value and units are sales_daily x price, orders and orderValue are counted orders
   compareMore: string; // {a} {b} {n} {ua} {ub}
   compareLess: string; // {a} {b} {n} {ua} {ub}
   compareSame: string; // {a} {b} {u}
@@ -109,7 +109,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     d30: "Last 30 days",
     chip7: { label: "Last 7 days", text: "sales last 7 days" },
     chip30: { label: "Last 30 days", text: "sales last 30 days" },
-    sales: "{p}: sales {value}, orders {orders}, units sold {units}.",
+    sales: "{p}: sales {value} ({units} units sold). Orders recorded: {orders}, worth {orderValue}.",
     compareMore: "{a} vs {b}: units sold {ua} vs {ub}. {a} sold {n} more units.",
     compareLess: "{a} vs {b}: units sold {ua} vs {ub}. {a} sold {n} fewer units.",
     compareSame: "{a} vs {b}: both sold {u} units.",
@@ -146,7 +146,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     d30: "Pichhle 30 din",
     chip7: { label: "7 din", text: "7 din ki bikri" },
     chip30: { label: "30 din", text: "30 din ki bikri" },
-    sales: "{p}: bikri {value}, orders {orders}, bike units {units}.",
+    sales: "{p}: bikri {value} ({units} units bike). Orders recorded: {orders}, kul {orderValue}.",
     compareMore: "{a} vs {b}: bike units {ua} vs {ub}. {a} mein {n} units zyada bike.",
     compareLess: "{a} vs {b}: bike units {ua} vs {ub}. {a} mein {n} units kam bike.",
     compareSame: "{a} vs {b}: dono din {u} units bike.",
@@ -183,7 +183,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     d30: "पिछले 30 दिन",
     chip7: { label: "7 दिन", text: "7 दिन की बिक्री" },
     chip30: { label: "30 दिन", text: "30 दिन की बिक्री" },
-    sales: "{p}: बिक्री {value}, ऑर्डर {orders}, बिकी यूनिट {units}।",
+    sales: "{p}: बिक्री {value} ({units} यूनिट बिकी)। दर्ज ऑर्डर: {orders}, कीमत {orderValue}।",
     compareMore: "{a} बनाम {b}: बिकी यूनिट {ua} बनाम {ub}। {a} में {n} यूनिट ज़्यादा बिकीं।",
     compareLess: "{a} बनाम {b}: बिकी यूनिट {ua} बनाम {ub}। {a} में {n} यूनिट कम बिकीं।",
     compareSame: "{a} बनाम {b}: दोनों दिन {u} यूनिट बिकीं।",
@@ -220,7 +220,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     d30: "ಕಳೆದ 30 ದಿನ",
     chip7: { label: "7 ದಿನ", text: "7 ದಿನ ಮಾರಾಟ" },
     chip30: { label: "30 ದಿನ", text: "30 ದಿನ ಮಾರಾಟ" },
-    sales: "{p}: ಮಾರಾಟ {value}, ಆರ್ಡರ್‌ಗಳು {orders}, ಮಾರಾಟವಾದ ಯೂನಿಟ್ {units}.",
+    sales: "{p}: ಮಾರಾಟ {value} ({units} ಯೂನಿಟ್ ಮಾರಾಟ). ದಾಖಲಾದ ಆರ್ಡರ್ಗಳು: {orders}, ಮೌಲ್ಯ {orderValue}.",
     compareMore: "{a} vs {b}: ಮಾರಾಟವಾದ ಯೂನಿಟ್ {ua} vs {ub}. {a} ರಂದು {n} ಯೂನಿಟ್ ಹೆಚ್ಚು ಮಾರಾಟವಾಯಿತು.",
     compareLess: "{a} vs {b}: ಮಾರಾಟವಾದ ಯೂನಿಟ್ {ua} vs {ub}. {a} ರಂದು {n} ಯೂನಿಟ್ ಕಡಿಮೆ ಮಾರಾಟವಾಯಿತು.",
     compareSame: "{a} vs {b}: ಎರಡೂ ದಿನ {u} ಯೂನಿಟ್ ಮಾರಾಟವಾಯಿತು.",
@@ -257,7 +257,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     d30: "Kaleda 30 dina",
     chip7: { label: "7 dina", text: "7 dina maraata" },
     chip30: { label: "30 dina", text: "30 dina maraata" },
-    sales: "{p}: maraata {value}, orders {orders}, maaraadada units {units}.",
+    sales: "{p}: maraata {value} ({units} units maaraata). Dakhalaada orders: {orders}, moulya {orderValue}.",
     compareMore: "{a} vs {b}: maaraadada units {ua} vs {ub}. {a} ralli {n} units hechchu maaraatavaayitu.",
     compareLess: "{a} vs {b}: maaraadada units {ua} vs {ub}. {a} ralli {n} units kadime maaraatavaayitu.",
     compareSame: "{a} vs {b}: eradu dina {u} units maaraatavaayitu.",
@@ -294,7 +294,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     d30: "கடந்த 30 நாட்கள்",
     chip7: { label: "7 நாட்கள்", text: "7 நாட்கள் விற்பனை" },
     chip30: { label: "30 நாட்கள்", text: "30 நாட்கள் விற்பனை" },
-    sales: "{p}: விற்பனை {value}, ஆர்டர்கள் {orders}, விற்ற யூனிட்கள் {units}.",
+    sales: "{p}: விற்பனை {value} ({units} யூனிட் விற்பனை). பதிவான ஆர்டர்கள்: {orders}, மதிப்பு {orderValue}.",
     compareMore: "{a} vs {b}: விற்ற யூனிட்கள் {ua} vs {ub}. {a} அன்று {n} யூனிட் அதிகம் விற்றது.",
     compareLess: "{a} vs {b}: விற்ற யூனிட்கள் {ua} vs {ub}. {a} அன்று {n} யூனிட் குறைவாக விற்றது.",
     compareSame: "{a} vs {b}: இரண்டு நாளிலும் {u} யூனிட் விற்றது.",
@@ -331,7 +331,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     d30: "Kadantha 30 naal",
     chip7: { label: "7 naal", text: "7 naal virpanai" },
     chip30: { label: "30 naal", text: "30 naal virpanai" },
-    sales: "{p}: virpanai {value}, orders {orders}, vitra units {units}.",
+    sales: "{p}: virpanai {value} ({units} units virpanai). Pathivaana orders: {orders}, mathippu {orderValue}.",
     compareMore: "{a} vs {b}: vitra units {ua} vs {ub}. {a} anru {n} units athigam vitrathu.",
     compareLess: "{a} vs {b}: vitra units {ua} vs {ub}. {a} anru {n} units kuraivaaga vitrathu.",
     compareSame: "{a} vs {b}: rendu naalum {u} units vitrathu.",
@@ -368,7 +368,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     d30: "గత 30 రోజులు",
     chip7: { label: "7 రోజులు", text: "7 రోజుల అమ్మకాలు" },
     chip30: { label: "30 రోజులు", text: "30 రోజుల అమ్మకాలు" },
-    sales: "{p}: అమ్మకాలు {value}, ఆర్డర్లు {orders}, అమ్మిన యూనిట్లు {units}.",
+    sales: "{p}: అమ్మకాలు {value} ({units} యూనిట్లు అమ్మకం). నమోదైన ఆర్డర్లు: {orders}, విలువ {orderValue}.",
     compareMore: "{a} vs {b}: అమ్మిన యూనిట్లు {ua} vs {ub}. {a} న {n} యూనిట్లు ఎక్కువ అమ్ముడయ్యాయి.",
     compareLess: "{a} vs {b}: అమ్మిన యూనిట్లు {ua} vs {ub}. {a} న {n} యూనిట్లు తక్కువ అమ్ముడయ్యాయి.",
     compareSame: "{a} vs {b}: రెండు రోజులూ {u} యూనిట్లు అమ్ముడయ్యాయి.",
@@ -405,7 +405,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     d30: "Gatha 30 rojulu",
     chip7: { label: "7 rojulu", text: "7 rojula ammakalu" },
     chip30: { label: "30 rojulu", text: "30 rojula ammakalu" },
-    sales: "{p}: ammakalu {value}, orders {orders}, ammina units {units}.",
+    sales: "{p}: ammakalu {value} ({units} units ammakam). Namodaina orders: {orders}, viluva {orderValue}.",
     compareMore: "{a} vs {b}: ammina units {ua} vs {ub}. {a} na {n} units ekkuva ammudayyayi.",
     compareLess: "{a} vs {b}: ammina units {ua} vs {ub}. {a} na {n} units takkuva ammudayyayi.",
     compareSame: "{a} vs {b}: rendu rojulu {u} units ammudayyayi.",
@@ -442,7 +442,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     d30: "കഴിഞ്ഞ 30 ദിവസം",
     chip7: { label: "7 ദിവസം", text: "7 ദിവസത്തെ വിൽപ്പന" },
     chip30: { label: "30 ദിവസം", text: "30 ദിവസത്തെ വിൽപ്പന" },
-    sales: "{p}: വിൽപ്പന {value}, ഓർഡറുകൾ {orders}, വിറ്റ യൂണിറ്റുകൾ {units}.",
+    sales: "{p}: വിൽപ്പന {value} ({units} യൂണിറ്റ് വിറ്റു). രേഖപ്പെടുത്തിയ ഓർഡറുകൾ: {orders}, മൂല്യം {orderValue}.",
     compareMore: "{a} vs {b}: വിറ്റ യൂണിറ്റുകൾ {ua} vs {ub}. {a} ൽ {n} യൂണിറ്റ് കൂടുതൽ വിറ്റു.",
     compareLess: "{a} vs {b}: വിറ്റ യൂണിറ്റുകൾ {ua} vs {ub}. {a} ൽ {n} യൂണിറ്റ് കുറവ് വിറ്റു.",
     compareSame: "{a} vs {b}: രണ്ടു ദിവസവും {u} യൂണിറ്റ് വിറ്റു.",
@@ -479,7 +479,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     d30: "Kazhinja 30 divasam",
     chip7: { label: "7 divasam", text: "7 divasathe vilpana" },
     chip30: { label: "30 divasam", text: "30 divasathe vilpana" },
-    sales: "{p}: vilpana {value}, orders {orders}, vitta units {units}.",
+    sales: "{p}: vilpana {value} ({units} units vittu). Rekhappeduthiya orders: {orders}, moolyam {orderValue}.",
     compareMore: "{a} vs {b}: vitta units {ua} vs {ub}. {a} il {n} units koodutal vittu.",
     compareLess: "{a} vs {b}: vitta units {ua} vs {ub}. {a} il {n} units kuravu vittu.",
     compareSame: "{a} vs {b}: randu divasavum {u} units vittu.",
@@ -605,19 +605,21 @@ async function build(
       if (period === "today") {
         const out = await runReadTool(shopId, "daily_sales");
         const daily = obj(parse(out)?.daily);
-        const value = str(daily?.order_value_display);
+        const value = str(daily?.sales_value_display);
+        const orderValue = str(daily?.order_value_display);
         const orders = num(daily?.order_count);
         const units = num(daily?.units_sold);
-        if (!daily || value === null || orders === null || units === null) return null;
-        return finish("daily_sales", out, fill(dict.sales, { p, value, orders, units }));
+        if (!daily || value === null || orderValue === null || orders === null || units === null) return null;
+        return finish("daily_sales", out, fill(dict.sales, { p, value, orders, units, orderValue }));
       }
       const out = await runReadTool(shopId, "sales_period", { period });
       const json = parse(out);
-      const value = str(json?.order_value_display);
+      const value = str(json?.sales_value_display);
+      const orderValue = str(json?.order_value_display);
       const orders = num(json?.order_count);
       const units = num(json?.units_total);
-      if (!json || value === null || orders === null || units === null) return null;
-      return finish("sales_period", out, fill(dict.sales, { p, value, orders, units }));
+      if (!json || value === null || orderValue === null || orders === null || units === null) return null;
+      return finish("sales_period", out, fill(dict.sales, { p, value, orders, units, orderValue }));
     }
     case "compare_sales": {
       const out = await runReadTool(shopId, "compare_sales_days", { day_a: "today", day_b: "yesterday" });

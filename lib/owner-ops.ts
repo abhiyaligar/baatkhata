@@ -320,6 +320,7 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
     [shopId, days[0], days[6], [...COUNTED_ORDER_STATUSES]],
   );
   const marginRows = await soldSkuLines(shopId, days[0]!, days[6]!);
+  const dailySalesPaise = (await soldSkuLines(shopId, shopToday, shopToday)).reduce((sum, row) => sum + row.revenue_paise, 0);
   const dailyUnitsRow = await query(
     `SELECT coalesce(sum(qty), 0)::numeric AS units
      FROM sales_daily
@@ -433,6 +434,9 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
       order_count: salesSummary.orderCount,
       order_value_paise: salesSummary.orderValuePaise,
       order_value_display: salesSummary.orderValueDisplay,
+      // sales_daily units x current price (lib/sales-source.ts); order_value_* above is the counted orders' own totals.
+      sales_value_paise: marginRows.reduce((sum, row) => sum + row.revenue_paise, 0),
+      sales_value_display: formatPaiseDisplay(marginRows.reduce((sum, row) => sum + row.revenue_paise, 0)),
     },
     daily: {
       day: daily.day,
@@ -440,6 +444,8 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
       order_count: daily.orderCount,
       order_value_paise: daily.orderValuePaise,
       order_value_display: daily.orderValueDisplay,
+      sales_value_paise: dailySalesPaise,
+      sales_value_display: formatPaiseDisplay(dailySalesPaise),
     },
     top_skus: topSkus.map((row) => ({
       sku: row.sku,

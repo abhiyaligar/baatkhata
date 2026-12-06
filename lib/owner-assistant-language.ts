@@ -214,7 +214,11 @@ const OWNER_BRIEF_TRIGGERS: Record<OwnerReplyLanguage, string> = {
 };
 
 export function ownerLanguageSystemAddon(language: OwnerReplyLanguage): string {
-  return `${ownerReplyInstruction(language)} ${OWNER_TOOL_TRIGGERS[language] ?? OWNER_TOOL_TRIGGERS.hinglish} Brief triggers: ${OWNER_BRIEF_TRIGGERS[language] ?? OWNER_BRIEF_TRIGGERS.hinglish} -> get_daily_brief.`;
+  const factsRule =
+    language === "en"
+      ? ""
+      : " Tool summary_sentence text is English and is for facts, not wording: never paste it into the reply. Restate the facts in the reply language, keeping every number, date, rupee amount, name and SKU code exactly as the tool gave it, and keep a tool's labelled sources apart (sales value from units x price versus recorded orders).";
+  return `${ownerReplyInstruction(language)}${factsRule} ${OWNER_TOOL_TRIGGERS[language] ?? OWNER_TOOL_TRIGGERS.hinglish} Brief triggers: ${OWNER_BRIEF_TRIGGERS[language] ?? OWNER_BRIEF_TRIGGERS.hinglish} -> get_daily_brief.`;
 }
 
 function ownerReplyInstruction(language: OwnerReplyLanguage): string {

@@ -520,7 +520,7 @@ ${ACTION_SYSTEM_ADDON}
 ${VENDOR_PAYABLES_SYSTEM_ADDON}
 ${PRICING_SYSTEM_ADDON}
 ${BRIEF_SYSTEM_ADDON}
-Money and counts: quote the tool's summary_sentence and its rupee amounts exactly. Never add, multiply or total numbers yourself (selling prices are not costs). If you need a total, call the tool that computes it (estimate_reorder_cost, margin_report, sales_period).
+Money and counts: quote the tool's rupee amounts and numbers exactly (when replying in English you may quote summary_sentence as is; in any other language restate its facts in the reply language, because summary_sentence is English and exists for facts, not wording). Never add, multiply or total numbers yourself (selling prices are not costs). If you need a total, call the tool that computes it (estimate_reorder_cost, margin_report, sales_period).
 Triggers: profit, margin, kamaai, munafa, "kitna kamaya" -> margin_report; best customer, top customer -> top_customers; kis time, busiest hour, peak -> sales_by_hour; slow movers, dead stock, "nahi bike" -> slow_movers; lead time, vendor details -> get_vendor; "summary bhejo", send summary -> send_owner_summary; reorder cost, "kitna lagega" -> estimate_reorder_cost; udhaar, udhar, khata, credit, baaki, "dena hai", "paisa lena hai", saala, kadan, appu, kadam -> udhaar_balances (who owes) or customer_udhaar (one customer); "udhaar likho" -> add_udhaar; "ne paise diye" -> record_udhaar_payment; "reminder bhejo" -> send_udhaar_reminder; "vendor ko kitna dena hai", "kis vendor ka baaki", payable, supplier dues -> vendor_dues; one vendor's account -> vendor_account; "vendor ka bill likho" -> add_vendor_bill; "vendor ko paise diye" -> record_vendor_payment; payables vs udhaar -> payables_vs_receivables; "best margin", "zyada munafa", "kis mein margin zyada" -> best_margin_items; "kitne mein bechu", "rate kya rakhu", "price suggest", "price kya rakhna chahiye" -> suggest_price; clearance, "sale lagao", discount, "dead stock offer", "kya sasta karu" -> clearance_suggestions; daily brief, morning brief, \"aaj ka brief\", \"subah ka summary\" -> get_daily_brief (preview only).`;
 
 /** Tools that actually mutate after a successful (non-pending) result. */
@@ -1425,7 +1425,7 @@ async function runOwnerAssistantInner(
     if (completion.toolCalls.length === 0) {
       let body = stripAssistantMarkdown(completion.content.trim());
       if (listedSkuCount !== null) body = correctSkuCount(body, listedSkuCount);
-      body = checkReplyNumbers(body, verifiedResults, userText);
+      body = checkReplyNumbers(body, verifiedResults, userText, language);
       if (periodFix) body = withRange(body, periodFix);
       if (claimsWriteSuccess(body) && !hasSuccessfulWrite(toolTrace) && !pendingAction) {
         if (!recoveredHallucination) {

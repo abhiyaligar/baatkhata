@@ -1504,7 +1504,7 @@ export function AnalyticsPanel({ analytics }: { analytics: AnalyticsView | null 
       <section className="panel" aria-labelledby="analytics-heading">
         <h2 id="analytics-heading">Sales (7d)</h2>
         <p className="hint">
-          Last {sales.windowDays} days ({sales.startDay} → {sales.endDay}). Order value below includes held and UPI orders that may not be paid yet; see Paid and held for the split.
+          Last {sales.windowDays} days ({sales.startDay} → {sales.endDay}). Units sold come from sales history. Order value is the total of recorded orders (including held and UPI orders that may not be paid yet), so it can be lower than units x price when history has no orders; see Paid and held for the split.
         </p>
         <div className="grid gap-3 sm:grid-cols-4">
           <Card size="sm">
