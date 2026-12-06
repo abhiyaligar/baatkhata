@@ -2,6 +2,7 @@
 
 import { whatsappUiVisibility } from "../../lib/channels";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { splitDownloadLinks } from "../../lib/owner-ai-download-links";
 import { Pager, SortTh, useTableView } from "./table-view";
 import { useServerPage } from "./use-server-page";
 import { nextSort, sortRows, type SortState } from "../../lib/table-view";
@@ -2658,7 +2659,17 @@ export function CatalogueAssistantPanel({
                     <header className="od-assistant-bubble-head">
                       {turn.role === "user" ? "You" : "Assistant"}
                     </header>
-                    <p>{turn.content}</p>
+                    <p>
+                      {splitDownloadLinks(turn.content).map((part, i) =>
+                        part.href ? (
+                          <a key={i} className="od-assistant-download" href={part.href} download>
+                            {part.text}
+                          </a>
+                        ) : (
+                          part.text
+                        ),
+                      )}
+                    </p>
                     {turn.role === "assistant" && turn.instant === true ? (
                       <p className="hint od-assistant-instant">Instant answer</p>
                     ) : null}

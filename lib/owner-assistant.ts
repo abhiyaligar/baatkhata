@@ -56,6 +56,7 @@ import {
 } from "./owner-assistant-sales";
 import { BRIEF_SYSTEM_ADDON, OWNER_BRIEF_TOOLS, tryRunBriefTool } from "./owner-assistant-brief";
 import { OWNER_PRICING_TOOLS, PRICING_SYSTEM_ADDON, tryRunPricingTool } from "./owner-assistant-pricing";
+import { EXPORT_SYSTEM_ADDON, OWNER_EXPORT_TOOLS, tryRunExportTool } from "./owner-assistant-exports";
 import { OWNER_VENDOR_PAYABLES_TOOLS, VENDOR_PAYABLES_SYSTEM_ADDON, tryRunVendorPayablesTool } from "./owner-assistant-vendor-payables";
 import { ACTION_SYSTEM_ADDON, OWNER_ACTION_TOOLS, tryRunActionTool } from "./owner-assistant-actions";
 import { correctPeriodCall, withRange, type PeriodCorrection } from "./owner-period-check";
@@ -520,6 +521,7 @@ ${ACTION_SYSTEM_ADDON}
 ${VENDOR_PAYABLES_SYSTEM_ADDON}
 ${PRICING_SYSTEM_ADDON}
 ${BRIEF_SYSTEM_ADDON}
+${EXPORT_SYSTEM_ADDON}
 Money and counts: quote the tool's rupee amounts and numbers exactly (when replying in English you may quote summary_sentence as is; in any other language restate its facts in the reply language, because summary_sentence is English and exists for facts, not wording). Never add, multiply or total numbers yourself (selling prices are not costs). If you need a total, call the tool that computes it (estimate_reorder_cost, margin_report, sales_period).
 Triggers: profit, margin, kamaai, munafa, "kitna kamaya" -> margin_report; best customer, top customer -> top_customers; kis time, busiest hour, peak -> sales_by_hour; slow movers, dead stock, "nahi bike" -> slow_movers; lead time, vendor details -> get_vendor; "summary bhejo", send summary -> send_owner_summary; reorder cost, "kitna lagega" -> estimate_reorder_cost; udhaar, udhar, khata, credit, baaki, "dena hai", "paisa lena hai", saala, kadan, appu, kadam -> udhaar_balances (who owes) or customer_udhaar (one customer); "udhaar likho" -> add_udhaar; "ne paise diye" -> record_udhaar_payment; "reminder bhejo" -> send_udhaar_reminder; "vendor ko kitna dena hai", "kis vendor ka baaki", payable, supplier dues -> vendor_dues; one vendor's account -> vendor_account; "vendor ka bill likho" -> add_vendor_bill; "vendor ko paise diye" -> record_vendor_payment; payables vs udhaar -> payables_vs_receivables; "best margin", "zyada munafa", "kis mein margin zyada" -> best_margin_items; "kitne mein bechu", "rate kya rakhu", "price suggest", "price kya rakhna chahiye" -> suggest_price; clearance, "sale lagao", discount, "dead stock offer", "kya sasta karu" -> clearance_suggestions; daily brief, morning brief, \"aaj ka brief\", \"subah ka summary\" -> get_daily_brief (preview only).`;
 
@@ -1119,6 +1121,8 @@ async function runTool(
         if (pricing) return pricing;
         const brief = await tryRunBriefTool(shopId, call);
         if (brief) return brief;
+        const exported = await tryRunExportTool(shopId, call);
+        if (exported) return exported;
         return {
           ok: false,
           content: JSON.stringify({ error: `Unknown tool ${call.function.name}` }),
@@ -1416,7 +1420,7 @@ async function runOwnerAssistantInner(
         temperature: 0.2,
         max_tokens: 700,
         messages,
-        tools: [...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS, ...OWNER_REPORT_TOOLS, ...OWNER_ACTION_TOOLS, ...OWNER_VENDOR_PAYABLES_TOOLS, ...OWNER_PRICING_TOOLS, ...OWNER_BRIEF_TOOLS],
+        tools: [...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS, ...OWNER_REPORT_TOOLS, ...OWNER_ACTION_TOOLS, ...OWNER_VENDOR_PAYABLES_TOOLS, ...OWNER_PRICING_TOOLS, ...OWNER_BRIEF_TOOLS, ...OWNER_EXPORT_TOOLS],
         tool_choice: "auto",
       },
       { timeoutMs: 90_000, retry: true },

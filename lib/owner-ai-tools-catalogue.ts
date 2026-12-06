@@ -18,12 +18,12 @@ export const OWNER_TOOL_GROUPS: readonly OwnerToolGroup[] = [
   {
     id: "reports",
     label: "Reports",
-    description: "Sales, profit and margin, top customers, busy hours, slow movers, order lists and vendor details.",
+    description: "Sales, profit and margin, top customers, busy hours, slow movers, order lists and vendor details, plus Excel, CSV and Tally downloads.",
     example: "what was my profit and margin this week?",
     tools: [
       "daily_sales", "list_recent_orders", "compare_sales_days", "weekly_sku_sales", "explain_sku_sales",
       "margin_report", "top_customers", "customer_history", "sales_by_hour", "sales_period", "slow_movers",
-      "get_vendor", "list_orders",
+      "get_vendor", "list_orders", "export_data", "export_tally",
     ],
   },
   {
