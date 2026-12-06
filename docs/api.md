@@ -481,11 +481,47 @@ Telegram does not use a GET challenge. Production webhook URL:
 
 Set the bot webhook with `setWebhook` to that URL (or `https://<host>/api/webhooks/telegram` on another host). Supported updates: text, voice/audio, photo, and image documents. Captions stay with photos (same extract/match/pay path as Counter).
 
+This URL is for the customer bot (`@baatkhatabot`) only. The owner bot (`@baatkhataownerbot`) must use `/api/webhooks/telegram-owner` below. Pointing the owner bot at the customer URL makes its messages run as customer orders, so voice notes and photos get the shopper "what would you like to order" prompt. Check each bot with `getWebhookInfo`.
+
+Each `update_id` is processed once per server process. Telegram resends an update until it gets a 2xx, and voice notes and photos are slow, so a re-delivery is acknowledged with `{ "ok": true, "duplicate": true }` and gets no second reply. A voice note or photo that cannot be downloaded or read gets one short "could not read this" reply and a 200, never a raw provider error.
+
 Optional: set `TELEGRAM_WEBHOOK_SECRET` and pass the same value as `secret_token` to `setWebhook`. The route then requires header `X-Telegram-Bot-Api-Secret-Token`.
 
 Required env: `TELEGRAM_BOT_TOKEN`. When it is missing the route soft-fails with **503** `{ "ok": false, "skipped": true, "error": "…" }` naming the variable; Counter keeps working. WhatsApp remains optional.
 
 Slash commands `/start`, `/help`, and `/cancel` get a short help/cancel reply and do **not** open a shopping-list order. `/cancel` rejects any open peer order for that chat.
+
+### POST /api/webhooks/telegram-owner
+
+Owner AI over Telegram, served by a second bot (`@baatkhataownerbot`). It is separate from the customer bot, uses its own token, and never touches customer chats. Production URL:
+
+`https://baatkhata.onrender.com/api/webhooks/telegram-owner`
+
+Setup:
+
+1. In Telegram open `@BotFather`, send `/newbot`, name it, and pick the username `baatkhataownerbot`. Copy the token.
+2. On Render set `TELEGRAM_OWNER_BOT_TOKEN=<TOKEN>` and `TELEGRAM_OWNER_WEBHOOK_SECRET=<SECRET>` (any random string of letters, digits, `_` or `-`). Redeploy.
+   Optional: set `OWNER_TELEGRAM_CHAT_IDS` to a comma separated list of Telegram chat ids. Only those chats may try the password, which stops strangers from guessing it. Wrong passwords are limited per chat (5 per 15 minutes), so one stranger cannot lock the owner out. The password travels through Telegram as a chat message and the bot deletes it right after checking.
+3. Register the webhook:
+
+```bash
+curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+  -d url=https://baatkhata.onrender.com/api/webhooks/telegram-owner \
+  -d secret_token=<SECRET> \
+  -d 'allowed_updates=["message","callback_query"]'
+curl "https://api.telegram.org/bot<TOKEN>/getWebhookInfo"
+```
+
+Responses: **503** `{ "ok": false, "skipped": true, "error": "…" }` when `TELEGRAM_OWNER_BOT_TOKEN` is missing (Counter keeps working). **403** when `TELEGRAM_OWNER_WEBHOOK_SECRET` is unset, or the `X-Telegram-Bot-Api-Secret-Token` header is missing or different. Unlike the customer bot, the secret is required. Once accepted, every update is acknowledged with 200, including ones that failed, so Telegram does not retry.
+
+Chat flow (private chats only, groups are ignored):
+
+- `/start` asks for the owner password. Any text from a locked chat is a password attempt, checked with the same rule as the web login (the hashed password from Settings, else `OWNER_PIN`). The bot deletes the message after checking it and never stores or logs it.
+- Wrong attempts share the web login limits: 5 per 15 minutes per chat, then a 15 minute lockout for that chat only. There is no global lockout, so a stranger cannot block the owner. Counters live in memory, so a restart clears them.
+- After unlock the chat is a session for 12 hours (table `owner_telegram_sessions`). Text, voice notes and photos go to Owner AI (`runOwnerAssistant`, SIE models only). History (last 20 turns) and memory are kept per chat on the server.
+- A write shows a plan with **Confirm** and **Cancel** buttons and runs only after Confirm. A button that is stale, already used, or from a locked chat is rejected.
+- `/new` starts a fresh conversation, `/logout` (or `/lock`) ends the session, `/help` lists commands.
+- Failures reach the chat as short friendly messages. Model and provider error text is never sent.
 
 ## Owner session
 

@@ -312,6 +312,21 @@ Daily brief config and the once-per-day claim (migration 026).
 | `shop_daily_brief_settings` | `shop_id` pk, `enabled` (default true), `send_time` (`HH:MM`, default `08:00`, India time), `updated_at` |
 | `shop_daily_brief_log` | pk `(shop_id, brief_day)`, `status` (`sending`, `sent`, `failed`, `no_channel`), `channel`, `error`, `attempts`, `claimed_at`, `sent_at` |
 
+## owner_telegram_sessions
+
+Owner AI over Telegram (migration 028). One row per unlocked private chat. The owner password is never stored.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| chat_id | text pk | Telegram chat id. |
+| shop_id | uuid not null | fk shops, cascade delete. |
+| authed_at | timestamptz not null | When the password was accepted. |
+| expires_at | timestamptz not null | 12 hours after unlock. Expired rows are deleted on next use. |
+| history | jsonb not null | Last 20 turns of the Owner AI conversation. |
+| session | jsonb not null | Owner AI session memory (last SKU, last vendor). |
+| pending_action | jsonb | A write waiting for Confirm or Cancel, with its button nonce. Survives restarts. |
+| updated_at | timestamptz not null | |
+
 ## Migrations
 
 | Files | What they add |
@@ -326,8 +341,9 @@ Daily brief config and the once-per-day claim (migration 026).
 | 022, 023 | Demo catalogue of about 200 SKUs, vendors and customers, and the rebased sales history. |
 | 024, 025 | `customer_ledger` and `vendor_ledger`. |
 | 026, 027 | Daily brief tables, placeholder cost flag. |
+| 028 | `owner_telegram_sessions` for Owner AI on Telegram. |
 
-27 files in total. `scripts/migrate.mjs` applies them in order and records each in `schema_migrations`.
+28 files in total. `scripts/migrate.mjs` applies them in order and records each in `schema_migrations`.
 
 ## Seed shape
 
