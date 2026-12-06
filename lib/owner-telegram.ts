@@ -14,6 +14,8 @@ import {
 import { normalizeSessionMemory, parsePendingAction } from "./owner-assistant-ops";
 import { transcribeOwnerVoiceNote } from "./owner-assistant-voice";
 import { ownerPinAccepts } from "./owner-login";
+import { sendDailySummary } from "./daily-summary";
+import { HttpError } from "./http-error";
 import { getShop, SIE_PUBLIC_ERROR } from "./orders";
 import { clearKey, POLICIES, RateLimitError, recordHit } from "./rate-limit";
 import { SieAuthError, SieConfigError, SieRequestError } from "./sie";
@@ -40,7 +42,7 @@ const PROMPT = "Baatkhata Owner AI. Send the owner password to unlock. I will de
 const HELP =
   "Ask Owner AI about stock, orders, udhaar, vendors or prices. You can send text, a voice note or a photo.\n\n" +
   "Changes always ask for Confirm or Cancel first.\n\n" +
-  "/new  start a fresh conversation\n/language  change chat language, like /language kannada\n/logout  lock this chat\n/help  this message";
+  "/new  start a fresh conversation\n/brief  send today's daily brief now\n/link  send the daily brief to this chat\n/language  change chat language, like /language kannada\n/logout  lock this chat\n/help  this message";
 
 type StoredPending = { nonce: string; action: PendingOwnerAction; message_id: number | null };
 
@@ -223,7 +225,79 @@ async function handlePasswordAttempt(chatId: string, messageId: number | null, t
   clearKey(chatKey);
   const shop = await getShop(null);
   await createSession(chatId, String(shop.id));
-  await quietly(sendOwnerMessage(chatId, `Owner AI unlocked for ${String(shop.name ?? "your shop")}. Ask anything, or send /help.`));
+  let linkNote = "";
+  try {
+    linkNote = await autoLinkBriefChat(String(shop.id), chatId);
+  } catch {
+    // linking is a convenience, unlocking must not fail because of it
+  }
+  await quietly(sendOwnerMessage(chatId, `Owner AI unlocked for ${String(shop.name ?? "your shop")}. Ask anything, or send /help.${linkNote}`));
+}
+
+type LinkState = { channel: string; chatId: string; bot: string } | null;
+
+async function linkState(shopId: string): Promise<LinkState> {
+  const res = await getPool().query(`SELECT channel, telegram_chat_id, telegram_bot FROM shop_channels WHERE shop_id = $1`, [shopId]);
+  const row = res.rows[0];
+  if (!row) return null;
+  return { channel: String(row.channel ?? "none"), chatId: String(row.telegram_chat_id ?? ""), bot: String(row.telegram_bot ?? "user") };
+}
+
+async function setBriefChat(shopId: string, chatId: string): Promise<void> {
+  await getPool().query(
+    `INSERT INTO shop_channels (shop_id, channel, telegram_chat_id, telegram_bot)
+     VALUES ($1, 'telegram', $2, 'owner')
+     ON CONFLICT (shop_id) DO UPDATE
+       SET channel = 'telegram', telegram_chat_id = EXCLUDED.telegram_chat_id, telegram_bot = 'owner', updated_at = now()`,
+    [shopId, chatId],
+  );
+}
+
+/**
+ * After a successful unlock, point the daily brief at this chat when the shop has nowhere to send it yet.
+ * A channel that is already set up (including WhatsApp, or another Telegram chat) is never overwritten.
+ */
+async function autoLinkBriefChat(shopId: string, chatId: string): Promise<string> {
+  const state = await linkState(shopId);
+  const empty = !state || state.channel === "none" || (state.channel === "telegram" && !state.chatId);
+  if (empty) {
+    await setBriefChat(shopId, chatId);
+    return "\n\nYour daily brief and owner notes will arrive in this chat. Send /brief to get one now.";
+  }
+  if (state.channel === "telegram" && state.chatId === chatId && state.bot === "owner") {
+    return "\n\nYour daily brief arrives in this chat. Send /brief to get one now.";
+  }
+  return "\n\nYour daily brief is already set up somewhere else. Send /link to move it to this chat.";
+}
+
+/** /link: confirm-then-act. "/link" explains and asks, "/link yes" switches the brief to this chat. */
+async function handleLink(stored: StoredSession, text: string | null): Promise<void> {
+  const state = await linkState(stored.shopId);
+  if (state?.channel === "telegram" && state.chatId === stored.chatId && state.bot === "owner") {
+    await sendOwnerMessage(stored.chatId, "The daily brief already comes to this chat.");
+    return;
+  }
+  const answer = (text ?? "").trim().split(/\s+/)[1]?.toLowerCase() ?? "";
+  if (answer === "yes" || answer === "confirm") {
+    await setBriefChat(stored.shopId, stored.chatId);
+    await sendOwnerMessage(stored.chatId, "Done. The daily brief and owner notes now come to this chat. Send /brief to get one now.");
+    return;
+  }
+  await sendOwnerMessage(stored.chatId, "This will send the daily brief and owner notes to this chat instead of where they go now. Send /link yes to confirm, or ignore this to keep things as they are.");
+}
+
+/** /brief: send today's brief through the real send path and say plainly whether it went out. */
+async function handleBrief(stored: StoredSession): Promise<void> {
+  await quietly(sendOwnerTyping(stored.chatId));
+  try {
+    const sent = await sendDailySummary(stored.shopId);
+    const where = sent.channel === "telegram" ? "on Telegram" : `on ${sent.channel}`;
+    await sendOwnerMessage(stored.chatId, `Daily brief sent ${where}.`);
+  } catch (err) {
+    console.warn(`[owner-telegram] brief not sent: ${err instanceof Error ? err.name : "unknown"}`);
+    const reason = err instanceof HttpError && err.status === 400 ? ` ${err.message}` : " Telegram did not accept it. Check the channel settings in the owner desk.";
+    await quietly(sendOwnerMessage(stored.chatId, `The daily brief was not sent.${reason}`));
+  }
 }
 
 async function passwordConfigured(): Promise<boolean> {
@@ -318,6 +392,14 @@ async function handleUnlockedMessage(stored: StoredSession, event: Extract<Owner
   }
   if (cmd === "/help" || cmd === "/start") {
     await sendOwnerMessage(stored.chatId, HELP);
+    return;
+  }
+  if (cmd === "/brief") {
+    await handleBrief(stored);
+    return;
+  }
+  if (cmd === "/link") {
+    await handleLink(stored, event.text);
     return;
   }
   if (cmd === "/new") {

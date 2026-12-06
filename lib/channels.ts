@@ -14,6 +14,12 @@ export function parseChannel(value: unknown): ShopChannel {
   throw new Error("channel must be none, whatsapp, or telegram");
 }
 
+/** Which Telegram bot an owner chat id belongs to. Anything unknown is the customer bot (the old behaviour). */
+export type TelegramBotKind = "user" | "owner";
+export function parseTelegramBotKind(value: unknown): TelegramBotKind {
+  return value === "owner" ? "owner" : "user";
+}
+
 export function parseVendorChannel(value: unknown): VendorChannel {
   if (value === "none" || value === "telegram" || value === "email" || value === "whatsapp") return value;
   throw new Error("preferred_channel must be none, telegram, email, or whatsapp");
@@ -115,9 +121,12 @@ function scrubProviderText(text: string): string {
     .slice(0, 300);
 }
 
-export function channelGap(channel: ShopChannel): string | null {
+export function channelGap(channel: ShopChannel, bot: TelegramBotKind = "user"): string | null {
   const env = channelEnv();
-  if (channel === "telegram" && !env.telegram) {
+  if (channel === "telegram" && bot === "owner" && !ownerBotTokenValue()) {
+    return OWNER_TOKEN_GAP;
+  }
+  if (channel === "telegram" && bot === "user" && !env.telegram) {
     return TELEGRAM_GAP;
   }
   if (channel === "whatsapp" && !env.whatsapp) {

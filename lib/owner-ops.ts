@@ -17,7 +17,8 @@ import {
   type SkuSalesRow,
 } from "./analytics";
 import { getPool } from "./db";
-import { loadTelegramConfig, userBotToken } from "./telegram-config";
+import { loadTelegramConfig, ownerBotTokenValue, userBotToken } from "./telegram-config";
+import { sendTelegramToOwner } from "./owner-channel-send";
 import { loadWhatsAppConfig, whatsappPhoneNumberId, whatsappToken } from "./whatsapp-config";
 import {
   channelEnv,
@@ -28,6 +29,7 @@ import {
   formatVendorPoSubject,
   missingBotEnv,
   parseChannel,
+  parseTelegramBotKind,
   parseTelegramChatId,
   parseVendorChannel,
   providerFailureMessage,
@@ -584,13 +586,15 @@ export async function getChannel(shopId: string): Promise<Record<string, unknown
   assertUuid(shopId, "shop_id");
   const shops = await query(`SELECT owner_phone FROM shops WHERE id = $1`, [shopId]);
   if (shops.length === 0) throw new HttpError(404, "Shop not found");
-  const rows = await query(`SELECT channel, telegram_chat_id FROM shop_channels WHERE shop_id = $1`, [shopId]);
+  const rows = await query(`SELECT channel, telegram_chat_id, telegram_bot FROM shop_channels WHERE shop_id = $1`, [shopId]);
   const channel = rows[0] ? parseChannel(rows[0].channel) : "none";
+  const telegramBot = parseTelegramBotKind(rows[0]?.telegram_bot);
   const env = channelEnv();
   return {
     shop_id: shopId,
     channel,
     telegram_chat_id: rows[0]?.telegram_chat_id ? String(rows[0].telegram_chat_id) : null,
+    telegram_bot: telegramBot,
     owner_phone: String(shops[0].owner_phone ?? ""),
     whatsapp: {
       configured: env.whatsapp && env.whatsappPhoneId,
@@ -610,7 +614,7 @@ export async function getChannel(shopId: string): Promise<Record<string, unknown
       webhook_url: "/api/webhooks/telegram",
     },
     email: mailEnv(),
-    gap: channelGap(channel),
+    gap: channelGap(channel, telegramBot),
   };
 }
 
@@ -629,12 +633,17 @@ export async function saveChannel(shopId: string, body: Record<string, unknown>)
   if (channel === "telegram" && !chatId) {
     throw new HttpError(400, "A Telegram chat id is required to send owner notes there.");
   }
+  // The bot follows the chat id: an explicit value wins, an unchanged chat id keeps its bot, a new one is the customer bot.
+  const existing = await query(`SELECT telegram_chat_id, telegram_bot FROM shop_channels WHERE shop_id = $1`, [shopId]);
+  const sameChat = existing[0] && chatId !== null && String(existing[0].telegram_chat_id ?? "") === chatId;
+  const bot = chatId === null ? "user" : "telegram_bot" in body ? parseTelegramBotKind(body.telegram_bot) : sameChat ? parseTelegramBotKind(existing[0].telegram_bot) : "user";
   await query(
-    `INSERT INTO shop_channels (shop_id, channel, telegram_chat_id)
-     VALUES ($1, $2, $3)
+    `INSERT INTO shop_channels (shop_id, channel, telegram_chat_id, telegram_bot)
+     VALUES ($1, $2, $3, $4)
      ON CONFLICT (shop_id) DO UPDATE
-       SET channel = EXCLUDED.channel, telegram_chat_id = EXCLUDED.telegram_chat_id, updated_at = now()`,
-    [shopId, channel, chatId],
+       SET channel = EXCLUDED.channel, telegram_chat_id = EXCLUDED.telegram_chat_id,
+           telegram_bot = EXCLUDED.telegram_bot, updated_at = now()`,
+    [shopId, channel, chatId, bot],
   );
   return getChannel(shopId);
 }
@@ -644,16 +653,16 @@ export async function probeChannel(shopId: string): Promise<Record<string, unkno
   await loadWhatsAppConfig();
   const saved = await getChannel(shopId);
   const channel = parseChannel(saved.channel);
-  const gap = channelGap(channel);
+  const gap = channelGap(channel, parseTelegramBotKind(saved.telegram_bot));
   if (channel === "none") throw new HttpError(400, "Choose WhatsApp or Telegram first.");
   if (gap) throw new HttpError(400, gap);
-  if (channel === "telegram") return probeTelegram();
+  if (channel === "telegram") return probeTelegram(parseTelegramBotKind(saved.telegram_bot));
   return probeWhatsApp();
 }
 
-async function probeTelegram(): Promise<Record<string, unknown>> {
+async function probeTelegram(bot: "user" | "owner" = "user"): Promise<Record<string, unknown>> {
   await loadTelegramConfig();
-  const token = userBotToken();
+  const token = bot === "owner" ? ownerBotTokenValue() : userBotToken();
   const response = await fetch(`https://api.telegram.org/bot${token}/getMe`);
   const body = (await response.json().catch(() => null)) as { ok?: boolean; result?: { username?: string }; description?: string } | null;
   if (!response.ok || !body?.ok) {
@@ -711,7 +720,7 @@ export async function notifyOwner(shopId: string): Promise<Record<string, unknow
   await loadWhatsAppConfig();
   const saved = await getChannel(shopId);
   const channel = parseChannel(saved.channel);
-  const gap = channelGap(channel);
+  const gap = channelGap(channel, parseTelegramBotKind(saved.telegram_bot));
   if (channel === "none") throw new HttpError(400, "Choose WhatsApp or Telegram first.");
   if (gap) throw new HttpError(400, gap);
   const notes = await query(
@@ -723,7 +732,7 @@ export async function notifyOwner(shopId: string): Promise<Record<string, unknow
   const text = String(notes[0].body);
   try {
     if (channel === "telegram") {
-      await sendTelegramText(String(saved.telegram_chat_id ?? ""), text);
+      await sendTelegramToOwner(saved, text);
     } else {
       const to = String(saved.owner_phone ?? "");
       if (!to.replace(/\D/g, "")) throw new HttpError(400, "The shop has no owner phone for WhatsApp.");

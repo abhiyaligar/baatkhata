@@ -6,6 +6,7 @@ type BriefView = {
   enabled: boolean;
   send_time: string;
   channel: string;
+  telegram_bot?: string;
   channel_gap: string | null;
   last_send: { brief_day: string; status: string; channel: string | null; error: string | null; sent_at: string | null } | null;
 };
@@ -65,6 +66,25 @@ export function DailyBriefCard({ shopId }: { shopId?: string | null }) {
     }
   }
 
+  async function sendNow() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/owner/daily-brief/send", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ shop_id: shopId }),
+      });
+      const body = await res.json();
+      setMessage(String(body.message ?? body.error ?? "The brief was not sent."));
+      void load();
+    } catch {
+      setMessage("The brief was not sent. Try again in a moment.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function showPreview() {
     setBusy(true);
     setMessage(null);
@@ -99,7 +119,7 @@ export function DailyBriefCard({ shopId }: { shopId?: string | null }) {
             <input type="time" value={time} disabled={busy} onChange={(event) => setTime(event.target.value)} />
           </label>
           <p className="hint">
-            Goes to: {view.channel === "none" ? "no channel" : view.channel === "telegram" ? "Telegram" : "WhatsApp"}.
+            Goes to: {view.channel === "none" ? "no channel" : view.channel === "telegram" ? `Telegram (${view.telegram_bot === "owner" ? "owner bot" : "customer bot"})` : "WhatsApp"}.
           </p>
           {view.channel_gap ? (
             <p className="hint" role="alert">
@@ -113,6 +133,9 @@ export function DailyBriefCard({ shopId }: { shopId?: string | null }) {
             </button>
             <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => void showPreview()}>
               Preview brief
+            </button>
+            <button type="button" className="od-btn od-btn-secondary secondary" disabled={busy} onClick={() => void sendNow()}>
+              Send test brief now
             </button>
           </div>
         </div>
