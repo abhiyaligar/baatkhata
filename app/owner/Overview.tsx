@@ -1,14 +1,24 @@
 "use client";
 
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DeskOrder } from "./OrdersDesk";
 import { onboardingProgress, onboardingSteps } from "../../lib/onboarding";
-import type { AnalyticsView, ChannelView, StockAlertView, VendorView } from "./panels";
+import {
+  DEFAULT_LAYOUT,
+  OVERVIEW_CARD_IDS,
+  OVERVIEW_CARD_META,
+  moveCard,
+  resolveLayout,
+  toggleCard,
+  type OverviewCardId,
+} from "../../lib/overview-cards";
+import type { ChannelView, VendorView } from "./panels";
+import { OverviewCard, type CardData } from "./OverviewCards";
 
 type Props = {
   shopName: string | null;
   orders: DeskOrder[];
-  alerts: StockAlertView[];
-  analytics: AnalyticsView | null;
+  shopId: string | null;
   vendors: VendorView[];
   channel: ChannelView | null;
   productCount?: number;
@@ -18,19 +28,115 @@ type Props = {
 export function Overview({
   shopName,
   orders,
-  alerts,
-  analytics,
+  shopId,
   vendors,
   channel,
   productCount = 0,
   onJump,
 }: Props) {
-  const sales = analytics?.sales ?? null;
-  const daily = analytics?.daily ?? null;
-  const coverHot = (analytics?.cover ?? []).filter((row) => row.shouldReorder).slice(0, 6);
-  const spark = coverHot.length
-    ? coverHot.map((row) => Math.min(100, Math.max(12, Math.round((row.weekQty || 1) * 12))))
-    : [28, 40, 34, 58, 46, 72, 64, 80];
+  const [layout, setLayout] = useState<OverviewCardId[]>([...DEFAULT_LAYOUT]);
+  const [layoutReady, setLayoutReady] = useState(false);
+  const [layoutFailed, setLayoutFailed] = useState(false);
+  const [layoutTry, setLayoutTry] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<OverviewCardId[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [data, setData] = useState<Record<string, CardData>>({});
+  const [dataFailed, setDataFailed] = useState(false);
+
+  useEffect(() => {
+    if (!shopId) return;
+    setLayoutFailed(false);
+    setLayoutReady(false);
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetch(`/api/owner/overview-layout?shop_id=${encodeURIComponent(shopId)}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const body = (await res.json().catch(() => ({}))) as { cards?: unknown };
+        if (!res.ok) throw new Error("layout");
+        setLayout(resolveLayout(body.cards));
+      } catch {
+        if (!controller.signal.aborted) setLayoutFailed(true);
+      } finally {
+        if (!controller.signal.aborted) setLayoutReady(true);
+      }
+    })();
+    return () => controller.abort();
+  }, [shopId, layoutTry]);
+
+  // Only the cards on the Overview are loaded. top_skus and daily_brief fetch their own data inside the card.
+  const shownKey = layout.filter((id) => id !== "top_skus" && id !== "daily_brief").join(",");
+  useEffect(() => {
+    if (!shopId || !layoutReady || !shownKey) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetch(`/api/owner/overview?shop_id=${encodeURIComponent(shopId)}&cards=${shownKey}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const body = (await res.json().catch(() => ({}))) as { cards?: Record<string, CardData> };
+        if (!res.ok || !body.cards) throw new Error("overview");
+        setData(body.cards);
+        setDataFailed(false);
+      } catch {
+        if (!controller.signal.aborted) setDataFailed(true);
+      }
+    })();
+    return () => controller.abort();
+  }, [shopId, layoutReady, shownKey]);
+
+  const startEdit = useCallback(() => {
+    setDraft(layout);
+    setNotice(null);
+    setEditing(true);
+  }, [layout]);
+
+  async function save() {
+    if (!shopId) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/owner/overview-layout", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ shop_id: shopId, cards: draft }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { cards?: unknown };
+      if (!res.ok) throw new Error("save");
+      setLayout(resolveLayout(body.cards));
+      setEditing(false);
+    } catch {
+      setNotice("Could not save your layout. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetToDefault() {
+    if (!shopId) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/owner/overview-layout?shop_id=${encodeURIComponent(shopId)}`, { method: "DELETE" });
+      const body = (await res.json().catch(() => ({}))) as { cards?: unknown };
+      if (!res.ok) throw new Error("reset");
+      const next = resolveLayout(body.cards);
+      setLayout(next);
+      setDraft(next);
+      setEditing(false);
+    } catch {
+      setNotice("Could not reset your layout. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const offCards = useMemo(() => OVERVIEW_CARD_IDS.filter((id) => !draft.includes(id)), [draft]);
 
   const steps = onboardingSteps({
     shopProfileSet: Boolean(shopName?.trim()),
@@ -75,107 +181,74 @@ export function Overview({
           </ol>
         </article>
       )}
-      <article className="od-card" aria-labelledby="daily-snapshot-heading">
-        <header className="od-card-head">
-          <div className="od-card-head-copy">
-            <h2 id="daily-snapshot-heading" style={{ margin: 0, fontSize: "1.15rem", letterSpacing: "-0.03em" }}>
-              Daily sales snapshot
-            </h2>
-            <p className="hint" style={{ margin: "0.25rem 0 0" }}>
-              {daily?.day ? `Shop day ${daily.day} (Asia/Kolkata)` : "Waiting for today's sales"} · held + UPI that day
-            </p>
-          </div>
-          <button type="button" className="bk-btn od-pill" onClick={() => onJump("analytics")}>
-            Full analytics
-          </button>
-        </header>
-        <div className="od-kpi-row" style={{ marginTop: "0.85rem" }}>
-          <article className="od-card od-kpi">
-            <p className="label">Today&apos;s value</p>
-            <p className="value">
-              {daily?.orderValueDisplay ?? "₹0.00"}
-              <span className="od-trend up">held + UPI</span>
-            </p>
-          </article>
-          <article className="od-card od-kpi">
-            <p className="label">Units today</p>
-            <p className="value">
-              {daily?.unitsSold ?? 0}
-              <span className="od-trend up">paid today</span>
-            </p>
-          </article>
-          <article className="od-card od-kpi">
-            <p className="label">Orders today</p>
-            <p className="value">
-              {daily?.orderCount ?? 0}
-              <span className="od-trend up">at counter</span>
-            </p>
-          </article>
-        </div>
-      </article>
-
-      <div className="od-kpi-row">
-        <article className="od-card od-kpi">
-          <p className="label">Order value (7d)</p>
-          <p className="value">
-            {sales?.orderValueDisplay ?? "₹0.00"}
-            <span className="od-trend up">held + UPI</span>
-          </p>
-        </article>
-        <article className="od-card od-kpi">
-          <p className="label">Units sold</p>
-          <p className="value">
-            {sales?.unitsSold ?? 0}
-            <span className="od-trend up">{sales?.windowDays ?? 7}d</span>
-          </p>
-        </article>
-        <button type="button" className="od-card od-kpi od-kpi-button" onClick={() => onJump("stock")}>
-          <p className="label">Stock alerts</p>
-          <p className="value">
-            {alerts.length}
-            <span className={`od-trend ${alerts.length ? "down" : "up"}`}>
-              {alerts.length ? "needs eye" : "clear"}
-            </span>
-          </p>
-        </button>
-      </div>
-
-      <div className="od-overview">
-        <article className="od-card">
-          <header className="od-card-head">
-            <div className="od-card-head-copy">
-              <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Movement</h2>
-              <p className="hint" style={{ margin: "0.25rem 0 0" }}>
-                Week qty on SKUs that already need reorder attention.
-              </p>
+      <section className="od-card od-overview-bar" aria-label="Customise overview">
+        {editing ? (
+          <div className="od-edit">
+            <div className="od-card-head">
+              <div className="od-card-head-copy">
+                <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Edit overview</h2>
+                <p className="hint" style={{ margin: "0.25rem 0 0" }}>Add or remove cards and change their order.</p>
+              </div>
             </div>
-            <button type="button" className="bk-btn od-pill" onClick={() => onJump("analytics")}>
-              Analytics
-            </button>
-          </header>
-          <div className="od-spark" aria-hidden="true">
-            {spark.map((height, index) => (
-              <span key={`${height}-${index}`} style={{ height: `${height}%`, animationDelay: `${index * 40}ms` }} />
-            ))}
+            <ul className="od-edit-list">
+              {draft.map((id, index) => (
+                <li key={id}>
+                  <span className="od-edit-name">
+                    <strong>{OVERVIEW_CARD_META[id].title}</strong>
+                    <span className="hint"> · {OVERVIEW_CARD_META[id].hint}</span>
+                  </span>
+                  <span className="od-edit-actions">
+                    <button type="button" className="bk-btn od-pill" aria-label={`Move ${OVERVIEW_CARD_META[id].title} up`} disabled={index === 0 || busy} onClick={() => setDraft(moveCard(draft, id, -1))}>Up</button>
+                    <button type="button" className="bk-btn od-pill" aria-label={`Move ${OVERVIEW_CARD_META[id].title} down`} disabled={index === draft.length - 1 || busy} onClick={() => setDraft(moveCard(draft, id, 1))}>Down</button>
+                    <button type="button" className="bk-btn od-pill" aria-label={`Remove ${OVERVIEW_CARD_META[id].title}`} disabled={busy} onClick={() => setDraft(toggleCard(draft, id))}>Remove</button>
+                  </span>
+                </li>
+              ))}
+              {offCards.map((id) => (
+                <li key={id} data-off="true">
+                  <span className="od-edit-name">
+                    <strong>{OVERVIEW_CARD_META[id].title}</strong>
+                    <span className="hint"> · {OVERVIEW_CARD_META[id].hint}</span>
+                  </span>
+                  <span className="od-edit-actions">
+                    <button type="button" className="bk-btn od-pill od-pill-primary" aria-label={`Add ${OVERVIEW_CARD_META[id].title}`} disabled={busy} onClick={() => setDraft(toggleCard(draft, id))}>Add</button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="od-edit-footer">
+              <button type="button" className="bk-btn od-pill od-pill-primary" disabled={busy} onClick={() => void save()}>Save</button>
+              <button type="button" className="bk-btn od-pill" disabled={busy} onClick={() => setEditing(false)}>Cancel</button>
+              <button type="button" className="bk-btn od-pill" disabled={busy} onClick={() => void resetToDefault()}>Reset to default</button>
+            </div>
           </div>
-          <ul className="od-status-list" style={{ marginTop: "0.9rem" }}>
-            {(alerts.slice(0, 4).length
-              ? alerts.slice(0, 4)
-              : [{ sku: "—", name: "No alerts", onHand: 0, daysCoverDisplay: "—", horizonDays: 0, reason: "ok", suggestedQty: 0 }]
-            ).map((alert) => (
-              <li key={`${alert.sku}-${alert.name}`}>
-                <span>
-                  <strong>{alert.sku}</strong>
-                  <span className="hint"> · {alert.name}</span>
-                </span>
-                <span className={`od-badge ${alert.reason === "ok" ? "ok" : "warn"}`}>
-                  {alert.reason === "ok" ? "steady" : alert.daysCoverDisplay}
-                </span>
-              </li>
-            ))}
-          </ul>
+        ) : (
+          <div className="od-card-head">
+            <div className="od-card-head-copy">
+              <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Your overview</h2>
+              <p className="hint" style={{ margin: "0.25rem 0 0" }}>Pick the cards you want to see here.</p>
+            </div>
+            <button type="button" className="bk-btn od-pill" onClick={startEdit} disabled={!shopId || !layoutReady || layoutFailed}>Edit overview</button>
+          </div>
+        )}
+        {layoutFailed ? (
+          <p className="hint od-notice" role="status">
+            Could not load your saved layout.{" "}
+            <button type="button" className="bk-btn od-pill" onClick={() => setLayoutTry((n) => n + 1)}>Try again</button>
+          </p>
+        ) : null}
+        {notice ? <p className="hint od-notice" role="status">{notice}</p> : null}
+      </section>
+
+      {layoutReady && layout.length === 0 ? (
+        <article className="od-card od-empty-overview">
+          <p style={{ margin: 0 }}>Your overview is empty. Use Edit overview to add the cards you want to see.</p>
         </article>
-      </div>
+      ) : null}
+
+      {layoutReady && !layoutFailed ? layout.map((id) => (
+        <OverviewCard key={id} id={id} shopId={shopId} data={data[id]} dataFailed={dataFailed} onJump={onJump} />
+      )) : null}
     </div>
   );
 }

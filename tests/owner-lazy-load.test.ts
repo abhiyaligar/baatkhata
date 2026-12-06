@@ -92,9 +92,10 @@ describe("owner desk source", () => {
     for (const text of ["Order funnel", "Shelf pulse", "Conversion to held / UPI", "System status", "UnmatchedPhrases", "/api/owner/unmatched"]) {
       expect(overview).not.toContain(text);
     }
-    expect(overview).toContain("Daily sales snapshot");
-    expect(overview).toContain("Order value (7d)");
-    expect(overview).toContain("Movement");
+    // The old fixed cards are replaced by the customisable card layout (see tests/overview-cards.test.ts).
+    expect(overview).not.toContain("Daily sales snapshot");
+    expect(overview).toContain("/api/owner/overview-layout");
+    expect(overview).toContain("/api/owner/overview?shop_id");
   });
 
   it("the phrases panel mounts only in its own search-only tab", () => {

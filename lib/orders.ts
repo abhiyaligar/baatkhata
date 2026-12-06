@@ -2287,7 +2287,7 @@ function mapMessageRow(row: Row): Record<string, unknown> {
 
 export type OrderListFilter = { q?: string; status?: string };
 
-const PENDING_STATUSES = ["needs_name", "needs_clarification", "awaiting_payment_choice", "held_for_counter"];
+export const PENDING_STATUSES = ["needs_name", "needs_clarification", "awaiting_payment_choice", "held_for_counter"];
 
 /** WHERE fragment for the orders list. Status is matched exactly; q is a literal substring search. */
 function orderFilterSql(filter: OrderListFilter | undefined, args: unknown[]): string {

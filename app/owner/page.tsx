@@ -2115,8 +2115,7 @@ export default function OwnerPage() {
                 <Overview
                   shopName={shopName}
                   orders={orders.filter((order) => order.id)}
-                  alerts={alerts}
-                  analytics={analytics}
+                  shopId={shopId}
                   vendors={vendors}
                   channel={channel}
                   productCount={products.length}

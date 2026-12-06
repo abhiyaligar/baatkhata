@@ -6,7 +6,7 @@
 export type DeskSection = "analytics" | "orders" | "vendors" | "channels" | "drafts" | "messages" | "ledger" | "autonomy";
 
 const TAB_SECTIONS: Record<string, readonly DeskSection[]> = {
-  // Onboarding checklist (orders, vendors, channel) and the sales/alert/movement cards.
+  // Onboarding checklist (orders, vendors, channel). Analytics stays because the nav badge counts stock alerts from it.
   overview: ["analytics", "orders", "vendors", "channels"],
   stock: ["analytics", "ledger", "vendors"],
   shelf: ["drafts"],
