@@ -12,7 +12,7 @@ npx tsc --noEmit
 npx vitest run
 ```
 
-Expected: no type errors, then `Test Files 122 passed (122)` and `Tests 2286 passed (2286)`. Tests run in an in-memory PGlite Postgres with SIE mocked. They cover matching, stock rules, multilingual replies, owner guardrails, ledgers, connectors and the daily brief.
+Expected: no type errors, then `Test Files` and `Tests` lines that report every file and test as passed, with none failed. Tests run in an in-memory PGlite Postgres with SIE mocked. They cover matching, stock rules, multilingual replies, owner guardrails, ledgers, connectors and the daily brief.
 
 ## 2. Counter, five demo cases
 

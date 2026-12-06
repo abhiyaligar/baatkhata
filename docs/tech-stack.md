@@ -15,7 +15,7 @@ Versions are the ranges declared in `package.json`. The lock file pins exact ver
 | Migrations | SQL files in `db/migrations`, `scripts/migrate.mjs` | 27 files | Lexical order, tracked in `schema_migrations`, run on boot. |
 | AI | `@superlinked/sie-sdk` | ^0.11.6 | Official client for SIE Serverless. Wrapped in `lib/sie.ts`. |
 | Spreadsheets | `exceljs` | ^4.4.0 | xlsx and csv import and export for the connectors. |
-| Tests | Vitest | ^5.1.2 | Fast unit tests. 122 files, 2286 tests. |
+| Tests | Vitest | ^5.1.2 | Fast unit tests. All tests run offline. |
 | Test database | `@electric-sql/pglite` with `@electric-sql/pglite-pgvector` | ^0.6.1, ^0.1.1 | A real Postgres with pgvector in memory, so SQL and transactions are tested without a server. |
 | Tooling | `tsx`, `esbuild` (via `build:backfill`), `playwright`, `sharp` | ^4.21.0, n/a, ^1.65.2, ^0.35.6 | Scripts, the backfill bundle, smoke checks and icon generation. |
 | Hosting | Render (Docker web service, Render Postgres) | Plan `0.5c-512mb` | Paid plan has no idle sleep, so the uploads disk stays mounted. One Blueprint file. |

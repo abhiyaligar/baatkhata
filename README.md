@@ -1,7 +1,7 @@
 - **Workflow:** A kirana (neighbourhood grocery) owner takes orders over chat, voice notes and photos of handwritten lists, in Hinglish, Kanglish, Kannada, Tamil, Telugu and Malayalam. Today the owner reads each message, finds the item on the shelf, works out stock and price in their head, and writes credit (udhaar) in a notebook.
 - **Input:** Customer text, voice notes (Whisper) and photos of handwritten chits (GLM-OCR) in the counter chat, Telegram or WhatsApp. The owner sends text, voice and product photos to the Owner AI, and can import spreadsheets and Khatabook or OkCredit exports.
 - **Action:** The agent extracts typed order lines, matches messy names to the catalogue with a confidence score, checks stock, replies in the customer's language, and holds the order. It asks instead of guessing when a match is unclear. The Owner AI answers shop questions from live data, drafts restock orders, and changes prices, stock and vendors only after the owner confirms.
-- **Proof:** `npm run cases` replays the five demo cases against a seeded database and live SIE. 2286 offline Vitest tests run in a PGlite database with SIE mocked. Every reply number is copied from code or a tool result and re-checked after the model writes. Judges can follow the click-by-click script in [docs/evaluation.md](docs/evaluation.md).
+- **Proof:** `npm run cases` replays the five demo cases against a seeded database and live SIE. The offline Vitest suite run in a PGlite database with SIE mocked. Every reply number is copied from code or a tool result and re-checked after the model writes. Judges can follow the click-by-click script in [docs/evaluation.md](docs/evaluation.md).
 
 Superlinked has permission to republish this project as an example.
 
@@ -153,7 +153,7 @@ The full click-by-click script is in [docs/evaluation.md](docs/evaluation.md). T
 | Structured JSON with messages | `/api/messages`, `/api/orders/:id` | `lib/orders.ts` | Each message row carries a `payload` JSON |
 | Owner questions from live data | `/owner` AI chat | `lib/owner-ai-router.ts`, `lib/owner-ai-fast-path.ts`, `lib/owner-assistant.ts` | Ask "aaj ki sales", "kitna udhaar baaki hai", "which items are low on stock", "this week vs last week" |
 
-Offline proof: `npm test` runs 2286 tests in 122 files. No SIE key or database is needed.
+Offline proof: `npm test` runs the full Vitest suite. No SIE key or database is needed.
 
 ## Limitations
 
