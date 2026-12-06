@@ -10,7 +10,7 @@ import { approvableDraftIds, draftStatusLabel, draftTone, groupDraftsBySku } fro
 import { ReorderCard } from "../components/ReorderCard";
 import { formatRupees, showValue } from "../components/OrderCard";
 import { htmlLang } from "../../lib/languages";
-import { composerState, shouldClearComposer, textAfterSend } from "../../lib/owner-ai-composer";
+import { composerState, shouldClearComposer, textAfterSend, type LiveStatus } from "../../lib/owner-ai-composer";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { OWNER_AI_DEFAULT_FAVORITES, THREAD_CHIP_LIMIT, visibleFavorites, type OwnerAiFavorite } from "@/lib/owner-ai-favorites";
@@ -2194,6 +2194,7 @@ function loadPinnedFavoriteIds(): string[] {
 
 export function CatalogueAssistantPanel({
   busy,
+  liveStatus,
   deskLoading = false,
   canCheckShelf = true,
   turns,
@@ -2210,6 +2211,8 @@ export function CatalogueAssistantPanel({
   onNewChat,
 }: {
   busy: boolean;
+  /** Latest progress event from the owner stream, shown in the busy status line. */
+  liveStatus?: LiveStatus | null;
   deskLoading?: boolean;
   canCheckShelf?: boolean;
   turns: AssistantTurn[];
@@ -2357,7 +2360,7 @@ export function CatalogueAssistantPanel({
 
   const empty = turns.length === 0 && !busy && !pendingAction && !recovery;
 
-  const composer$ = composerState({ busy, busyForMs, hasContent: Boolean(text.trim() || image || audio) });
+  const composer$ = composerState({ busy, busyForMs, hasContent: Boolean(text.trim() || image || audio), live: liveStatus });
 
   const composer = (
     <form className="od-assistant-form" onSubmit={(event) => void submit(event)}>

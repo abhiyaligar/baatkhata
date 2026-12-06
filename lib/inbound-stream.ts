@@ -1,4 +1,6 @@
 import { models } from "./config/models";
+import type { LanguageId } from "./languages";
+import { counterStatusLabel, isCounterStage } from "./progress-labels";
 import { matchingShelfLabel, checkingReplyLabel, sieLabel } from "./model-display";
 
 export const READING_STATUS = sieLabel(models.chat, "is reading the list…");
@@ -69,8 +71,12 @@ export async function withStatusTicks<T>(
   }
 }
 
-export function openInboundStream(
+export type StatusPayload = { text: string; model?: string; stage?: string };
+
+/** Generic SSE progress stream: `status` events while `work` runs, then one `result` (or `error`) event. */
+export function openStatusStream(
   work: (emitStatus: StatusEmitter) => Promise<Record<string, unknown>>,
+  options: { initial?: string; shape?: (text: string, info: StatusInfo) => StatusPayload } = {},
 ): Response {
   const encoder = new TextEncoder();
   let controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -82,18 +88,17 @@ export function openInboundStream(
   let closed = false;
   const emitStatus: StatusEmitter = (text, info) => {
     if (closed || !text.trim()) return;
-    const known = KNOWN_STATUS[text];
-    const model = info?.model ?? known?.model;
-    const stage = info?.stage ?? known?.stage;
+    const payload = options.shape ? options.shape(text, info ?? {}) : { text, ...info };
+    const { text: shown, model, stage } = payload;
     try {
       controller.enqueue(
-        encoder.encode(encodeSse("status", { text, ...(model ? { model } : {}), ...(stage ? { stage } : {}) })),
+        encoder.encode(encodeSse("status", { text: shown, ...(model ? { model } : {}), ...(stage ? { stage } : {}) })),
       );
     } catch {
       // Stream already closed by the client.
     }
   };
-  emitStatus(READING_STATUS);
+  if (options.initial) emitStatus(options.initial);
   Promise.resolve()
     .then(() => work(emitStatus))
     .then((result) => {
@@ -112,6 +117,26 @@ export function openInboundStream(
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       "X-Accel-Buffering": "no",
+    },
+  });
+}
+
+/**
+ * Counter stream. Emitters pass the English constants above (they identify the stage and model). When a reply
+ * language is given, the text sent to the client is rebuilt in that language; the "SIE · <Model>" prefix stays as is.
+ */
+export function openInboundStream(
+  work: (emitStatus: StatusEmitter) => Promise<Record<string, unknown>>,
+  language?: LanguageId,
+): Response {
+  return openStatusStream(work, {
+    initial: READING_STATUS,
+    shape: (text, info) => {
+      const known = KNOWN_STATUS[text];
+      const model = info.model ?? known?.model;
+      const stage = info.stage ?? known?.stage;
+      const shown = language && model && isCounterStage(stage) ? counterStatusLabel(stage, language, model) : text;
+      return { text: shown, model, stage };
     },
   });
 }

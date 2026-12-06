@@ -1,21 +1,35 @@
-import { thinkingLabel, usingToolsLabel, wakingUpLabel } from "./model-display";
+import { thinkingLabel, wakingUpLabel } from "./model-display";
 
 /**
  * Owner AI composer rules while an answer is still running. Chosen over queueing: the owner's text stays in the
  * box, nothing is sent twice or out of order, and a confirm-then-act plan cannot be overtaken by a second message.
- * Send is disabled and a status line says why. After SLOW_AFTER_MS the line explains the cold model start.
+ * Send is disabled and a status line says why. The line shows the live label streamed by the server (thinking,
+ * the tool in plain words, or the fallback model). After SLOW_AFTER_MS with no tool running, it explains the cold
+ * model start, named after the model that is working.
  */
 export const SLOW_AFTER_MS = 15_000;
 
 export const BUSY_STATUS = thinkingLabel();
-export const TOOLS_STATUS = usingToolsLabel();
 export const SLOW_STATUS = wakingUpLabel();
 
 export type ComposerState = { canSend: boolean; status: string | null };
 
-export function composerState(input: { busy: boolean; busyForMs: number; hasContent: boolean }): ComposerState {
-  if (input.busy) return { canSend: false, status: input.busyForMs >= SLOW_AFTER_MS ? SLOW_STATUS : BUSY_STATUS };
-  return { canSend: input.hasContent, status: null };
+/** Latest status event from the owner stream. */
+export type LiveStatus = { text: string; model?: string; stage?: string };
+
+export function composerState(input: {
+  busy: boolean;
+  busyForMs: number;
+  hasContent: boolean;
+  live?: LiveStatus | null;
+}): ComposerState {
+  if (!input.busy) return { canSend: input.hasContent, status: null };
+  const live = input.live ?? null;
+  // A running tool is slow because of the work, not a cold model: keep its label.
+  if (input.busyForMs >= SLOW_AFTER_MS && live?.stage !== "tools") {
+    return { canSend: false, status: live?.model ? wakingUpLabel(live.model) : SLOW_STATUS };
+  }
+  return { canSend: false, status: live?.text || BUSY_STATUS };
 }
 
 /** The composer clears only when the message was really sent. */

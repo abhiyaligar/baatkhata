@@ -9,6 +9,7 @@ import { openInboundStream } from "../../../lib/inbound-stream";
 import { handleInbound, httpFailure, type MediaFile } from "../../../lib/orders";
 import { loadSessionCustomer, requireCustomerSession } from "../../../lib/customer-session";
 import { DEFAULT_CHAT_LANGUAGE } from "../../../lib/chat-language-preference";
+import { resolveReplyLanguage } from "../../../lib/reply-language";
 import { templatesFor } from "../../../lib/reply-templates";
 import { isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "../../../lib/sie";
 
@@ -72,13 +73,21 @@ export async function POST(request: Request) {
       const result = await handleInbound(input);
       return NextResponse.json(result);
     }
+    // Progress labels follow the reply language: this message if clear, else the customer's saved default.
+    let saved: string | null = null;
+    try {
+      saved = (await loadSessionCustomer(session))?.language ?? null;
+    } catch {
+      // Best effort. The default language still reads fine.
+    }
+    const statusLanguage = resolveReplyLanguage({ latest: text ?? "", saved });
     return openInboundStream(async (emitStatus) => {
       try {
         return (await handleInbound(input, { onStatus: emitStatus })) as Record<string, unknown>;
       } catch (err) {
         throw new Error((await customerFailure(err, session, media)).body.error);
       }
-    });
+    }, statusLanguage);
   } catch (err) {
     if (err instanceof ReadInputError) return NextResponse.json({ error: err.message }, { status: 400 });
     const failure = await customerFailure(err, session, media);

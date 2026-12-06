@@ -57,6 +57,8 @@ import { CommandPalette, type CommandItem } from "../components/CommandPalette";
 import { badgeLabel, navBadgesFromCounts, type NavCounts } from "../../lib/owner-nav-badges";
 import { sectionsForView, type DeskSection, type DeskView } from "../../lib/owner-lazy-sections";
 import { applyBkFontScale, readBkFontScale } from "../../lib/font-scale";
+import { readInboundStream } from "../../lib/inbound-stream";
+import type { LiveStatus } from "../../lib/owner-ai-composer";
 import { clearAllOwnerChats } from "../../lib/owner-ai-chats";
 import { resolveInitialDark, toggleBkTheme } from "../../lib/theme";
 import {
@@ -449,6 +451,7 @@ export default function OwnerPage() {
   const [supplierId, setSupplierId] = useState("");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [liveStatus, setLiveStatus] = useState<LiveStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // The switch starts off. Rupees stay in the form; paise go out on save.
@@ -1367,9 +1370,20 @@ export default function OwnerPage() {
       if (opts.cancelPending) body.set("cancel_pending", "true");
       if (image) body.set("image", image);
       if (audio) body.set("audio", audio);
-      const res = await fetch("/api/owner/assistant", { method: "POST", body, cache: "no-store" });
-      const data = await readBody(res);
-      if (!res.ok) throw new Error(errorFrom(data, res.status));
+      body.set("stream", "1");
+      const res = await fetch("/api/owner/assistant", {
+        method: "POST",
+        body,
+        cache: "no-store",
+        headers: { Accept: "text/event-stream" },
+      });
+      let data: unknown;
+      if (res.ok && res.headers.get("content-type")?.includes("text/event-stream")) {
+        data = await readInboundStream(res, (text, info) => setLiveStatus({ text, ...info }));
+      } else {
+        data = await readBody(res);
+        if (!res.ok) throw new Error(errorFrom(data, res.status));
+      }
       const root = asRecord(data);
       const transcript =
         typeof root?.transcript === "string" && root.transcript.trim() ? root.transcript.trim() : null;
@@ -1436,6 +1450,7 @@ export default function OwnerPage() {
       return false;
     } finally {
       lock.current = false;
+      setLiveStatus(null);
       setBusy(false);
     }
   }
@@ -1745,6 +1760,7 @@ export default function OwnerPage() {
 
   const assistantPanelProps: ComponentProps<typeof CatalogueAssistantPanel> = {
     busy,
+    liveStatus,
     deskLoading: loading,
     canCheckShelf: Boolean(shopId),
     turns: assistantTurns,
