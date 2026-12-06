@@ -121,3 +121,12 @@ describe("owner /language is answered before any model call", () => {
     expect(auto.message.length).toBeGreaterThan(0);
   });
 });
+
+describe("owner Telegram typed confirm and cancel in each language", () => {
+  it("accepts native-script words", async () => {
+    const { typedDecision } = await import("../lib/owner-telegram");
+    for (const word of ["ಹೌದು", "ಸರಿ", "ஆம்", "అవును", "അതെ", "हाँ"]) expect(typedDecision(word)).toBe("ok");
+    for (const word of ["ಬೇಡ", "வேண்டாம்", "వద్దు", "വേണ്ട", "नहीं"]) expect(typedDecision(word)).toBe("no");
+    expect(typedDecision("ಹೌದು ಎಲ್ಲಾ ಬೆಲೆ ಬದಲಿಸಿ ದಯವಿಟ್ಟು")).toBeNull();
+  });
+});

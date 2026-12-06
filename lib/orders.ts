@@ -2768,7 +2768,7 @@ export async function updateShopOwnerLanguage(
     throw new HttpError(400, CHAT_LANGUAGE_PREFERENCE_ERROR);
   }
   const shop = shopId ? await loadShop(shopId) : await onlyShop();
-  await query(`UPDATE shops SET owner_language = $1, owner_language_locked = true WHERE id = $2`, [language, shop.id]);
+  await query(`UPDATE shops SET owner_language = $1 WHERE id = $2`, [language, shop.id]);
   return getShop(shop.id);
 }
 

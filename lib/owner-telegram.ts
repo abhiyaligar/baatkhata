@@ -287,10 +287,15 @@ async function retirePendingButtons(stored: StoredSession): Promise<void> {
 const CONFIRM_WORDS = new Set([
   "confirm", "confirmed", "yes", "y", "yep", "yeah", "ok", "okay", "k", "sure", "do it", "go ahead", "send it", "please do",
   "haan", "han", "ha", "haa", "hanji", "ji", "theek hai", "thik hai", "theek", "thik", "sahi", "kar do", "karo", "kar de", "हाँ", "हां", "ठीक है", "ठीक",
+  // Kannada, Tamil, Telugu, Malayalam: native script, then Latin spelling.
+  "ಹೌದು", "ಸರಿ", "ಆಯ್ತು", "houdu", "sari", "aytu", "ஆம்", "சரி", "ஆமாம்", "aam", "aamam", "అవును", "సరే", "ఓకే", "avunu", "sare",
+  "അതെ", "ശരി", "ഓകെ", "athe", "shari", "sheri",
 ]);
 const CANCEL_WORDS = new Set([
   "cancel", "cancelled", "no", "n", "nope", "nah", "stop", "never mind", "nevermind", "cancel that", "dont", "don't", "do not",
   "nahi", "nahin", "nai", "mat karo", "mat", "रद्द", "नहीं", "ना",
+  "ಬೇಡ", "ಇಲ್ಲ", "ರದ್ದು", "beda", "illa", "வேண்டாம்", "இல்லை", "ரத்து", "vendam", "illai", "వద్దు", "కాదు", "రద్దు", "vaddu", "kadu",
+  "വേണ്ട", "ഇല്ല", "റദ്ദാക്കുക", "venda", "illa",
 ]);
 
 /** A short typed or spoken reply that answers a pending Confirm/Cancel prompt. Longer sentences are new requests. */
