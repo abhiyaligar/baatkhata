@@ -8,6 +8,6 @@ export const runtime = "nodejs";
 export async function POST(request: Request) {
   return ownerRoute(async () => {
     const up = await readUpload(request);
-    return json(ledgerPreviewBody(await planLedgerImport(up.shopId, up.sheet, up.bytes, up.mapping)));
+    return json({ ...ledgerPreviewBody(await planLedgerImport(up.shopId, up.sheet, up.bytes, up.mapping)), headers: up.sheet.headers });
   });
 }

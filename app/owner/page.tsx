@@ -8,6 +8,7 @@ import { Overview } from "./Overview";
 import { OWNER_AREAS, areaIdForTab, tabBlurb, tabTitle } from "./desk-areas";
 import { DailyBriefCard } from "./DailyBriefCard";
 import { CloseIcon } from "../components/icons";
+import { ConnectorsPanel } from "./ConnectorsPanel";
 import { ChatSidebarNav, ContextPanel, ModeToggleRow, ScheduledPanel, ToolsPanel } from "./ChatMode";
 import { useOwnerChats } from "./use-owner-chats";
 
@@ -66,6 +67,7 @@ import {
   Radio,
   ShoppingBag,
   SlidersHorizontal,
+  Plug,
   Sparkles,
   Truck,
   Users,
@@ -413,6 +415,7 @@ const OWNER_NAV_ICONS: Record<OwnerIconKey, LucideIcon> = {
   payables: Wallet,
   channels: Radio,
   autonomy: SlidersHorizontal,
+  connectors: Plug,
 };
 
 function OwnerNavIcon({ name }: { name: OwnerIconKey }) {
@@ -2000,6 +2003,7 @@ export default function OwnerPage() {
                         }}
                       />
                     ) : null}
+                    {chatView === "connectors" ? <ConnectorsPanel shopId={shopId} onOpenHealth={() => jumpTab("channels")} /> : null}
                     {chatView === "scheduled" ? (
                       <ScheduledPanel
                         shopId={shopId}
@@ -2136,6 +2140,9 @@ export default function OwnerPage() {
               </TabsContent>
               <TabsContent value="activity" data-owner-panel="activity">
                 <ActivityPanel shopId={shopId} refreshKey={refreshKey} />
+              </TabsContent>
+              <TabsContent value="connectors" data-owner-panel="connectors">
+                <ConnectorsPanel shopId={shopId} onOpenHealth={() => jumpTab("channels")} />
               </TabsContent>
               <TabsContent value="channels" data-owner-panel="channels">
                 <ChannelsPanel channel={channel} upiMissing={upiMissing} busy={busy} onSave={saveChannel} onProbe={probeChannel} onNotify={notifyChannel} />
