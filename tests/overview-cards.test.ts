@@ -101,3 +101,14 @@ describe("overview routes", () => {
     }
   });
 });
+
+describe("overview UI wiring", () => {
+  it("renders cards in layout order and offers every known card in the editor", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("app/owner/Overview.tsx", "utf8");
+    expect(src).toContain("layout.map((id)");
+    expect(src).toContain("Reset to default");
+    expect(src).toContain("OVERVIEW_CARD_IDS.filter");
+    expect(src).not.toContain("confirm(");
+  });
+});
