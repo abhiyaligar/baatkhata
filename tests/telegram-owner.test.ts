@@ -338,6 +338,79 @@ describe("unlocked chat", () => {
     expect(noData).toMatch(/^no:/);
   });
 
+  describe("typed confirm and cancel", () => {
+    const parleAction = {
+      id: "p-1",
+      tool: "adjust_stock",
+      summary: "Set Parle-G stock from 1 to 10",
+      args: { sku: "PARLE-G", on_hand: 10, delta: 9 },
+      steps: [{ tool: "adjust_stock", summary: "Set Parle-G stock from 1 to 10", args: { sku: "PARLE-G", on_hand: 10, delta: 9 } }],
+    };
+    const ask = async () => {
+      await unlock();
+      assistant.run.mockResolvedValueOnce(result({ message: "Set Parle-G stock from 1 to 10. Please Confirm.", pending_action: parleAction }));
+      await post(textMsg("Increase the stock of parle-g to 10"));
+    };
+
+    it("the pending reply carries Confirm and Cancel buttons and the button confirms the real action shape", async () => {
+      await ask();
+      const send = calls.filter((c) => c.method === "sendMessage").at(-1)!;
+      const kb = (send.body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard[0];
+      assistant.run.mockResolvedValueOnce(result({ message: "Done." }));
+      await post({ callback_query: { id: "cb1", data: kb[0].callback_data, message: { message_id: 99, chat: { id: CHAT, type: "private" } } } });
+      const opts = assistant.run.mock.calls[1][4] as { confirm_action: { tool: string; steps: unknown[] } };
+      expect(opts.confirm_action.tool).toBe("adjust_stock");
+      expect(opts.confirm_action.steps).toHaveLength(1);
+      expect(sentTexts().at(-1)).toBe("Done.");
+    });
+
+    it.each(["confirm", "Confirm.", "yes", "haan", "ok", "Theek hai"])("typed %s confirms the pending action", async (word) => {
+      await ask();
+      assistant.run.mockResolvedValueOnce(result({ message: "Done." }));
+      await post(textMsg(word));
+      expect(assistant.run).toHaveBeenCalledTimes(2);
+      expect(assistant.run.mock.calls[1][4]).toMatchObject({ confirm_action: expect.objectContaining({ id: "p-1" }), cancel_pending: false });
+      expect(sentTexts().at(-1)).toBe("Done.");
+      expect(store.rows.get(String(CHAT))!.pending_action).toBeNull();
+    });
+
+    it.each(["cancel", "no", "nahi"])("typed %s cancels the pending action", async (word) => {
+      await ask();
+      assistant.run.mockResolvedValueOnce(result({ message: "Cancelled." }));
+      await post(textMsg(word));
+      expect(assistant.run.mock.calls[1][4]).toMatchObject({ confirm_action: null, cancel_pending: true });
+    });
+
+    it("a spoken confirm applies the pending action", async () => {
+      await ask();
+      (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (url: string, init?: RequestInit) => {
+        const u = String(url);
+        calls.push({ method: u.split("/").pop() as string, body: init?.body ? JSON.parse(String(init.body)) : {} });
+        if (u.endsWith("/getFile")) return new Response(JSON.stringify({ ok: true, result: { file_path: "voice/a.ogg" } }));
+        if (u.includes("/file/bot")) return new Response(new Uint8Array([1, 2, 3]));
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 99 } }));
+      });
+      voice.transcribe.mockResolvedValueOnce({ transcript: "confirm" });
+      assistant.run.mockResolvedValueOnce(result({ message: "Done." }));
+      await post({ message: { message_id: 4, chat: { id: CHAT, type: "private" }, voice: { file_id: "v1" } } });
+      expect(assistant.run.mock.calls[1][4]).toMatchObject({ confirm_action: expect.objectContaining({ id: "p-1" }) });
+    });
+
+    it("typed confirm with nothing pending goes to the assistant as plain text", async () => {
+      await unlock();
+      assistant.run.mockResolvedValueOnce(result({ message: "Nothing to confirm." }));
+      await post(textMsg("confirm"));
+      expect(assistant.run.mock.calls[0][4]).not.toHaveProperty("confirm_action");
+    });
+
+    it("a longer sentence is a new request, not a confirmation", async () => {
+      await ask();
+      assistant.run.mockResolvedValueOnce(result({ message: "ok" }));
+      await post(textMsg("yes but make it 12 instead"));
+      expect(assistant.run.mock.calls[1][4]).not.toHaveProperty("confirm_action");
+    });
+  });
+
   it("cancel callback passes cancel_pending", async () => {
     await unlock();
     const action = { id: "a1", tool: "adjust_stock", summary: "Add 5 rice", args: {}, steps: [] };
