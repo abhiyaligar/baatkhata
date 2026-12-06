@@ -31,6 +31,7 @@ import {
   ownerWebhookSecret,
   resetTelegramConfigCache,
   saveTelegramConfig,
+  telegramConfigUnknown,
   telegramStatus,
   userBotToken,
   userWebhookSecret,
@@ -194,5 +195,82 @@ describe("save", () => {
     delete process.env.SESSION_SECRET;
     await expect(saveTelegramConfig({ bot: "user", token: TOKEN })).rejects.toThrow(/SESSION_SECRET/);
     expect(db.rows.size).toBe(0);
+  });
+});
+
+describe("fail closed", () => {
+  it("customer webhook rejects when the load fails and nothing is cached", async () => {
+    db.fail = true;
+    await loadTelegramConfig();
+    expect(telegramSecretOk(null)).toBe(false);
+    expect(telegramSecretOk("anything")).toBe(false);
+  });
+
+  it("customer webhook recovers once the database is back", async () => {
+    db.fail = true;
+    await loadTelegramConfig();
+    db.fail = false;
+    resetTelegramConfigCache();
+    await loadTelegramConfig();
+    expect(telegramSecretOk(null)).toBe(true);
+  });
+
+  it("keeps the last good copy through a later database failure", async () => {
+    await saveTelegramConfig({ bot: "user", webhook_secret: "saved-secret" });
+    await loadTelegramConfig();
+    db.fail = true;
+    const cache = (globalThis as unknown as { __baatkhataTgConfig: { until: number } }).__baatkhataTgConfig;
+    cache.until = 0;
+    await loadTelegramConfig();
+    expect(telegramSecretOk("saved-secret")).toBe(true);
+    expect(telegramSecretOk("wrong")).toBe(false);
+  });
+
+  it("customer webhook rejects a saved secret that cannot be decrypted, even with an env secret", async () => {
+    process.env.TELEGRAM_USER_WEBHOOK_SECRET = "env-secret";
+    await saveTelegramConfig({ bot: "user", webhook_secret: "saved-secret" });
+    process.env.TELEGRAM_CONFIG_KEY = "a-different-key";
+    try {
+      await loadTelegramConfig();
+      expect(telegramSecretOk(null)).toBe(false);
+      expect(telegramSecretOk("env-secret")).toBe(false);
+      expect(telegramSecretOk("saved-secret")).toBe(false);
+      const status = await telegramStatus();
+      expect(status.user).toMatchObject({ secret_set: false, secret_source: "unreadable" });
+      expect(JSON.stringify(status)).not.toContain("env-secret");
+    } finally {
+      delete process.env.TELEGRAM_CONFIG_KEY;
+    }
+  });
+
+  it("owner token and secret never fall back to env when unreadable", async () => {
+    process.env.TELEGRAM_OWNER_WEBHOOK_SECRET = "env-owner";
+    await saveTelegramConfig({ bot: "owner", token: TOKEN, webhook_secret: "owner-secret_1" });
+    process.env.SESSION_SECRET = "rotated-session-secret";
+    await loadTelegramConfig();
+    expect(ownerTelegramSecretOk("env-owner")).toBe(false);
+    expect((await telegramStatus()).owner).toMatchObject({ token_source: "unreadable", token_set: false });
+  });
+
+  it("TELEGRAM_CONFIG_KEY keeps saved values readable after SESSION_SECRET rotates", async () => {
+    process.env.TELEGRAM_CONFIG_KEY = "stable-config-key";
+    try {
+      await saveTelegramConfig({ bot: "user", token: TOKEN });
+      process.env.SESSION_SECRET = "rotated-session-secret";
+      await loadTelegramConfig();
+      expect(userBotToken()).toBe(TOKEN);
+    } finally {
+      delete process.env.TELEGRAM_CONFIG_KEY;
+    }
+  });
+
+  it("owner allowlist is unknown, not open, when the load fails", async () => {
+    db.fail = true;
+    await loadTelegramConfig();
+    expect(telegramConfigUnknown()).toBe(true);
+    db.fail = false;
+    resetTelegramConfigCache();
+    await loadTelegramConfig();
+    expect(telegramConfigUnknown()).toBe(false);
   });
 });

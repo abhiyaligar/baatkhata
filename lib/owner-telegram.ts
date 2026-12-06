@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { MediaReadError, ReadInputError } from "./agent/read";
 import { getPool } from "./db";
-import { loadTelegramConfig, ownerChatIds } from "./telegram-config";
+import { loadTelegramConfig, ownerChatIds, telegramConfigUnknown } from "./telegram-config";
 import { OWNER_SESSION_MAX_AGE_SEC } from "./owner-auth";
 import {
   runOwnerAssistant,
@@ -169,6 +169,8 @@ async function replyError(chatId: string, err: unknown, afterConfirm = false): P
 
 /** Optional allowlist of Telegram chat ids. Empty or unset means any chat may try the password. */
 function chatAllowed(chatId: string): boolean {
+  // If saved settings could not be loaded, whether an allowlist exists is unknown, so nobody gets in.
+  if (telegramConfigUnknown()) return false;
   const ids = ownerChatIds();
   return ids.length === 0 || ids.includes(chatId);
 }

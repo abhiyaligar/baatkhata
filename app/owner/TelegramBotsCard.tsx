@@ -8,7 +8,7 @@ import {
   normalizeChatIds,
 } from "../../lib/telegram-config-input";
 
-type Source = "dashboard" | "env" | "none";
+type Source = "dashboard" | "env" | "none" | "unreadable";
 type BotKey = "user" | "owner";
 type BotStatus = {
   token_set: boolean;
@@ -28,7 +28,7 @@ type Connected = {
 };
 
 const FALLBACK = "Something went wrong. Please try again.";
-const SOURCE_LABEL: Record<Source, string> = { dashboard: "Dashboard", env: "Server setting", none: "not set" };
+const SOURCE_LABEL: Record<Source, string> = { dashboard: "Dashboard", env: "Server setting", none: "not set", unreadable: "saved value cannot be read, enter it again" };
 
 async function readError(res: Response): Promise<string> {
   const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
@@ -161,7 +161,7 @@ function BotSection({ bot, title, status, onSaved }: { bot: BotKey; title: strin
       resetForm();
       setEditing(false);
       setSaved(true);
-      setMessage("Telegram settings saved.");
+      setMessage("Telegram settings saved. Press Connect webhook now so Telegram uses the new token and secret. Until then Telegram may be rejected.");
       await onSaved();
     } catch (err) {
       setConfirming(false);
@@ -206,8 +206,8 @@ function BotSection({ bot, title, status, onSaved }: { bot: BotKey; title: strin
         ) : null}
       </div>
       <ul className="hint">
-        <li>Bot token: {status.token_set ? `set (${SOURCE_LABEL[status.token_source]})` : "not set"}</li>
-        <li>Webhook secret: {status.secret_set ? `set (${SOURCE_LABEL[status.secret_source]})` : "not set"}</li>
+        <li>Bot token: {status.token_source === "unreadable" ? SOURCE_LABEL.unreadable : status.token_set ? `set (${SOURCE_LABEL[status.token_source]})` : "not set"}</li>
+        <li>Webhook secret: {status.secret_source === "unreadable" ? SOURCE_LABEL.unreadable : status.secret_set ? `set (${SOURCE_LABEL[status.secret_source]})` : "not set"}</li>
         {isOwner ? (
           <li>
             Allowed chat IDs:{" "}
@@ -225,7 +225,7 @@ function BotSection({ bot, title, status, onSaved }: { bot: BotKey; title: strin
               placeholder={status.token_set ? "Leave blank to keep the current token" : "123456789:AbC..."}
               onChange={(e) => { setToken(e.target.value); setError(null); }} />
           </label>
-          {status.token_source === "dashboard" ? (
+          {status.token_source === "dashboard" || status.token_source === "unreadable" ? (
             <label>
               <input type="checkbox" checked={clearToken} disabled={busy || confirming} onChange={(e) => setClearToken(e.target.checked)} /> Remove saved token
             </label>
@@ -242,7 +242,7 @@ function BotSection({ bot, title, status, onSaved }: { bot: BotKey; title: strin
               Generate secret
             </button>
           </div>
-          {status.secret_source === "dashboard" ? (
+          {status.secret_source === "dashboard" || status.secret_source === "unreadable" ? (
             <label>
               <input type="checkbox" checked={clearSecret} disabled={busy || confirming} onChange={(e) => setClearSecret(e.target.checked)} /> Remove saved secret
             </label>

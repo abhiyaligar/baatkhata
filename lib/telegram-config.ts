@@ -1,7 +1,7 @@
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
 import { publicBaseUrl } from "./site-url";
-import { decryptSecret, encryptSecret } from "./secret-box";
+import { decryptSecret, encryptSecret, secretBoxKeyMaterial } from "./secret-box";
 import {
   cache,
   CACHE_MS,
@@ -17,13 +17,18 @@ import { fields } from "./telegram-config-values";
 
 export * from "./telegram-config-values";
 
-/** Read saved values into the in-process cache (about 30s). Never throws: on failure the env values apply. */
+/**
+ * Read saved values into the in-process cache (about 30s). Never throws. On failure the last good copy is kept;
+ * with none, telegramConfigUnknown() is true and the webhook secret and chat allowlist checks fail closed.
+ * Other instances can use an old value for up to 30s after a save (cache TTL), then they converge.
+ */
 export async function loadTelegramConfig(): Promise<void> {
   const c = cache();
   if (Date.now() < c.until) return;
-  // Saved values are encrypted with a key from SESSION_SECRET. Without it none can exist or be read.
-  if (!process.env.SESSION_SECRET?.trim()) {
+  // Saved values are encrypted with TELEGRAM_CONFIG_KEY or SESSION_SECRET. Without either none can exist or be read.
+  if (!secretBoxKeyMaterial()) {
     c.saved = null;
+    c.failed = false;
     c.until = Date.now() + CACHE_MS;
     return;
   }
@@ -32,16 +37,21 @@ export async function loadTelegramConfig(): Promise<void> {
     const saved: Saved = {
       user: { token: null, secret: null },
       owner: { token: null, secret: null, chatIds: null },
+      unreadable: { user: { token: false, secret: false }, owner: { token: false, secret: false } },
     };
     for (const row of result.rows as Array<Record<string, string | null>>) {
       const token = row.token_enc ? decryptSecret(row.token_enc) : null;
       const secret = row.webhook_secret_enc ? decryptSecret(row.webhook_secret_enc) : null;
+      if (row.bot !== "user" && row.bot !== "owner") continue;
+      saved.unreadable[row.bot] = { token: Boolean(row.token_enc) && token === null, secret: Boolean(row.webhook_secret_enc) && secret === null };
       if (row.bot === "user") saved.user = { token, secret };
-      if (row.bot === "owner") saved.owner = { token, secret, chatIds: row.owner_chat_ids?.trim() || null };
+      else saved.owner = { token, secret, chatIds: row.owner_chat_ids?.trim() || null };
     }
     c.saved = saved;
+    c.failed = false;
     c.until = Date.now() + CACHE_MS;
   } catch {
+    c.failed = true;
     c.until = Date.now() + FAILURE_RETRY_MS;
   }
 }
@@ -55,6 +65,10 @@ export type BotStatus = {
   chat_ids_source?: ConfigSource;
   webhook_url: string;
 };
+
+function isSet(source: ConfigSource): boolean {
+  return source === "dashboard" || source === "env";
+}
 
 export const WEBHOOK_PATH: Record<TelegramBot, string> = {
   user: "/api/webhooks/telegram",
@@ -70,16 +84,16 @@ export async function telegramStatus(): Promise<Record<TelegramBot, BotStatus>> 
   const owner = fields("owner");
   return {
     user: {
-      token_set: user.token.source !== "none",
+      token_set: isSet(user.token.source),
       token_source: user.token.source,
-      secret_set: user.secret.source !== "none",
+      secret_set: isSet(user.secret.source),
       secret_source: user.secret.source,
       webhook_url: base + WEBHOOK_PATH.user,
     },
     owner: {
-      token_set: owner.token.source !== "none",
+      token_set: isSet(owner.token.source),
       token_source: owner.token.source,
-      secret_set: owner.secret.source !== "none",
+      secret_set: isSet(owner.secret.source),
       secret_source: owner.secret.source,
       chat_ids: ownerChatIds(),
       chat_ids_source: owner.chatIds.source,

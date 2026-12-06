@@ -722,6 +722,7 @@ export async function notifyVendorForReorder(
   options: { requireSend?: boolean } = {},
 ): Promise<VendorNotifyResult> {
   assertUuid(id, "reorder id");
+  await loadTelegramConfig();
   const requireSend = options.requireSend === true;
   const rows = await query(
     `SELECT d.id, d.shop_id, d.status, d.suggested_qty, d.supplier_id,

@@ -1,6 +1,6 @@
 import type { MediaFile } from "../agent/read";
 import { missingBotEnv, providerFailureMessage } from "../channels";
-import { loadTelegramConfig, userBotToken, userWebhookSecret } from "../telegram-config";
+import { loadTelegramConfig, userBotToken, userSecretMustBlock, userWebhookSecret } from "../telegram-config";
 
 export type TelegramInbound = {
   remoteId: string;
@@ -62,6 +62,8 @@ export function resetTelegramClaims(): void {
 
 /** When a customer bot webhook secret is set, require the matching Telegram header. */
 export function telegramSecretOk(headerValue: string | null): boolean {
+  // Fail closed when a saved secret cannot be read or the saved settings could not be loaded.
+  if (userSecretMustBlock()) return false;
   const expected = userWebhookSecret();
   if (!expected) return true;
   return Boolean(headerValue && headerValue === expected);
