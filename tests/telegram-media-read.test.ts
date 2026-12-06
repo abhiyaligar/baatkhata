@@ -65,3 +65,14 @@ describe("Telegram media reaches the real read step (only SIE is mocked)", () =>
     expect(Buffer.from(items[0].images[0].data, "base64")).toEqual(Buffer.from(JPG));
   });
 });
+
+describe("unknown OCR errors become MediaReadError", () => {
+  it("wraps a non-Sie error from OCR so the shopper gets the unreadable reply", async () => {
+    fileKind = "photo";
+    sie.extract.mockRejectedValue(new TypeError("fetch failed"));
+    const inbound = await loadTelegramInbound({ message: { chat: { id: 7 }, photo: [{ file_id: "p", file_size: 1 }] } });
+    await expect(
+      readInbound({ text: null, audio: null, image: inbound!.image }),
+    ).rejects.toMatchObject({ name: "MediaReadError" });
+  });
+});

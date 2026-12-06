@@ -186,7 +186,8 @@ export async function previewMedia(input: {
 function rethrowUnlessOutage(err: unknown): void {
   if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
   if (err instanceof SieRequestError && err.status < 500 && err.status !== 429 && err.status !== 408) throw err;
-  if (!isSieOutage(err) && !(err instanceof SieRequestError)) throw err;
+  // Everything else becomes a MediaReadError for the user; keep the real cause in the server log.
+  console.warn("Media read failed:", err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 200) : "unknown");
 }
 
 export class ReadInputError extends Error {
@@ -345,6 +346,27 @@ export function cleanTranscript(text: string): string {
   out = out.replace(/^(?:thanks for watching[.!]?\s*)+$/i, "");
   out = out.replace(/^(?:subscribe[.!]?\s*)+$/i, "");
   return out.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Raw OCR text of an image data URL with its line breaks kept (cleanOcrList would flatten a list into one line).
+ * Used by the owner bot to tell a written stock note from a product pack. Throws on SIE trouble.
+ */
+export async function ocrImageText(dataUrl: string): Promise<string> {
+  const match = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(dataUrl);
+  if (!match) return "";
+  const file: MediaFile = { bytes: Buffer.from(match[2]!, "base64"), mime: match[1]!.toLowerCase(), filename: "photo" };
+  const format = extension(file, IMAGE_FORMATS, "jpeg");
+  const result = await extract(
+    models.ocr,
+    [{ images: [{ data: file.bytes.toString("base64"), format }] }],
+    undefined,
+    mediaModelCall,
+  );
+  const raw = textFromExtract(result.items[0]);
+  if (!looksEmpty(raw)) return raw;
+  const fallback = await ocrFallback(file, format);
+  return looksEmpty(fallback) ? "" : fallback;
 }
 
 async function readPhoto(file: MediaFile): Promise<string> {

@@ -22,7 +22,11 @@ export type OwnerSessionMemory = {
   last_vendor_name: string | null;
   /** SKUs of the last "which one?" list, in the order the owner saw them, so a bare "1" or "2" can pick one. */
   pick_skus?: string[];
+  /** A stock-list photo line waiting on "which one?": the delta for the picked SKU and the lines already resolved. */
+  stock_pick?: StockPick;
 };
+
+export type StockPick = { delta: number; rest: Array<{ sku: string; delta: number }> };
 
 export type PendingOwnerStepTool =
   | "adjust_stock"
@@ -125,7 +129,23 @@ export function normalizeSessionMemory(value: unknown): OwnerSessionMemory {
         ? row.last_vendor_name.trim()
         : null,
     ...pickSkusField(row.pick_skus),
+    ...stockPickField(row.stock_pick),
   };
+}
+
+function stockPickField(value: unknown): { stock_pick?: StockPick } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const row = value as Record<string, unknown>;
+  if (typeof row.delta !== "number" || !Number.isFinite(row.delta) || row.delta === 0) return {};
+  const rest = (Array.isArray(row.rest) ? row.rest : [])
+    .flatMap((item) => {
+      const entry = item as Record<string, unknown> | null;
+      if (!entry || typeof entry.sku !== "string" || !entry.sku.trim()) return [];
+      if (typeof entry.delta !== "number" || !Number.isFinite(entry.delta)) return [];
+      return [{ sku: entry.sku.trim(), delta: entry.delta }];
+    })
+    .slice(0, 30);
+  return { stock_pick: { delta: row.delta, rest } };
 }
 
 function pickSkusField(value: unknown): { pick_skus?: string[] } {
@@ -136,12 +156,14 @@ function pickSkusField(value: unknown): { pick_skus?: string[] } {
 
 export function mergeSessionMemory(
   current: OwnerSessionMemory,
-  patch?: Partial<OwnerSessionMemory> | null,
+  patch?: (Partial<Omit<OwnerSessionMemory, "stock_pick">> & { stock_pick?: StockPick | null }) | null,
 ): OwnerSessionMemory {
   if (!patch) return current;
   const pick = patch.pick_skus !== undefined ? patch.pick_skus : current.pick_skus;
+  const stock = patch.stock_pick !== undefined ? patch.stock_pick : current.stock_pick;
   return {
     ...(pick && pick.length > 0 ? { pick_skus: pick } : {}),
+    ...(stock ? { stock_pick: stock } : {}),
     last_sku: patch.last_sku !== undefined ? patch.last_sku : current.last_sku,
     last_vendor_id: patch.last_vendor_id !== undefined ? patch.last_vendor_id : current.last_vendor_id,
     last_vendor_name:

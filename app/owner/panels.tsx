@@ -2163,6 +2163,8 @@ export type AssistantTurn = {
   id: string;
   role: "user" | "assistant";
   content: string;
+  /** Full reply (with the internal draft marker) sent back as history; `content` is what the owner sees. */
+  historyContent?: string;
   tools?: string[];
   activity?: string[];
   cards?: AssistantCard[];

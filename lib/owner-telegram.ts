@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { MediaReadError, ReadInputError } from "./agent/read";
 import { getPool } from "./db";
+import { stripDraftMarker } from "./owner-assistant-language";
 import { loadTelegramConfig, ownerChatIds, telegramConfigUnknown } from "./telegram-config";
 import { OWNER_SESSION_MAX_AGE_SEC } from "./owner-auth";
 import {
@@ -251,7 +252,8 @@ function renderResult(result: OwnerAssistantResult): string {
 }
 
 async function deliver(stored: StoredSession, userTurn: string, result: OwnerAssistantResult): Promise<void> {
-  const text = renderResult(result);
+  // The "[draft ...]" marker stays in stored history (recoverDraftFromHistory reads it) but is never shown.
+  const text = renderResult({ ...result, message: stripDraftMarker(result.message) });
   stored.history = [...stored.history, { role: "user" as const, content: userTurn }, { role: "assistant" as const, content: result.message }].slice(-MAX_HISTORY_TURNS * 2);
   stored.session = normalizeSessionMemory(result.session);
   stored.pending = null;

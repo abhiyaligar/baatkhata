@@ -5,6 +5,7 @@ import type { BotChannel } from "./channels";
 import { missingBotEnv } from "./channels";
 import type { MediaFile } from "./agent/read";
 import { resolveBotPeer } from "./chats";
+import { peerReplyLanguage } from "./peer-language";
 import { getShop, handleInbound, HttpError } from "./orders";
 import { isLanguageCommandWord } from "./chat-language-command";
 import { isLanguageId, type LanguageId } from "./languages";
@@ -202,7 +203,11 @@ async function finalizeBotResult(
   input: BotMessageInput,
   result: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  const reply = typeof result.message === "string" ? result.message : "";
+  let reply = typeof result.message === "string" ? result.message : "";
+  // A photo or voice note must never end in silence.
+  if (!reply.trim() && (input.audio || input.image) && !input.skipReply) {
+    reply = templatesFor(await peerReplyLanguage(input.channel, input.remoteId)).unreadable;
+  }
   let replyError: string | null = null;
   if (reply && !input.skipReply) {
     try {
@@ -211,6 +216,7 @@ async function finalizeBotResult(
       // Soft-fail delivery after the Counter extract/match/pay path already succeeded,
       // so provider retries do not double-create the order.
       replyError = err instanceof Error ? err.message : "Bot reply failed.";
+      console.warn(`Bot reply to ${input.channel} failed:`, replyError.slice(0, 200));
     }
   }
 

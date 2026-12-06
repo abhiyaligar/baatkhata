@@ -255,6 +255,15 @@ describe("locked chat", () => {
     }
   });
 
+  it("hides the draft marker from the owner but keeps it in stored history", async () => {
+    await unlock();
+    assistant.run.mockResolvedValueOnce(result({ message: "Pack nalli MRP clear agilla. [draft name=\"Parle-G\"]" }));
+    await post(textMsg("hello"));
+    expect(sentTexts()[0]).toBe("Pack nalli MRP clear agilla.");
+    const history = store.rows.get(String(CHAT))!.history as Array<{ role: string; content: string }>;
+    expect(history[history.length - 1]!.content).toContain("[draft name=");
+  });
+
   it("right password creates a session and deletes the message without storing it", async () => {
     await post(textMsg(PASSWORD, 7));
     expect(calls.some((c) => c.method === "deleteMessage" && c.body.message_id === 7)).toBe(true);
