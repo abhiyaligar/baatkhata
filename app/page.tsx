@@ -72,33 +72,6 @@ const MODEL_CARDS = [
   },
 ] as const;
 
-const PARTNERS = [
-  {
-    name: "Superlinked SIE",
-    use: "Every model above runs on the Superlinked Inference Engine through @superlinked/sie-sdk. The apps show it as \u201CSIE · <model> ...\u201D while it works.",
-  },
-  {
-    name: "Telegram",
-    use: "Two bots: one for customers placing orders and one for the owner. Vendor orders can also go out on Telegram.",
-  },
-  {
-    name: "WhatsApp Cloud API",
-    use: "Customers can send lists and get replies on WhatsApp when the shop connects it.",
-  },
-  {
-    name: "Render",
-    use: "Hosts the web service and its Postgres database, which also stores product vectors.",
-  },
-  {
-    name: "Resend",
-    use: "Sends vendor order emails and owner mail when an API key is set.",
-  },
-  {
-    name: "Shop data connectors",
-    use: "Excel and CSV, Tally and Google Sheets exports, and Khatabook or OkCredit ledger import.",
-  },
-] as const;
-
 export default function LandingPage() {
   return (
     <div className="bk-land">
@@ -192,25 +165,9 @@ export default function LandingPage() {
 
         <section className="bk-land-section" aria-labelledby="hack-heading">
           <div className="bk-land-card bk-land-hack">
-            <h2 id="hack-heading">Built for Infer-a-Thon</h2>
-            <p>
-              BaatKhata is our entry to Infer-a-Thon, organised by Superlinked and GeekRoom, in Track 1:
-              Agentic Businesses in India. Every project in the event must use SIE, the Superlinked Inference
-              Engine, and ours uses it for reading, matching, listening and checking.
-            </p>
+            <h2 id="hack-heading">Hackathon by Superlinked</h2>
+            <p>BaatKhata is our entry to Infer-a-Thon, a hackathon by Superlinked.</p>
           </div>
-        </section>
-
-        <section className="bk-land-section" aria-labelledby="partners-heading">
-          <h2 id="partners-heading">Partners and services</h2>
-          <ul className="bk-land-partners">
-            {PARTNERS.map((p) => (
-              <li key={p.name} className="bk-land-card">
-                <h3>{p.name}</h3>
-                <p>{p.use}</p>
-              </li>
-            ))}
-          </ul>
         </section>
       </main>
 
