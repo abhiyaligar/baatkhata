@@ -174,17 +174,21 @@ export function ownerConfirmHint(language: OwnerReplyLanguage, summary: string):
   }
 }
 
-/** Reply when the model asked to confirm a change but no tool prepared one, so there is nothing to confirm. */
+/**
+ * Reply when the model asked to confirm a change but no tool prepared one, so there is nothing to confirm.
+ * It does not guess the request type: the model asked for confirmation for something no tool covers, so the
+ * honest answer is that this cannot be done here yet, and nothing changed.
+ */
 export function unpreparedConfirmMessage(language: OwnerReplyLanguage): string {
   switch (language) {
     case "hi":
-      return "मैं यह बदलाव अभी तैयार नहीं कर पाया, इसलिए कुछ नहीं बदला। प्रोडक्ट और नई संख्या या दाम फिर से बताइए।";
+      return "मैं अभी यह नहीं कर सकता, इसलिए कुछ नहीं बदला। आप इसे ऑनर डेस्क से खुद कर सकते हैं, या कोई दूसरा काम बताइए।";
     case "kn":
-      return "ಈ ಬದಲಾವಣೆಯನ್ನು ಇನ್ನೂ ಸಿದ್ಧಪಡಿಸಲಾಗಲಿಲ್ಲ, ಏನೂ ಬದಲಾಗಿಲ್ಲ. ಪ್ರಾಡಕ್ಟ್ ಮತ್ತು ಹೊಸ ಸಂಖ್ಯೆ ಅಥವಾ ಬೆಲೆಯನ್ನು ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ.";
+      return "ಇದನ್ನು ಈಗ ನನ್ನಿಂದ ಮಾಡಲಾಗುವುದಿಲ್ಲ, ಏನೂ ಬದಲಾಗಿಲ್ಲ. ಇದನ್ನು ಓನರ್ ಡೆಸ್ಕ್‌ನಲ್ಲಿ ನೀವೇ ಮಾಡಬಹುದು, ಅಥವಾ ಬೇರೆ ಕೆಲಸ ಹೇಳಿ.";
     case "kanglish":
-      return "Ee badalavane innu siddha madalagalilla, yenu badalagilla. Product mattu hosa sankhye athava bele matte heli.";
+      return "Idannu eega nanninda madalaguvudilla, yenu badalagilla. Owner desk alli neeve madabahudu, athava bere kelasa heli.";
     default:
-      return "I could not prepare that change, so nothing was changed. Tell me the product and the new number or price again.";
+      return "I can't do that yet, so nothing was changed. You can do it from the owner desk, or ask me for something else.";
   }
 }
 

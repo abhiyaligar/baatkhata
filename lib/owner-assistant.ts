@@ -68,6 +68,7 @@ import { OWNER_PRICING_TOOLS, PRICING_SYSTEM_ADDON, tryRunPricingTool } from "./
 import { EXPORT_SYSTEM_ADDON, OWNER_EXPORT_TOOLS, tryRunExportTool } from "./owner-assistant-exports";
 import { OWNER_VENDOR_PAYABLES_TOOLS, VENDOR_PAYABLES_SYSTEM_ADDON, tryRunVendorPayablesTool } from "./owner-assistant-vendor-payables";
 import { ACTION_SYSTEM_ADDON, OWNER_ACTION_TOOLS, tryRunActionTool } from "./owner-assistant-actions";
+import { ORDER_SYSTEM_ADDON, OWNER_ORDER_TOOLS, tryRunOrderTool } from "./owner-assistant-orders";
 import { correctPeriodCall, withRange, type PeriodCorrection } from "./owner-period-check";
 import { calendarPromptBlock, shopCalendar } from "./shop-calendar";
 import { bodyHasSentence, checkReplyNumbers, type VerifiedToolResult } from "./owner-money-check";
@@ -527,6 +528,7 @@ Never claim a SKU was created, updated, imported, linked, retired, or undone fro
 ${SALES_SYSTEM_ADDON}
 ${REPORT_SYSTEM_ADDON}
 ${ACTION_SYSTEM_ADDON}
+${ORDER_SYSTEM_ADDON}
 ${VENDOR_PAYABLES_SYSTEM_ADDON}
 ${PRICING_SYSTEM_ADDON}
 ${BRIEF_SYSTEM_ADDON}
@@ -551,7 +553,7 @@ const TOOL_NUDGE =
   "Stop. You did not call a catalogue write tool. Call create_sku, update_sku, bulk_import_skus, bulk_retire_skus, bulk_update_aliases, bulk_set_substitute_groups, link_vendor_sku, or undo_last_change now with the fields I already gave you. Do not claim success until the tool returns.";
 
 const CONFIRM_NUDGE =
-  "Stop. You asked the owner to confirm, but you did not call a tool, so no Confirm button exists. Call adjust_stock, restock_sku, update_sku, bulk_price_change or the matching write tool now with the product and number the owner gave (the latest number wins). Do not ask for confirmation in text. The app shows the buttons after the tool returns needs_confirmation.";
+  "Stop. You asked the owner to confirm, but you did not call a tool, so no Confirm button exists. Call the write tool that matches the request now (for example adjust_stock, restock_sku, update_sku, bulk_price_change or approve_orders) with the details the owner gave (the latest number wins). If no tool matches the request, say plainly that you cannot do that yet and do not ask for confirmation. Do not ask for confirmation in text. The app shows the buttons after the tool returns needs_confirmation.";
 
 /** Runs a propose step; a 404 from the product lookup becomes a localized "not found" result instead of a raw HttpError. */
 async function friendlyNotFound<T extends { ok: boolean; content: string; summary: string }>(
@@ -1284,6 +1286,8 @@ async function runTool(
         if (report) return report;
         const action = await tryRunActionTool(shopId, call);
         if (action) return action;
+        const orderTool = await tryRunOrderTool(shopId, call, session);
+        if (orderTool) return orderTool;
         const payables = await tryRunVendorPayablesTool(shopId, call);
         if (payables) return payables;
         const pricing = await tryRunPricingTool(shopId, call);
@@ -1652,7 +1656,7 @@ async function runOwnerAssistantInner(
         temperature: 0.2,
         max_tokens: 700,
         messages,
-        tools: [...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS, ...OWNER_REPORT_TOOLS, ...OWNER_ACTION_TOOLS, ...OWNER_VENDOR_PAYABLES_TOOLS, ...OWNER_PRICING_TOOLS, ...OWNER_BRIEF_TOOLS, ...OWNER_EXPORT_TOOLS],
+        tools: [...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS, ...OWNER_REPORT_TOOLS, ...OWNER_ACTION_TOOLS, ...OWNER_ORDER_TOOLS, ...OWNER_VENDOR_PAYABLES_TOOLS, ...OWNER_PRICING_TOOLS, ...OWNER_BRIEF_TOOLS, ...OWNER_EXPORT_TOOLS],
         tool_choice: "auto" as const,
     };
     let completion: Awaited<ReturnType<typeof chat>>;

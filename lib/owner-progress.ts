@@ -66,6 +66,7 @@ export const OWNER_TOOL_PHRASES: Record<string, string> = {
   restock_sku: CHANGE,
   restock_matching: CHANGE,
   bulk_price_change: CHANGE,
+  approve_orders: CHANGE,
   confirm_pending_action: CHANGE,
   draft_vendor_email: "is drafting a vendor email…",
   estimate_reorder_cost: "is estimating the reorder cost…",

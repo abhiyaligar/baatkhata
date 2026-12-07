@@ -12,6 +12,7 @@ import { getOwnerAnalytics, listVendors, notifyVendorForReorder } from "./owner-
 import { buildReorderPriorities, summarisePriorities, type PriorityAlert, type PriorityRow } from "./reorder-priority";
 import { orderStatusLabel } from "./order-labels";
 import { sendDailySummary } from "./daily-summary";
+import { runApproveOrdersStep } from "./owner-assistant-orders";
 import { runUdhaarStep } from "./owner-assistant-udhaar";
 import { runVendorPayablesStep } from "./owner-assistant-vendor-payables";
 import { getProductBySku, listProducts, updateProduct } from "./products";
@@ -22,6 +23,8 @@ export type OwnerSessionMemory = {
   last_vendor_name: string | null;
   /** SKUs of the last "which one?" list, in the order the owner saw them, so a bare "1" or "2" can pick one. */
   pick_skus?: string[];
+  /** Ids of the orders from the last list_orders result, so "approve all" after a listing means those orders. */
+  order_ids?: string[];
   /** A stock-list photo line waiting on "which one?": the delta for the picked SKU and the lines already resolved. */
   stock_pick?: StockPick;
 };
@@ -41,7 +44,8 @@ export type PendingOwnerStepTool =
   | "record_udhaar_payment"
   | "send_udhaar_reminder"
   | "add_vendor_bill"
-  | "record_vendor_payment";
+  | "record_vendor_payment"
+  | "approve_orders";
 
 export type PendingOwnerStep = {
   tool: PendingOwnerStepTool;
@@ -106,6 +110,7 @@ const STEP_TOOLS = new Set<string>([
   "send_udhaar_reminder",
   "add_vendor_bill",
   "record_vendor_payment",
+  "approve_orders",
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -129,6 +134,7 @@ export function normalizeSessionMemory(value: unknown): OwnerSessionMemory {
         ? row.last_vendor_name.trim()
         : null,
     ...pickSkusField(row.pick_skus),
+    ...orderIdsField(row.order_ids),
     ...stockPickField(row.stock_pick),
   };
 }
@@ -148,6 +154,12 @@ function stockPickField(value: unknown): { stock_pick?: StockPick } {
   return { stock_pick: { delta: row.delta, rest } };
 }
 
+function orderIdsField(value: unknown): { order_ids?: string[] } {
+  if (!Array.isArray(value)) return {};
+  const ids = value.filter((v): v is string => typeof v === "string" && UUID_RE.test(v.trim())).map((v) => v.trim()).slice(0, 100);
+  return ids.length > 0 ? { order_ids: ids } : {};
+}
+
 function pickSkusField(value: unknown): { pick_skus?: string[] } {
   if (!Array.isArray(value)) return {};
   const skus = value.filter((v): v is string => typeof v === "string" && v.trim().length > 0).map((v) => v.trim()).slice(0, 10);
@@ -161,7 +173,9 @@ export function mergeSessionMemory(
   if (!patch) return current;
   const pick = patch.pick_skus !== undefined ? patch.pick_skus : current.pick_skus;
   const stock = patch.stock_pick !== undefined ? patch.stock_pick : current.stock_pick;
+  const orders = patch.order_ids !== undefined ? patch.order_ids : current.order_ids;
   return {
+    ...(orders && orders.length > 0 ? { order_ids: orders } : {}),
     ...(pick && pick.length > 0 ? { pick_skus: pick } : {}),
     ...(stock ? { stock_pick: stock } : {}),
     last_sku: patch.last_sku !== undefined ? patch.last_sku : current.last_sku,
@@ -988,6 +1002,8 @@ async function executeSingleStep(
     case "record_udhaar_payment":
     case "send_udhaar_reminder":
       return runUdhaarStep(shopId, step);
+    case "approve_orders":
+      return runApproveOrdersStep(shopId, step);
     case "add_vendor_bill":
     case "record_vendor_payment":
       return runVendorPayablesStep(shopId, step);
@@ -1381,6 +1397,7 @@ export function activityLineForTool(name: string, ok: boolean, summary: string):
     name === "send_udhaar_reminder" ||
     name === "add_vendor_bill" ||
     name === "record_vendor_payment" ||
+    name === "approve_orders" ||
     name === "confirm_pending_action"
   ) {
     return summary.trim();
