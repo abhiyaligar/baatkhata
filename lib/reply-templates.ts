@@ -22,6 +22,10 @@ export type Templates = {
   /** Single suggested product: a yes/no question, not a which-one question. */
   askConfirm: (phrase: string, option: string) => string;
   unreadable: string;
+  /** The customer said the photo read was wrong and there is no saved photo to read again: ask what is wrong. */
+  recheckAsk: string;
+  /** The photo was read again and still gave nothing readable: never guess items, ask for a straight photo or a typed list. */
+  recheckUnclear: string;
   rejectedStockTail: string;
   total: string;
   confirmUpiNote: string;
@@ -108,6 +112,8 @@ const hinglish: Templates = {
   askWhich: (phrase, options) => `"${phrase}" ke liye ${options.join(" ya ")}? Kaunsa chahiye?`,
   askConfirm: (phrase, option) => `"${phrase}" ke liye ${option}? Yehi chahiye?`,
   unreadable: "Dukaan yeh message padh nahi payi. Kripya phir se bhejein.",
+  recheckAsk: "Kaunsa item galat hai? Item aur kitna chahiye bata do, ya photo seedhi pakad ke phir se bhejo.",
+  recheckUnclear: "Photo saaf padh nahi payi. Photo seedhi pakad ke phir se bhejo, ya list type kar do.",
   rejectedStockTail: "Catalogue mein mil gaya, lekin abhi stock mein nahi hai — order hold pe hai.",
   total: "Total",
   confirmUpiNote: "UPI draft ready hai (paisa abhi liya nahi):",
@@ -195,6 +201,8 @@ const hindi: Templates = {
   askWhich: (phrase, options) => `"${phrase}" के लिए ${options.join(" या ")}? कौन सा चाहिए?`,
   askConfirm: (phrase, option) => `"${phrase}" के लिए ${option}? क्या यही चाहिए?`,
   unreadable: "दुकान यह संदेश पढ़ नहीं पाई। कृपया फिर से भेजें।",
+  recheckAsk: "कौन सा सामान गलत है? सामान और मात्रा बताइए, या फोटो सीधी पकड़कर फिर से भेजिए।",
+  recheckUnclear: "फोटो साफ़ पढ़ नहीं पाई। फोटो सीधी पकड़कर फिर से भेजिए, या सूची लिख दीजिए।",
   rejectedStockTail: "कैटलॉग में मिल गया, लेकिन अभी स्टॉक में नहीं है — ऑर्डर होल्ड पर है।",
   total: "कुल",
   confirmUpiNote: "यह UPI लिंक भुगतान का वादा नहीं है:",
@@ -282,6 +290,8 @@ const english: Templates = {
   askWhich: (phrase, options) => `For "${phrase}": ${options.join(" or ")}? Which one would you like?`,
   askConfirm: (phrase, option) => `For "${phrase}": did you mean ${option}?`,
   unreadable: "The shop could not read this message. Please send it again.",
+  recheckAsk: "Which item looks wrong? Tell me the item and how many, or send the photo again held straight.",
+  recheckUnclear: "I could not read the photo clearly. Please send it again held straight, or type the list.",
   rejectedStockTail: "Found in the catalogue, but it is out of stock right now. Your order is on hold.",
   total: "Total",
   confirmUpiNote: "UPI draft ready (payment not collected yet):",
@@ -368,6 +378,8 @@ const kannada: Templates = {
   askWhich: (phrase, options) => `"${phrase}" ಗೆ ${options.join(" ಅಥವಾ ")}? ಯಾವುದು ಬೇಕು?`,
   askConfirm: (phrase, option) => `"${phrase}" ಗೆ ${option} ಅಂತ ಹೇಳಿದ್ದೀರಾ?`,
   unreadable: "ದುಕಾನ ಈ ಸಂದೇಶ ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಕಳುಹಿಸಿ.",
+  recheckAsk: "ಯಾವ ಸಾಮಾನು ತಪ್ಪಾಗಿದೆ? ಸಾಮಾನು ಮತ್ತು ಎಷ್ಟು ಅಂತ ಹೇಳಿ, ಅಥವಾ ಫೋಟೋವನ್ನು ನೇರವಾಗಿ ಹಿಡಿದು ಮತ್ತೆ ಕಳುಹಿಸಿ.",
+  recheckUnclear: "ಫೋಟೋ ಸ್ಪಷ್ಟವಾಗಿ ಓದಲಾಗಲಿಲ್ಲ. ಫೋಟೋವನ್ನು ನೇರವಾಗಿ ಹಿಡಿದು ಮತ್ತೆ ಕಳುಹಿಸಿ, ಅಥವಾ ಪಟ್ಟಿ ಬರೆಯಿರಿ.",
   rejectedStockTail: "ಕ್ಯಾಟಲಾಗ್‌ನಲ್ಲಿ ಸಿಕ್ಕಿತು, ಆದರೆ ಈಗ ಸ್ಟಾಕ್ ಇಲ್ಲ — ಆರ್ಡರ್ ಹೋಲ್ಡ್‌ನಲ್ಲಿದೆ.",
   total: "ಒಟ್ಟು",
   confirmUpiNote: "UPI ಡ್ರಾಫ್ಟ್ ಸಿದ್ಧ (ಹಣ ಇನ್ನೂ ಪಡೆದಿಲ್ಲ):",
@@ -455,6 +467,8 @@ const kanglish: Templates = {
   askWhich: (phrase, options) => `"${phrase}" ge ${options.join(" athava ")}? Yaavudu beku?`,
   askConfirm: (phrase, option) => `"${phrase}" ge ${option} antha heliddira?`,
   unreadable: "Dukaan ee message oodakke agilla. Dayavittu matte kalisi.",
+  recheckAsk: "Yaava item tappu ide? Item mattu eshtu antha heli, athava photo neraagi hididu matte kalisi.",
+  recheckUnclear: "Photo spashtavaagi oodakke aagilla. Photo neraagi hididu matte kalisi, athava list type madi.",
   rejectedStockTail: "Catalogue alli sikkide, aadre ega stock illa. Order hold alli ide, beku andre bere item heli.",
   total: "Total",
   confirmUpiNote: "UPI draft ready (hana innu togondilla, matte beku andre heli):",
@@ -543,6 +557,8 @@ const tamil: Templates = {
   askWhich: (phrase, options) => `"${phrase}" க்கு ${options.join(" அல்லது ")}? எது வேண்டும்?`,
   askConfirm: (phrase, option) => `"${phrase}" க்கு ${option} என்று சொல்கிறீர்களா?`,
   unreadable: "கடையால் இந்த செய்தியை படிக்க முடியவில்லை. தயவுசெய்து மீண்டும் அனுப்புங்கள்.",
+  recheckAsk: "எந்த பொருள் தவறாக உள்ளது? பொருளும் எத்தனை என்றும் சொல்லுங்கள், அல்லது புகைப்படத்தை நேராக பிடித்து மீண்டும் அனுப்புங்கள்.",
+  recheckUnclear: "புகைப்படத்தை தெளிவாக படிக்க முடியவில்லை. நேராக பிடித்து மீண்டும் அனுப்புங்கள், அல்லது பட்டியலை எழுதுங்கள்.",
   rejectedStockTail: "கேட்டலாகில் கிடைத்தது, ஆனால் இப்போது ஸ்டாக் இல்லை. ஆர்டர் ஹோல்டில் உள்ளது.",
   total: "மொத்தம்",
   confirmUpiNote: "UPI டிராஃப்ட் தயார் (பணம் இன்னும் வாங்கவில்லை):",
@@ -630,6 +646,8 @@ const tanglish: Templates = {
   askWhich: (phrase, options) => `"${phrase}" ku ${options.join(" illa ")}? Edhu venum?`,
   askConfirm: (phrase, option) => `"${phrase}" ku ${option} nu solreengala?`,
   unreadable: "Kadai ippo indha message padikka mudiyala. Dayavu senju thirumba anuppunga.",
+  recheckAsk: "Endha item thappu? Item um ethana nu sollunga, illa photo-va neraa pidichi thirumba anuppunga.",
+  recheckUnclear: "Photo-va theliva padikka mudiyala. Neraa pidichi thirumba anuppunga, illa list type pannunga.",
   rejectedStockTail: "Catalogue la kedaichuchu, aana ippo stock illa. Order hold la irukku, venum na vera item sollunga.",
   total: "Total",
   confirmUpiNote: "UPI draft ready (panam innum vaangala):",
@@ -717,6 +735,8 @@ const telugu: Templates = {
   askWhich: (phrase, options) => `"${phrase}" కి ${options.join(" లేదా ")}? ఏది కావాలి?`,
   askConfirm: (phrase, option) => `"${phrase}" కి ${option} అని అనుకున్నారా?`,
   unreadable: "దుకాణం ఈ సందేశాన్ని చదవలేకపోయింది. దయచేసి మళ్లీ పంపండి.",
+  recheckAsk: "ఏ వస్తువు తప్పుగా ఉంది? వస్తువు, ఎన్ని కావాలో చెప్పండి, లేదా ఫోటోను నేరుగా పట్టుకుని మళ్లీ పంపండి.",
+  recheckUnclear: "ఫోటోను స్పష్టంగా చదవలేకపోయాను. నేరుగా పట్టుకుని మళ్లీ పంపండి, లేదా జాబితా రాయండి.",
   rejectedStockTail: "క్యాటలాగ్‌లో దొరికింది, కానీ ఇప్పుడు స్టాక్ లేదు. ఆర్డర్ హోల్డ్‌లో ఉంది.",
   total: "మొత్తం",
   confirmUpiNote: "UPI డ్రాఫ్ట్ సిద్ధం (డబ్బు ఇంకా తీసుకోలేదు):",
@@ -804,6 +824,8 @@ const telgish: Templates = {
   askWhich: (phrase, options) => `"${phrase}" ki ${options.join(" leda ")}? Edi kavali?`,
   askConfirm: (phrase, option) => `"${phrase}" ki ${option} ani anukunnara?`,
   unreadable: "Dukanam ee message chadavalekapoyindi. Dayachesi malli pampandi.",
+  recheckAsk: "Ye item tappu? Item, enni kavalo cheppandi, leda photo neraga pattukoni malli pampandi.",
+  recheckUnclear: "Photo spashtanga chadavalekapoyanu. Neraga pattukoni malli pampandi, leda list raayandi.",
   rejectedStockTail: "Catalogue lo dorikindi, kani ippudu stock ledu. Order hold lo undi, kavali ante vere item cheppandi.",
   total: "Total",
   confirmUpiNote: "UPI draft ready (dabbu inka teesukoledu):",
@@ -891,6 +913,8 @@ const malayalam: Templates = {
   askWhich: (phrase, options) => `"${phrase}" ന് ${options.join(" അല്ലെങ്കിൽ ")}? ഏതാണ് വേണ്ടത്?`,
   askConfirm: (phrase, option) => `"${phrase}" എന്നത് ${option} ആണോ ഉദ്ദേശിച്ചത്?`,
   unreadable: "കടയ്ക്ക് ഈ സന്ദേശം വായിക്കാൻ കഴിഞ്ഞില്ല. ദയവായി വീണ്ടും അയക്കൂ.",
+  recheckAsk: "ഏത് സാധനമാണ് തെറ്റായത്? സാധനവും എത്ര വേണമെന്നും പറയൂ, അല്ലെങ്കിൽ ഫോട്ടോ നേരെ പിടിച്ച് വീണ്ടും അയക്കൂ.",
+  recheckUnclear: "ഫോട്ടോ വ്യക്തമായി വായിക്കാൻ കഴിഞ്ഞില്ല. നേരെ പിടിച്ച് വീണ്ടും അയക്കൂ, അല്ലെങ്കിൽ ലിസ്റ്റ് ടൈപ്പ് ചെയ്യൂ.",
   rejectedStockTail: "കാറ്റലോഗിൽ കിട്ടി, പക്ഷേ ഇപ്പോൾ സ്റ്റോക്ക് ഇല്ല. ഓർഡർ ഹോൾഡിലാണ്.",
   total: "ആകെ",
   confirmUpiNote: "UPI ഡ്രാഫ്റ്റ് തയ്യാർ (പണം ഇതുവരെ വാങ്ങിയിട്ടില്ല):",
@@ -978,6 +1002,8 @@ const malayalish: Templates = {
   askWhich: (phrase, options) => `"${phrase}" inu ${options.join(" allenkil ")}? Ethaanu venam?`,
   askConfirm: (phrase, option) => `"${phrase}" ennathu ${option} aano uddheshichathu?`,
   unreadable: "Kadaykku ee message vaayikkan kazhinjilla. Dayavayi veendum ayakku.",
+  recheckAsk: "Ethu item aanu thettu? Item-um ethra venam ennum paranju tharoo, allenkil photo neraye pidichu veendum ayakku.",
+  recheckUnclear: "Photo vyakthamayi vaayikkan kazhinjilla. Neraye pidichu veendum ayakku, allenkil list type cheyyu.",
   rejectedStockTail: "Catalogue il kitti, pakshe ippol stock illa. Order hold il aanu, venam enkil vere item parayu.",
   total: "Total",
   confirmUpiNote: "UPI draft ready (panam ithuvare vaangiyittilla):",

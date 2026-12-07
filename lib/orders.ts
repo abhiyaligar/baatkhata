@@ -26,7 +26,8 @@ import { bestAliasScore, isMatchStopword, normalizeMatchPhrase } from "./agent/a
 import { parseQtyEdit, parseRemoveTargets } from "./cart-edit";
 import { CatalogueError, matchPhrase, matchPhraseInputs, rulesMatchConfidently, type MatchCandidate, type PhraseMatch } from "./agent/match";
 import { demandAdjustment } from "./rules/demand";
-import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, type MediaFile } from "./agent/read";
+import { ensureUploadFixtures, MediaReadError, readInbound, ReadInputError, rereadStoredPhoto, type MediaFile } from "./agent/read";
+import { detectRecheckRequest } from "./recheck-intent";
 import { suggestOosSubstitutes } from "./agent/substitutes";
 import { MATCHING_STATUS, REPLY_STATUS, type StatusEmitter } from "./inbound-stream";
 
@@ -432,6 +433,13 @@ async function handleInboundScoped(
     // "maine udhaar chuka diya": tells the owner, never changes the ledger or starts an order.
     const udhaarPaid = detectUdhaarPaidClaim(text);
     if (udhaarPaid) return replyToUdhaarPaidClaim(shop, udhaarPaid, text);
+    // "No, check the image once again": never an item name. Re-reads the saved photo or asks what is wrong.
+    if (read.format !== "image" && detectRecheckRequest(text)) {
+      const open = input.orderId ? await loadOrderRow(input.orderId) : null;
+      if (input.orderId && (!open || String(open.shop_id) !== shop.id)) throw new HttpError(404, "Order not found");
+      if (open) await assertOrderInChatScope(open);
+      return recheckPhoto(shop, open, text, options);
+    }
     if (!input.orderId) {
       // "payment kar diya" after the bill is held is about that bill. It never starts an order or asks a name.
       if (isPaymentClaimText(text)) return replyToPaymentClaim(shop, null, text);
@@ -480,6 +488,110 @@ async function handleInboundScoped(
     if (isSieOutage(err)) return saveUnreadable(shop, input.audio ? "voice" : input.image ? "image" : "text", null, input.text ?? "");
     throw err;
   }
+}
+
+/** Order states where a photo can be read again on the customer's say-so. */
+const RECHECK_STATES = new Set<string>(["needs_clarification", "confirming_done", "awaiting_payment_choice"]);
+
+/**
+ * The customer says the bot misread their photo. When the order came from a saved photo, the photo is read
+ * again (every turn of the page, no model guessing) and the cart is rebuilt from that read, then the usual
+ * "anything else, or the bill?" confirmation follows. Otherwise the bot asks what is wrong. The sentence is
+ * never matched as a product.
+ */
+async function recheckPhoto(
+  shop: ShopRow,
+  given: Row | null,
+  text: string,
+  options: InboundOptions,
+): Promise<Record<string, unknown>> {
+  let order = given;
+  if (!order) {
+    const scope = currentChatScope();
+    if (scope) {
+      const latest = await query(
+        `SELECT id, shop_id, status, language, input_format, raw_text, upload_path, customer_id, chat_thread_id
+         FROM orders WHERE shop_id = $1 AND chat_thread_id = $2 ORDER BY created_at DESC, id DESC LIMIT 1`,
+        [shop.id, scope.chatThreadId],
+      );
+      if (latest[0] && RECHECK_STATES.has(String(latest[0].status))) order = latest[0];
+    }
+  }
+  const sessionProfile = await scopedCustomerProfile(shop.id);
+  const language = order
+    ? await turnLanguage(order, text)
+    : resolveReplyLanguage({ latest: text, saved: sessionProfile?.language, locked: currentChatScope()?.lockedLanguage });
+  const canReread =
+    order != null && RECHECK_STATES.has(String(order.status)) && String(order.input_format) === "image" && Boolean(order.upload_path);
+  let askUnclear = false;
+  if (order && canReread) {
+    let reread = "";
+    try {
+      reread = await rereadStoredPhoto(String(order.upload_path));
+    } catch (err) {
+      if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
+      if (!isSieOutage(err)) throw err;
+    }
+    if (reread) {
+      let extraction: Extraction | null = null;
+      try {
+        extraction = await extractOrder(reread, {
+          onStatus: options.onStatus,
+          preferredLanguage: sessionProfile?.language ?? language,
+          rulesAreConfident: (lines) => rulesMatchConfidently(shop.id, lines.map((line) => line.phrase), query),
+        });
+      } catch (err) {
+        if (err instanceof SieConfigError || err instanceof SieAuthError) throw err;
+        if (!isSieOutage(err)) throw err;
+      }
+      if (extraction && extraction.lines.length > 0) {
+        const drafts = await draftsFromExtraction(shop.id, { ...extraction, language }, options);
+        return saveSettled(
+          shop,
+          {
+            orderId: String(order.id),
+            format: "image",
+            text: reread,
+            uploadPath: String(order.upload_path),
+            language,
+            customerName: null,
+            extraction: { ...extraction, language },
+            drafts,
+            keepRaw: true,
+          },
+          options,
+        );
+      }
+    }
+    askUnclear = true;
+  }
+  const templates = templatesFor(language);
+  const body = askUnclear ? templates.recheckUnclear : templates.recheckAsk;
+  const verdict: GuardVerdict = {
+    label: "unavailable",
+    categories: [],
+    raw: "Fixed recheck copy. No model output to check.",
+    numberCheck: { ok: true, reason: "ok" },
+  };
+  const reply: ComposedReply = { sent: { body, blocked: false, verdict }, blocked: [] };
+  const orderId = order ? String(order.id) : null;
+  await withTransaction(async (client) => {
+    await insertMessage(client, {
+      shopId: shop.id,
+      orderId,
+      direction: "in",
+      audience: "customer",
+      language,
+      body: text,
+      blocked: false,
+      payload: { recheck: true },
+      verdict: null,
+    });
+    const dto = orderId ? await orderDtoIn(client, orderId) : null;
+    await saveReply(client, shop.id, orderId, language, reply, { ...(dto ?? { total_paise: 0, lines: [] }), recheck: true });
+  });
+  const dto = orderId ? await getOrder(orderId) : null;
+  return { ...inboundBody(dto, reply), language };
 }
 
 const ACTIVE_ORDER_STATES = new Set<string>(["needs_name", "needs_clarification", "confirming_done", "awaiting_payment_choice"]);
