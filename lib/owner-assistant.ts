@@ -11,7 +11,7 @@ import { shouldTryNextModel } from "./agent/chat-fallback";
 import { ownerFallbackStatus, ownerThinkingStatus, ownerToolStatus, type OwnerStatusEvent } from "./owner-progress";
 import { getPool } from "./db";
 import { ocrImageText } from "./agent/read";
-import { matchStockLines, parseStockList } from "./owner-stock-list";
+import { looksLikeProductLabel, looksLikeWrittenList, matchStockLines, parseStockList } from "./owner-stock-list";
 import { HttpError } from "./http-error";
 import {
   askMissingDraftFields,
@@ -675,14 +675,42 @@ async function stockListFromPhoto(
 ): Promise<Omit<OwnerAssistantResult, "activity_lines" | "recovery"> | null> {
   const text = ownerStockListText(language);
   let parsed: ReturnType<typeof parseStockList>;
+  let ocrText: string;
   try {
-    parsed = parseStockList(await ocrImageText(imageDataUrl));
+    ocrText = await ocrImageText(imageDataUrl);
+    parsed = parseStockList(ocrText);
+    if (!parsed.isStockList && !looksLikeProductLabel(ocrText)) {
+      // A sideways handwritten note can read as partly plausible words, so the first read may be wrong. Try every turn.
+      const again = await ocrImageText(imageDataUrl, { thorough: true });
+      if (again) {
+        const retry = parseStockList(again);
+        if (retry.isStockList || ocrText.trim() === "") {
+          ocrText = again;
+          parsed = retry;
+        }
+      }
+    }
   } catch (err) {
     // Without the OCR text a stock note cannot be told from a pack, so do not guess: ask for a resend.
     console.warn("Owner photo OCR failed:", err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 200) : "unknown");
     return { message: text.ocrRetry, tool_trace: [], pending_action: null, session };
   }
-  if (!parsed.isStockList) return null;
+  if (!parsed.isStockList) {
+    // A written list that did not parse is not a product pack: ask instead of drafting a SKU from it.
+    if (looksLikeWrittenList(ocrText)) return { message: text.askKind, tool_trace: [], pending_action: null, session };
+    return null;
+  }
+  return stockPlanFromLines(shopId, parsed, session, language);
+}
+
+/** Matches parsed stock lines to the catalogue and builds the which-one question or the single Confirm plan. */
+async function stockPlanFromLines(
+  shopId: string,
+  parsed: ReturnType<typeof parseStockList>,
+  session: OwnerSessionMemory,
+  language: OwnerReplyLanguage,
+): Promise<Omit<OwnerAssistantResult, "activity_lines" | "recovery">> {
+  const text = ownerStockListText(language);
   const unclear = parsed.skipped.length > 0 ? [text.unclear(parsed.skipped)] : [];
   const matches = await matchStockLines(shopId, parsed.lines);
   const resolved = matches.flatMap((m) => (m.kind === "resolved" ? [{ sku: m.sku, delta: m.line.qty }] : []));
@@ -1619,6 +1647,15 @@ async function runOwnerAssistantInner(
         tier: 1,
         suggestions: fast.suggestions,
       };
+    }
+  }
+
+  if (!imageDataUrl && !confirmAction && !priorDraft && userText.trim()) {
+    // Typed restock list ("Thums Up 750ml - 20, Sprite 750ml - 15"): same plan as the photo, no model call.
+    const typed = parseStockList(userText);
+    if (typed.isStockList && typed.lines.length >= 2) {
+      meta.intent = "stock_list_text";
+      return { ...(await stockPlanFromLines(shopId, typed, session, language)), activity_lines: activityLines, recovery: null };
     }
   }
 

@@ -171,3 +171,86 @@ describe("draft marker", () => {
     expect(parseDraftMarker(stored)?.name).toBe("Parle-G");
   });
 });
+
+describe("handwritten note with quantities first (rotated photo)", () => {
+  const upright = "New Stock\n20) Thums Up - 750ml\n15) Sprite 750ml\n10) pepsi 750ml";
+  const expected = [
+    ["Thums Up - 750ml".replace(" - ", " "), 20],
+    ["Sprite 750ml", 15],
+    ["pepsi 750ml", 10],
+  ];
+
+  it.each([
+    ["upright", upright],
+    ["lines in OCR noise and spacing", "  New Stock \n20 ) Thums Up - 750ml\n15. Sprite 750ml\n10 - pepsi 750ml\n"],
+    ["typed, comma separated", "Thums Up 750ml - 20 , Sprite 750ml - 15, pepsi 750ml - 10,"],
+    ["typed, one per line", "Thums Up 750ml - 20\nSprite 750ml - 15\npepsi 750ml - 10"],
+    ["pcs form under header", "Stock aaya\nThums Up 750ml 20 pcs\nSprite 750ml 15 pcs\npepsi 750ml 10 pack"],
+    ["header with plain numbered lines", "naya maal\n20 Thums Up 750ml\n15 Sprite 750ml\n10 pepsi 750ml"],
+  ])("reads %s", (_name, text) => {
+    const parsed = parseStockList(text);
+    expect(parsed.isStockList).toBe(true);
+    expect(parsed.skipped).toEqual([]);
+    expect(parsed.lines.map((l) => [l.name, l.qty])).toEqual(expected);
+  });
+
+  it("never reads the pack size as the quantity", () => {
+    const parsed = parseStockList("New Stock\n20) Thums Up - 750ml");
+    expect(parsed.lines.map((l) => l.qty)).toEqual([20]);
+    expect(parseStockList("Thums Up 750ml").isStockList).toBe(false);
+    expect(parseStockList("Thums Up - 750ml").isStockList).toBe(false);
+    expect(parseStockList("Sugar - 5").isStockList).toBe(false);
+  });
+
+  it("keeps stock headers and numbered lines out of ordinary pack text", () => {
+    expect(parseStockList("1) Parle-G\n2) Maggi").isStockList).toBe(false);
+    expect(parseStockList("Parle-G\nNet Wt 200 g\nMRP Rs. 10.00\n20) x").isStockList).toBe(false);
+  });
+
+  it("photo: one multi_step_plan of three adjust_stock steps with Confirm", async () => {
+    ocr = upright;
+    const result = await runOwnerAssistant(SHOP_ID, [], "", PHOTO, { preferred_language: "en" });
+    expect(result.pending_action?.tool).toBe("multi_step_plan");
+    expect(result.pending_action?.steps.map((s) => [s.tool, s.args.sku, s.args.delta])).toEqual([
+      ["adjust_stock", "BEV-THUMSUP", 20],
+      ["adjust_stock", "BEV-SPRITE", 15],
+      ["adjust_stock", "BEV-PEPSI", 10],
+    ]);
+    expect(result.message).toContain("Confirm");
+    expect(result.message).not.toContain("Pack se");
+    expect(draftExtract).not.toHaveBeenCalled();
+  });
+
+  it("typed comma list becomes the same plan with no model draft", async () => {
+    const result = await runOwnerAssistant(SHOP_ID, [], "Thums Up 750ml - 20 , Sprite 750ml - 15, pepsi 750ml - 10,", null, {
+      preferred_language: "hinglish",
+    });
+    expect(result.pending_action?.tool).toBe("multi_step_plan");
+    expect(result.pending_action?.steps.map((s) => [s.args.sku, s.args.delta])).toEqual([
+      ["BEV-THUMSUP", 20],
+      ["BEV-SPRITE", 15],
+      ["BEV-PEPSI", 10],
+    ]);
+  });
+
+  it("a catalogue miss is listed as not found, nothing is created", async () => {
+    ocr = "New Stock\n20) Thums Up - 750ml\n5) zzqx wxyv";
+    const result = await runOwnerAssistant(SHOP_ID, [], "", PHOTO, { preferred_language: "en" });
+    expect(result.pending_action?.steps).toHaveLength(1);
+    expect(result.message).toContain("Not found: zzqx wxyv");
+  });
+
+  it("a handwritten list that does not parse asks instead of drafting a SKU", async () => {
+    ocr = "Kal ka hisab\nramu 200\nsita 150";
+    const result = await runOwnerAssistant(SHOP_ID, [], "", PHOTO, { preferred_language: "en" });
+    expect(result.message).toBe("Is this a stock list or a new product photo?");
+    expect(result.pending_action).toBeNull();
+    expect(draftExtract).not.toHaveBeenCalled();
+  });
+
+  it("a pack photo with MRP and barcode still goes to the draft flow", async () => {
+    ocr = "Thums Up\n750 ml\nMRP Rs. 40\n8901234567890";
+    await runOwnerAssistant(SHOP_ID, [], "", PHOTO, { preferred_language: "en" });
+    expect(draftExtract).toHaveBeenCalledTimes(1);
+  });
+});

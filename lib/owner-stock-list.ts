@@ -11,7 +11,7 @@ export type StockLine = { text: string; name: string; qty: number };
 export type ParsedStockList = { isStockList: boolean; lines: StockLine[]; skipped: string[] };
 
 const HEADER_RE =
-  /^(?:new\s+stock|stock(?:\s+(?:in|list|received|update))?|restock(?:ing)?|received|receive|inward|purchase|delivery|ಸ್ಟಾಕ್|ಹೊಸ\s*ಸ್ಟಾಕ್|स्टॉक|नया\s*स्टॉक)\b[\s:.\-–]*$/iu;
+  /^(?:new\s+stock|stock(?:\s+(?:in|list|received|update|aaya|aya|aagaya))?|(?:naya|nayi|new)\s+maal|maal\s+aaya|restock(?:ing)?|received|receive|inward|purchase|delivery|ಸ್ಟಾಕ್|ಹೊಸ\s*ಸ್ಟಾಕ್|स्टॉक|नया\s*स्टॉक)\b[\s:.\-–]*$/iu;
 /** Words printed on a product pack, never on a stock note. */
 const PACK_WORDS_RE = /\bmrp\b|net\s*(?:wt|weight|qty|quantity)|\bmfd\b|\bbatch\b|best\s*before|\bexp(?:iry)?\b|fssai|\bbarcode\b/i;
 const PLUS_RE = /^(.*?[\p{L}\p{M}].*?)\s*\+\s*(\d+)\s*(?:pcs?|pkts?|packets?|units?|nos?|kg|ltr?)?\s*$/iu;
@@ -27,40 +27,98 @@ function cleanLine(raw: string): string {
     .replace(/^\s*[-•·]+\s*/, "")
     .replace(/^\s*\d{1,2}\s*[.)\]:]\s*/, "")
     .replace(/\s+/g, " ")
+    .replace(/[\s,;]+$/, "")
     .trim();
 }
 
-/** Reads OCR text. A stock list has at least one "<name> +<qty>" line, or a stock header with "<name> x<qty>" lines. */
+/** A trailing size such as "- 750ml": a pack size, never a subtraction. */
+const SIZE_TAIL_RE = /[-–]\s*\d+(?:\.\d+)?\s*(?:ml|ltr|lt|l|mg|gms?|g|kg)\s*$/i;
+/** "name - 20", "name : 20", "name 20 pcs". A dash needs spaces on both sides: "name -5" is a subtraction. */
+const DASH_RE = /^(.*?[\p{L}\p{M}].*?)\s+[-–:=]\s+(\d+)\s*(?:pcs?|pkts?|packets?|packs?|units?|nos?)?\s*$/iu;
+const PCS_RE = /^(.*?[\p{L}\p{M}].*?)\s+(\d+)\s*(?:pcs?|pkts?|packets?|packs?|units?|nos?)\s*$/iu;
+/** Quantity first: "20) Thums Up - 750ml", "15. Sprite 750ml", "10 - pepsi", "10 x pepsi", "12 pcs maggi". */
+const LEADING_RE = /^(\d{1,4})(?:\s*(?:[).\]:]|[-–]|[x×]|pcs?|pkts?|packets?|packs?|nos?)\s*|\s+)([\p{L}\p{M}].*)$/iu;
+/** Printed on a product pack (or its barcode), so the photo is a product, not a note. */
+const LABEL_RE = /\bingredients?\b|\b\d{12,14}\b/i;
+
+/** True when OCR text carries pack-label words: MRP, net weight, batch, barcode digits, ingredients. */
+export function looksLikeProductLabel(ocrText: string): boolean {
+  return PACK_WORDS_RE.test(ocrText) || LABEL_RE.test(toAsciiDigits(ocrText));
+}
+
+/**
+ * True for a handwritten-list shape that is not a pack: two or more text lines, a line with a number, and no
+ * pack-label words. Used to ask "stock list or new product?" instead of drafting a SKU from a list.
+ */
+export function looksLikeWrittenList(ocrText: string): boolean {
+  if (looksLikeProductLabel(ocrText)) return false;
+  const lines = ocrText.split(/\r?\n/).map((l) => l.trim()).filter((l) => /[\p{L}\p{M}]/u.test(l));
+  return lines.length >= 2 && /\d/.test(toAsciiDigits(ocrText));
+}
+
+function stripName(name: string): string {
+  return name.replace(/\s+[-–]\s+(?=\d)/g, " ").replace(/[\s:,;\-–]+$/, "").replace(/\s+/g, " ").trim();
+}
+
+/** Typed or OCR text can hold several entries on one line: "Thums Up 750ml - 20 , Sprite 750ml - 15". */
+function splitEntries(raw: string): string[] {
+  return raw.split(/\s*[,;]\s*(?=[\p{L}\p{M}])/u).filter((part) => part.trim());
+}
+
+/**
+ * Reads OCR (or typed) text. A stock list has at least one "<name> +<qty>" line, or a stock header with
+ * quantity lines ("<name> x<qty>", "<name> - <qty>", "<name> <qty> pcs", "<qty>) <name>"), or two or more
+ * "<name> - <qty>" lines. A size such as 750ml is never a quantity.
+ */
 export function parseStockList(ocrText: string): ParsedStockList {
   const none: ParsedStockList = { isStockList: false, lines: [], skipped: [] };
   const rawLines = ocrText.replace(/\r\n/g, "\n").split("\n");
   let header = false;
   const plus: StockLine[] = [];
   const times: StockLine[] = [];
+  const dashes: StockLine[] = [];
+  const leading: StockLine[] = [];
   const skipped: string[] = [];
-  for (const raw of rawLines) {
-    const line = cleanLine(raw);
-    if (!line) continue;
-    if (HEADER_RE.test(line)) {
-      header = true;
-      continue;
+  for (const rawLine of rawLines) {
+    for (const raw of splitEntries(rawLine)) {
+      const line = cleanLine(raw);
+      if (!line) continue;
+      if (HEADER_RE.test(line)) {
+        header = true;
+        continue;
+      }
+      const p = PLUS_RE.exec(line);
+      if (p) {
+        plus.push({ text: line, name: stripName(p[1]!), qty: Number(p[2]) });
+        continue;
+      }
+      const d = DASH_RE.exec(line) ?? PCS_RE.exec(line);
+      if (d) {
+        dashes.push({ text: line, name: stripName(d[1]!), qty: Number(d[2]) });
+        continue;
+      }
+      if (ODD_QTY_RE.test(line) && !SIZE_TAIL_RE.test(line)) {
+        skipped.push(line);
+        continue;
+      }
+      const t = TIMES_RE.exec(line);
+      if (t) {
+        times.push({ text: line, name: stripName(t[1]!), qty: Number(t[2]) });
+        continue;
+      }
+      const lead = LEADING_RE.exec(
+        toAsciiDigits(raw).replace(/[*_`~|]/g, "").replace(/[\s,;]+$/, "").replace(/^\s*[-•·]+\s*/, "").replace(/\s+/g, " ").trim(),
+      );
+      if (lead) leading.push({ text: line, name: stripName(lead[2]!), qty: Number(lead[1]) });
     }
-    const p = PLUS_RE.exec(line);
-    if (p) {
-      plus.push({ text: line, name: p[1]!.replace(/[\s:,\-–]+$/, "").trim(), qty: Number(p[2]) });
-      continue;
-    }
-    if (ODD_QTY_RE.test(line)) {
-      skipped.push(line);
-      continue;
-    }
-    const t = TIMES_RE.exec(line);
-    if (t) times.push({ text: line, name: t[1]!.replace(/[\s:,\-–]+$/, "").trim(), qty: Number(t[2]) });
   }
   if (!header && PACK_WORDS_RE.test(ocrText)) return none;
-  const lines = [...plus, ...(header ? times : [])].filter((line) => line.name && line.qty > 0);
-  if (plus.length === 0 && !(header && times.length > 0)) return none;
-  return lines.length > 0 ? { isStockList: true, lines, skipped } : none;
+  // Without a header only "+N" lines, or two "name - N" lines, are enough; the rest need the header.
+  const useDashes = header || dashes.length >= 2 || plus.length > 0;
+  const picked = [...plus, ...(useDashes ? dashes : []), ...(header ? [...times, ...leading] : [])];
+  const lines = picked.filter((line) => line.name && line.qty > 0);
+  if (lines.length === 0) return none;
+  return { isStockList: true, lines, skipped };
 }
 
 export type StockMatch =
