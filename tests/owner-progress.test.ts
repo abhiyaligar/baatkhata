@@ -38,6 +38,7 @@ vi.mock("../lib/sie", async (orig) => {
 import { chatFallbacks, models } from "../lib/config/models";
 import { takeSseEvents } from "../lib/inbound-stream";
 import { OWNER_ACTION_TOOLS } from "../lib/owner-assistant-actions";
+import { OWNER_ORDER_TOOLS } from "../lib/owner-assistant-orders";
 import { OWNER_BRIEF_TOOLS } from "../lib/owner-assistant-brief";
 import { OWNER_EXPORT_TOOLS } from "../lib/owner-assistant-exports";
 import { OWNER_PRICING_TOOLS } from "../lib/owner-assistant-pricing";
@@ -59,7 +60,7 @@ import { SHOP_ID, resetOrders } from "./helpers/transcript";
 
 const ROOT = path.join(__dirname, "..");
 const allTools = [
-  ...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS, ...OWNER_REPORT_TOOLS, ...OWNER_ACTION_TOOLS,
+  ...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS, ...OWNER_REPORT_TOOLS, ...OWNER_ACTION_TOOLS, ...OWNER_ORDER_TOOLS,
   ...OWNER_VENDOR_PAYABLES_TOOLS, ...OWNER_PRICING_TOOLS, ...OWNER_BRIEF_TOOLS, ...OWNER_EXPORT_TOOLS,
 ].map((tool) => tool.function.name);
 

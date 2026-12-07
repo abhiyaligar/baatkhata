@@ -27,7 +27,13 @@ const MAX_SPAN_DAYS = 366;
 
 type Row = Record<string, unknown>;
 
-export type ReportToolResult = { ok: boolean; content: string; summary: string };
+export type ReportToolResult = {
+  ok: boolean;
+  content: string;
+  summary: string;
+  /** list_orders: the listed order ids, kept in the chat session for "approve all". */
+  session_patch?: { order_ids: string[] };
+};
 
 export type ReportPeriod = { from: string; to: string; label: string; days: number };
 
@@ -835,6 +841,8 @@ export async function getVendorTool(shopId: string, args: Record<string, unknown
   });
 }
 
+const LISTED_ORDERS_CAP = 100;
+
 export async function listOrdersTool(shopId: string, args: Record<string, unknown>): Promise<ReportToolResult> {
   const p = await periodFrom(args);
   if ("error" in p) return fail(p.error);
@@ -855,8 +863,9 @@ export async function listOrdersTool(shopId: string, args: Record<string, unknow
     filterArgs.push(statusKeys);
     statusSql = ` AND o.status = ANY($4::text[])`;
   }
-  filterArgs.push(limit);
-  const orders = await query(
+  // Fetch every match up to the cap: the session remembers all of them even when fewer are shown.
+  filterArgs.push(LISTED_ORDERS_CAP);
+  const allOrders = await query(
     `SELECT o.id, o.status, o.total_paise, o.raw_text, c.name AS customer_name,
             to_char(o.created_at AT TIME ZONE '${SHOP_TIMEZONE}', 'YYYY-MM-DD HH24:MI') AS at,
             (SELECT count(*)::int FROM order_lines l WHERE l.order_id = o.id) AS line_count
@@ -865,6 +874,7 @@ export async function listOrdersTool(shopId: string, args: Record<string, unknow
      ORDER BY o.created_at DESC, o.id DESC LIMIT $${filterArgs.length}`,
     filterArgs,
   );
+  const orders = allOrders.slice(0, limit);
   const statusCounts = counts.map((r) => ({
     status_label: orderStatusLabel(String(r.status)),
     count: Number(r.n ?? 0),
@@ -879,7 +889,7 @@ export async function listOrdersTool(shopId: string, args: Record<string, unknow
   const paidCount = Number(counts.find((r) => r.status === paidKey)?.n ?? 0);
   const filterLabel = status === "waiting_for_payment" ? "Waiting for payment" : status === "all" ? "all" : orderStatusLabel(status);
   const filterText = status === "all" ? "orders" : `${filterLabel} orders`;
-  return result({
+  const listed = result({
     period: p.period,
     filter: filterLabel,
     total_orders: total,
@@ -897,6 +907,7 @@ export async function listOrdersTool(shopId: string, args: Record<string, unknow
     shown_count: orders.length,
     summary_sentence: `${matching} ${filterText} in ${p.period.label} out of ${total} total (${paidCount} paid). Showing ${orders.length}.`,
   });
+  return { ...listed, session_patch: { order_ids: allOrders.map((o) => String(o.id)) } };
 }
 
 // ---------------------------------------------------------------------------

@@ -57,6 +57,7 @@ export const OWNER_ONLY_TOOL_NAMES: readonly string[] = Object.freeze([
   "get_daily_brief",
   "export_data",
   "export_tally",
+  "approve_orders",
   "confirm_pending_action",
   "send_vendor_email",
 ]);
