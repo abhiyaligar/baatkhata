@@ -356,6 +356,8 @@ export function ownerStockListText(language: OwnerReplyLanguage): {
   ocrRetry: string;
   /** A number that is not on the which-one list. */
   badPick: string;
+  /** The photo is a written list, but not clearly a stock list or a product pack. */
+  askKind: string;
 } {
   switch (language) {
     case "hi":
@@ -367,6 +369,7 @@ export function ownerStockListText(language: OwnerReplyLanguage): {
         unclear: (lines) => `इन्हें नहीं जोड़ा (सिर्फ पूरी संख्या का + चलता है): ${lines.join("; ")}`,
         ocrRetry: "फोटो अभी पढ़ नहीं पाई। कृपया थोड़ी देर में फिर भेजें।",
         badPick: "यह नंबर लिस्ट में नहीं है। लिस्ट का कोई नंबर भेजें।",
+        askKind: "यह स्टॉक की लिस्ट है या नए प्रोडक्ट की फोटो? बताइए।",
       };
     case "kn":
       return {
@@ -377,6 +380,7 @@ export function ownerStockListText(language: OwnerReplyLanguage): {
         unclear: (lines) => `ಇವನ್ನು ಸೇರಿಸಿಲ್ಲ (ಪೂರ್ಣ ಸಂಖ್ಯೆಯ + ಮಾತ್ರ): ${lines.join("; ")}`,
         ocrRetry: "ಫೋಟೋ ಈಗ ಓದಲಾಗಲಿಲ್ಲ. ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಕಳಿಸಿ.",
         badPick: "ಈ ಸಂಖ್ಯೆ ಪಟ್ಟಿಯಲ್ಲಿ ಇಲ್ಲ. ಪಟ್ಟಿಯ ಒಂದು ಸಂಖ್ಯೆ ಕಳಿಸಿ.",
+        askKind: "ಇದು ಸ್ಟಾಕ್ ಪಟ್ಟಿಯೇ ಅಥವಾ ಹೊಸ product ಫೋಟೋವೇ? ತಿಳಿಸಿ.",
       };
     case "kanglish":
       return {
@@ -387,6 +391,7 @@ export function ownerStockListText(language: OwnerReplyLanguage): {
         unclear: (lines) => `Ivannu serisilla (poorna number + maatra): ${lines.join("; ")}`,
         ocrRetry: "Photo ippo odalaagalilla. Swalpa time nantara matte kalisi.",
         badPick: "Ee number list alli illa. List nalli ond number kalisi.",
+        askKind: "Idu stock list ah athava hosa product photo ah? Heli.",
       };
     case "hinglish":
       return {
@@ -397,6 +402,7 @@ export function ownerStockListText(language: OwnerReplyLanguage): {
         unclear: (lines) => `Inhe nahi joda (sirf poore number ka + chalta hai): ${lines.join("; ")}`,
         ocrRetry: "Photo abhi padh nahi paayi. Thodi der mein phir bhejo.",
         badPick: "Yeh number list mein nahi hai. List ka koi number bhejo.",
+        askKind: "Yeh stock list hai ya naye product ki photo? Batao.",
       };
     default:
       return {
@@ -407,6 +413,7 @@ export function ownerStockListText(language: OwnerReplyLanguage): {
         unclear: (lines) => `Left out (only whole-number + lines are added): ${lines.join("; ")}`,
         ocrRetry: "I could not read the photo just now. Please send it again in a moment.",
         badPick: "That number is not on the list. Reply with a number from the list.",
+        askKind: "Is this a stock list or a new product photo?",
       };
   }
 }

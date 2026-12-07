@@ -353,11 +353,11 @@ export function cleanTranscript(text: string): string {
  * Raw OCR text of an image data URL with its line breaks kept (cleanOcrList would flatten a list into one line).
  * Used by the owner bot to tell a written stock note from a product pack. Throws on SIE trouble.
  */
-export async function ocrImageText(dataUrl: string): Promise<string> {
+export async function ocrImageText(dataUrl: string, options: { thorough?: boolean } = {}): Promise<string> {
   const match = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(dataUrl);
   if (!match) return "";
   const file: MediaFile = { bytes: Buffer.from(match[2]!, "base64"), mime: match[1]!.toLowerCase(), filename: "photo" };
-  return readPhotoRaw(file);
+  return readPhotoRaw(file, options.thorough === true);
 }
 
 async function ocrOnce(file: MediaFile): Promise<string> {
