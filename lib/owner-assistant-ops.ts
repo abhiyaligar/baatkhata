@@ -7,7 +7,7 @@ import { formatVendorPoMessage, formatVendorPoSubject } from "./channels";
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
 import { mailEnv, sendVendorEmail } from "./mail";
-import { confirmReorder, listOrders, listReorders, restockSku } from "./orders";
+import { confirmReorder, createPurchaseOrder, listOrders, listReorders, restockSku } from "./orders";
 import { getOwnerAnalytics, listVendors, notifyVendorForReorder } from "./owner-ops";
 import { buildReorderPriorities, summarisePriorities, type PriorityAlert, type PriorityRow } from "./reorder-priority";
 import { orderStatusLabel } from "./order-labels";
@@ -34,6 +34,7 @@ export type StockPick = { delta: number; rest: Array<{ sku: string; delta: numbe
 export type PendingOwnerStepTool =
   | "adjust_stock"
   | "restock_sku"
+  | "create_po"
   | "update_sku_price"
   | "send_vendor_email"
   | "bulk_price_change"
@@ -99,6 +100,7 @@ export type OwnerReplyCard = {
 const STEP_TOOLS = new Set<string>([
   "adjust_stock",
   "restock_sku",
+  "create_po",
   "update_sku_price",
   "send_vendor_email",
   "bulk_price_change",
@@ -428,7 +430,11 @@ export async function proposeAdjustStock(
     };
   }
   const signed = delta > 0 ? `+${delta}` : String(delta);
-  const summary = `Set ${sku} on hand ${current} → ${next} (${signed})`;
+  const label = String(product.name ?? sku);
+  const summary =
+    delta > 0
+      ? `Restock ${label} +${delta} (${current} → ${next}). This adds to stock now`
+      : `Set ${sku} on hand ${current} → ${next} (${signed})`;
   const pending = makePending("adjust_stock", summary, { sku, on_hand: next, delta });
   return {
     ok: true,
@@ -445,12 +451,68 @@ export async function proposeAdjustStock(
   };
 }
 
-export async function proposeRestockSku(
+function positiveQty(value: unknown): number | null {
+  const n = typeof value === "string" ? Number(value.trim()) : value;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
+}
+
+export async function proposeCreatePurchaseOrder(
   shopId: string,
   args: Record<string, unknown>,
   session: OwnerSessionMemory,
 ): Promise<OpsToolResult> {
   const sku = await resolveSku(shopId, args.sku, session);
+  const product = await getProductBySku(shopId, sku);
+  const label = String(product.name ?? sku);
+  const vendorName = String(product.supplier_name ?? "").trim();
+  if (!vendorName) {
+    return {
+      ok: false,
+      content: JSON.stringify({ error: "This product has no vendor. Ask which vendor to order from.", sku }),
+      summary: `${label} has no vendor. Which vendor should I order from?`,
+      session_patch: { last_sku: sku },
+    };
+  }
+  let qty = positiveQty(args.qty);
+  let usedSuggested = false;
+  if (qty == null) {
+    const analytics = await getOwnerAnalytics(shopId);
+    const alerts = Array.isArray(analytics.stock_alerts) ? analytics.stock_alerts : [];
+    const alert = alerts.find((row) => {
+      const item = asRecord(row);
+      return typeof item.sku === "string" && item.sku.toUpperCase() === sku.toUpperCase();
+    });
+    qty = alert ? positiveQty(asRecord(alert).suggested_qty) : null;
+    usedSuggested = qty != null;
+  }
+  if (qty == null) {
+    return {
+      ok: false,
+      content: JSON.stringify({ error: "Quantity is required. Ask the owner how many to order.", sku }),
+      summary: `How many ${label} should I order from ${vendorName}?`,
+      session_patch: { last_sku: sku },
+    };
+  }
+  const summary = `Create purchase order: ${label} × ${qty}${usedSuggested ? " (suggested qty)" : ""} from ${vendorName}. Stock changes only when the delivery is received`;
+  const pending = makePending("create_po", summary, { sku, qty, vendor_name: vendorName, product_name: label });
+  return {
+    ok: true,
+    content: JSON.stringify({ needs_confirmation: true, plan: pending, qty, used_suggested_qty: usedSuggested, vendor: vendorName }),
+    summary: `Awaiting confirm: ${summary}`,
+    pending,
+    session_patch: { last_sku: sku, last_vendor_id: String(product.supplier_id), last_vendor_name: vendorName },
+  };
+}
+
+export async function proposeRestockSku(
+  shopId: string,
+  args: Record<string, unknown>,
+  session: OwnerSessionMemory,
+): Promise<OpsToolResult> {
+  // An explicit quantity from the owner always wins over the suggested one.
+  if (positiveQty(args.qty) != null) return proposeCreatePurchaseOrder(shopId, args, session);
+  const sku = await resolveSku(shopId, args.sku, session);
+  const product = await getProductBySku(shopId, sku);
   const analytics = await getOwnerAnalytics(shopId);
   const alerts = Array.isArray(analytics.stock_alerts) ? analytics.stock_alerts : [];
   const alert = alerts.find((row) => {
@@ -461,10 +523,13 @@ export async function proposeRestockSku(
     alert && typeof asRecord(alert).suggested_qty === "number"
       ? Number(asRecord(alert).suggested_qty)
       : null;
+  const label = String(product.name ?? sku);
+  const vendor = String(product.supplier_name ?? "").trim();
+  const from = vendor ? ` from ${vendor}` : "";
   const summary =
     suggested != null && suggested > 0
-      ? `Restock ${sku} (suggested +${suggested})`
-      : `Restock ${sku} (confirm open PO draft)`;
+      ? `Confirm the reorder draft: ${label} × ${suggested} (suggested qty)${from}. Stock changes only when the delivery is received`
+      : `Confirm the open reorder draft for ${label}${from}`;
   const pending = makePending("restock_sku", summary, { sku, suggested_qty: suggested });
   return {
     ok: true,
@@ -1045,6 +1110,27 @@ async function executeSingleStep(
       const line = sent.sent ? `Sent PO for ${sku || String(mine.sku)}` : `PO for ${sku || String(mine.sku)} not sent`;
       return { ok: sent.ok, content: JSON.stringify({ vendor_notify: sent }), summary: line, activity_line: line };
     }
+    case "create_po": {
+      const sku = typeof step.args.sku === "string" ? step.args.sku : "";
+      const qty = typeof step.args.qty === "number" ? step.args.qty : NaN;
+      if (!sku || !Number.isFinite(qty) || qty <= 0) {
+        return {
+          ok: false,
+          content: JSON.stringify({ error: "Invalid purchase order plan" }),
+          summary: "Invalid purchase order plan",
+        };
+      }
+      const po = await createPurchaseOrder(shopId, sku, qty);
+      const vendor_notify = await notifyVendorForReorder(po.reorder_id, { requireSend: false });
+      const line = `Purchase order created: ${po.sku} × ${po.qty} from ${po.vendor_name}. Stock unchanged until received`;
+      return {
+        ok: true,
+        content: JSON.stringify({ purchase_order: po, vendor_notify }),
+        summary: line,
+        activity_line: line,
+        session_patch: { last_sku: po.sku, last_vendor_id: po.supplier_id, last_vendor_name: po.vendor_name },
+      };
+    }
     case "restock_sku": {
       const sku = typeof step.args.sku === "string" ? step.args.sku : "";
       if (!sku) {
@@ -1066,8 +1152,7 @@ async function executeSingleStep(
       const vendor_notify = reorderId
         ? await notifyVendorForReorder(reorderId, { requireSend: false })
         : { ok: true, sent: false, skipped: true, channel: "none", error: null, message: null };
-      const signed = qty != null && qty > 0 ? `+${qty}` : "PO";
-      const line = `Restocked ${sku} ${signed}`;
+      const line = qty != null && qty > 0 ? `Reorder confirmed: ${sku} × ${qty}. Stock unchanged until received` : `Reorder confirmed: ${sku}`;
       return {
         ok: true,
         content: JSON.stringify({ ...result, vendor_notify }),
@@ -1385,6 +1470,7 @@ export function activityLineForTool(name: string, ok: boolean, summary: string):
     name === "update_sku" ||
     name === "create_sku" ||
     name === "draft_vendor_email" ||
+    name === "create_purchase_order" ||
     name === "link_vendor_sku" ||
     name === "bulk_import_skus" ||
     name === "bulk_retire_skus" ||

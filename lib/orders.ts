@@ -2603,6 +2603,70 @@ export async function restockSku(shopId: string, sku: string): Promise<Record<st
   };
 }
 
+/**
+ * Owner-requested purchase order with an explicit quantity. Creates (or takes over the open draft for) the SKU as a
+ * confirmed purchase for the product's vendor. It never changes on_hand: stock only moves when the delivery is received.
+ */
+export async function createPurchaseOrder(
+  shopId: string,
+  sku: string,
+  qty: number,
+): Promise<{ reorder_id: string; sku: string; qty: number; vendor_name: string; supplier_id: string }> {
+  assertUuid(shopId, "shop_id");
+  if (!Number.isFinite(qty) || qty <= 0) throw new HttpError(400, "Purchase order qty must be greater than 0.");
+  const rows = await query(
+    `SELECT p.id, p.sku, p.supplier_id, s.name AS supplier_name
+     FROM products p JOIN suppliers s ON s.id = p.supplier_id
+     WHERE p.shop_id = $1 AND upper(p.sku) = upper($2) AND p.active = true LIMIT 1`,
+    [shopId, sku.trim()],
+  );
+  if (rows.length === 0) throw new HttpError(404, "Product not found");
+  const product = rows[0]!;
+  const reorderId = await withTransaction(async (client) => {
+    await rowsOf(client, `SELECT pg_advisory_xact_lock(hashtext($1))`, [`reorder:${shopId}:${product.id}`]);
+    const open = await rowsOf(
+      client,
+      `SELECT id, status, suggested_qty, created_at FROM reorder_drafts
+       WHERE shop_id = $1 AND product_id = $2 AND status IN ('pending_owner', 'auto_created')`,
+      [shopId, product.id],
+    );
+    const existing = pickOpenDraft(open);
+    const explanation = `Purchase order of ${qty} placed by the owner through the assistant.`;
+    let id: string;
+    if (existing) {
+      id = existing.id;
+      await rowsOf(
+        client,
+        `UPDATE reorder_drafts
+         SET suggested_qty = $2, confidence = 1, explanation = $3, status = 'confirmed', supplier_id = $4,
+             resolved_at = clock_timestamp()
+         WHERE id = $1`,
+        [id, qty, explanation, product.supplier_id],
+      );
+    } else {
+      const inserted = await rowsOf(
+        client,
+        `INSERT INTO reorder_drafts (shop_id, product_id, supplier_id, suggested_qty, confidence, explanation, status, resolved_at)
+         VALUES ($1, $2, $3, $4, 1, $5, 'confirmed', clock_timestamp()) RETURNING id`,
+        [shopId, product.id, product.supplier_id, qty, explanation],
+      );
+      id = String(inserted[0]!.id);
+    }
+    await rowsOf(client, `INSERT INTO action_log (shop_id, actor, action, detail) VALUES ($1, 'owner', 'reorder_confirmed', $2::jsonb)`, [
+      shopId,
+      JSON.stringify({ reorder_id: id, sku: product.sku, qty, supplier_api: false, source: "owner_ai_purchase_order" }),
+    ]);
+    return id;
+  });
+  return {
+    reorder_id: reorderId,
+    sku: String(product.sku),
+    qty,
+    vendor_name: String(product.supplier_name),
+    supplier_id: String(product.supplier_id),
+  };
+}
+
 export async function confirmReorder(id: string): Promise<Record<string, unknown>> {
   return resolveReorder(id, "confirmed", "reorder_confirmed");
 }

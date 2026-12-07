@@ -64,6 +64,7 @@ export const OWNER_TOOL_PHRASES: Record<string, string> = {
   undo_last_change: CHANGE,
   adjust_stock: CHANGE,
   restock_sku: CHANGE,
+  create_purchase_order: CHANGE,
   restock_matching: CHANGE,
   bulk_price_change: CHANGE,
   approve_orders: CHANGE,

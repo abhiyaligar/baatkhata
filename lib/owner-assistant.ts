@@ -50,6 +50,7 @@ import {
   proposeAdjustStock,
   proposeBulkPriceChange,
   proposePriceUpdate,
+  proposeCreatePurchaseOrder,
   proposeRestockMatchingPlan,
   proposeRestockSku,
   sessionPromptBlock,
@@ -384,11 +385,28 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "restock_sku",
       description:
-        "Propose restocking a low SKU from stock alerts (confirm-then-act). Confirms the open PO draft and may draft a vendor message after the owner confirms.",
+        "Reorder a low SKU from its vendor (confirm-then-act). This confirms a reorder draft or purchase order; it does NOT change on-hand stock. If the owner gave a quantity, pass it as qty and it is used exactly. Without qty the suggested quantity is used and the confirm text says so. For goods that already arrived or a stock correction use adjust_stock instead.",
       parameters: {
         type: "object",
         properties: {
           sku: { type: "string", description: "SKU code; optional when session last_sku is set" },
+          qty: { type: "number", description: "Quantity the owner asked for. Always pass it when they said a number." },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_purchase_order",
+      description:
+        "Place a purchase order (PO) with the product's vendor for an exact quantity (confirm-then-act). Use it for purchase order, PO, order from vendor, vendor ko order, mangwa do, order karo. It never changes on-hand stock: stock goes up only when the delivery is marked received. Always pass the quantity the owner said (20 packs = qty 20).",
+      parameters: {
+        type: "object",
+        properties: {
+          sku: { type: "string", description: "SKU code from search_products; optional when session last_sku is set" },
+          qty: { type: "number", description: "Quantity the owner asked for, exactly as said. Omit only if they gave none." },
         },
         additionalProperties: false,
       },
@@ -516,7 +534,7 @@ When adding brand depth, put real brand aliases on primary SKUs and add alternat
 When the owner asks to undo or revert, call undo_last_change.
 For "what's low", "reorder", or cover questions, call list_stock_alerts and answer from live on_hand / suggested_qty / reason. It already checks open drafts and purchase orders: only list SKUs marked needs_draft as still to reorder, mention draft_pending (waiting for the owner) and po_open (already ordered) separately, and give confidence as a percent with its one-line reason. The panel shows one-tap buttons, so do not ask the owner to type a confirmation for those.
 For today's sales, call daily_sales. For recent bills, call list_recent_orders and say each bill's status_label as given. confirming_done means the customer is at "Anything else?" and is NOT waiting for payment; only waiting_for_payment=true bills (awaiting_payment_choice, upi_draft) are waiting on payment.
-Stock adjusts use adjust_stock. Restock one SKU with restock_sku. Restock all low matches (e.g. Maggi) with restock_matching; set include_vendor_email or send_email when they also want a vendor PO draft/send — that becomes ONE multi-step plan with a single Confirm.
+Purchase order, PO, "order from vendor", "vendor ko order", "mangwa do" -> create_purchase_order with the exact qty the owner said; it never changes on-hand stock until the delivery is received. Direct stock changes ("restock 20", "add 20 to stock", "20 aaya", goods already arrived) use adjust_stock with delta. Always pass the owner's own number (the latest wins); suggested quantities are only for when they gave none. Reorder a low SKU at the suggested quantity with restock_sku. Stock adjusts use adjust_stock. Restock all low matches (e.g. Maggi) with restock_matching; set include_vendor_email or send_email when they also want a vendor PO draft/send — that becomes ONE multi-step plan with a single Confirm.
 Bulk price moves use bulk_price_change (query + percent or amount_rupees), e.g. raise all oils +5%. Single SKU price via update_sku still confirm-then-act.
 Vendor PO emails: draft_vendor_email for preview; only pass send=true after they ask to send, and still wait for confirm.
 When tools return needs_confirmation, summarize the full plan (all steps) in one short sentence and ask them to Confirm once in the UI or reply yes. Never claim stock/price/restock/vendor-send succeeded until a later confirmed tool result.
@@ -778,6 +796,12 @@ export function claimsWriteSuccess(text: string): boolean {
   return action && target;
 }
 
+/** True when every number in the plan summary also appears in the reply, so the owner can see the quantity. */
+function bodyKeepsPlanNumbers(body: string, summary: string): boolean {
+  const nums = summary.match(/(?<![\w.-])\d+(?![\w-])/g) ?? [];
+  return nums.every((n) => new RegExp(`(?<![\\d.])${n.replace(".", "\\.")}(?![\\d])`).test(body));
+}
+
 export function claimsMutatingOpsSuccess(text: string): boolean {
   return /\b(restocked|adjusted|priced|sent (the )?vendor|on hand (is now|set to)|price (is now|set to))\b/i.test(
     text,
@@ -869,7 +893,7 @@ type ToolRunResult = {
   ambiguous_skus?: string[];
 };
 
-const SKU_WRITE_TOOLS = new Set(["update_sku", "adjust_stock", "restock_sku", "link_vendor_sku"]);
+const SKU_WRITE_TOOLS = new Set(["update_sku", "adjust_stock", "restock_sku", "create_purchase_order", "link_vendor_sku"]);
 
 /** The model must quote list_skus.count. If its reply states a different SKU total, the tool's number replaces it. */
 export function correctSkuCount(body: string, count: number): string {
@@ -1265,6 +1289,8 @@ async function runTool(
       }
       case "adjust_stock":
         return proposeAdjustStock(shopId, args, session);
+      case "create_purchase_order":
+        return proposeCreatePurchaseOrder(shopId, args, session);
       case "restock_sku":
         return proposeRestockSku(shopId, args, session);
       case "restock_matching":
@@ -1700,6 +1726,10 @@ async function runOwnerAssistantInner(
         body = unpreparedConfirmMessage(language);
       }
       if (pendingAction && claimsMutatingOpsSuccess(body) && !hasConfirmedMutation(toolTrace)) {
+        body = ownerConfirmHint(language, pendingAction.summary);
+      }
+      if (pendingAction && body && !bodyKeepsPlanNumbers(body, pendingAction.summary)) {
+        // The model's prose dropped the quantity or vendor, so show the plan's own summary.
         body = ownerConfirmHint(language, pendingAction.summary);
       }
       if (pendingAction && body && !/confirm|हाँ|ಹೌದು|haan/i.test(body)) {
