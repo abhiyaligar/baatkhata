@@ -45,6 +45,8 @@ export type OwnerTgEvent =
       text: string | null;
       voice: { fileId: string; mime: string } | null;
       photo: { fileId: string; mime: string; name: string } | null;
+      /** A non-image, non-audio file (csv, xlsx, pdf...). `size` is Telegram's declared byte count when known. */
+      document: { fileId: string; mime: string; name: string; size: number | null } | null;
     }
   | {
       kind: "callback";
@@ -103,6 +105,7 @@ export function describeOwnerTelegramUpdate(body: unknown): OwnerTgEvent | null 
       text: caption,
       voice: null,
       photo: { fileId: photo.file_id, mime: withMeta.mime_type || "image/jpeg", name: withMeta.file_name || "photo.jpg" },
+      document: null,
     };
   }
   if (voice) {
@@ -114,10 +117,29 @@ export function describeOwnerTelegramUpdate(body: unknown): OwnerTgEvent | null 
       text: null,
       voice: { fileId: voice.file_id, mime: voice.mime_type || "audio/ogg" },
       photo: null,
+      document: null,
+    };
+  }
+  const doc = message.document;
+  if (doc?.file_id) {
+    return {
+      kind: "message",
+      updateId,
+      chatId,
+      messageId,
+      text: caption,
+      voice: null,
+      photo: null,
+      document: {
+        fileId: doc.file_id,
+        mime: doc.mime_type || "application/octet-stream",
+        name: doc.file_name || "file",
+        size: typeof doc.file_size === "number" ? doc.file_size : null,
+      },
     };
   }
   if (!text) return null;
-  return { kind: "message", updateId, chatId, messageId, text, voice: null, photo: null };
+  return { kind: "message", updateId, chatId, messageId, text, voice: null, photo: null, document: null };
 }
 
 export function ownerBotToken(): string {
@@ -175,6 +197,29 @@ export async function sendOwnerMessage(chatId: string, text: string, keyboard?: 
     if (typeof id === "number") lastId = id;
   }
   return lastId;
+}
+
+/** Telegram lets a bot upload up to 50 MB with sendDocument. */
+export const OWNER_TG_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+/** getFile only serves files up to 20 MB. */
+export const OWNER_TG_MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024;
+
+/** Uploads one file to the chat. Throws a generic error on any failure, never the provider body or the token. */
+export async function sendOwnerDocument(chatId: string, filename: string, bytes: Buffer, caption?: string): Promise<void> {
+  if (bytes.length === 0 || bytes.length > OWNER_TG_MAX_UPLOAD_BYTES) throw new Error("Telegram sendDocument was not accepted.");
+  const token = ownerBotToken();
+  const form = new FormData();
+  form.append("chat_id", chatId);
+  if (caption) form.append("caption", caption.slice(0, 1000));
+  form.append("document", new Blob([new Uint8Array(bytes)]), filename);
+  const response = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, { method: "POST", body: form });
+  const body = (await response.json().catch(() => null)) as { ok?: boolean } | null;
+  if (!response.ok || body?.ok === false) throw new Error("Telegram sendDocument was not accepted.");
+}
+
+/** Edits the text of a message the bot sent (used for the live status line). */
+export async function editOwnerMessage(chatId: string, messageId: number, text: string): Promise<void> {
+  await call("editMessageText", { chat_id: chatId, message_id: messageId, text: text.slice(0, OWNER_TG_MAX_TEXT) });
 }
 
 export async function sendOwnerTyping(chatId: string): Promise<void> {

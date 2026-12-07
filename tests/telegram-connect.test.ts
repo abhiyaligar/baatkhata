@@ -114,7 +114,9 @@ describe("connect", () => {
     process.env.RENDER_EXTERNAL_URL = "https://render.example.com";
     const res = await POST(post({ bot: "owner" }));
     expect(res.status).toBe(200);
-    expect(calls.map((c) => c.method)).not.toContain("setMyCommands");
+    expect(calls.map((c) => c.method)).toContain("setMyCommands");
+    const menu = (calls.find((c) => c.method === "setMyCommands")?.payload.commands as Array<{ command: string }>).map((c) => c.command);
+    expect(menu).toEqual(expect.arrayContaining(["low", "po", "profit", "udhaar", "tools", "scheduled", "undo", "brief", "link", "new", "language", "logout", "help"]));
     expect(calls[1].payload).toMatchObject({
       url: "https://render.example.com/api/webhooks/telegram-owner",
       secret_token: "own_sec",

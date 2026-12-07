@@ -29,6 +29,23 @@ const USER_BOT_COMMANDS = [
   { command: "language", description: "Change chat language, e.g. /language kannada" },
 ];
 
+/** Owner bot command menu. Keep in step with HELP in lib/owner-telegram.ts. */
+export const OWNER_BOT_COMMANDS = [
+  { command: "low", description: "What stock is running low" },
+  { command: "po", description: "Draft a vendor PO for the lowest stock" },
+  { command: "profit", description: "Profit and margin this week" },
+  { command: "udhaar", description: "Who owes you money" },
+  { command: "tools", description: "What Owner AI can do" },
+  { command: "scheduled", description: "Daily brief schedule and last send" },
+  { command: "undo", description: "Undo the last catalogue change" },
+  { command: "brief", description: "Send today's daily brief now" },
+  { command: "link", description: "Send the daily brief to this chat" },
+  { command: "new", description: "Start a fresh conversation" },
+  { command: "language", description: "Change chat language, e.g. /language kannada" },
+  { command: "logout", description: "Lock this chat" },
+  { command: "help", description: "Show all commands" },
+];
+
 /** One Bot API call. The URL holds the token, so it is never logged and fetch errors are replaced by a plain message. */
 async function tgCall(token: string, method: string, payload?: Record<string, unknown>): Promise<TgBody> {
   let response: Response;
@@ -67,13 +84,11 @@ export async function connectTelegramBot(bot: unknown): Promise<ConnectResult> {
     // The owner bot handles messages and button taps only. The customer bot keeps Telegram's default.
     ...(which === "owner" ? { allowed_updates: ["message", "callback_query"] } : {}),
   });
-  if (which === "user") {
-    // The command menu is a convenience. A failure here must not fail Connect.
-    try {
-      await tgCall(token, "setMyCommands", { commands: USER_BOT_COMMANDS });
-    } catch {
-      // Ignored on purpose.
-    }
+  // The command menu is a convenience. A failure here must not fail Connect.
+  try {
+    await tgCall(token, "setMyCommands", { commands: which === "user" ? USER_BOT_COMMANDS : OWNER_BOT_COMMANDS });
+  } catch {
+    // Ignored on purpose.
   }
   const info = (await tgCall(token, "getWebhookInfo"))?.result ?? {};
   const lastError = typeof info.last_error_message === "string" && info.last_error_message ? info.last_error_message : null;
