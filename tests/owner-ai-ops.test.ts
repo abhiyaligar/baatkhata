@@ -40,6 +40,7 @@ describe("owner AI ops tools", () => {
         "list_skus",
         "list_stock_alerts",
         "list_vendors",
+        "create_purchase_order",
         "restock_matching",
         "restock_sku",
         "search_products",

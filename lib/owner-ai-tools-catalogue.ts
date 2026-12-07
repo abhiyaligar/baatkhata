@@ -34,7 +34,7 @@ export const OWNER_TOOL_GROUPS: readonly OwnerToolGroup[] = [
     tools: [
       "list_skus", "search_products", "get_sku", "list_vendors", "create_sku", "update_sku", "bulk_retire_skus",
       "bulk_update_aliases", "bulk_set_substitute_groups", "bulk_import_skus", "link_vendor_sku", "undo_last_change",
-      "adjust_stock", "restock_sku", "list_stock_alerts", "draft_vendor_email", "restock_matching",
+      "adjust_stock", "restock_sku", "create_purchase_order", "list_stock_alerts", "draft_vendor_email", "restock_matching",
       "estimate_reorder_cost", "send_owner_summary",
     ],
   },

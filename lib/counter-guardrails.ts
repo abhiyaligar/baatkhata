@@ -22,6 +22,7 @@ export const OWNER_ONLY_TOOL_NAMES: readonly string[] = Object.freeze([
   "undo_last_change",
   "adjust_stock",
   "restock_sku",
+  "create_purchase_order",
   "list_stock_alerts",
   "daily_sales",
   "list_recent_orders",

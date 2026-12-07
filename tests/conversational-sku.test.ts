@@ -129,6 +129,7 @@ describe("owner SKU tools", () => {
         "bulk_retire_skus",
         "bulk_set_substitute_groups",
         "bulk_update_aliases",
+        "create_purchase_order",
         "create_sku",
         "daily_sales",
         "draft_vendor_email",
