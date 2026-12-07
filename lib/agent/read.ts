@@ -1,8 +1,9 @@
-import { mkdir, copyFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, copyFile, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { models, whisperChain } from "../config/models";
 import { mediaModelCall } from "../config/timeouts";
 import { failureReason, shouldTryNextModel } from "./chat-fallback";
+import { normaliseOrientation, ocrLooksReadable, ocrQuality, rotatedCopy } from "./image-orient";
 import { chat, extract, isSieOutage, SieAuthError, SieConfigError, SieRequestError } from "../sie";
 
 export type UploadKind = "text" | "voice" | "image";
@@ -356,20 +357,10 @@ export async function ocrImageText(dataUrl: string): Promise<string> {
   const match = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(dataUrl);
   if (!match) return "";
   const file: MediaFile = { bytes: Buffer.from(match[2]!, "base64"), mime: match[1]!.toLowerCase(), filename: "photo" };
-  const format = extension(file, IMAGE_FORMATS, "jpeg");
-  const result = await extract(
-    models.ocr,
-    [{ images: [{ data: file.bytes.toString("base64"), format }] }],
-    undefined,
-    mediaModelCall,
-  );
-  const raw = textFromExtract(result.items[0]);
-  if (!looksEmpty(raw)) return raw;
-  const fallback = await ocrFallback(file, format);
-  return looksEmpty(fallback) ? "" : fallback;
+  return readPhotoRaw(file);
 }
 
-async function readPhoto(file: MediaFile): Promise<string> {
+async function ocrOnce(file: MediaFile): Promise<string> {
   const format = extension(file, IMAGE_FORMATS, "jpeg");
   const result = await extract(
     models.ocr,
@@ -377,10 +368,83 @@ async function readPhoto(file: MediaFile): Promise<string> {
     undefined,
     mediaModelCall,
   );
-  const raw = textFromExtract(result.items[0]);
-  const cleaned = cleanOcrList(raw);
-  if (!looksEmpty(cleaned)) return cleaned;
-  return cleanOcrList(await ocrFallback(file, format));
+  return textFromExtract(result.items[0]);
+}
+
+/**
+ * Raw OCR text of a photo, line breaks kept. The EXIF turn is applied first. When the text does not look like
+ * words (a page shot sideways reads as noise), the page is also read turned 90 and 270 degrees and the most
+ * readable text wins. `thorough` tries every turn, used when the customer says the first read was wrong.
+ * The chat model only reads what OCR could not, and is told not to guess.
+ */
+async function readPhotoRaw(file: MediaFile, thorough = false): Promise<string> {
+  const upright = await normaliseOrientation(file);
+  const first = await ocrOnce(upright);
+  let best = looksEmpty(first) ? "" : first;
+  let bestFile = upright;
+  if (thorough || !ocrLooksReadable(best)) {
+    const tryAngle = async (angle: 90 | 270 | 180): Promise<{ text: string; file: MediaFile } | null> => {
+      const turned = await rotatedCopy(upright, angle);
+      if (!turned) return null;
+      try {
+        const text = await ocrOnce(turned);
+        return looksEmpty(text) ? null : { text, file: turned };
+      } catch (err) {
+        if (isSieOutage(err) || err instanceof SieRequestError) return null;
+        throw err;
+      }
+    };
+    const consider = (found: { text: string; file: MediaFile } | null) => {
+      if (found && ocrQuality(found.text).score > ocrQuality(best).score) {
+        best = found.text;
+        bestFile = found.file;
+      }
+    };
+    if (thorough) {
+      // The turns are independent, so they run together and the re-read costs one OCR round trip, not three.
+      for (const found of await Promise.all(([90, 270, 180] as const).map(tryAngle))) consider(found);
+    } else {
+      for (const angle of [90, 270, 180] as const) {
+        if (ocrLooksReadable(best)) break;
+        consider(await tryAngle(angle));
+      }
+    }
+  }
+  if (ocrLooksReadable(best)) return best;
+  if (thorough) return "";
+  const fallback = await ocrFallback(bestFile, extension(bestFile, IMAGE_FORMATS, "jpeg"));
+  return !looksEmpty(fallback) && ocrLooksReadable(fallback) ? fallback : "";
+}
+
+async function readPhoto(file: MediaFile, thorough = false): Promise<string> {
+  return cleanOcrList(await readPhotoRaw(file, thorough));
+}
+
+const STORED_MIME: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
+
+/**
+ * Read a saved photo again (the customer said the first read was wrong). Tries every turn of the page and never
+ * asks the chat model to guess. Returns "" when the file is gone or nothing readable is found.
+ */
+export async function rereadStoredPhoto(uploadPath: string): Promise<string> {
+  const root = path.resolve(uploadRoot());
+  const full = path.resolve(root, uploadPath);
+  if (full !== root && !full.startsWith(root + path.sep)) return "";
+  const ext = path.extname(full).slice(1).toLowerCase();
+  const mime = STORED_MIME[ext];
+  if (!mime) return "";
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(full);
+  } catch {
+    return "";
+  }
+  try {
+    return (await readPhoto({ bytes, mime, filename: path.basename(full) }, true)).trim();
+  } catch (err) {
+    rethrowUnlessOutage(err);
+    return "";
+  }
 }
 
 /**
@@ -388,6 +452,31 @@ async function readPhoto(file: MediaFile): Promise<string> {
  * Counter photos of handwritten chits often arrive one item per line.
  */
 const OCR_HEADER = /^(?:list|shopping\s*list|items?|grocery|kirana|note|notes|chit)$/i;
+
+const SIZE = String.raw`\d+(?:\.\d+)?\s?(?:kg|kgs|g|gm|gms|ml|l|ltr|litre|liter)`;
+const QTY_UNIT = String.raw`(?:pack|packs|pkt|pkts|packet|packets|pcs|pc|pieces|piece|nos|no|bottle|bottles|btl|box|boxes|bag|bags|tin|tins|units?)`;
+/** "Coca-Cola - 750ml - 10": the size and the count are separated by dashes. Drops the dash before the size. */
+const DASH_BEFORE_SIZE = new RegExp(String.raw`\s[-\u2013\u2014:]\s*(?=${SIZE}\b)`, "i");
+/** "name - 2", "name x 2", "name : 2 pack": a count after a separator. */
+const TRAILING_SEP_QTY = new RegExp(String.raw`^(.*?\p{L}.*?)\s*(?:\s[-\u2013\u2014:]\s*|\s[x×]\s*|\s*[x×]\s)(\d{1,3})(?:\s?${QTY_UNIT})?\.?$`, "iu");
+/** "Coca-Cola 750ml 10": a bare count right after a size token. */
+const TRAILING_BARE_QTY = new RegExp(String.raw`^(.*?\p{L}.*?\b${SIZE})\s+(\d{1,3})\.?$`, "iu");
+
+/**
+ * Handwritten lists put the count last ("Coca-Cola - 750ml - 10", "Atta 5kg - 2 pack"). The rules read a
+ * leading count as the buy count and a trailing number as a pack size, so a trailing count is moved to the
+ * front: "10 Coca-Cola 750ml". A pack size in the name itself ("Maggi 12 pack") has no separator and stays.
+ */
+export function leadingQty(line: string): string {
+  if (/^\d{1,3}\s+\p{L}/u.test(line)) return line;
+  const spaced = line.replace(DASH_BEFORE_SIZE, " ");
+  const match = TRAILING_SEP_QTY.exec(spaced) ?? TRAILING_BARE_QTY.exec(spaced);
+  if (!match) return spaced === line ? line : spaced.replace(/\s+/g, " ").trim();
+  const name = match[1]!.replace(/\s*[-\u2013\u2014:]\s*$/, "").replace(/\s+/g, " ").trim();
+  const qty = Number(match[2]);
+  if (!name || qty < 1) return line;
+  return `${qty} ${name}`;
+}
 
 export function cleanOcrList(text: string): string {
   if (!text.trim()) return "";
@@ -402,7 +491,7 @@ export function cleanOcrList(text: string): string {
       // "1. atta" / "2) biscuits" → keep the buy count, drop the markdown marker.
       out = out.replace(/^(\d+)[.)]\s+/, "$1 ");
       out = out.replace(/[*_`~]/g, "");
-      return out.replace(/\s+/g, " ").trim();
+      return leadingQty(out.replace(/\s+/g, " ").trim());
     })
     .filter((line) => line.length > 0 && !looksEmpty(line) && !OCR_HEADER.test(line));
   if (lines.length === 0) return "";
@@ -427,6 +516,9 @@ async function ocrFallback(file: MediaFile, format: string): Promise<string> {
               type: "text",
               text: [
                 "Transcribe this handwritten shopping list exactly.",
+                "The page may be rotated or upside down: turn it in your head and read it upright.",
+                "Never guess, never complete, and never add products that are not written on the page.",
+                "Copy each quantity (like 2, x3, 10 pack) next to its product on the same line.",
                 "Keep Kannada, Tamil, Hindi, Hinglish, Kanglish, Tanglish, or any Latin mix as written.",
                 "One product per line. Return only the words on the page.",
                 "If the page has no words, return an empty string.",

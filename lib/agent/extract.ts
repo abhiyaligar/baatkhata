@@ -839,8 +839,13 @@ export function mergeFollowUp(stored: ExtractedLine[], follow: ExtractedLine[], 
   if (stored.length === 0) return follow;
   if (follow.length === 0) return stored;
   const next = stored.map((line) => ({ ...line }));
+  // The whole answer stands in for the phrase only when it is one item ("2 milk"). A multi-line list (a photo of a
+  // chit) holds every product's words, so it would match the first stored line for each of its items.
+  const answerStandsIn = follow.length === 1;
   for (const extra of follow) {
-    const index = next.findIndex((line) => sharesProductWord(line, extra) || sharesProductWord(line, { ...extra, phrase: answer }));
+    const index = next.findIndex(
+      (line) => sharesProductWord(line, extra) || (answerStandsIn && sharesProductWord(line, { ...extra, phrase: answer })),
+    );
     // Explicit zero qty means drop the line (remove / "0 milk").
     if (!extra.qtyUnclear && extra.qty === 0) {
       if (index >= 0) next.splice(index, 1);
@@ -936,11 +941,14 @@ function lineWords(line: ExtractedLine): string[] {
   return productWords(line.pinnedProductId && line.gloss ? line.gloss : `${line.gloss ?? ""} ${line.phrase}`);
 }
 
+const SIZE_WORD = /^\d+(?:\.\d+)?(?:kg|kgs|g|gm|gms|ml|l|ltr|pack|packs|pcs|pc)$/;
+
 export function sharesProductWord(left: ExtractedLine, right: ExtractedLine): boolean {
   const a = lineWords(left);
   const b = lineWords(right);
   const shared = a.filter((word) => b.includes(word));
-  if (shared.length === 0) return false;
+  // A size alone ("750ml", "5kg") is not a product: Coca-Cola 750ml and Fanta Orange 750ml are two lines.
+  if (shared.every((word) => SIZE_WORD.test(word))) return false;
   if (shared.every((word) => GENERIC_PRODUCT_WORDS.has(word))) {
     // "dove soap" vs "lux soap": same category word, different named products.
     const onlyA = a.some((word) => !GENERIC_PRODUCT_WORDS.has(word) && !b.includes(word));
