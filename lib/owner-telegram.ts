@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { MediaReadError, ReadInputError } from "./agent/read";
 import { getPool } from "./db";
 import { stripDraftMarker } from "./owner-assistant-language";
@@ -23,6 +23,7 @@ import { OWNER_TOOL_GROUPS } from "./owner-ai-tools-catalogue";
 import { OWNER_AI_DEFAULT_FAVORITES } from "./owner-ai-favorites";
 import { applyProductPlan, planProductImport, type ProductPlan } from "./connectors/product-import";
 import { MAX_FILE_BYTES, parseUpload } from "./connectors/sheet";
+import { undoLastCatalogueChange } from "./products";
 import { attachExportFiles } from "./owner-telegram-files";
 import { createProgressReporter } from "./owner-telegram-progress";
 import { ownerTgText } from "./owner-telegram-text";
@@ -59,7 +60,6 @@ const HELP =
 
 /** Slash commands that run the same fixed prompt as the matching quick chip on the website. */
 const CHIP_COMMANDS: Record<string, string> = { "/low": "whats-low", "/po": "draft-po", "/profit": "profit", "/udhaar": "udhaar" };
-const UNDO_PROMPT = "undo the last catalogue change";
 
 function chipPrompt(cmd: string | null): string | null {
   const id = cmd ? CHIP_COMMANDS[cmd] : undefined;
@@ -67,7 +67,7 @@ function chipPrompt(cmd: string | null): string | null {
 }
 
 /** A product file waiting for Confirm. Only the Telegram file id and the preview counts are kept, the file is read again on Confirm. */
-type PendingImport = { file_id: string; name: string; mime: string; adds: number; updates: number };
+type PendingImport = { file_id: string; name: string; mime: string; adds: number; updates: number; fingerprint?: string };
 
 /**
  * One Confirm/Cancel prompt. Exactly one of `action` (an Owner AI plan), `import` (a product file) or `undo` is set.
@@ -132,6 +132,7 @@ function asPending(value: unknown): StoredPending | null {
         mime: typeof imp.mime === "string" ? imp.mime : "",
         adds: Number(imp.adds) || 0,
         updates: Number(imp.updates) || 0,
+        fingerprint: typeof imp.fingerprint === "string" ? imp.fingerprint : undefined,
       },
       message_id,
     };
@@ -380,7 +381,8 @@ function renderResult(result: OwnerAssistantResult): string {
 async function deliver(stored: StoredSession, userTurn: string, result: OwnerAssistantResult): Promise<void> {
   // The "[draft ...]" marker stays in stored history (recoverDraftFromHistory reads it) but is never shown.
   const shown = await attachExportFiles(stored.chatId, stored.shopId, stripDraftMarker(result.message));
-  const text = renderResult({ ...result, message: shown });
+  // A reply that was only an export link is empty once the link is gone, and Telegram rejects empty text.
+  const text = renderResult({ ...result, message: shown }) || ownerTgText(await replyLanguage(stored.shopId), "fileSent");
   stored.history = [...stored.history, { role: "user" as const, content: userTurn }, { role: "assistant" as const, content: result.message }].slice(-MAX_HISTORY_TURNS * 2);
   stored.session = normalizeSessionMemory(result.session);
   stored.pending = null;
@@ -608,6 +610,15 @@ async function planFromTelegramFile(shopId: string, file: { file_id: string; nam
   return planProductImport(shopId, sheet);
 }
 
+/** Stable hash of what the plan would write: action, SKU and changed fields per row, in SKU order. */
+function planFingerprint(plan: ProductPlan): string {
+  const rows = [
+    ...plan.adds.map((a) => `add|${a.item.sku}|${JSON.stringify(a.item)}`),
+    ...plan.updates.map((u) => `update|${u.sku}|${[...u.changed].sort().join(",")}|${JSON.stringify(u.changes)}`),
+  ].sort();
+  return createHash("sha256").update(rows.join("\n")).digest("hex");
+}
+
 function previewLines(lang: OwnerReplyLanguage, plan: ProductPlan): string {
   const parts = [ownerTgText(lang, "importCounts", { adds: plan.adds.length, updates: plan.updates.length, unchanged: plan.unchanged, errors: plan.errors.length })];
   const add = plan.adds.slice(0, 5).map((a) => `+ ${a.item.name} (${a.item.sku})`);
@@ -644,7 +655,7 @@ async function handleDocument(stored: StoredSession, doc: { fileId: string; mime
       return;
     }
     const text = ownerTgText(lang, "importAsk", { file: doc.name, lines: previewLines(lang, plan) });
-    await askConfirm(stored, text, { import: { file_id: doc.fileId, name: doc.name, mime: doc.mime, adds: plan.adds.length, updates: plan.updates.length } });
+    await askConfirm(stored, text, { import: { file_id: doc.fileId, name: doc.name, mime: doc.mime, adds: plan.adds.length, updates: plan.updates.length, fingerprint: planFingerprint(plan) } });
   } catch (err) {
     if (err instanceof HttpError) {
       await quietly(sendOwnerMessage(stored.chatId, ownerTgText(lang, err.status === 413 ? "fileTooBig" : "fileUnreadable")));
@@ -664,7 +675,7 @@ async function runImportDecision(stored: StoredSession, imp: PendingImport, conf
   }
   try {
     const plan = await planFromTelegramFile(stored.shopId, { file_id: imp.file_id, name: imp.name, mime: imp.mime });
-    if (plan === "too_big" || plan.unmapped_required.length > 0 || plan.adds.length !== imp.adds || plan.updates.length !== imp.updates) {
+    if (plan === "too_big" || plan.unmapped_required.length > 0 || plan.adds.length !== imp.adds || plan.updates.length !== imp.updates || planFingerprint(plan) !== imp.fingerprint) {
       await sendOwnerMessage(stored.chatId, ownerTgText(lang, "importChanged"));
       return;
     }
@@ -707,8 +718,15 @@ async function runDecision(stored: StoredSession, pending: StoredPending, confir
         await sendOwnerMessage(stored.chatId, ownerTgText(await replyLanguage(stored.shopId), "undoCancelled"));
         return;
       }
-      const undone = await runWithProgress(stored, UNDO_PROMPT, null);
-      await deliverOrWarn(stored, "[undo confirmed]", undone);
+      const lang = await replyLanguage(stored.shopId);
+      await quietly(saveSession(stored));
+      try {
+        const undone = await undoLastCatalogueChange(stored.shopId);
+        await sendOwnerMessage(stored.chatId, ownerTgText(lang, "undoDone", { summary: String(undone.summary ?? "") }));
+      } catch (err) {
+        if (err instanceof HttpError && err.status === 404) await sendOwnerMessage(stored.chatId, ownerTgText(lang, "undoNothing"));
+        else await replyError(stored.chatId, err, true);
+      }
       return;
     }
     const result = await runWithProgress(stored, "", null, {

@@ -17,6 +17,9 @@ export type OwnerTgTextKey =
   | "importDone"
   | "undoAsk"
   | "undoCancelled"
+  | "undoDone"
+  | "undoNothing"
+  | "fileSent"
   | "toolsHeader"
   | "scheduledHeader"
   | "briefOff"
@@ -42,6 +45,9 @@ const EN: Table = {
   importDone: "Import done: {added} added, {updated} updated{failed}.",
   undoAsk: "This will undo the last catalogue change. Press Confirm to go ahead.",
   undoCancelled: "Okay, nothing was undone.",
+  undoDone: "Undone: {summary}",
+  undoNothing: "There is nothing to undo.",
+  fileSent: "Here's your file.",
   toolsHeader: "What Owner AI can do (just ask in your own words):",
   scheduledHeader: "Scheduled",
   briefOff: "Daily brief: off",
@@ -67,6 +73,9 @@ const HI: Table = {
   importDone: "इम्पोर्ट पूरा: {added} जोड़े, {updated} अपडेट{failed}।",
   undoAsk: "यह आख़िरी कैटलॉग बदलाव वापस करेगा। आगे बढ़ने के लिए Confirm दबाएँ।",
   undoCancelled: "ठीक है, कुछ वापस नहीं किया।",
+  undoDone: "वापस किया: {summary}",
+  undoNothing: "वापस करने के लिए कुछ नहीं है।",
+  fileSent: "यह रही आपकी फ़ाइल।",
   toolsHeader: "Owner AI क्या कर सकता है (अपने शब्दों में पूछें):",
   scheduledHeader: "शेड्यूल",
   briefOff: "डेली ब्रीफ: बंद",
@@ -92,6 +101,9 @@ const HINGLISH: Table = {
   importDone: "Import ho gaya: {added} add, {updated} update{failed}.",
   undoAsk: "Yeh last catalogue change wapas karega. Aage badhne ke liye Confirm dabao.",
   undoCancelled: "Theek hai, kuch undo nahi kiya.",
+  undoDone: "Undo ho gaya: {summary}",
+  undoNothing: "Undo karne ke liye kuch nahi hai.",
+  fileSent: "Yeh lo aapki file.",
   toolsHeader: "Owner AI kya kar sakta hai (apne shabdon mein poochho):",
   scheduledHeader: "Scheduled",
   briefOff: "Daily brief: band",
@@ -115,6 +127,9 @@ const KN: Table = {
   importChanged: "ಪ್ರಿವ್ಯೂ ನಂತರ ಫೈಲ್ ಅಥವಾ ಕ್ಯಾಟಲಾಗ್ ಬದಲಾಗಿದೆ, ಆದ್ದರಿಂದ ಇಂಪೋರ್ಟ್ ಮಾಡಿಲ್ಲ. ಫೈಲ್ ಮತ್ತೆ ಕಳುಹಿಸಿ. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
   undoAsk: "ಇದು ಕೊನೆಯ ಕ್ಯಾಟಲಾಗ್ ಬದಲಾವಣೆಯನ್ನು ಹಿಂತೆಗೆಯುತ್ತದೆ. ಮುಂದುವರಿಯಲು Confirm ಒತ್ತಿ.",
   undoCancelled: "ಸರಿ, ಏನನ್ನೂ ಹಿಂತೆಗೆದಿಲ್ಲ.",
+  undoDone: "ಹಿಂತೆಗೆದಿದೆ: {summary}",
+  undoNothing: "ಹಿಂತೆಗೆಯಲು ಏನೂ ಇಲ್ಲ.",
+  fileSent: "ಇಗೋ ನಿಮ್ಮ ಫೈಲ್.",
 };
 
 const KANGLISH: Table = {
@@ -127,6 +142,9 @@ const KANGLISH: Table = {
   importChanged: "Preview nantara file athava catalogue badalagide, adakke import maadilla. File matte kalisi. Yenoo change agilla.",
   undoAsk: "Idu kone catalogue change na hinde tegeyuttade. Munduvarisalu Confirm otti.",
   undoCancelled: "Sari, yenoo undo maadilla.",
+  undoDone: "Undo aagide: {summary}",
+  undoNothing: "Undo maadalu yenoo illa.",
+  fileSent: "Idu nimma file.",
 };
 
 export function ownerTgText(language: OwnerReplyLanguage, key: OwnerTgTextKey, vars: Record<string, string | number> = {}): string {

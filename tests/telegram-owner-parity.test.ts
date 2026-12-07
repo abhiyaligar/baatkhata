@@ -8,6 +8,7 @@ const login = vi.hoisted(() => ({ accepts: vi.fn() }));
 const imp = vi.hoisted(() => ({ plan: vi.fn(), apply: vi.fn() }));
 const gen = vi.hoisted(() => ({ generate: vi.fn(), verify: vi.fn() }));
 const lang = vi.hoisted(() => ({ state: { language: "hinglish", locked: false } as { language: string; locked: boolean } }));
+const prod = vi.hoisted(() => ({ undo: vi.fn() }));
 const brief = vi.hoisted(() => ({ settings: vi.fn(), last: vi.fn() }));
 
 vi.mock("../lib/db", () => ({
@@ -66,6 +67,7 @@ vi.mock("../lib/orders", () => ({
 vi.mock("../lib/chat-language-store", () => ({ loadOwnerLanguageState: async () => lang.state }));
 vi.mock("../lib/daily-brief-settings", () => ({ getBriefSettings: brief.settings, getLastBriefSend: brief.last }));
 vi.mock("../lib/connectors/product-import", () => ({ planProductImport: imp.plan, applyProductPlan: imp.apply }));
+vi.mock("../lib/products", () => ({ undoLastCatalogueChange: prod.undo }));
 vi.mock("../lib/connectors/generate", () => ({ generate: gen.generate, verifyDownloadToken: gen.verify }));
 
 import { resetRateLimits } from "../lib/rate-limit";
@@ -152,6 +154,8 @@ beforeEach(() => {
   imp.apply.mockReset();
   imp.apply.mockResolvedValue({ added: 1, updated: 1, failed: [] });
   gen.generate.mockReset();
+  prod.undo.mockReset();
+  prod.undo.mockResolvedValue({ summary: "Deactivated A-1" });
   gen.verify.mockReset();
   brief.settings.mockReset();
   brief.settings.mockResolvedValue({ enabled: true, send_time: "08:00" });
@@ -197,6 +201,19 @@ describe("export files as documents", () => {
     expect((doc!.form!.get("document") as File).name).toBe("baatkhata-stock.xlsx");
     expect(doc!.form!.get("chat_id")).toBe(String(CHAT));
     expect(sentTexts().join("\n")).not.toContain("token=");
+  });
+
+  it("a link-only reply sends the file and a short caption, never an empty message", async () => {
+    await unlock();
+    gen.verify.mockReturnValue({ kind: "export", shop_id: "shop-1" });
+    gen.generate.mockResolvedValue({ filename: "a.csv", contentType: "x", body: Buffer.from("a,b") });
+    assistant.run.mockResolvedValue(result({ message: `/api/owner/connectors/download?token=${token}` }));
+    await post(textMsg("csv"));
+    expect(calls.some((c) => c.method === "sendDocument")).toBe(true);
+    const texts = sentTexts();
+    expect(texts.length).toBeGreaterThan(0);
+    expect(texts.every((t) => t.trim().length > 0)).toBe(true);
+    expect(texts.join("\n")).toMatch(/file/i);
   });
 
   it("falls back to a full link when sendDocument fails", async () => {
@@ -267,6 +284,15 @@ describe("product file import", () => {
     await unlock();
     await post(docMsg("products.csv", "text/csv", 100));
     imp.plan.mockResolvedValue(plan({ adds: [] }));
+    await tap(lastKeyboard().ok);
+    expect(imp.apply).not.toHaveBeenCalled();
+    expect(sentTexts().join("\n")).toMatch(/changed since the preview/);
+  });
+
+  it("does not write when counts match but the rows differ", async () => {
+    await unlock();
+    await post(docMsg("products.csv", "text/csv", 100));
+    imp.plan.mockResolvedValue(plan({ updates: [{ row: 3, sku: "C-3", changes: {}, changed: ["price"] }] }));
     await tap(lastKeyboard().ok);
     expect(imp.apply).not.toHaveBeenCalled();
     expect(sentTexts().join("\n")).toMatch(/changed since the preview/);
@@ -402,8 +428,27 @@ describe("chip commands", () => {
     expect(assistant.run).not.toHaveBeenCalled();
     const kb = lastKeyboard();
     await tap(kb.ok);
-    expect(assistant.run).toHaveBeenCalledTimes(1);
-    expect(assistant.run.mock.calls[0][2]).toBe("undo the last catalogue change");
+    expect(assistant.run).not.toHaveBeenCalled();
+    expect(prod.undo).toHaveBeenCalledWith("shop-1");
+    expect(sentTexts().join("\n")).toContain("Deactivated A-1");
+  });
+
+  it("/undo typed no does nothing", async () => {
+    await unlock();
+    await post(textMsg("/undo"));
+    await post(textMsg("no"));
+    expect(prod.undo).not.toHaveBeenCalled();
+    expect(assistant.run).not.toHaveBeenCalled();
+    expect(sentTexts().join("\n")).toMatch(/nothing was undone/);
+  });
+
+  it("/undo Confirm with nothing to undo says so", async () => {
+    await unlock();
+    const { HttpError } = await import("../lib/http-error");
+    prod.undo.mockRejectedValue(new HttpError(404, "Nothing to undo"));
+    await post(textMsg("/undo"));
+    await tap(lastKeyboard().ok);
+    expect(sentTexts().join("\n")).toMatch(/nothing to undo/);
   });
 
   it("/undo Cancel does nothing", async () => {
