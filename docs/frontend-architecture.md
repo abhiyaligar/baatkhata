@@ -6,7 +6,7 @@ Next.js App Router. The UI is a demo of the agent, not a storefront. Every impor
 
 | Route | Who | Purpose |
 | --- | --- | --- |
-| `/` | Public | Brutalist Infer-a-Thon landing (CTAs to Counter / Owner). |
+| `/` | Public | Landing page with Infer-a-Thon, models and partners sections (CTAs to Counter / Owner). |
 | `/counter` | Customer | Signup/login, private chat tabs, thread, and the current order. |
 | `/owner` | Owner | Stock, reorder cards, autonomy switch. Locked by a PIN. |
 | `/settings` | Either | Log out, theme, font scale, and other client prefs. |
