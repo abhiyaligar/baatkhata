@@ -558,6 +558,7 @@ async function recheckPhoto(
             extraction: { ...extraction, language },
             drafts,
             keepRaw: true,
+            rebuiltFromPhoto: true,
           },
           options,
         );
@@ -1972,6 +1973,8 @@ async function saveSettled(
     keepRaw?: boolean;
     /** Unresolved line dropped by a finish phrase; the reply must say so. */
     skippedPhrase?: string | null;
+    /** The cart was rebuilt from a re-read photo; the reply says so. */
+    rebuiltFromPhoto?: boolean;
   },
   options: InboundOptions = {},
 ): Promise<Record<string, unknown>> {
@@ -1992,7 +1995,10 @@ async function saveSettled(
   if (pending && (purpose === "ask_which" || purpose === "ask_qty" || purpose === "ask_rename")) {
     facts.ask = { phrase: pending.rawPhrase, options: purpose === "ask_which" ? askOptions(pending) : undefined };
   }
-  const reply = withSkippedNotice(await composeReplyWithStatus(facts, options), input.language, input.skippedPhrase ?? null);
+  let reply = withSkippedNotice(await composeReplyWithStatus(facts, options), input.language, input.skippedPhrase ?? null);
+  if (input.rebuiltFromPhoto) {
+    reply = { ...reply, sent: { ...reply.sent, body: `${reply.sent.body} ${templatesFor(input.language).recheckRebuilt}` } };
+  }
   const orderId = await withTransaction(async (client) => {
     let id = input.orderId;
     const customerId = input.customerName

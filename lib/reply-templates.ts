@@ -26,6 +26,7 @@ export type Templates = {
   recheckAsk: string;
   /** The photo was read again and still gave nothing readable: never guess items, ask for a straight photo or a typed list. */
   recheckUnclear: string;
+  recheckRebuilt: string;
   rejectedStockTail: string;
   total: string;
   confirmUpiNote: string;
@@ -114,6 +115,7 @@ const hinglish: Templates = {
   unreadable: "Dukaan yeh message padh nahi payi. Kripya phir se bhejein.",
   recheckAsk: "Kaunsa item galat hai? Item aur kitna chahiye bata do, ya photo seedhi pakad ke phir se bhejo.",
   recheckUnclear: "Photo saaf padh nahi payi. Photo seedhi pakad ke phir se bhejo, ya list type kar do.",
+  recheckRebuilt: "Cart photo se dobara bana diya. Photo ke baad jo item jode ya badle, woh dobara bata do.",
   rejectedStockTail: "Catalogue mein mil gaya, lekin abhi stock mein nahi hai — order hold pe hai.",
   total: "Total",
   confirmUpiNote: "UPI draft ready hai (paisa abhi liya nahi):",
@@ -203,6 +205,7 @@ const hindi: Templates = {
   unreadable: "दुकान यह संदेश पढ़ नहीं पाई। कृपया फिर से भेजें।",
   recheckAsk: "कौन सा सामान गलत है? सामान और मात्रा बताइए, या फोटो सीधी पकड़कर फिर से भेजिए।",
   recheckUnclear: "फोटो साफ़ पढ़ नहीं पाई। फोटो सीधी पकड़कर फिर से भेजिए, या सूची लिख दीजिए।",
+  recheckRebuilt: "कार्ट फोटो से दोबारा बनाया गया है। फोटो के बाद जो सामान जोड़ा या बदला था, वह फिर से बताइए।",
   rejectedStockTail: "कैटलॉग में मिल गया, लेकिन अभी स्टॉक में नहीं है — ऑर्डर होल्ड पर है।",
   total: "कुल",
   confirmUpiNote: "यह UPI लिंक भुगतान का वादा नहीं है:",
@@ -292,6 +295,7 @@ const english: Templates = {
   unreadable: "The shop could not read this message. Please send it again.",
   recheckAsk: "Which item looks wrong? Tell me the item and how many, or send the photo again held straight.",
   recheckUnclear: "I could not read the photo clearly. Please send it again held straight, or type the list.",
+  recheckRebuilt: "I rebuilt the cart from the photo. Please tell me again anything you added or changed after sending it.",
   rejectedStockTail: "Found in the catalogue, but it is out of stock right now. Your order is on hold.",
   total: "Total",
   confirmUpiNote: "UPI draft ready (payment not collected yet):",
@@ -380,6 +384,7 @@ const kannada: Templates = {
   unreadable: "ದುಕಾನ ಈ ಸಂದೇಶ ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಕಳುಹಿಸಿ.",
   recheckAsk: "ಯಾವ ಸಾಮಾನು ತಪ್ಪಾಗಿದೆ? ಸಾಮಾನು ಮತ್ತು ಎಷ್ಟು ಅಂತ ಹೇಳಿ, ಅಥವಾ ಫೋಟೋವನ್ನು ನೇರವಾಗಿ ಹಿಡಿದು ಮತ್ತೆ ಕಳುಹಿಸಿ.",
   recheckUnclear: "ಫೋಟೋ ಸ್ಪಷ್ಟವಾಗಿ ಓದಲಾಗಲಿಲ್ಲ. ಫೋಟೋವನ್ನು ನೇರವಾಗಿ ಹಿಡಿದು ಮತ್ತೆ ಕಳುಹಿಸಿ, ಅಥವಾ ಪಟ್ಟಿ ಬರೆಯಿರಿ.",
+  recheckRebuilt: "ಕಾರ್ಟ್ ಅನ್ನು ಫೋಟೋದಿಂದ ಮತ್ತೆ ರಚಿಸಿದ್ದೇನೆ. ಫೋಟೋ ನಂತರ ಸೇರಿಸಿದ ಅಥವಾ ಬದಲಿಸಿದ್ದನ್ನು ಮತ್ತೆ ಹೇಳಿ.",
   rejectedStockTail: "ಕ್ಯಾಟಲಾಗ್‌ನಲ್ಲಿ ಸಿಕ್ಕಿತು, ಆದರೆ ಈಗ ಸ್ಟಾಕ್ ಇಲ್ಲ — ಆರ್ಡರ್ ಹೋಲ್ಡ್‌ನಲ್ಲಿದೆ.",
   total: "ಒಟ್ಟು",
   confirmUpiNote: "UPI ಡ್ರಾಫ್ಟ್ ಸಿದ್ಧ (ಹಣ ಇನ್ನೂ ಪಡೆದಿಲ್ಲ):",
@@ -469,6 +474,7 @@ const kanglish: Templates = {
   unreadable: "Dukaan ee message oodakke agilla. Dayavittu matte kalisi.",
   recheckAsk: "Yaava item tappu ide? Item mattu eshtu antha heli, athava photo neraagi hididu matte kalisi.",
   recheckUnclear: "Photo spashtavaagi oodakke aagilla. Photo neraagi hididu matte kalisi, athava list type madi.",
+  recheckRebuilt: "Cart-annu photo-dinda matte rachisiddene. Photo nantara serisida athava badalisidannu matte heli.",
   rejectedStockTail: "Catalogue alli sikkide, aadre ega stock illa. Order hold alli ide, beku andre bere item heli.",
   total: "Total",
   confirmUpiNote: "UPI draft ready (hana innu togondilla, matte beku andre heli):",
@@ -559,6 +565,7 @@ const tamil: Templates = {
   unreadable: "கடையால் இந்த செய்தியை படிக்க முடியவில்லை. தயவுசெய்து மீண்டும் அனுப்புங்கள்.",
   recheckAsk: "எந்த பொருள் தவறாக உள்ளது? பொருளும் எத்தனை என்றும் சொல்லுங்கள், அல்லது புகைப்படத்தை நேராக பிடித்து மீண்டும் அனுப்புங்கள்.",
   recheckUnclear: "புகைப்படத்தை தெளிவாக படிக்க முடியவில்லை. நேராக பிடித்து மீண்டும் அனுப்புங்கள், அல்லது பட்டியலை எழுதுங்கள்.",
+  recheckRebuilt: "கார்ட்டை புகைப்படத்திலிருந்து மீண்டும் உருவாக்கினேன். புகைப்படத்திற்குப் பிறகு சேர்த்த அல்லது மாற்றியதை மீண்டும் சொல்லுங்கள்.",
   rejectedStockTail: "கேட்டலாகில் கிடைத்தது, ஆனால் இப்போது ஸ்டாக் இல்லை. ஆர்டர் ஹோல்டில் உள்ளது.",
   total: "மொத்தம்",
   confirmUpiNote: "UPI டிராஃப்ட் தயார் (பணம் இன்னும் வாங்கவில்லை):",
@@ -648,6 +655,7 @@ const tanglish: Templates = {
   unreadable: "Kadai ippo indha message padikka mudiyala. Dayavu senju thirumba anuppunga.",
   recheckAsk: "Endha item thappu? Item um ethana nu sollunga, illa photo-va neraa pidichi thirumba anuppunga.",
   recheckUnclear: "Photo-va theliva padikka mudiyala. Neraa pidichi thirumba anuppunga, illa list type pannunga.",
+  recheckRebuilt: "Cart-a photo-vilirundhu thirumba senjen. Photo-kku apram serthadhu illa maathunadhu irundha marubadiyum sollunga.",
   rejectedStockTail: "Catalogue la kedaichuchu, aana ippo stock illa. Order hold la irukku, venum na vera item sollunga.",
   total: "Total",
   confirmUpiNote: "UPI draft ready (panam innum vaangala):",
@@ -737,6 +745,7 @@ const telugu: Templates = {
   unreadable: "దుకాణం ఈ సందేశాన్ని చదవలేకపోయింది. దయచేసి మళ్లీ పంపండి.",
   recheckAsk: "ఏ వస్తువు తప్పుగా ఉంది? వస్తువు, ఎన్ని కావాలో చెప్పండి, లేదా ఫోటోను నేరుగా పట్టుకుని మళ్లీ పంపండి.",
   recheckUnclear: "ఫోటోను స్పష్టంగా చదవలేకపోయాను. నేరుగా పట్టుకుని మళ్లీ పంపండి, లేదా జాబితా రాయండి.",
+  recheckRebuilt: "కార్ట్‌ను ఫోటో నుంచి మళ్లీ తయారు చేశాను. ఫోటో తర్వాత చేర్చినవి లేదా మార్చినవి మళ్లీ చెప్పండి.",
   rejectedStockTail: "క్యాటలాగ్‌లో దొరికింది, కానీ ఇప్పుడు స్టాక్ లేదు. ఆర్డర్ హోల్డ్‌లో ఉంది.",
   total: "మొత్తం",
   confirmUpiNote: "UPI డ్రాఫ్ట్ సిద్ధం (డబ్బు ఇంకా తీసుకోలేదు):",
@@ -826,6 +835,7 @@ const telgish: Templates = {
   unreadable: "Dukanam ee message chadavalekapoyindi. Dayachesi malli pampandi.",
   recheckAsk: "Ye item tappu? Item, enni kavalo cheppandi, leda photo neraga pattukoni malli pampandi.",
   recheckUnclear: "Photo spashtanga chadavalekapoyanu. Neraga pattukoni malli pampandi, leda list raayandi.",
+  recheckRebuilt: "Cart-ni photo nundi malli tayaru chesanu. Photo tarvata cherchinavi leda marchinavi malli cheppandi.",
   rejectedStockTail: "Catalogue lo dorikindi, kani ippudu stock ledu. Order hold lo undi, kavali ante vere item cheppandi.",
   total: "Total",
   confirmUpiNote: "UPI draft ready (dabbu inka teesukoledu):",
@@ -915,6 +925,7 @@ const malayalam: Templates = {
   unreadable: "കടയ്ക്ക് ഈ സന്ദേശം വായിക്കാൻ കഴിഞ്ഞില്ല. ദയവായി വീണ്ടും അയക്കൂ.",
   recheckAsk: "ഏത് സാധനമാണ് തെറ്റായത്? സാധനവും എത്ര വേണമെന്നും പറയൂ, അല്ലെങ്കിൽ ഫോട്ടോ നേരെ പിടിച്ച് വീണ്ടും അയക്കൂ.",
   recheckUnclear: "ഫോട്ടോ വ്യക്തമായി വായിക്കാൻ കഴിഞ്ഞില്ല. നേരെ പിടിച്ച് വീണ്ടും അയക്കൂ, അല്ലെങ്കിൽ ലിസ്റ്റ് ടൈപ്പ് ചെയ്യൂ.",
+  recheckRebuilt: "കാർട്ട് ഫോട്ടോയിൽ നിന്ന് വീണ്ടും ഉണ്ടാക്കി. ഫോട്ടോയ്ക്ക് ശേഷം ചേർത്തതോ മാറ്റിയതോ വീണ്ടും പറയൂ.",
   rejectedStockTail: "കാറ്റലോഗിൽ കിട്ടി, പക്ഷേ ഇപ്പോൾ സ്റ്റോക്ക് ഇല്ല. ഓർഡർ ഹോൾഡിലാണ്.",
   total: "ആകെ",
   confirmUpiNote: "UPI ഡ്രാഫ്റ്റ് തയ്യാർ (പണം ഇതുവരെ വാങ്ങിയിട്ടില്ല):",
@@ -1004,6 +1015,7 @@ const malayalish: Templates = {
   unreadable: "Kadaykku ee message vaayikkan kazhinjilla. Dayavayi veendum ayakku.",
   recheckAsk: "Ethu item aanu thettu? Item-um ethra venam ennum paranju tharoo, allenkil photo neraye pidichu veendum ayakku.",
   recheckUnclear: "Photo vyakthamayi vaayikkan kazhinjilla. Neraye pidichu veendum ayakku, allenkil list type cheyyu.",
+  recheckRebuilt: "Cart photo-yil ninnu veendum undakki. Photo kazhinju cherthathum mattiyathum veendum parayu.",
   rejectedStockTail: "Catalogue il kitti, pakshe ippol stock illa. Order hold il aanu, venam enkil vere item parayu.",
   total: "Total",
   confirmUpiNote: "UPI draft ready (panam ithuvare vaangiyittilla):",

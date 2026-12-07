@@ -383,21 +383,30 @@ async function readPhotoRaw(file: MediaFile, thorough = false): Promise<string> 
   let best = looksEmpty(first) ? "" : first;
   let bestFile = upright;
   if (thorough || !ocrLooksReadable(best)) {
-    for (const angle of [90, 270, 180] as const) {
-      if (!thorough && angle === 180 && ocrLooksReadable(best)) break;
+    const tryAngle = async (angle: 90 | 270 | 180): Promise<{ text: string; file: MediaFile } | null> => {
       const turned = await rotatedCopy(upright, angle);
-      if (!turned) continue;
-      let text = "";
+      if (!turned) return null;
       try {
-        text = await ocrOnce(turned);
+        const text = await ocrOnce(turned);
+        return looksEmpty(text) ? null : { text, file: turned };
       } catch (err) {
-        if (isSieOutage(err) || err instanceof SieRequestError) continue;
+        if (isSieOutage(err) || err instanceof SieRequestError) return null;
         throw err;
       }
-      if (looksEmpty(text)) continue;
-      if (ocrQuality(text).score > ocrQuality(best).score) {
-        best = text;
-        bestFile = turned;
+    };
+    const consider = (found: { text: string; file: MediaFile } | null) => {
+      if (found && ocrQuality(found.text).score > ocrQuality(best).score) {
+        best = found.text;
+        bestFile = found.file;
+      }
+    };
+    if (thorough) {
+      // The turns are independent, so they run together and the re-read costs one OCR round trip, not three.
+      for (const found of await Promise.all(([90, 270, 180] as const).map(tryAngle))) consider(found);
+    } else {
+      for (const angle of [90, 270, 180] as const) {
+        if (ocrLooksReadable(best)) break;
+        consider(await tryAngle(angle));
       }
     }
   }

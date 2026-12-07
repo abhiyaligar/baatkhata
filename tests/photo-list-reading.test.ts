@@ -246,7 +246,7 @@ describe("the customer says the photo was read wrong", () => {
     expect(detectRecheckRequest(text)).not.toBeNull();
   });
 
-  it.each(["2 milk", "1 atta 5kg", "photo bhejo", "yes", "bill banao", "nahi", "sahi hai", "see you", "send the list"])("%s is not a complaint", (text) => {
+  it.each(["2 milk", "1 atta 5kg", "photo bhejo", "yes", "bill banao", "nahi", "sahi hai", "see you", "send the list", "check paper napkin", "see paper plates", "look for paper cups", "please read the list", "list me dahi add karo dekho"])("%s is not a complaint", (text) => {
     expect(detectRecheckRequest(text)).toBeNull();
   });
 

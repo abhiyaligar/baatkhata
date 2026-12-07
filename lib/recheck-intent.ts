@@ -6,13 +6,26 @@
 
 /** Words for a photo or a written list. */
 const IMAGE_WORDS = [
-  "image", "images", "photo", "photos", "pic", "pics", "picture", "pictures", "list", "chit", "chitti", "paper", "snap",
-  "tasveer", "tasvir", "foto", "chitra", "chitram", "padam", "padham", "seettu", "jabita", "patti", "pattiyal",
+  "image", "images", "photo", "photos", "pic", "pics", "picture", "pictures", "chit", "chitti",
+  "tasveer", "tasvir", "foto", "chitra", "chitram", "padam", "padham", "seettu", "jabita", "pattiyal",
   "तस्वीर", "फोटो", "फ़ोटो", "इमेज", "लिस्ट", "सूची", "चिट", "चिट्ठी", "पर्ची",
   "ಫೋಟೋ", "ಫೋಟೋವನ್ನು", "ಚಿತ್ರ", "ಚಿತ್ರವನ್ನು", "ಚೀಟಿ", "ಪಟ್ಟಿ", "ಲಿಸ್ಟ್",
   "படம்", "படத்தை", "புகைப்படம்", "புகைப்படத்தை", "பட்டியலை", "போட்டோ", "சீட்டு", "பட்டியல்", "லிஸ்ட்",
   "ఫోటో", "ఫోటోను", "ఫొటో", "చిత్రం", "చీటీ", "జాబితా", "లిస్ట్",
   "ഫോട്ടോ", "ചിത്രം", "ലിസ്റ്റ്", "ചീട്ട്", "പട്ടിക",
+];
+
+/**
+ * Nouns that also name ordinary products or requests ("paper napkin", "send the list"). They only point at the
+ * photo when the message also says the read was wrong or asks for it again.
+ */
+const AMBIGUOUS_IMAGE_WORDS = ["list", "paper", "snap", "patti"];
+
+/** Explicit "again" words, enough to make an ambiguous noun a complaint. */
+const AGAIN_WORDS = [
+  "again", "recheck", "re-check", "reread", "re-read", "retry", "phir", "dobara", "dubara", "firse", "phirse", "wapas", "matte", "mathe",
+  "thirumba", "marubadi", "malli", "mallee", "veendum", "दोबारा", "दुबारा", "फिर", "फिरसे", "वापस", "ಮತ್ತೆ", "ಮತ್ತೊಮ್ಮೆ",
+  "மீண்டும்", "மறுபடியும்", "மறுபடி", "మళ్లీ", "మళ్ళీ", "വീണ്ടും",
 ];
 
 /** Words that ask for another look. */
@@ -31,12 +44,12 @@ const RECHECK_WORDS = [
 /** Words that say the read was wrong. */
 const WRONG_WORDS = [
   "wrong", "incorrect", "mistake", "mistaken", "galat", "ghalat", "galti", "tappu", "tappi", "thappu", "thappa", "thettu", "thettanu", "thetta", "sariyalla", "sariyilla", "sariyillai",
-  "गलत", "गलती", "ತಪ್ಪು", "ತಪ್ಪು", "தவறு", "தப்பு", "தவறானது", "తప్పు", "తప్పుగా", "തെറ്റ്", "തെറ്റാണ്", "തെറ്റായി",
+  "गलत", "गलती", "ತಪ್ಪು", "தவறு", "தப்பு", "தவறானது", "తప్పు", "తప్పుగా", "തെറ്റ്", "തെറ്റാണ്", "തെറ്റായി",
 ];
 
 /** "sahi nahi" / "not right": spelled out as a phrase because "sahi" alone means right. */
 const WRONG_PHRASES: RegExp[] = [
-  /\b(?:sahi|sahee|sari|sariyalla|sariyilla|sariyalla|correct)\s+(?:nahi|nahin|nhi|illa|ledu|alla|alla)\b/g,
+  /\b(?:sahi|sahee|sari|sariyalla|sariyilla|correct)\s+(?:nahi|nahin|nhi|illa|ledu|alla)\b/g,
   /\bnot\s+(?:right|correct|what\s+i\s+(?:sent|ordered|wrote|asked))\b/g,
   /\b(?:ye|yeh|ee|idhu)\s+(?:sab\s+)?(?:nahi|nahin|nhi)\b/g,
   /सही\s+नहीं/g,
@@ -51,8 +64,8 @@ const GLUE = new Set([
   "this", "that", "it", "is", "are", "was", "the", "a", "an", "all", "please", "pls", "plz", "ji", "bhai", "bhaiya", "sir", "madam",
   "no", "nahi", "nahin", "nhi", "nope", "haan", "ha", "ok", "okay", "hai", "hain", "ye", "yeh", "sab", "bilkul", "very", "kuch", "you", "your",
   "se", "once", "more", "time", "ek", "baar", "bar", "sari", "me", "my", "one", "i", "to", "do", "karo", "kijiye", "kindly", "so", "again",
-  "ee", "idhu", "ide", "ide", "alla", "illa", "ledu", "kadu", "undi", "ide", "irukku", "aanu", "aan", "ond", "onnu", "oru", "ondu", "ಇದು", "ಒಮ್ಮೆ", "ఇది", "ఒకసారి", "இது", "ஒரு", "முறை", "ഇത്", "ഒരു", "തവണ",
-  "यह", "ये", "एक", "बार", "कृपया", "जी", "है", "हैं", "सब", "नहीं", "नही", "हाँ", "हां", "ಇದು", "ದಯವಿಟ್ಟು", "ದಯವಿಟ್ಟು", "தயவுசெய்து", "దయచేసి", "ദയവായി",
+  "ee", "idhu", "ide", "alla", "illa", "ledu", "kadu", "undi", "irukku", "aanu", "aan", "ond", "onnu", "oru", "ondu", "ಇದು", "ಒಮ್ಮೆ", "ఇది", "ఒకసారి", "இது", "ஒரு", "முறை", "ഇത്", "ഒരു", "തവണ",
+  "यह", "ये", "एक", "बार", "कृपया", "जी", "है", "हैं", "सब", "नहीं", "नही", "हाँ", "हां", "ದಯವಿಟ್ಟು", "தயவுசெய்து", "దయచేసి", "ദയവായി",
 ]);
 
 function tokens(text: string): string[] {
@@ -67,6 +80,8 @@ function tokens(text: string): string[] {
 const IMAGE_SET = new Set(IMAGE_WORDS);
 const RECHECK_SET = new Set(RECHECK_WORDS);
 const WRONG_SET = new Set(WRONG_WORDS);
+const AMBIGUOUS_SET = new Set(AMBIGUOUS_IMAGE_WORDS);
+const AGAIN_SET = new Set(AGAIN_WORDS);
 
 export type RecheckIntent = "image" | "generic";
 
@@ -87,9 +102,10 @@ export function detectRecheckRequest(text: string): RecheckIntent | null {
   const words = tokens(lowered);
   if (words.length === 0 && !phraseWrong) return null;
   if (words.length > 16) return null;
-  const hasImage = words.some((word) => IMAGE_SET.has(word));
   const hasRecheck = words.some((word) => RECHECK_SET.has(word));
   const hasWrong = phraseWrong || words.some((word) => WRONG_SET.has(word));
+  const hasAgain = words.some((word) => AGAIN_SET.has(word));
+  const hasImage = words.some((word) => IMAGE_SET.has(word) || (AMBIGUOUS_SET.has(word) && (hasWrong || hasAgain)));
   if (hasImage && (hasRecheck || hasWrong)) {
     // "photo bhejo" / "list" alone is not a complaint, but "check the list again" is. A digit means an order line.
     if (!/\d/.test(lowered) || words.length <= 6) return "image";
@@ -100,6 +116,6 @@ export function detectRecheckRequest(text: string): RecheckIntent | null {
   const bare = words.every((word) => WRONG_SET.has(word) || RECHECK_SET.has(word) || GLUE.has(word));
   if (!bare) return null;
   // "look", "see", "read", "once" alone are too common ("see you"): need a wrong word or a clear recheck word.
-  const strong = hasWrong || words.some((word) => RECHECK_SET.has(word) && !["look", "see", "read", "once", "once"].includes(word));
+  const strong = hasWrong || words.some((word) => RECHECK_SET.has(word) && !["look", "see", "read", "once"].includes(word));
   return strong ? "generic" : null;
 }
