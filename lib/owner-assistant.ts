@@ -687,6 +687,14 @@ export function hasReadAnswer(trace: OwnerAssistantResult["tool_trace"]): boolea
   );
 }
 
+/**
+ * A direct ask to the owner to confirm or approve something ("Please Confirm.", "Confirm karein?", "Should I approve those?").
+ * Data words such as "2 orders confirmed" never match, so this is safe to apply even when a read tool answered.
+ */
+export function asksOwnerToConfirm(text: string): boolean {
+  return /\bplease confirm\b|\bconfirm\s*\?|\bconfirm (karein|karo|kijiye|kare|karna|to proceed|to apply|to send|to go ahead)\b|\b(shall|should) i (go ahead|proceed|approve|reject|send|apply|cancel|remind)\b|\b(go ahead|proceed)\s*\?|\b(reply|say|type|write) (yes|haan)\b|कन्फ़र्म करें|कन्फर्म करें|ಕನ್ಫರ್ಮ್ ಮಾಡಿ|ಹೌದು ಬರೆಯಿರಿ|हाँ लिखें/i.test(text);
+}
+
 export function asksForConfirmation(text: string): boolean {
   return /\bconfirm\b|कन्फ़र्म|कन्फर्म|पुष्टि|ಕನ್ಫರ್ಮ್|ಖಚಿತ|ದೃಢ|உறுதி|నిర్ధారి|സ്ഥിരീകരി|\b(reply|say|type|write) (yes|haan)\b|ಹೌದು ಬರೆಯಿರಿ|हाँ लिखें/i.test(text);
 }
@@ -1646,7 +1654,13 @@ async function runOwnerAssistantInner(
         body = honestNoWriteMessage(language);
       }
       if (RAW_NOT_FOUND.test(body) && !pendingAction) body = ownerProductNotFoundMessage(language);
-      if (!pendingAction && !confirmAction && !hasReadAnswer(toolTrace) && asksForConfirmation(body)) {
+      // A read tool answering the question only excuses the word "confirm" when the owner did not ask for a change.
+      // "send reminders to everyone" or "reject the orders" with no pending action must never end in "Please Confirm".
+      if (
+        !pendingAction &&
+        !confirmAction &&
+        ((asksForConfirmation(body) && (!hasReadAnswer(toolTrace) || hasWriteVerb(userText))) || asksOwnerToConfirm(body))
+      ) {
         // A text-only "please confirm" has no stored action behind it, so a later "Confirm" would find nothing.
         if (!retriedConfirmAsk) {
           retriedConfirmAsk = true;
