@@ -17,6 +17,8 @@ import {
   askMissingDraftFields,
   honestNoWriteMessage,
   unpreparedConfirmMessage,
+  replyLanguageMismatch,
+  languageRewriteNudge,
   ownerCancelledMessage,
   ownerConfirmHint,
   ownerGenericHelpMessage,
@@ -1607,6 +1609,7 @@ async function runOwnerAssistantInner(
 
   let recoveredHallucination = false;
   let retriedConfirmAsk = false;
+  let retriedLanguage = false;
   let cards: OwnerReplyCard[] = [];
   let listedSkuCount: number | null = null;
   let ambiguousSkus: string[] = [];
@@ -1669,6 +1672,15 @@ async function runOwnerAssistantInner(
           continue;
         }
         body = unpreparedConfirmMessage(language);
+      }
+      if (!pendingAction && !confirmAction && body && replyLanguageMismatch(body, language)) {
+        // The reply is in another language or mixes scripts. The /language lock decided `language`, so the model redoes it once.
+        if (!retriedLanguage) {
+          retriedLanguage = true;
+          messages.push({ role: "assistant", content: body });
+          messages.push({ role: "user", content: languageRewriteNudge(language) });
+          continue;
+        }
       }
       if (pendingAction && claimsMutatingOpsSuccess(body) && !hasConfirmedMutation(toolTrace)) {
         body = ownerConfirmHint(language, pendingAction.summary);

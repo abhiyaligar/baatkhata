@@ -72,7 +72,7 @@ function isWeakOwnerLatinTurn(text: string, detected: LanguageId | "unknown"): b
   if (/^\[[^\]]*\]$/.test(trimmed)) return true;
   if (detected !== "hinglish") return false;
   // Generic Latin without Hinglish markers — keep prior kn/kanglish/hi context.
-  return !/\b(hai|hain|chahiye|kitn[ae]|nahi|karo|bhej|dekho|wala|wali|kripya|please)\b/i.test(trimmed);
+  return !/\b(hai|hain|chahiye|kitn[ae]|nahi|karo|bhej|dekho|wala|wali|kripya|please)\b/i.test(trimmed) && !hasHinglishGrammar(trimmed);
 }
 
 /** Extra plain-English words owners use when asking about the shop (the Counter list is order-oriented). */
@@ -87,6 +87,8 @@ const OWNER_ENGLISH_WORDS = new Set([
 
 /** Plain English wording (Counter word-list detector, plus owner question words): reply in English, not Hinglish. */
 function isClearEnglish(text: string): boolean {
+  // "saare counter orders approve kar do" has English nouns and a Hinglish verb: it is Hinglish.
+  if (hasHinglishGrammar(text)) return false;
   const result = detectMessageLanguage(text);
   if (result.confident) return result.language === "en";
   if (/[^\x00-\x7f]/.test(text)) return false;
@@ -105,6 +107,34 @@ const OWNER_HINGLISH_MARKERS = new Set([
   "gaya", "gayi", "raha", "rahi", "rahe", "lao", "mangao", "zyada", "jyada", "thoda", "bahut", "becha", "kharidi", "bik",
 ]);
 
+/** More English words owners use in short commands ("export udhaar as csv", "nudge Abhi"). */
+const OWNER_ENGLISH_COMMAND_WORDS = new Set([
+  "export", "as", "csv", "customers", "customer", "pending", "orders", "order", "approve", "reject", "received", "towards",
+  "about", "his", "her", "remind", "reminder", "reminders", "nudge", "brief", "pls", "undo", "create", "new", "label",
+  "pack", "vendor", "vendors", "bill", "pay", "paid", "send", "report", "balance", "owe", "owes", "more", "than",
+  "everyone", "full", "photo", "read", "note", "link", "retire", "cancel", "morning", "mornign", "daily", "weekly",
+]);
+
+/**
+ * Hinglish nouns an English sentence borrows ("export udhaar as csv", "approve Abhi's order"). They do not make a
+ * turn Hinglish alone, but a grammar word (hai, ka, kar, kis...) does.
+ */
+const OWNER_HINGLISH_LOAN_WORDS = new Set([
+  "udhaar", "udhar", "khata", "abhi", "baki", "bikri", "hisab", "hisaab", "kharcha", "maal", "dukaan", "paisa", "paise", "rupaye",
+  "bhai",
+]);
+
+/** Hinglish grammar and verb words: any one of them means the owner is writing Hinglish. */
+const OWNER_HINGLISH_GRAMMAR = new Set([
+  ...[...OWNER_HINGLISH_MARKERS].filter((token) => !OWNER_HINGLISH_LOAN_WORDS.has(token)),
+  "saare", "sare", "saari", "kar", "kardo", "karde", "lagao", "lagana", "kis", "kisko", "cheez", "pe", "naya", "nayi", "banao",
+  "likho", "likh", "chalao", "hatao", "badlo", "dikhana", "kiya", "kiye", "ho", "hoga", "hogi", "kaam", "dedo", "de",
+]);
+
+function hasHinglishGrammar(text: string): boolean {
+  return (text.toLowerCase().match(/[a-z]+/g) ?? []).some((token) => OWNER_HINGLISH_GRAMMAR.has(token));
+}
+
 const OWNER_KANGLISH_MARKERS = new Set([
   "ivattu", "ivatthu", "indu", "nale", "nalle", "estu", "yestu", "aagide", "agide", "aagi", "ide", "idhe", "ittu",
   "ittide", "bandide", "aagilla", "agilla", "beku", "yaake", "yaava", "yaavudu", "enu", "yenu", "hege", "helu",
@@ -118,6 +148,8 @@ const OWNER_KANGLISH_MARKERS = new Set([
  */
 function detectOwnerTurnLanguage(text: string): LanguageId | "unknown" {
   const detected = detectLanguage(text);
+  // The Counter word list sees "saare counter orders approve kar do" as English: a Hinglish verb makes it Hinglish.
+  if (detected === "en" && !/[^\x00-\x7f]/.test(text) && hasHinglishGrammar(text)) return "hinglish";
   if (
     detected !== "hinglish" ||
     /[^\x00-\x7f]/.test(text) ||
@@ -127,10 +159,17 @@ function detectOwnerTurnLanguage(text: string): LanguageId | "unknown" {
     return detected;
   }
   const tokens = text.toLowerCase().match(/[a-z]+/g) ?? [];
-  const hinglish = tokens.filter((token) => OWNER_HINGLISH_MARKERS.has(token)).length;
+  const hinglish = tokens.filter((token) => OWNER_HINGLISH_GRAMMAR.has(token)).length;
+  const loans = tokens.filter((token) => OWNER_HINGLISH_LOAN_WORDS.has(token)).length;
   const kanglish = tokens.filter((token) => OWNER_KANGLISH_MARKERS.has(token)).length;
-  if (kanglish > hinglish) return "kanglish";
+  if (kanglish > hinglish + loans) return "kanglish";
   if (hinglish > 0) return "hinglish";
+  if (loans > 0) {
+    // Only loan nouns: English when the rest is English wording ("top 3 udhaar customers"), else Hinglish ("udhaar 300 Ramesh").
+    const english = tokens.some((token) => OWNER_ENGLISH_WORDS.has(token) || OWNER_ENGLISH_COMMAND_WORDS.has(token));
+    return english ? "en" : "hinglish";
+  }
+  if (kanglish > 0) return "kanglish";
   // Bare Kannada verbs ("stock 70 maadi") do not settle the language: let the saved preference decide.
   if (tokens.some((token) => token === "maadi" || token === "madi")) return detected;
   return "en";
@@ -173,6 +212,8 @@ export function ownerCancelledMessage(language: OwnerReplyLanguage): string {
       return "ರದ್ದು. ಏನೂ ಬದಲಾಗಿಲ್ಲ.";
     case "kanglish":
       return "Cancel aytu. Yenoo change agilla.";
+    case "hinglish":
+      return "Cancel ho gaya. Kuch change nahi hua.";
     default:
       return "Cancelled. Nothing was changed.";
   }
@@ -186,6 +227,8 @@ export function ownerNoPendingMessage(language: OwnerReplyLanguage): string {
       return "Confirm ಮಾಡಲು pending change ಇಲ್ಲ. ಮೊದಲು stock, restock, price, ಅಥವಾ vendor email ಹೇಳಿ.";
     case "kanglish":
       return "Confirm madoke pending change illa. Mundhe stock, restock, price, athava vendor email heli.";
+    case "hinglish":
+      return "Confirm karne ke liye koi pending change nahi hai. Pehle stock, restock, price ya vendor email batao.";
     default:
       return "I do not have a pending change to confirm. Ask me to adjust stock, restock, change a price, or send a vendor email first.";
   }
@@ -199,6 +242,8 @@ export function ownerProductNotFoundMessage(language: OwnerReplyLanguage): strin
       return "ಆ product ಸಿಗಲಿಲ್ಲ. product ಹೆಸರು ಅಥವಾ SKU code ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ.";
     case "kanglish":
       return "Aa product sigalilla. Product hesaru athava SKU code matte heli.";
+    case "hinglish":
+      return "Mujhe woh product nahi mila. Product ka naam ya SKU code phir se batao.";
     default:
       return "I could not find that product. Tell me the product name or SKU code again.";
   }
@@ -212,6 +257,8 @@ export function ownerConfirmHint(language: OwnerReplyLanguage, summary: string):
       return `${summary}. UI ನಲ್ಲಿ Confirm ಮಾಡಿ ಅಥವಾ ಹೌದು ಬರೆಯಿರಿ.`;
     case "kanglish":
       return `${summary}. UI alli Confirm madi athava haan heli.`;
+    case "hinglish":
+      return `${summary}. UI mein Confirm karo ya haan likho.`;
     default:
       return `${summary}. Confirm in the UI or reply yes to apply it.`;
   }
@@ -230,6 +277,8 @@ export function unpreparedConfirmMessage(language: OwnerReplyLanguage): string {
       return "ಇದನ್ನು ಈಗ ನನ್ನಿಂದ ಮಾಡಲಾಗುವುದಿಲ್ಲ, ಏನೂ ಬದಲಾಗಿಲ್ಲ. ಇದನ್ನು ಓನರ್ ಡೆಸ್ಕ್‌ನಲ್ಲಿ ನೀವೇ ಮಾಡಬಹುದು, ಅಥವಾ ಬೇರೆ ಕೆಲಸ ಹೇಳಿ.";
     case "kanglish":
       return "Idannu eega nanninda madalaguvudilla, yenu badalagilla. Owner desk alli neeve madabahudu, athava bere kelasa heli.";
+    case "hinglish":
+      return "Main abhi yeh nahi kar sakta, isliye kuch change nahi hua. Aap ise owner desk se khud kar sakte ho, ya koi aur kaam batao.";
     default:
       return "I can't do that yet, so nothing was changed. You can do it from the owner desk, or ask me for something else.";
   }
@@ -243,6 +292,8 @@ export function ownerGenericHelpMessage(language: OwnerReplyLanguage): string {
       return "SKU ವಿವರ ಹೇಳಿ, sales ಕೇಳಿ, voice note ಕಳಿಸಿ, ಅಥವಾ product photo ಹಾಕಿ.";
     case "kanglish":
       return "SKU details heli, sales keli, voice note kalisi, athava product photo haki.";
+    case "hinglish":
+      return "SKU details batao, sales pucho, voice note bhejo, ya product photo lagao.";
     default:
       return "Tell me the SKU details, ask a sales question, send a voice note, or a product photo.";
   }
@@ -361,7 +412,15 @@ export function askMissingDraftFields(
   }
   const labels = missing.map((field) => (FIELD_LABEL[language] ?? FIELD_LABEL.en!)[field]);
   const andWord =
-    language === "hi" ? "और" : language === "kn" ? "ಮತ್ತು" : "aur";
+    language === "hi"
+      ? "और"
+      : language === "kn"
+        ? "ಮತ್ತು"
+        : language === "kanglish"
+          ? "mattu"
+          : language === "hinglish"
+            ? "aur"
+            : "and";
   const joined =
     labels.length === 1
       ? labels[0]!
@@ -377,8 +436,10 @@ export function askMissingDraftFields(
       return `${known}ಪ್ಯಾಕ್‌ನಲ್ಲಿ ${joined} ಸ್ಪಷ್ಟವಿಲ್ಲ. ಅದನ್ನಷ್ಟೇ ಕಳಿಸಿ — ಉಳಿದಿದ್ದರಿಂದ SKU ಮಾಡುತ್ತೇನೆ.${marker}`;
     case "kanglish":
       return `${known}Pack nalli ${joined} clear agilla. Adanna maatra heli — rest inda SKU create madtini.${marker}`;
-    default:
+    case "hinglish":
       return `${known}Pack se ${joined} clear nahi dikha. Bas yeh bhej do — baaki se SKU banaunga.${marker}`;
+    default:
+      return `${known}I could not read the ${joined} clearly from the pack. Send just that and I will build the SKU from the rest.${marker}`;
   }
 }
 
@@ -514,8 +575,10 @@ function shortKnown(draft: DraftSku, language: OwnerReplyLanguage): string {
       return `ಓದಿದ್ದು: ${bits.join(" · ")}. `;
     case "kanglish":
       return `Odiddu: ${bits.join(" · ")}. `;
-    default:
+    case "hinglish":
       return `Padha: ${bits.join(" · ")}. `;
+    default:
+      return `Read: ${bits.join(" · ")}. `;
   }
 }
 
@@ -534,10 +597,14 @@ export function confirmDraftReady(draft: DraftSku | null, language: OwnerReplyLa
       return summary
         ? `${summary} Ella sikkide — create madona?`
         : "Fields ready — create madona?";
-    default:
+    case "hinglish":
       return summary
         ? `${summary} Sab mil gaya — create karun?`
         : "Fields ready — create karun?";
+    default:
+      return summary
+        ? `${summary} I have everything. Should I create it?`
+        : "I have all the fields. Should I create it?";
   }
 }
 
@@ -549,8 +616,10 @@ export function honestNoWriteMessage(language: OwnerReplyLanguage): string {
       return "ಇನ್ನೂ SKU save ಆಗಿಲ್ಲ. sku ಕೋಡ್, ಹೆಸರು ಮತ್ತು ಬೆಲೆ (stock ಬೇಕಾದರೆ on hand) confirm ಮಾಡಿ — ನಂತರ catalogue tool ಕರೆಯುತ್ತೇನೆ.";
     case "kanglish":
       return "Innu SKU save agilla. sku code, name mattu price (stock bekidre on hand) confirm madi — nantara catalogue tool call madtini.";
-    default:
+    case "hinglish":
       return "Abhi SKU save nahi hua. sku code, name aur price (aur on hand chahiye to woh) confirm karo — phir catalogue tools chalunga.";
+    default:
+      return "The SKU is not saved yet. Confirm the SKU code, name and price (and on-hand stock if you want it), then I will run the catalogue tools.";
   }
 }
 
@@ -562,8 +631,10 @@ export function photoPromptFallback(language: OwnerReplyLanguage): string {
       return "ಇದು ಪ್ರಾಡಕ್ಟ್ ಫೋಟೋ. ಪ್ಯಾಕ್ ಓದಿ name, pack, MRP, barcode ತೆಗೆಯಿರಿ; ಕಾಣದಿದ್ದನ್ನು ಮಾತ್ರ ಕೇಳಿ, ನಂತರ create_sku ಕರೆಯಿರಿ.";
     case "kanglish":
       return "Idhu product photo. Pack odi name, pack, MRP, barcode tegi; illaddu maatra keli, nantara create_sku call madi.";
-    default:
+    case "hinglish":
       return "Yeh product photo hai. Pack padh ke name, pack, MRP, barcode nikaalo; jo missing ho sirf woh poochho, phir create_sku chalao.";
+    default:
+      return "This is a product photo. Read the pack for name, pack size, MRP and barcode, ask only for what is missing, then run create_sku.";
   }
 }
 
@@ -596,8 +667,10 @@ export function replyLimitMessage(language: OwnerReplyLanguage, wrote: boolean):
         return "Catalogue tool ನಿಂದ save ಆಯ್ತು, ಆದರೆ reply limit ಮುಟ್ಟಿತು. Stock tab refresh ಮಾಡಿ confirm ಮಾಡಿ.";
       case "kanglish":
         return "Catalogue tool inda save aytu, but reply limit hit aytu. Stock tab refresh madi confirm madi.";
-      default:
+      case "hinglish":
         return "Catalogue tools se save ho gaya, lekin reply limit aa gayi. Stock tab refresh karke confirm karo.";
+      default:
+        return "The catalogue tools saved it, but the reply limit was reached. Refresh the Stock tab and confirm.";
     }
   }
   // Neutral wording: this fires for any long tool loop (orders, udhaar, stock), so it must not mention catalogue fields.
@@ -618,4 +691,88 @@ export function replyLimitMessage(language: OwnerReplyLanguage, wrote: boolean):
 /** Optional native payment-style tag unused for Owner; kept for Counter parity hooks. */
 export function ownerNativeHint(language: LanguageId): string {
   return nativeTag(language);
+}
+
+const NATIVE_SCRIPT: Partial<Record<OwnerReplyLanguage, RegExp>> = {
+  hi: /[\u0900-\u097f]/,
+  kn: /[\u0c80-\u0cff]/,
+  ta: /[\u0b80-\u0bff]/,
+  te: /[\u0c00-\u0c7f]/,
+  ml: /[\u0d00-\u0d7f]/,
+};
+
+const ANY_INDIC_SCRIPT = /[\u0900-\u0d7f]/;
+
+/** English function words a reply in another language should not be built from. */
+const ENGLISH_FUNCTION_WORDS = new Set([
+  "the", "of", "is", "are", "was", "were", "for", "your", "you", "with", "on", "in", "from", "to", "and", "or", "not", "this",
+  "that", "have", "has", "had", "be", "been", "will", "would", "can", "could", "should", "hand", "seen", "last", "waiting",
+  "approval", "there", "currently", "at", "but", "also", "please", "note", "yet", "all", "any", "no", "if", "it", "its",
+  "which", "these", "those", "as", "by", "an", "a", "than", "more", "so", "because",
+]);
+
+/** Hinglish grammar words an English reply should not contain. "do", "to", "per" are English too, so they are left out. */
+const HINGLISH_REPLY_WORDS = new Set([
+  "hai", "hain", "ka", "ki", "ke", "ko", "se", "mein", "nahi", "nhi", "kar", "karo", "karna", "karein", "kiya", "hua", "hue",
+  "liye", "aur", "ye", "yeh", "woh", "bhi", "tak", "kaam", "kya", "kaun", "kaunse", "jo", "par", "baaki", "diya", "gaya", "gayi",
+  "raha", "rahi", "chahiye", "sakta", "sakte", "hoga", "kitna", "kitne", "kitni", "zyada", "isliye", "lekin", "toh",
+]);
+
+function latinWords(text: string): string[] {
+  return (text.toLowerCase().match(/[a-z]+/g) ?? []).filter((token) => token.length > 0);
+}
+
+function nativeScriptOf(language: OwnerReplyLanguage): RegExp | null {
+  return NATIVE_SCRIPT[language] ?? null;
+}
+
+/**
+ * True when a model reply is in a different language or script than the one the owner is set to:
+ * English reply full of Hinglish grammar, Hinglish reply written as plain English, a native-script reply
+ * with English phrases or camelCase leaks, or a Roman-script reply carrying Indic script or mostly English wording.
+ * Product names, SKU codes, numbers and a few borrowed nouns do not count.
+ */
+export function replyLanguageMismatch(text: string, language: OwnerReplyLanguage): boolean {
+  const body = text.replace(/\[[^\]]*\]/g, " ");
+  const words = latinWords(body.replace(/\b[A-Z0-9][A-Z0-9-]*\d[A-Z0-9-]*\b/g, " "));
+  const english = words.filter((word) => ENGLISH_FUNCTION_WORDS.has(word)).length;
+  const hinglish = words.filter((word) => HINGLISH_REPLY_WORDS.has(word)).length;
+  const native = nativeScriptOf(language);
+  if (native) {
+    // Native-script reply: another Indic script, an English clause, or a camelCase leak ("toDate") is a mix.
+    const otherScripts = [...Object.entries(NATIVE_SCRIPT)].some(([id, re]) => id !== language && re!.test(body));
+    if (otherScripts) return true;
+    if (/\b[a-z]+[A-Z][a-z]+\b/.test(body)) return true;
+    if (english >= 3) return true;
+    return !native.test(body) && words.length >= 4 && english >= 1;
+  }
+  if (language === "en") {
+    if (ANY_INDIC_SCRIPT.test(body)) return true;
+    return hinglish >= 2 && hinglish / Math.max(words.length, 1) >= 0.1;
+  }
+  if (ANY_INDIC_SCRIPT.test(body)) return true;
+  if (words.length < 5) return false;
+  if (language === "hinglish") return hinglish === 0 && english >= 3 && english / words.length >= 0.2;
+  // kanglish, tanglish, telgish, malayalish: the reply must not be mostly English or Hinglish.
+  const mostlyEnglish = english >= 3 && english / words.length >= 0.2;
+  return mostlyEnglish || (hinglish >= 3 && hinglish / words.length >= 0.15);
+}
+
+const LANGUAGE_NAME: Record<OwnerReplyLanguage, string> = {
+  en: "plain English (Latin letters, no Hindi or Hinglish words)",
+  hinglish: "Hinglish (Hindi written in Latin letters, not English sentences)",
+  hi: "Hindi in Devanagari script only",
+  kn: "Kannada in Kannada script only",
+  kanglish: "Kanglish (Kannada written in Latin letters, no Kannada or Devanagari script, not English sentences)",
+  ta: "Tamil in Tamil script only",
+  tanglish: "Tanglish (Tamil written in Latin letters, no Tamil script, not English sentences)",
+  te: "Telugu in Telugu script only",
+  telgish: "Telgish (Telugu written in Latin letters, no Telugu script, not English sentences)",
+  ml: "Malayalam in Malayalam script only",
+  malayalish: "Manglish (Malayalam written in Latin letters, no Malayalam script, not English sentences)",
+};
+
+/** The follow-up message that makes the model redo a reply that came out in the wrong language or a mixed script. */
+export function languageRewriteNudge(language: OwnerReplyLanguage): string {
+  return `Your last reply was in the wrong language or mixed scripts. Write the same answer again entirely in ${LANGUAGE_NAME[language]}. Keep every number, date, rupee amount, name and SKU code exactly as it was. Do not call tools. Do not mention this correction.`;
 }

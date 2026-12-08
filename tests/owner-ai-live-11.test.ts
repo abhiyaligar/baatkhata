@@ -76,6 +76,8 @@ describe("owner AI issue 11a: compare_sales_days direction", () => {
         const compare = lastTool(messages).compare as { summary: string };
         return { content: compare.summary };
       },
+      // The English tool sentence in a Hinglish reply is regenerated once; the model repeats it here.
+      (messages) => ({ content: (lastTool(messages).compare as { summary: string }).summary }),
     ];
     const result = await runOwnerAssistant(SHOP_ID, [], "Aaj kitni sale hui aur kal se compare karo", null, { preferred_language: "hinglish" });
 

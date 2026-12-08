@@ -359,6 +359,11 @@ describe("transcript and money check", () => {
         const tool = [...messages].reverse().find((m) => m.role === "tool");
         return { content: String((JSON.parse(String(tool!.content)) as { summary_sentence: string }).summary_sentence) };
       },
+      // The English tool sentence in a Hinglish reply is regenerated once; the model repeats it here.
+      (messages) => {
+        const tool = [...messages].reverse().find((m) => m.role === "tool");
+        return { content: String((JSON.parse(String(tool!.content)) as { summary_sentence: string }).summary_sentence) };
+      },
     ];
     const result = await runOwnerAssistant(SHOP_ID, [], "Prc Alpha kitne mein bechu?", null, { preferred_language: "hinglish" });
     expect(result.message).toContain("Suggestion for Prc Alpha");
