@@ -79,7 +79,7 @@ import { searchProducts } from "./agent/search";
 import { assignSku, listVendors } from "./owner-ops";
 import { runFastPath } from "./owner-ai-fast-path";
 import { recordRouting, type RoutingTier } from "./owner-ai-metrics";
-import { routeOwnerQuestion } from "./owner-ai-router";
+import { hasWriteVerb, routeOwnerQuestion } from "./owner-ai-router";
 import {
   draftToProductInput,
   extractDraftSkuFromImage,
@@ -638,6 +638,17 @@ export async function resolveNumberedPick(
 }
 
 /** True when a reply asks the owner to confirm a change (Latin or Indic script). */
+const LOOKUP_TOOLS = new Set(["search_products", "get_sku", "list_skus"]);
+
+/**
+ * True when the owner asked a read-only question (no write verb) and a report or price tool already answered it.
+ * Words like "priced" in that answer describe the data; they are not a claim that something was written.
+ */
+export function isAnsweredReadQuestion(userText: string, trace: OwnerAssistantResult["tool_trace"]): boolean {
+  if (hasWriteVerb(userText)) return false;
+  return hasReadAnswer(trace.filter((row) => !LOOKUP_TOOLS.has(row.name)));
+}
+
 export function hasReadAnswer(trace: OwnerAssistantResult["tool_trace"]): boolean {
   return trace.some(
     (row) =>
@@ -1744,7 +1755,7 @@ async function runOwnerAssistantInner(
       if (listedSkuCount !== null) body = correctSkuCount(body, listedSkuCount);
       body = checkReplyNumbers(body, verifiedResults, userText, language);
       if (periodFix) body = withRange(body, periodFix);
-      if (claimsWriteSuccess(body) && !hasSuccessfulWrite(toolTrace) && !pendingAction) {
+      if (claimsWriteSuccess(body) && !hasSuccessfulWrite(toolTrace) && !pendingAction && !isAnsweredReadQuestion(userText, toolTrace)) {
         if (!recoveredHallucination) {
           recoveredHallucination = true;
           messages.push({
