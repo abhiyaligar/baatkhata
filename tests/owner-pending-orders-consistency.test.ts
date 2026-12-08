@@ -45,3 +45,16 @@ describe("'approve all pending orders' sees the same pending orders list_orders 
     expect(out.content).toMatch(/UPI draft/i);
   });
 });
+
+describe("list_orders understands 'pending' (QA row 43: 'kitne orders pending hain')", () => {
+  it("status 'pending' lists the UPI-draft orders instead of failing as an unknown status", async () => {
+    const { tryRunReportTool } = await import("../lib/owner-assistant-reports");
+    await makeOrders(4, "upi_draft");
+    await sql(`UPDATE orders SET created_at = now() - interval '3 days'`);
+    const call = { id: "t", type: "function" as const, function: { name: "list_orders", arguments: JSON.stringify({ status: "pending", period: "30d" }) } };
+    const out = await tryRunReportTool(SHOP_ID, call);
+    const json = JSON.parse(out!.content) as { orders?: unknown[]; summary_sentence: string };
+    expect(out!.ok).toBe(true);
+    expect(json.orders).toHaveLength(4);
+  });
+});

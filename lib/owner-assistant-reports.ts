@@ -158,7 +158,7 @@ export const OWNER_REPORT_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "list_orders",
       description:
-        "Orders in a period with counts per status label, optionally filtered by status. Status filter accepts the label or key: needs name, needs answer, anything else, choose payment, held at counter, UPI draft, paid, on credit (udhaar), cancelled, rejected. Also waiting_for_payment / unpaid (choose payment and UPI draft together). Say each status_label as given.",
+        "Orders in a period with counts per status label, optionally filtered by status. Status filter accepts the label or key: needs name, needs answer, anything else, choose payment, held at counter, UPI draft, paid, on credit (udhaar), cancelled, rejected. Also waiting_for_payment / unpaid / pending (choose payment and UPI draft together). For pending or unpaid orders pass a wide period such as 30d: they are not limited to today. Say each status_label as given.",
       parameters: {
         type: "object",
         properties: {
@@ -367,7 +367,7 @@ export function resolveOrderStatus(input: string): string | null {
 }
 
 /** Phrases for orders where the customer has not paid yet: both choose-payment and UPI draft. */
-const WAITING_FOR_PAYMENT = new Set(["waiting for payment", "payment pending", "pending payment", "unpaid", "awaiting payment"]);
+const WAITING_FOR_PAYMENT = new Set(["waiting for payment", "payment pending", "pending payment", "unpaid", "awaiting payment", "pending", "pending orders", "all pending"]);
 const WAITING_FOR_PAYMENT_STATUSES = ["awaiting_payment_choice", "upi_draft"];
 
 /** Status keys a list_orders filter matches. Empty list means all orders, null means unknown text. */
