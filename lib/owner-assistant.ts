@@ -79,7 +79,7 @@ import { calendarPromptBlock, shopCalendar } from "./shop-calendar";
 import { bodyHasSentence, checkReplyNumbers, type VerifiedToolResult } from "./owner-money-check";
 import { OWNER_REPORT_TOOLS, REPORT_SYSTEM_ADDON, tryRunReportTool } from "./owner-assistant-reports";
 import { searchProducts } from "./agent/search";
-import { applyTypedSkuCode } from "./owner-product-ref";
+import { activeSkuCodesNamedIn, applyTypedSkuCode } from "./owner-product-ref";
 import { listVendors } from "./owner-ops";
 import {
   proposeBulkAliases,
@@ -602,6 +602,14 @@ const WRITE_TOOLS = new Set([
 const TOOL_NUDGE =
   "Stop. You did not call a catalogue write tool. Call create_sku, update_sku, bulk_import_skus, bulk_retire_skus, bulk_update_aliases, bulk_set_substitute_groups, link_vendor_sku, or undo_last_change now with the fields I already gave you. Do not claim success until the tool returns.";
 
+/** A write request: a number with stock/set/PO/order/restock wording, or retire/link wording (which needs no number). */
+const CODE_WRITE_WITH_NUMBER = /\d[\s\S]*\b(stock|set|po|order|restock|kar do|karo|banao|packs?|pcs|units?)\b|\b(stock|set|po|order|restock|kar do|karo|banao)\b[\s\S]*\d/i;
+const CODE_WRITE_NO_NUMBER = /\b(retire|deactivate|link)\b|\b(set|make)\b[\s\S]*\b(vendor|supplier)\b/i;
+
+export function ownerTypedCodeNudge(codes: string[]): string {
+  return `The owner typed the exact SKU code ${codes.join(" and ")}; use it. Do not ask which product they mean and do not list other products. Call the matching write tool now with sku ${codes.join(" and ")} and the details the owner gave.`;
+}
+
 const CONFIRM_NUDGE =
   "Stop. You asked the owner to confirm, but you did not call a tool, so no Confirm button exists. Call the write tool that matches the request now (for example adjust_stock, restock_sku, update_sku, bulk_price_change or approve_orders) with the details the owner gave (the latest number wins). If no tool matches the request, say plainly that you cannot do that yet and do not ask for confirmation. Do not ask for confirmation in text. The app shows the buttons after the tool returns needs_confirmation.";
 
@@ -1103,14 +1111,20 @@ async function runTool(
           includeInactive: args.include_inactive === true,
           ownerText,
         });
+        const exactCodes = found.exactCodes ?? [];
         const note =
-          found.count === 0
+          exactCodes.length > 0
+            ? "The owner typed the exact SKU code. These are the only products they meant; use the sku values exactly and do not ask which one."
+            : found.count === 0
             ? "Nothing matched. Tell the owner nothing matched and ask for the product name or SKU code. Never invent a SKU."
             : found.ambiguous
               ? "Several SKUs fit. For a read-only question answer for all of them from results. Before any write, list the top 2 or 3 (name, price, stock) and ask which one. Never pick silently."
               : "Use the returned sku values exactly; never type a SKU that is not in results.";
+        const exactLabel = found.results.map((row) => `${row.sku} (${row.name})`).join(", ");
         const sentence =
-          found.count === 0
+          exactCodes.length > 0
+            ? `Exact SKU code match: ${exactLabel}.`
+            : found.count === 0
             ? `No SKU matches "${query}".`
             : `Found ${found.count} SKU${found.count === 1 ? "" : "s"} matching "${query}".`;
         return {
@@ -1121,11 +1135,12 @@ async function runTool(
             returned: found.results.length,
             summary_sentence: sentence,
             ambiguous: found.ambiguous,
+            ...(exactCodes.length > 0 ? { exact_match: found.results } : {}),
             degraded: found.degraded,
             note: found.degraded ? `${note} Smart matching is unavailable right now, so only name and nickname matches were searched.` : note,
             results: found.results,
           }),
-          summary: found.count === 0 ? `No match for "${query}"` : `Found ${found.count} for "${query}"`,
+          summary: exactCodes.length > 0 ? `Exact SKU code match: ${exactLabel}` : found.count === 0 ? `No match for "${query}"` : `Found ${found.count} for "${query}"`,
           ambiguous_skus: found.ambiguous && found.results.length > 1 ? found.results.map((row) => row.sku) : [],
           ...(found.results.length > 0 && (found.results.length === 1 || !found.ambiguous)
             ? { session_patch: { last_sku: found.results[0]!.sku, pick_skus: [] } }
@@ -1609,6 +1624,7 @@ async function runOwnerAssistantInner(
 
   let recoveredHallucination = false;
   let retriedConfirmAsk = false;
+  let retriedTypedCode = false;
   let retriedLanguage = false;
   let cards: OwnerReplyCard[] = [];
   let listedSkuCount: number | null = null;
@@ -1655,6 +1671,16 @@ async function runOwnerAssistantInner(
           continue;
         }
         body = honestNoWriteMessage(language);
+      }
+      if (!retriedTypedCode && !pendingAction && !confirmAction && !hasSuccessfulWrite(toolTrace) && (CODE_WRITE_WITH_NUMBER.test(userText) || CODE_WRITE_NO_NUMBER.test(userText))) {
+        // The owner typed an exact SKU code with a write request but the model answered with a "which one?" list.
+        const typedCodes = await activeSkuCodesNamedIn(shopId, userText);
+        if (typedCodes.length > 0) {
+          retriedTypedCode = true;
+          messages.push({ role: "assistant", content: body || completion.content.trim() || null });
+          messages.push({ role: "user", content: ownerTypedCodeNudge(typedCodes) });
+          continue;
+        }
       }
       if (RAW_NOT_FOUND.test(body) && !pendingAction) body = ownerProductNotFoundMessage(language);
       // A read tool answering the question only excuses the word "confirm" when the owner did not ask for a change.

@@ -47,6 +47,8 @@ export type SearchResult = {
   ambiguous: boolean;
   /** The embedding or rerank model was unreachable; only alias and lexical stages ran. */
   degraded: boolean;
+  /** The owner typed these exact SKU codes; `results` holds only them. */
+  exactCodes?: string[];
 };
 
 export type SearchOptions = {
@@ -257,13 +259,22 @@ export async function searchProducts(shopId: string, query: string, opts: Search
   }
 
   const ranked = [...hits.values()].sort((a, b) => b.score - a.score || a.product.sku.localeCompare(b.product.sku));
-  const typedProduct = typedSkuCode(text, opts.ownerText ?? "", products, ranked);
-  let typed = -1;
-  if (typedProduct) {
-    typed = ranked.findIndex((hit) => hit.product.id === typedProduct.id);
-    if (typed > 0) ranked.unshift(...ranked.splice(typed, 1));
+  const typedProducts = typedSkuCodes(text, opts.ownerText ?? "", products, ranked);
+  if (typedProducts.length > 0) {
+    // The owner typed the exact code: those SKUs are the whole answer. Other rows that merely share a word with the
+    // code (the BISC-* biscuits for "BISCUIT") must not reach the model, which would ask "which one?".
+    const ids = new Set(typedProducts.map((product) => product.id));
+    const only = ranked.filter((hit) => ids.has(hit.product.id)).sort((a, b) => a.product.sku.localeCompare(b.product.sku));
+    return {
+      query: text,
+      count: only.length,
+      results: only.slice(0, limit).map(toRow),
+      ambiguous: false,
+      degraded,
+      exactCodes: only.map((hit) => hit.product.sku),
+    };
   }
-  const ambiguous = typed >= 0 ? false : isAmbiguous(text, latin, ranked);
+  const ambiguous = isAmbiguous(text, latin, ranked);
   const results = ranked.slice(0, limit).map(toRow);
   return { query: text, count: ranked.length, results, ambiguous, degraded };
 }
@@ -271,16 +282,15 @@ export async function searchProducts(shopId: string, query: string, opts: Search
 /**
  * The SKU whose code the owner typed verbatim, in the query or in their own message, or null. The match is a whole
  * token; in the owner's message it ignores case ("BISCUIT ka stock 40 kar do" names the SKU BISCUIT even when the model searches "biscuit").
- * When the text names several codes, only the ones that also ranked for the query count, and exactly one must remain.
+ * Only codes that also ranked for the query count; one or several may remain.
  */
-function typedSkuCode(query: string, ownerText: string, products: SearchProduct[], ranked: Hit[]): SearchProduct | null {
+function typedSkuCodes(query: string, ownerText: string, products: SearchProduct[], ranked: Hit[]): SearchProduct[] {
   // The model's own query may be a lowercase category word ("biscuit"), so only the owner's text matches ignoring case.
   const exact = new Set(ownerTokens(query));
   const folded = new Set(skuCodesNamedIn(ownerText, products.map((product) => product.sku)).map((sku) => sku.toUpperCase()));
   const named = products.filter((product) => exact.has(product.sku) || folded.has(product.sku.toUpperCase()));
-  if (named.length <= 1) return named[0] ?? null;
-  const inRanked = named.filter((product) => ranked.some((hit) => hit.product.id === product.id));
-  return inRanked.length === 1 ? inRanked[0]! : null;
+  // Only codes that also ranked for the query count: a code in the owner's text says nothing about an unrelated search.
+  return named.filter((product) => ranked.some((hit) => hit.product.id === product.id));
 }
 
 /** How many ranked SKUs have a name or SKU code that equals the query (case and punctuation ignored). */
