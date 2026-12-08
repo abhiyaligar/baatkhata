@@ -15,6 +15,7 @@ import {
   splitPaidHeld,
   summarizeMargin,
 } from "./analytics";
+import { hasIndicScript, phoneticKey, transliterateIndic } from "./agent/translit";
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
 import { orderStatusLabel } from "./order-labels";
@@ -283,12 +284,23 @@ export type NameMatch<T> =
   | { kind: "one"; item: T }
   | { kind: "ambiguous"; items: T[] };
 
-/** Fuzzy name match: exact, then contains, then every token contained, then small edit distance. */
+/** One sound key per word: Indic script is transliterated first, and v/w are dropped so "gauda" and "Gowda" agree. */
+function soundKeys(text: string): string[] {
+  return transliterateIndic(text)
+    .split(/\s+/)
+    .map((word) => phoneticKey(word.replace(/[vw]/gi, "")))
+    .filter(Boolean);
+}
+
+/** Fuzzy name match: exact, then contains, then every token contained, then small edit distance, then sound-alike for names in Indian scripts. */
 export function matchByName<T extends { name: string }>(needleRaw: string, items: T[]): NameMatch<T> {
   const needle = norm(needleRaw);
   if (!needle) return { kind: "none" };
   const tokens = needle.split(" ");
-  const tiers: T[][] = [[], [], [], []];
+  const tiers: T[][] = [[], [], [], [], []];
+  // A name typed in Devanagari, Kannada, etc. is compared with Latin names by sound ("हरीश गौड़ा" is "Harish Gowda").
+  const needleIndic = hasIndicScript(needleRaw);
+  const needleKeys = soundKeys(needleRaw);
   for (const item of items) {
     const name = norm(item.name);
     if (name === needle) tiers[0]!.push(item);
@@ -301,6 +313,10 @@ export function matchByName<T extends { name: string }>(needleRaw: string, items
         editDistance(name, needle) <= limit ||
         tokens.every((token) => nameTokens.some((nt) => editDistance(nt, token) <= Math.max(1, Math.floor(token.length / 4))));
       if (close) tiers[3]!.push(item);
+      else if (needleKeys.length > 0 && (needleIndic || hasIndicScript(item.name))) {
+        const itemKeys = soundKeys(item.name);
+        if (needleKeys.every((key) => itemKeys.includes(key))) tiers[4]!.push(item);
+      }
     }
   }
   const hit = tiers.find((tier) => tier.length > 0);
