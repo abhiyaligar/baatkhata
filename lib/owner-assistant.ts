@@ -393,6 +393,10 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
         properties: {
           sku: { type: "string", description: "SKU code; optional when session last_sku is set" },
           qty: { type: "number", description: "Quantity the owner asked for. Always pass it when they said a number." },
+          to_level: {
+            type: "number",
+            description: "Target stock level when the owner said 'restock to 20' or 'bring it up to 20'. The tool orders the gap between this level and the stock on hand. Do not also pass qty.",
+          },
         },
         additionalProperties: false,
       },
@@ -536,7 +540,7 @@ When adding brand depth, put real brand aliases on primary SKUs and add alternat
 When the owner asks to undo or revert, call undo_last_change.
 For "what's low", "reorder", or cover questions, call list_stock_alerts and answer from live on_hand / suggested_qty / reason. It already checks open drafts and purchase orders: only list SKUs marked needs_draft as still to reorder, mention draft_pending (waiting for the owner) and po_open (already ordered) separately, and give confidence as a percent with its one-line reason. The panel shows one-tap buttons, so do not ask the owner to type a confirmation for those.
 For today's sales, call daily_sales. For recent bills, call list_recent_orders and say each bill's status_label as given. confirming_done means the customer is at "Anything else?" and is NOT waiting for payment; only waiting_for_payment=true bills (awaiting_payment_choice, upi_draft) are waiting on payment.
-Purchase order, PO, "order from vendor", "vendor ko order", "mangwa do" -> create_purchase_order with the exact qty the owner said; it never changes on-hand stock until the delivery is received. Direct stock changes ("restock 20", "add 20 to stock", "20 aaya", goods already arrived) use adjust_stock with delta. Always pass the owner's own number (the latest wins); suggested quantities are only for when they gave none. Reorder a low SKU at the suggested quantity with restock_sku. Stock adjusts use adjust_stock. Restock all low matches (e.g. Maggi) with restock_matching; set include_vendor_email or send_email when they also want a vendor PO draft/send — that becomes ONE multi-step plan with a single Confirm.
+Purchase order, PO, "order from vendor", "vendor ko order", "mangwa do" -> create_purchase_order with the exact qty the owner said; it never changes on-hand stock until the delivery is received. Direct stock changes ("restock 20", "add 20 to stock", "20 aaya", goods already arrived) use adjust_stock with delta. Always pass the owner's own number (the latest wins); suggested quantities are only for when they gave none. Reorder a low SKU at the suggested quantity with restock_sku. "Restock to 20" or "bring all low items up to 20" is a target level: pass to_level=20 (not qty=20) for each low SKU, so only the gap is ordered. Stock adjusts use adjust_stock. Restock all low matches (e.g. Maggi) with restock_matching; set include_vendor_email or send_email when they also want a vendor PO draft/send — that becomes ONE multi-step plan with a single Confirm.
 Bulk price moves use bulk_price_change (query + percent or amount_rupees), e.g. raise all oils +5%. Single SKU price via update_sku still confirm-then-act.
 Vendor PO emails: draft_vendor_email for preview; only pass send=true after they ask to send, and still wait for confirm.
 When tools return needs_confirmation, summarize the full plan (all steps) in one short sentence and ask them to Confirm once in the UI or reply yes. Never claim stock/price/restock/vendor-send succeeded until a later confirmed tool result.

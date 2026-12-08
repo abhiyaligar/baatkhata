@@ -536,6 +536,23 @@ export async function proposeRestockSku(
   args: Record<string, unknown>,
   session: OwnerSessionMemory,
 ): Promise<OpsToolResult> {
+  // "restock to 20" is a target level, not a quantity: order the gap between the level and what is on hand.
+  const toLevel = positiveQty(args.to_level);
+  if (toLevel != null && positiveQty(args.qty) == null) {
+    const sku = await resolveSku(shopId, args.sku, session);
+    const product = await getProductBySku(shopId, sku);
+    const onHand = Number(product.on_hand ?? 0);
+    const gap = Math.ceil(toLevel - onHand);
+    if (gap <= 0) {
+      return {
+        ok: false,
+        content: JSON.stringify({ error: `${sku} already has ${onHand} on hand, at or above ${toLevel}. Nothing to order.`, sku, on_hand: onHand }),
+        summary: `${sku} already at ${onHand}`,
+        session_patch: { last_sku: sku },
+      };
+    }
+    return proposeCreatePurchaseOrder(shopId, { ...args, sku, qty: gap }, session);
+  }
   // An explicit quantity from the owner always wins over the suggested one.
   if (positiveQty(args.qty) != null) return proposeCreatePurchaseOrder(shopId, args, session);
   const sku = await resolveSku(shopId, args.sku, session);
