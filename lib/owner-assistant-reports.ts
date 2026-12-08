@@ -577,8 +577,9 @@ export async function customerHistoryTool(shopId: string, args: Record<string, u
     return result({
       ambiguous: true,
       candidates,
+      candidate_count: candidates.length,
       question: `Which customer do you mean: ${candidates.map((c) => c.name + (c.phone_last4 ? ` (phone ending ${c.phone_last4})` : "")).join(", ")}?`,
-      summary_sentence: `${candidates.length} customers match "${needle}".`,
+      summary_sentence: `More than one customer matches "${needle}". Ask which one.`,
     });
   }
   const customer = match.item;
@@ -972,8 +973,9 @@ export function ambiguousCustomerResult(needle: string, customers: UdhaarCustome
   return result({
     ambiguous: true,
     candidates,
+    candidate_count: candidates.length,
     question: `Which customer do you mean: ${candidates.map((c) => c.name + (c.phone_last4 ? ` (phone ending ${c.phone_last4})` : "")).join(", ")}?`,
-    summary_sentence: `${candidates.length} customers match "${needle}".`,
+    summary_sentence: `More than one customer matches "${needle}". Ask which one.`,
   });
 }
 
