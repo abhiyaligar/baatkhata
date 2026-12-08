@@ -12,6 +12,7 @@ import { getOwnerAnalytics, listVendors, notifyVendorForReorder } from "./owner-
 import { buildReorderPriorities, summarisePriorities, type PriorityAlert, type PriorityRow } from "./reorder-priority";
 import { orderStatusLabel } from "./order-labels";
 import { sendDailySummary } from "./daily-summary";
+import { runCatalogueStep } from "./owner-assistant-catalogue";
 import { runApproveOrdersStep } from "./owner-assistant-orders";
 import { runUdhaarStep } from "./owner-assistant-udhaar";
 import { runVendorPayablesStep } from "./owner-assistant-vendor-payables";
@@ -47,7 +48,14 @@ export type PendingOwnerStepTool =
   | "send_udhaar_reminder"
   | "add_vendor_bill"
   | "record_vendor_payment"
-  | "approve_orders";
+  | "approve_orders"
+  | "create_sku"
+  | "update_sku"
+  | "bulk_retire_skus"
+  | "bulk_update_aliases"
+  | "bulk_set_substitute_groups"
+  | "bulk_import_skus"
+  | "link_vendor_sku";
 
 export type PendingOwnerStep = {
   tool: PendingOwnerStepTool;
@@ -115,6 +123,13 @@ const STEP_TOOLS = new Set<string>([
   "add_vendor_bill",
   "record_vendor_payment",
   "approve_orders",
+  "create_sku",
+  "update_sku",
+  "bulk_retire_skus",
+  "bulk_update_aliases",
+  "bulk_set_substitute_groups",
+  "bulk_import_skus",
+  "link_vendor_sku",
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1136,6 +1151,14 @@ async function executeSingleStep(
       return runUdhaarStep(shopId, step);
     case "approve_orders":
       return runApproveOrdersStep(shopId, step);
+    case "create_sku":
+    case "update_sku":
+    case "bulk_retire_skus":
+    case "bulk_update_aliases":
+    case "bulk_set_substitute_groups":
+    case "bulk_import_skus":
+    case "link_vendor_sku":
+      return runCatalogueStep(shopId, step);
     case "add_vendor_bill":
     case "record_vendor_payment":
       return runVendorPayablesStep(shopId, step);
