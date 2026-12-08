@@ -638,8 +638,18 @@ export async function resolveNumberedPick(
 }
 
 /** True when a reply asks the owner to confirm a change (Latin or Indic script). */
+export function hasReadAnswer(trace: OwnerAssistantResult["tool_trace"]): boolean {
+  return trace.some(
+    (row) =>
+      row.ok &&
+      !WRITE_TOOLS.has(row.name) &&
+      !SKU_WRITE_TOOLS.has(row.name) &&
+      !row.summary.startsWith("Awaiting confirm:"),
+  );
+}
+
 export function asksForConfirmation(text: string): boolean {
-  return /confirm|कन्फ़र्म|कन्फर्म|पुष्टि|ಕನ್ಫರ್ಮ್|ಖಚಿತ|ದೃಢ|உறுதி|నిర్ధారి|സ്ഥിരീകരി|\b(reply|say|type|write) (yes|haan)\b|ಹೌದು ಬರೆಯಿರಿ|हाँ लिखें/i.test(text);
+  return /\b(?:please|pls|kindly|to|you (?:must|need to|can|should|may)|do you want to|would you like to|shall i|should i|want me to)\s+confirm\b|\bconfirm\s*(?:karein|kare|karo|karna|kijiye|maadi|cheyyi)\b|\bconfirm\s+(?:this|it|the\s+(?:change|action|plan|update))\b|\bconfirm\s*[?:]|\bconfirm\s*$|कन्फ़र्म|कन्फर्म|पुष्टि|ಕನ್ಫರ್ಮ್|ಖಚಿತ|ದೃಢ|உறுதி|నిర్ధారి|സ്ഥിരീകരി|\b(reply|say|type|write) (yes|haan)\b|ಹೌದು ಬರೆಯಿರಿ|हाँ लिखें/i.test(text);
 }
 
 /** One pending plan (one Confirm) adding each stock-list delta to its SKU. Same SKU twice is summed first. */
@@ -1747,7 +1757,7 @@ async function runOwnerAssistantInner(
         body = honestNoWriteMessage(language);
       }
       if (RAW_NOT_FOUND.test(body) && !pendingAction) body = ownerProductNotFoundMessage(language);
-      if (!pendingAction && !confirmAction && asksForConfirmation(body)) {
+      if (!pendingAction && !confirmAction && !hasReadAnswer(toolTrace) && asksForConfirmation(body)) {
         // A text-only "please confirm" has no stored action behind it, so a later "Confirm" would find nothing.
         if (!retriedConfirmAsk) {
           retriedConfirmAsk = true;
