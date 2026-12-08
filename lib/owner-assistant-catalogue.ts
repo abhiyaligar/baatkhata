@@ -61,6 +61,11 @@ function rupees(paise: number): string {
   return `₹${(paise / 100).toFixed(2)}`;
 }
 
+/** Whole rupees without decimals ("₹24"), otherwise two decimals ("₹24.50"). */
+function rupeesShort(paise: number): string {
+  return paise % 100 === 0 ? `₹${paise / 100}` : rupees(paise);
+}
+
 function quoted(values: string[]): string {
   const shown = values.slice(0, SHOWN).map((v) => `"${v}"`).join(", ");
   return values.length > SHOWN ? `${shown} and ${values.length - SHOWN} more` : shown;
@@ -108,6 +113,8 @@ type UpdatePatch = {
   name?: string;
   unit?: string;
   price_paise?: number;
+  /** Vendor cost per unit. Never the selling price. */
+  cost_paise?: number;
   on_hand?: number;
   safety_days?: number;
   supplier_id?: string;
@@ -119,12 +126,34 @@ type UpdatePatch = {
   remove_aliases?: string[];
 };
 
+/** The vendor cost the owner gave, in paise, or null. */
+export function costPaiseFromArgs(args: Record<string, unknown>): number | null {
+  if (typeof args.cost_paise === "number" && Number.isFinite(args.cost_paise) && args.cost_paise >= 0) return Math.round(args.cost_paise);
+  if (typeof args.cost_rupees === "number" && Number.isFinite(args.cost_rupees) && args.cost_rupees >= 0) return Math.round(args.cost_rupees * 100);
+  return null;
+}
+
+/**
+ * "cost 24" is what the shop pays the vendor, not the selling price. When the owner talked about a cost (and never about a
+ * price) but the model filled the price fields, move the number to the cost fields.
+ */
+export function costInsteadOfPrice(ownerText: string, args: Record<string, unknown>): Record<string, unknown> {
+  if (!/\b(cost|costing|kharid)\b/i.test(ownerText) || /\b(price|selling|sell|mrp|rate|bhav)\b/i.test(ownerText)) return args;
+  if (costPaiseFromArgs(args) !== null) return args;
+  const { price_rupees, price_paise, ...rest } = args;
+  if (typeof price_paise === "number") return { ...rest, cost_paise: price_paise };
+  if (typeof price_rupees === "number") return { ...rest, cost_rupees: price_rupees };
+  return args;
+}
+
 function patchFromArgs(args: Record<string, unknown>): UpdatePatch {
   const patch: UpdatePatch = {};
   if (typeof args.name === "string" && args.name.trim()) patch.name = args.name.trim();
   if (typeof args.unit === "string" && args.unit.trim()) patch.unit = args.unit.trim();
   if (typeof args.price_paise === "number") patch.price_paise = Math.round(args.price_paise);
   else if (typeof args.price_rupees === "number") patch.price_paise = Math.round(args.price_rupees * 100);
+  const cost = costPaiseFromArgs(args);
+  if (cost !== null) patch.cost_paise = cost;
   if (typeof args.on_hand === "number") patch.on_hand = args.on_hand;
   if (typeof args.safety_days === "number") patch.safety_days = args.safety_days;
   if (typeof args.supplier_id === "string" && args.supplier_id.trim()) patch.supplier_id = args.supplier_id.trim();
@@ -147,6 +176,9 @@ function describePatch(product: Record<string, unknown>, patch: UpdatePatch): st
   if (patch.unit !== undefined && patch.unit !== String(product.unit ?? "")) lines.push(`unit "${String(product.unit ?? "")}" → "${patch.unit}"`);
   if (patch.price_paise !== undefined && patch.price_paise !== Math.round(Number(product.price_paise ?? 0))) {
     lines.push(`price ${rupees(Number(product.price_paise ?? 0))} → ${rupees(patch.price_paise)}`);
+  }
+  if (patch.cost_paise !== undefined) {
+    lines.push(`vendor cost ${rupeesShort(patch.cost_paise)} (selling price unchanged ${rupeesShort(Number(product.price_paise ?? 0))})`);
   }
   if (patch.on_hand !== undefined && patch.on_hand !== Number(product.on_hand ?? 0)) lines.push(`stock ${Number(product.on_hand ?? 0)} → ${patch.on_hand}`);
   if (patch.safety_days !== undefined && patch.safety_days !== Number(product.safety_days ?? 0)) {
@@ -335,11 +367,20 @@ export async function proposeLinkVendor(
   shopId: string,
   sku: string,
   vendorId: string,
+  costPaise: number | null = null,
 ): Promise<OpsToolResult> {
   const product = await getProductBySku(shopId, sku);
   const vendors = await listVendors(shopId);
   const vendor = vendors.find((row) => String(row.id) === vendorId);
   if (!vendor) return fail("Vendor not found in this shop", "Vendor not found");
+  const sellingPrice = rupeesShort(Number(product.price_paise ?? 0));
+  const costNote = costPaise === null ? "" : `vendor cost ${rupeesShort(costPaise)} (selling price unchanged ${sellingPrice})`;
+  const stepArgs = { sku: String(product.sku), supplier_id: vendorId, vendor_name: String(vendor.name), ...(costPaise === null ? {} : { cost_paise: costPaise }) };
+  const session_patch = { last_sku: String(product.sku), last_vendor_id: vendorId, last_vendor_name: String(vendor.name) };
+  if (String(product.supplier_id) === vendorId && costPaise !== null) {
+    const summary = `${String(product.sku)} (${String(product.name)}) is already on ${String(vendor.name)}. Set ${costNote}`;
+    return { ...propose("link_vendor_sku", summary, stepArgs, String(product.sku)), session_patch };
+  }
   if (String(product.supplier_id) === vendorId) {
     return {
       ok: true,
@@ -348,9 +389,9 @@ export async function proposeLinkVendor(
       session_patch: { last_sku: String(product.sku), last_vendor_id: vendorId, last_vendor_name: String(vendor.name) },
     };
   }
-  const summary = `Move ${String(product.sku)} (${String(product.name)}) from vendor ${String(product.supplier_name ?? "current")} to ${String(vendor.name)}`;
-  const result = propose("link_vendor_sku", summary, { sku: String(product.sku), supplier_id: vendorId, vendor_name: String(vendor.name) }, String(product.sku));
-  return { ...result, session_patch: { last_sku: String(product.sku), last_vendor_id: vendorId, last_vendor_name: String(vendor.name) } };
+  const summary = `Move ${String(product.sku)} (${String(product.name)}) from vendor ${String(product.supplier_name ?? "current")} to ${String(vendor.name)}${costNote ? `, ${costNote}` : ""}`;
+  const result = propose("link_vendor_sku", summary, stepArgs, String(product.sku));
+  return { ...result, session_patch };
 }
 
 /** Runs one confirmed catalogue step. This is the only place the AI path writes catalogue rows. */
@@ -374,6 +415,7 @@ export async function runCatalogueStep(shopId: string, step: PendingOwnerStep): 
       if (patch.name !== undefined) input.name = patch.name;
       if (patch.unit !== undefined) input.unit = patch.unit;
       if (patch.price_paise !== undefined) input.price_paise = patch.price_paise;
+      if (patch.cost_paise !== undefined) input.cost_paise = patch.cost_paise;
       if (patch.on_hand !== undefined) input.on_hand = patch.on_hand;
       if (patch.safety_days !== undefined) input.safety_days = patch.safety_days;
       if (patch.supplier_id !== undefined) input.supplier_id = patch.supplier_id;
@@ -460,7 +502,10 @@ export async function runCatalogueStep(shopId: string, step: PendingOwnerStep): 
         const mine = (await listVendors(shopId)).some((row) => String(row.id) === vendorId);
         if (!mine) return fail("Vendor not found in this shop", "Vendor not found");
         const linked = await assignSku(vendorId, sku);
-        const line = linked.unchanged ? `${String(linked.sku)} already on that vendor` : `Linked ${String(linked.sku)} to ${typeof args.vendor_name === "string" ? args.vendor_name : "vendor"}`;
+        const cost = typeof args.cost_paise === "number" ? Math.round(args.cost_paise) : null;
+        if (cost !== null) await updateProduct(shopId, sku, { cost_paise: cost }, { source: "catalogue_ai" });
+        const costLine = cost === null ? "" : `, vendor cost ${rupeesShort(cost)}`;
+        const line = linked.unchanged && cost !== null ? `Set vendor cost ${rupeesShort(cost)} on ${String(linked.sku)}` : linked.unchanged ? `${String(linked.sku)} already on that vendor` : `Linked ${String(linked.sku)} to ${typeof args.vendor_name === "string" ? args.vendor_name : "vendor"}${costLine}`;
         return {
           ok: true,
           content: JSON.stringify({ linked }),

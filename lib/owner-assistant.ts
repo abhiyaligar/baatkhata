@@ -84,6 +84,8 @@ import {
   proposeBulkImport,
   proposeBulkRetire,
   proposeBulkSubstituteGroups,
+  costInsteadOfPrice,
+  costPaiseFromArgs,
   proposeCreateSku,
   proposeLinkVendor,
   proposeUpdateSku,
@@ -236,6 +238,7 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
           unit: { type: "string" },
           price_rupees: { type: "number" },
           price_paise: { type: "number" },
+          cost_rupees: { type: "number", description: "Vendor cost per unit in rupees (what the shop pays). Use for 'cost 24'. Never use price_rupees for a cost." },
           on_hand: { type: "number" },
           safety_days: { type: "number" },
           supplier_id: { type: "string" },
@@ -363,6 +366,7 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
           sku: { type: "string", description: "Existing SKU code" },
           supplier_id: { type: "string", description: "Vendor uuid from list_vendors" },
           vendor_name: { type: "string", description: "Vendor display name if id is unknown" },
+          cost_rupees: { type: "number", description: "Vendor cost per unit in rupees when the owner gives one (\"cost 24\"). This is what the shop pays the vendor; it never changes the selling price." },
         },
         required: ["sku"],
         additionalProperties: false,
@@ -560,7 +564,7 @@ When the owner asks to undo or revert, call undo_last_change.
 For "what's low", "reorder", or cover questions, call list_stock_alerts and answer from live on_hand / suggested_qty / reason. It already checks open drafts and purchase orders: only list SKUs marked needs_draft as still to reorder, mention draft_pending (waiting for the owner) and po_open (already ordered) separately, and give confidence as a percent with its one-line reason. The panel shows one-tap buttons, so do not ask the owner to type a confirmation for those.
 For today's sales, call daily_sales. For recent bills, call list_recent_orders and say each bill's status_label as given. confirming_done means the customer is at "Anything else?" and is NOT waiting for payment; only waiting_for_payment=true bills (awaiting_payment_choice, upi_draft) are waiting on payment.
 Purchase order, PO, "order from vendor", "vendor ko order", "mangwa do" -> create_purchase_order with the exact qty the owner said; it never changes on-hand stock until the delivery is received. Direct stock changes ("restock 20", "add 20 to stock", "20 aaya", goods already arrived) use adjust_stock with delta. Always pass the owner's own number (the latest wins); suggested quantities are only for when they gave none. Reorder a low SKU at the suggested quantity with restock_sku. "Restock to 20" or "bring all low items up to 20" is a target level: pass to_level=20 (not qty=20) for each low SKU, so only the gap is ordered. Stock adjusts use adjust_stock. Restock all low matches (e.g. Maggi) with restock_matching; set include_vendor_email or send_email when they also want a vendor PO draft/send — that becomes ONE multi-step plan with a single Confirm.
-Every catalogue write (create_sku, update_sku, bulk_*, link_vendor_sku) only proposes a change and waits for the owner's Confirm. For "add alias X" pass add_aliases (or remove_aliases); pass aliases only when the owner clearly wants the whole list replaced, because it overwrites every existing alias.
+Every catalogue write (create_sku, update_sku, bulk_*, link_vendor_sku) only proposes a change and waits for the owner's Confirm. A vendor cost ("cost 24", what the shop pays) goes in cost_rupees on link_vendor_sku or update_sku, never in price_rupees (the selling price). For "add alias X" pass add_aliases (or remove_aliases); pass aliases only when the owner clearly wants the whole list replaced, because it overwrites every existing alias.
 Bulk price moves use bulk_price_change (query + percent or amount_rupees), e.g. raise all oils +5%. Single SKU price via update_sku still confirm-then-act.
 Vendor PO emails: draft_vendor_email for preview; only pass send=true after they ask to send, and still wait for confirm.
 When tools return needs_confirmation, summarize the full plan (all steps) in one short sentence and ask them to Confirm once in the UI or reply yes. Never claim stock/price/restock/vendor-send succeeded until a later confirmed tool result.
@@ -877,6 +881,11 @@ function bodyKeepsPlanNumbers(body: string, summary: string): boolean {
   return nums.every((n) => new RegExp(`(?<![\\d.])${n.replace(".", "\\.")}(?![\\d])`).test(body));
 }
 
+/** True when the plan sets a vendor cost but the reply talks about changing the price. */
+function calledCostAPriceChange(body: string, summary: string): boolean {
+  return /\bvendor cost\b/i.test(summary) && !/\bprice\b/i.test(summary.replace(/selling price unchanged/gi, "")) && /\bprice\b/i.test(body.replace(/selling price unchanged/gi, ""));
+}
+
 export function claimsMutatingOpsSuccess(text: string): boolean {
   return /\b(restocked|adjusted|priced|sent (the )?vendor|on hand (is now|set to)|price (is now|set to))\b/i.test(
     text,
@@ -1026,7 +1035,8 @@ async function runTool(
   ownerText = "",
 ): Promise<ToolRunResult> {
   try {
-    const args = parseArgs(call.function.arguments);
+    const rawArgs = parseArgs(call.function.arguments);
+    const args = rawArgs;
     switch (call.function.name) {
       case "list_skus": {
         const products = (await listProducts(shopId)).filter((row) => row.active !== false);
@@ -1133,6 +1143,7 @@ async function runTool(
       case "create_sku":
         return proposeCreateSku(shopId, productInputFromArgs(args));
       case "update_sku": {
+        const args = costInsteadOfPrice(ownerText, rawArgs);
         const sku =
           typeof args.sku === "string" && args.sku.trim()
             ? args.sku
@@ -1148,6 +1159,8 @@ async function runTool(
           args.remove_aliases == null &&
           args.unit == null &&
           args.on_hand == null &&
+          args.cost_rupees == null &&
+          args.cost_paise == null &&
           args.safety_days == null &&
           args.supplier_id == null &&
           args.active == null &&
@@ -1181,7 +1194,7 @@ async function runTool(
             ? args.vendor_name.trim()
             : undefined;
         const vendorId = await resolveVendorId(shopId, supplierId, vendorName);
-        return proposeLinkVendor(shopId, sku, vendorId);
+        return proposeLinkVendor(shopId, sku, vendorId, costPaiseFromArgs(args));
       }
       case "undo_last_change":
         return proposeUndoLastChange(shopId, args);
@@ -1638,7 +1651,7 @@ async function runOwnerAssistantInner(
       if (
         pendingAction &&
         body &&
-        !bodyKeepsPlanNumbers(body, pendingAction.summary)
+        (!bodyKeepsPlanNumbers(body, pendingAction.summary) || calledCostAPriceChange(body, pendingAction.summary))
       ) {
         // The model's prose dropped the quantity or vendor, so show the plan's own summary.
         body = ownerConfirmHint(language, pendingAction.summary);
