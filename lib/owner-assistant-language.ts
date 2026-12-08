@@ -580,15 +580,18 @@ export function replyLimitMessage(language: OwnerReplyLanguage, wrote: boolean):
         return "Catalogue tools se save ho gaya, lekin reply limit aa gayi. Stock tab refresh karke confirm karo.";
     }
   }
+  // Neutral wording: this fires for any long tool loop (orders, udhaar, stock), so it must not mention catalogue fields.
   switch (language) {
     case "hi":
-      return "टूल लिमिट से पहले पूरा नहीं हुआ। गायब SKU फ़ील्ड कन्फ़र्म करके फिर कोशिश कीजिए।";
+      return "यह काम पूरा नहीं हो पाया और कुछ बदला नहीं गया। कृपया फिर से कोशिश कीजिए, या थोड़ा साफ़ बताइए।";
     case "kn":
-      return "Tool limit ಮುನ್ನ ಮುಗಿಯಲಿಲ್ಲ. ಕಾಣದ SKU fields confirm ಮಾಡಿ ಮತ್ತೆ try ಮಾಡಿ.";
+      return "ಈ ಕೆಲಸ ಮುಗಿಯಲಿಲ್ಲ, ಯಾವುದೂ ಬದಲಾಗಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಸ್ವಲ್ಪ ಸ್ಪಷ್ಟವಾಗಿ ಹೇಳಿ.";
     case "kanglish":
-      return "Tool limit mundhe mugiyilla. Missing SKU fields confirm madi again try madi.";
+      return "Ee kelasa mugiyilla, yaavudu badalagilla. Dayavittu matte try madi athava swalpa spashtavagi heli.";
+    case "hinglish":
+      return "Yeh kaam poora nahi ho paaya aur kuch change nahi hua. Dobara try karo ya thoda saaf batao.";
     default:
-      return "Tool-call limit se pehle finish nahi hua. Missing SKU fields confirm karke phir try karo.";
+      return "I couldn't finish that, and nothing was changed. Please try again or say it a little more specifically.";
   }
 }
 
