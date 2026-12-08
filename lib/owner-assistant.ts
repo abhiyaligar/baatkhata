@@ -1209,7 +1209,7 @@ async function runTool(
         if (report) return report;
         const action = await tryRunActionTool(shopId, call);
         if (action) return action;
-        const orderTool = await tryRunOrderTool(shopId, call, session);
+        const orderTool = await tryRunOrderTool(shopId, call, session, ownerText);
         if (orderTool) return orderTool;
         const payables = await tryRunVendorPayablesTool(shopId, call);
         if (payables) return payables;

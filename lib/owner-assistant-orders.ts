@@ -47,7 +47,61 @@ export const OWNER_ORDER_TOOLS: ChatToolDefinition[] = [
 
 export const ORDER_TOOL_NAMES: readonly string[] = OWNER_ORDER_TOOLS.map((tool) => tool.function.name);
 
-export const ORDER_SYSTEM_ADDON = `Order approval: approve_orders approves orders like the Confirm button on the Incoming tab (held at counter and UPI draft only). After list_orders, "approve all" means from_listing=true; "approve all pending at the counter" means status "held at counter"; "approve all pending orders" with no listing means no status at all, which covers both. It only proposes a plan with the count, total and names; nothing changes until the owner confirms. When the owner names a customer ("approve Abhi's order"), pass customer so only that customer's orders are planned; never approve everyone's. Never say orders were approved before the confirm result. If you are not sure which orders or which action the owner means, ask one short question.`;
+export const ORDER_SYSTEM_ADDON = `Order approval: approve_orders approves orders like the Confirm button on the Incoming tab (held at counter and UPI draft only). After list_orders, "approve all" means from_listing=true; "approve all pending at the counter" means status "held at counter"; "approve all pending orders" with no listing means no status at all, which covers both. It only proposes a plan with the count, total and names; nothing changes until the owner confirms. When the owner names a customer ("approve Abhi's order"), pass customer so only that customer's orders are planned; never approve everyone's. When the owner picks orders by number or id ("approve order 1 and 3", "#2", "first and third"), still call approve_orders: the app reads the numbers from the owner's words and the last list, so never turn a pick into "approve all". With no list in memory it returns an error: tell the owner to list the orders first. Never say orders were approved before the confirm result. If you are not sure which orders or which action the owner means, ask one short question.`;
+
+/** Digits in Devanagari and Kannada become ASCII so "ऑर्डर १ और ३" reads like "order 1 and 3". */
+function asciiDigits(text: string): string {
+  return text.replace(/[\u0966-\u096f\u0ce6-\u0cef]/g, (ch) => {
+    const code = ch.charCodeAt(0);
+    return String(code >= 0x0ce6 ? code - 0x0ce6 : code - 0x0966);
+  });
+}
+
+/** Ordinal words (English, Hindi, Kannada) mapped to list positions. */
+const ORDINALS: Array<[RegExp, number]> = [
+  [/\b(?:first|1st)\b|पहला|पहली|पहले|ಮೊದಲ(?:ನೇ|ನೆ)?/u, 1],
+  [/\b(?:second|2nd)\b|दूसरा|दूसरी|दूसरे|ಎರಡನೇ|ಎರಡನೆ/u, 2],
+  [/\b(?:third|3rd)\b|तीसरा|तीसरी|तीसरे|ಮೂರನೇ|ಮೂರನೆ/u, 3],
+  [/\b(?:fourth|4th)\b|चौथा|चौथी|चौथे|ನಾಲ್ಕನೇ|ನಾಲ್ಕನೆ/u, 4],
+  [/\b(?:fifth|5th)\b|पांचवां|पाँचवाँ|पांचवा|ಐದನೇ|ಐದನೆ/u, 5],
+  [/\b(?:sixth|6th)\b|छठा|छठी|ಆರನೇ|ಆರನೆ/u, 6],
+];
+const ORDER_WORD = /\border(?:s|no|number)?\b|ऑर्डर|आर्डर|ऑडर|ऑर्डर्स|ಆರ್ಡರ್|ಆರ್ಡರ್‌|#/iu;
+const ALL_WORD = /\b(?:all|every|everything|saare|saari|sabhi|sab|sare)\b|सभी|सारे|सब|सारी|ಎಲ್ಲ(?:ಾ)?|ಎಲ್ಲವ/iu;
+
+export type OrderPicks = { positions: number[]; prefixes: string[] };
+
+/**
+ * Which listed orders the owner named: list positions ("order 1 and 3", "#2", "1,3", "first and third",
+ * Hindi and Kannada forms) and order id prefixes. Empty when the owner said "all" or named neither.
+ */
+export function parseOrderPicks(ownerText: string): OrderPicks {
+  const none: OrderPicks = { positions: [], prefixes: [] };
+  let text = asciiDigits(ownerText).toLowerCase();
+  if (ALL_WORD.test(text)) return none;
+  const prefixes: string[] = [];
+  text = text.replace(/\b[0-9a-f]{6,8}(?:-[0-9a-f]{4}){0,3}\b/g, (token) => {
+    if (/\d/.test(token) && /[a-f]/.test(token)) {
+      prefixes.push(token);
+      return " ";
+    }
+    return token;
+  });
+  const positions = new Set<number>();
+  for (const [re, n] of ORDINALS) if (re.test(text)) positions.add(n);
+  const orderish = ORDER_WORD.test(text);
+  const bare = /^[\s\d,&+.]*$/.test(
+    text.replace(/\b(?:approve|confirm|ok|okay|please|plz|and|aur|only|just|do|karo|kardo|kar|de|dena|the|these|those|ones?|no|number)\b|और|करो|कर दो|कर दीजिए|ಮತ್ತು|ಅನುಮೋದಿಸಿ|ಒಪ್ಪಿಗೆ/gu, " "),
+  );
+  if (orderish || bare) {
+    // "3 orders" is a count and "₹300" an amount, never a position.
+    for (const m of text.matchAll(/(?<![\w.₹/:-])(\d{1,3})(?![\w.%:/-])(?!\s*(?:orders|rupees|rs\b|rupaye|₹))/gu)) {
+      const n = Number(m[1]);
+      if (n >= 1) positions.add(n);
+    }
+  }
+  return { positions: [...positions].sort((a, b) => a - b), prefixes };
+}
 
 function fail(error: string): OpsToolResult {
   return { ok: false, content: JSON.stringify({ error, summary_sentence: error }), summary: error };
@@ -80,14 +134,40 @@ export async function approveOrdersTool(
   shopId: string,
   args: Record<string, unknown>,
   session: OwnerSessionMemory,
+  ownerText = "",
 ): Promise<OpsToolResult> {
+  const picks = parseOrderPicks(ownerText);
   const given = Array.isArray(args.order_ids)
     ? args.order_ids.filter((v): v is string => typeof v === "string" && UUID_RE.test(v.trim())).map((v) => v.trim())
     : [];
   const customerText = typeof args.customer === "string" ? args.customer.trim() : "";
   let ids: string[] = [];
   let truncated = false;
-  if (given.length > 0) {
+  if (picks.positions.length > 0 || picks.prefixes.length > 0) {
+    // The owner named particular orders. Resolve them on the server and never widen to everything pending.
+    const chosen = new Set<string>();
+    if (picks.positions.length > 0) {
+      const listed = session.order_ids ?? [];
+      if (listed.length === 0) {
+        return fail("No order list is in memory, so order numbers are not known. Tell the owner to list the orders first (for example 'show pending orders'), then say which ones to approve. Do not approve anything.");
+      }
+      const outside = picks.positions.filter((n) => n > listed.length);
+      if (outside.length > 0) {
+        return fail(`The last list has only ${listed.length} order${listed.length === 1 ? "" : "s"}, so order ${outside.join(", ")} does not exist. Ask the owner which ones they mean. Do not approve anything.`);
+      }
+      for (const n of picks.positions) chosen.add(listed[n - 1]!);
+    }
+    for (const prefix of picks.prefixes) {
+      const found = await getPool().query(
+        `SELECT id FROM orders WHERE shop_id = $1 AND id::text LIKE $2 ORDER BY created_at DESC LIMIT 3`,
+        [shopId, `${prefix}%`],
+      );
+      if (found.rows.length === 0) return fail(`No order starts with "${prefix}". Ask the owner to check the id. Do not approve anything.`);
+      if (found.rows.length > 1) return fail(`"${prefix}" fits more than one order. Ask the owner for more of the id. Do not approve anything.`);
+      chosen.add(String(found.rows[0].id));
+    }
+    ids = [...chosen];
+  } else if (given.length > 0) {
     ids = given;
   } else if (args.from_listing === true) {
     ids = session.order_ids ?? [];
@@ -229,7 +309,12 @@ export async function runApproveOrdersStep(shopId: string, step: PendingOwnerSte
 }
 
 /** Run an order tool; null when the name is not one of them. The session carries the last listed order ids. */
-export async function tryRunOrderTool(shopId: string, call: ChatToolCall, session: OwnerSessionMemory): Promise<OpsToolResult | null> {
+export async function tryRunOrderTool(
+  shopId: string,
+  call: ChatToolCall,
+  session: OwnerSessionMemory,
+  ownerText = "",
+): Promise<OpsToolResult | null> {
   if (call.function.name !== "approve_orders") return null;
   let args: Record<string, unknown> = {};
   try {
@@ -238,5 +323,5 @@ export async function tryRunOrderTool(shopId: string, call: ChatToolCall, sessio
   } catch {
     return fail("Tool arguments were not valid JSON");
   }
-  return approveOrdersTool(shopId, args, session);
+  return approveOrdersTool(shopId, args, session, ownerText);
 }
