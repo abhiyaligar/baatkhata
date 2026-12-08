@@ -962,6 +962,7 @@ async function runTool(
   shopId: string,
   call: ChatToolCall,
   session: OwnerSessionMemory,
+  ownerText = "",
 ): Promise<ToolRunResult> {
   try {
     const args = parseArgs(call.function.arguments);
@@ -1008,6 +1009,7 @@ async function runTool(
         const found = await searchProducts(shopId, query, {
           limit: typeof args.limit === "number" ? args.limit : undefined,
           includeInactive: args.include_inactive === true,
+          ownerText,
         });
         const note =
           found.count === 0
@@ -1819,7 +1821,7 @@ async function runOwnerAssistantInner(
       const result =
         SKU_WRITE_TOOLS.has(call.function.name) && writesAmbiguousSku(call, ambiguousSkus)
           ? ambiguousWriteRejected()
-          : await runTool(shopId, call, session);
+          : await runTool(shopId, call, session, userText);
       if (call.function.name === "search_products" && result.ok && result.ambiguous_skus) ambiguousSkus = result.ambiguous_skus;
       toolTrace.push({ name: call.function.name, ok: result.ok, summary: result.summary });
       if (result.ok) verifiedResults.push({ name: call.function.name, content: result.content });
