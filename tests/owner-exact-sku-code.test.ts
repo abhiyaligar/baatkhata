@@ -17,8 +17,14 @@ describe("an exact SKU code in the owner's text wins over the category search (Q
     expect(r.results[0]!.sku).toBe("BISCUIT");
   });
 
-  it("a lowercase category word is still ambiguous when the sentence names no code", async () => {
-    const r = await searchProducts(SHOP_ID, "biscuit ka stock 40 kar do");
+  it("the model's own search for the category is unique when the owner's text names the code, in any case", async () => {
+    const r = await searchProducts(SHOP_ID, "biscuits", { ownerText: "BISCUIT ka stock 40 kar do" });
+    expect(r.ambiguous).toBe(false);
+    expect(r.results[0]!.sku).toBe("BISCUIT");
+  });
+
+  it("a category word with no code in the owner's text is still ambiguous", async () => {
+    const r = await searchProducts(SHOP_ID, "biscuits", { ownerText: "Parle ka stock 40 kar do" });
     expect(r.ambiguous).toBe(true);
   });
 });

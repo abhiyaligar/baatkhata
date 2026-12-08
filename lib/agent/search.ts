@@ -51,6 +51,8 @@ export type SearchResult = {
 export type SearchOptions = {
   limit?: number;
   includeInactive?: boolean;
+  /** The owner's own message. A SKU code typed in it (any case, whole token) beats the category word the model searched. */
+  ownerText?: string;
   run?: QueryRows;
 };
 
@@ -254,22 +256,35 @@ export async function searchProducts(shopId: string, query: string, opts: Search
   }
 
   const ranked = [...hits.values()].sort((a, b) => b.score - a.score || a.product.sku.localeCompare(b.product.sku));
-  const typed = typedSkuCode(text, ranked);
-  if (typed > 0) ranked.unshift(...ranked.splice(typed, 1));
+  const typedProduct = typedSkuCode(text, opts.ownerText ?? "", products, ranked);
+  let typed = -1;
+  if (typedProduct) {
+    typed = ranked.findIndex((hit) => hit.product.id === typedProduct.id);
+    if (typed > 0) ranked.unshift(...ranked.splice(typed, 1));
+  }
   const ambiguous = typed >= 0 ? false : isAmbiguous(text, latin, ranked);
   const results = ranked.slice(0, limit).map(toRow);
   return { query: text, count: ranked.length, results, ambiguous, degraded };
 }
 
 /**
- * Index in `ranked` of the SKU whose code the owner typed verbatim inside the query, or -1. The match is case sensitive
- * ("BISCUIT ka stock 40 kar do" names the SKU BISCUIT; lowercase "biscuit" is a category word and stays a search), and
- * only fires when exactly one ranked SKU carries that code.
+ * The SKU whose code the owner typed verbatim, in the query or in their own message, or null. The match is a whole
+ * token; in the owner's message it ignores case ("BISCUIT ka stock 40 kar do" names the SKU BISCUIT even when the model searches "biscuit").
+ * When the text names several codes, only the ones that also ranked for the query count, and exactly one must remain.
  */
-function typedSkuCode(query: string, ranked: Hit[]): number {
-  const tokens = new Set(query.split(/\s+/).map((token) => token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean));
-  const found = ranked.map((hit, index) => (tokens.has(hit.product.sku) ? index : -1)).filter((index) => index >= 0);
-  return found.length === 1 ? found[0]! : -1;
+function typedSkuCode(query: string, ownerText: string, products: SearchProduct[], ranked: Hit[]): SearchProduct | null {
+  const words = (value: string) =>
+    value
+      .split(/\s+/)
+      .map((token) => token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
+      .filter(Boolean);
+  // The model's own query may be a lowercase category word ("biscuit"), so only the owner's text matches ignoring case.
+  const exact = new Set(words(query));
+  const folded = new Set(words(ownerText).map((token) => token.toUpperCase()));
+  const named = products.filter((product) => exact.has(product.sku) || folded.has(product.sku.toUpperCase()));
+  if (named.length <= 1) return named[0] ?? null;
+  const inRanked = named.filter((product) => ranked.some((hit) => hit.product.id === product.id));
+  return inRanked.length === 1 ? inRanked[0]! : null;
 }
 
 /** How many ranked SKUs have a name or SKU code that equals the query (case and punctuation ignored). */

@@ -13,7 +13,7 @@ import { applyOwnerOrderAction } from "./order-actions";
 import { orderStatusLabel } from "./order-labels";
 import type { OpsToolResult, OwnerSessionMemory, PendingOwnerStep } from "./owner-assistant-ops";
 import { planFromSteps } from "./owner-assistant-ops";
-import { resolveOrderStatusKeys } from "./owner-assistant-reports";
+import { matchByName, resolveOrderStatusKeys } from "./owner-assistant-reports";
 import { canOwnerAct } from "./rules/order-lifecycle";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -37,6 +37,7 @@ export const OWNER_ORDER_TOOLS: ChatToolDefinition[] = [
           order_ids: { type: "array", items: { type: "string" }, description: "Order ids to approve" },
           from_listing: { type: "boolean", description: "Approve the orders from the last list_orders result" },
           status: { type: "string", description: "Approve every order in this status label, for example held at counter" },
+          customer: { type: "string", description: "Only this customer's orders, as the owner said the name (any script). Always pass it for 'approve Abhi's order'." },
         },
         additionalProperties: false,
       },
@@ -46,7 +47,7 @@ export const OWNER_ORDER_TOOLS: ChatToolDefinition[] = [
 
 export const ORDER_TOOL_NAMES: readonly string[] = OWNER_ORDER_TOOLS.map((tool) => tool.function.name);
 
-export const ORDER_SYSTEM_ADDON = `Order approval: approve_orders approves orders like the Confirm button on the Incoming tab (held at counter and UPI draft only). After list_orders, "approve all" means from_listing=true; "approve all pending at the counter" means status "held at counter"; "approve all pending orders" with no listing means no status at all, which covers both. It only proposes a plan with the count, total and names; nothing changes until the owner confirms. Never say orders were approved before the confirm result. If you are not sure which orders or which action the owner means, ask one short question.`;
+export const ORDER_SYSTEM_ADDON = `Order approval: approve_orders approves orders like the Confirm button on the Incoming tab (held at counter and UPI draft only). After list_orders, "approve all" means from_listing=true; "approve all pending at the counter" means status "held at counter"; "approve all pending orders" with no listing means no status at all, which covers both. It only proposes a plan with the count, total and names; nothing changes until the owner confirms. When the owner names a customer ("approve Abhi's order"), pass customer so only that customer's orders are planned; never approve everyone's. Never say orders were approved before the confirm result. If you are not sure which orders or which action the owner means, ask one short question.`;
 
 function fail(error: string): OpsToolResult {
   return { ok: false, content: JSON.stringify({ error, summary_sentence: error }), summary: error };
@@ -83,6 +84,7 @@ export async function approveOrdersTool(
   const given = Array.isArray(args.order_ids)
     ? args.order_ids.filter((v): v is string => typeof v === "string" && UUID_RE.test(v.trim())).map((v) => v.trim())
     : [];
+  const customerText = typeof args.customer === "string" ? args.customer.trim() : "";
   let ids: string[] = [];
   let truncated = false;
   if (given.length > 0) {
@@ -102,7 +104,7 @@ export async function approveOrdersTool(
     if (approvable.length === 0) return fail("Only held at counter and UPI draft orders can be approved. Ask the owner which of those they mean.");
     const res = await getPool().query(
       `SELECT id FROM orders WHERE shop_id = $1 AND status = ANY($2::text[]) ORDER BY created_at DESC, id DESC LIMIT $3`,
-      [shopId, approvable, APPROVE_ORDERS_CAP + 1],
+      [shopId, approvable, customerText ? 5000 : APPROVE_ORDERS_CAP + 1],
     );
     ids = res.rows.map((row) => String(row.id));
     if (ids.length === 0 && approvable.length < APPROVABLE_STATUSES.length) {
@@ -123,13 +125,29 @@ export async function approveOrdersTool(
   if (ids.length === 0) return fail("There are no orders to approve.");
 
   const rows = await loadOrders(shopId, [...new Set(ids)]);
-  const ready = rows.filter((row) => canOwnerAct(row.status, "confirm"));
-  const notReady = rows.length - ready.length;
+  let scoped = rows;
+  if (customerText) {
+    const names = [...new Set(rows.map((row) => row.customer_name?.trim()).filter((n): n is string => Boolean(n)))].map((name) => ({ name }));
+    const match = matchByName(customerText, names);
+    if (match.kind === "none") {
+      return fail(`No order waiting for approval belongs to "${customerText}". Tell the owner and do not approve anything else.`);
+    }
+    if (match.kind === "ambiguous") {
+      return fail(`"${customerText}" fits several customers with orders waiting: ${match.items.map((i) => i.name).join(", ")}. Ask the owner which one.`);
+    }
+    scoped = rows.filter((row) => row.customer_name?.trim() === match.item.name);
+    if (scoped.length > APPROVE_ORDERS_CAP) {
+      scoped = scoped.slice(0, APPROVE_ORDERS_CAP);
+      truncated = true;
+    }
+  }
+  const ready = scoped.filter((row) => canOwnerAct(row.status, "confirm"));
+  const notReady = scoped.length - ready.length;
   if (ready.length === 0) {
     return fail(
-      rows.length === 0
+      scoped.length === 0
         ? "None of those orders were found in this shop."
-        : `None of those ${rows.length} orders can be approved now (they are ${[...new Set(rows.map((r) => orderStatusLabel(r.status)))].join(", ")}).`,
+        : `None of those ${scoped.length} orders can be approved now (they are ${[...new Set(scoped.map((r) => orderStatusLabel(r.status)))].join(", ")}).`,
     );
   }
   const total = ready.reduce((sum, row) => sum + row.total_paise, 0);
