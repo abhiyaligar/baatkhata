@@ -348,7 +348,7 @@ function devanagariLanguage(text: string): LanguageId {
   return "hi";
 }
 
-function latinMix(text: string): LanguageId | null {
+export function latinMix(text: string): LanguageId | null {
   let best: LanguageId | null = null;
   let bestScore = 0;
   for (const mix of LATIN_MIX) {

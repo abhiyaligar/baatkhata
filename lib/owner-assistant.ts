@@ -27,6 +27,7 @@ import {
   parseDraftMarker,
   photoPromptFallback,
   replyLimitMessage,
+  stripUnsupportedScripts,
   resolveOwnerReplyLanguage,
   type OwnerReplyLanguage,
 } from "./owner-assistant-language";
@@ -48,6 +49,7 @@ import {
   parseMakeItOnHand,
   parsePendingAction,
   proposeAdjustStock,
+  proposeUndoLastChange,
   proposeBulkPriceChange,
   proposePriceUpdate,
   proposeCreatePurchaseOrder,
@@ -78,7 +80,7 @@ import { searchProducts } from "./agent/search";
 import { assignSku, listVendors } from "./owner-ops";
 import { runFastPath } from "./owner-ai-fast-path";
 import { recordRouting, type RoutingTier } from "./owner-ai-metrics";
-import { routeOwnerQuestion } from "./owner-ai-router";
+import { hasWriteVerb, routeOwnerQuestion } from "./owner-ai-router";
 import {
   draftToProductInput,
   extractDraftSkuFromImage,
@@ -94,7 +96,6 @@ import {
   getProductBySku,
   listProducts,
   missingCreateFields,
-  undoLastCatalogueChange,
   updateProduct,
   type BulkImportItem,
   type ProductInput,
@@ -355,10 +356,12 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "undo_last_change",
       description:
-        "Undo the most recent catalogue write (create, update, bulk import, or vendor link). Prefer this when the owner says undo, revert, or take that back.",
+        "Preview undoing the most recent catalogue write or stock change (confirm-then-act: the owner sees the product, field and values, and nothing changes until Confirm). Prefer this when the owner says undo, revert, or take that back. If the owner asks to revert a price change, pass change_type price so only a price change is considered. Changes older than 24 hours are refused.",
       parameters: {
         type: "object",
-        properties: {},
+        properties: {
+          change_type: { type: "string", enum: ["any", "price"], description: "price when the owner asked to undo or revert a price change; otherwise any" },
+        },
         additionalProperties: false,
       },
     },
@@ -391,6 +394,10 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
         properties: {
           sku: { type: "string", description: "SKU code; optional when session last_sku is set" },
           qty: { type: "number", description: "Quantity the owner asked for. Always pass it when they said a number." },
+          to_level: {
+            type: "number",
+            description: "Target stock level when the owner said 'restock to 20' or 'bring it up to 20'. The tool orders the gap between this level and the stock on hand. Do not also pass qty.",
+          },
         },
         additionalProperties: false,
       },
@@ -534,7 +541,7 @@ When adding brand depth, put real brand aliases on primary SKUs and add alternat
 When the owner asks to undo or revert, call undo_last_change.
 For "what's low", "reorder", or cover questions, call list_stock_alerts and answer from live on_hand / suggested_qty / reason. It already checks open drafts and purchase orders: only list SKUs marked needs_draft as still to reorder, mention draft_pending (waiting for the owner) and po_open (already ordered) separately, and give confidence as a percent with its one-line reason. The panel shows one-tap buttons, so do not ask the owner to type a confirmation for those.
 For today's sales, call daily_sales. For recent bills, call list_recent_orders and say each bill's status_label as given. confirming_done means the customer is at "Anything else?" and is NOT waiting for payment; only waiting_for_payment=true bills (awaiting_payment_choice, upi_draft) are waiting on payment.
-Purchase order, PO, "order from vendor", "vendor ko order", "mangwa do" -> create_purchase_order with the exact qty the owner said; it never changes on-hand stock until the delivery is received. Direct stock changes ("restock 20", "add 20 to stock", "20 aaya", goods already arrived) use adjust_stock with delta. Always pass the owner's own number (the latest wins); suggested quantities are only for when they gave none. Reorder a low SKU at the suggested quantity with restock_sku. Stock adjusts use adjust_stock. Restock all low matches (e.g. Maggi) with restock_matching; set include_vendor_email or send_email when they also want a vendor PO draft/send — that becomes ONE multi-step plan with a single Confirm.
+Purchase order, PO, "order from vendor", "vendor ko order", "mangwa do" -> create_purchase_order with the exact qty the owner said; it never changes on-hand stock until the delivery is received. Direct stock changes ("restock 20", "add 20 to stock", "20 aaya", goods already arrived) use adjust_stock with delta. Always pass the owner's own number (the latest wins); suggested quantities are only for when they gave none. Reorder a low SKU at the suggested quantity with restock_sku. "Restock to 20" or "bring all low items up to 20" is a target level: pass to_level=20 (not qty=20) for each low SKU, so only the gap is ordered. Stock adjusts use adjust_stock. Restock all low matches (e.g. Maggi) with restock_matching; set include_vendor_email or send_email when they also want a vendor PO draft/send — that becomes ONE multi-step plan with a single Confirm.
 Bulk price moves use bulk_price_change (query + percent or amount_rupees), e.g. raise all oils +5%. Single SKU price via update_sku still confirm-then-act.
 Vendor PO emails: draft_vendor_email for preview; only pass send=true after they ask to send, and still wait for confirm.
 When tools return needs_confirmation, summarize the full plan (all steps) in one short sentence and ask them to Confirm once in the UI or reply yes. Never claim stock/price/restock/vendor-send succeeded until a later confirmed tool result.
@@ -636,8 +643,29 @@ export async function resolveNumberedPick(
 }
 
 /** True when a reply asks the owner to confirm a change (Latin or Indic script). */
+const LOOKUP_TOOLS = new Set(["search_products", "get_sku", "list_skus"]);
+
+/**
+ * True when the owner asked a read-only question (no write verb) and a report or price tool already answered it.
+ * Words like "priced" in that answer describe the data; they are not a claim that something was written.
+ */
+export function isAnsweredReadQuestion(userText: string, trace: OwnerAssistantResult["tool_trace"]): boolean {
+  if (hasWriteVerb(userText)) return false;
+  return hasReadAnswer(trace.filter((row) => !LOOKUP_TOOLS.has(row.name)));
+}
+
+export function hasReadAnswer(trace: OwnerAssistantResult["tool_trace"]): boolean {
+  return trace.some(
+    (row) =>
+      row.ok &&
+      !WRITE_TOOLS.has(row.name) &&
+      !SKU_WRITE_TOOLS.has(row.name) &&
+      !row.summary.startsWith("Awaiting confirm:"),
+  );
+}
+
 export function asksForConfirmation(text: string): boolean {
-  return /confirm|कन्फ़र्म|कन्फर्म|पुष्टि|ಕನ್ಫರ್ಮ್|ಖಚಿತ|ದೃಢ|உறுதி|నిర్ధారి|സ്ഥിരീകരി|\b(reply|say|type|write) (yes|haan)\b|ಹೌದು ಬರೆಯಿರಿ|हाँ लिखें/i.test(text);
+  return /\bconfirm\b|कन्फ़र्म|कन्फर्म|पुष्टि|ಕನ್ಫರ್ಮ್|ಖಚಿತ|ದೃಢ|உறுதி|నిర్ధారి|സ്ഥിരീകരി|\b(reply|say|type|write) (yes|haan)\b|ಹೌದು ಬರೆಯಿರಿ|हाँ लिखें/i.test(text);
 }
 
 /** One pending plan (one Confirm) adding each stock-list delta to its SKU. Same SKU twice is summed first. */
@@ -1306,15 +1334,8 @@ async function runTool(
           },
         };
       }
-      case "undo_last_change": {
-        const undone = await undoLastCatalogueChange(shopId);
-        return {
-          ok: true,
-          content: JSON.stringify({ undone }),
-          summary: String(undone.summary ?? "Undone"),
-          activity_line: String(undone.summary ?? "Undone"),
-        };
-      }
+      case "undo_last_change":
+        return proposeUndoLastChange(shopId, args);
       case "adjust_stock":
         return proposeAdjustStock(shopId, args, session);
       case "create_purchase_order":
@@ -1735,11 +1756,11 @@ async function runOwnerAssistantInner(
     }
 
     if (completion.toolCalls.length === 0) {
-      let body = stripAssistantMarkdown(completion.content.trim());
+      let body = stripUnsupportedScripts(stripAssistantMarkdown(completion.content.trim()));
       if (listedSkuCount !== null) body = correctSkuCount(body, listedSkuCount);
       body = checkReplyNumbers(body, verifiedResults, userText, language);
       if (periodFix) body = withRange(body, periodFix);
-      if (claimsWriteSuccess(body) && !hasSuccessfulWrite(toolTrace) && !pendingAction) {
+      if (claimsWriteSuccess(body) && !hasSuccessfulWrite(toolTrace) && !pendingAction && !isAnsweredReadQuestion(userText, toolTrace)) {
         if (!recoveredHallucination) {
           recoveredHallucination = true;
           messages.push({
@@ -1752,7 +1773,7 @@ async function runOwnerAssistantInner(
         body = honestNoWriteMessage(language);
       }
       if (RAW_NOT_FOUND.test(body) && !pendingAction) body = ownerProductNotFoundMessage(language);
-      if (!pendingAction && !confirmAction && asksForConfirmation(body)) {
+      if (!pendingAction && !confirmAction && !hasReadAnswer(toolTrace) && asksForConfirmation(body)) {
         // A text-only "please confirm" has no stored action behind it, so a later "Confirm" would find nothing.
         if (!retriedConfirmAsk) {
           retriedConfirmAsk = true;

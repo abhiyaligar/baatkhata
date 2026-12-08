@@ -15,6 +15,7 @@ import {
   splitPaidHeld,
   summarizeMargin,
 } from "./analytics";
+import { hasIndicScript, phoneticKey, transliterateIndic } from "./agent/translit";
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
 import { orderStatusLabel } from "./order-labels";
@@ -157,7 +158,7 @@ export const OWNER_REPORT_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "list_orders",
       description:
-        "Orders in a period with counts per status label, optionally filtered by status. Status filter accepts the label or key: needs name, needs answer, anything else, choose payment, held at counter, UPI draft, paid, on credit (udhaar), cancelled, rejected. Also waiting_for_payment / unpaid (choose payment and UPI draft together). Say each status_label as given.",
+        "Orders in a period with counts per status label, optionally filtered by status. Status filter accepts the label or key: needs name, needs answer, anything else, choose payment, held at counter, UPI draft, paid, on credit (udhaar), cancelled, rejected. Also waiting_for_payment / unpaid / pending (choose payment and UPI draft together). For pending or unpaid orders pass a wide period such as 30d: they are not limited to today. Say each status_label as given.",
       parameters: {
         type: "object",
         properties: {
@@ -283,12 +284,23 @@ export type NameMatch<T> =
   | { kind: "one"; item: T }
   | { kind: "ambiguous"; items: T[] };
 
-/** Fuzzy name match: exact, then contains, then every token contained, then small edit distance. */
+/** One sound key per word: Indic script is transliterated first, and v/w are dropped so "gauda" and "Gowda" agree. */
+function soundKeys(text: string): string[] {
+  return transliterateIndic(text)
+    .split(/\s+/)
+    .map((word) => phoneticKey(word.replace(/[vw]/gi, "")))
+    .filter(Boolean);
+}
+
+/** Fuzzy name match: exact, then contains, then every token contained, then small edit distance, then sound-alike for names in Indian scripts. */
 export function matchByName<T extends { name: string }>(needleRaw: string, items: T[]): NameMatch<T> {
   const needle = norm(needleRaw);
   if (!needle) return { kind: "none" };
   const tokens = needle.split(" ");
-  const tiers: T[][] = [[], [], [], []];
+  const tiers: T[][] = [[], [], [], [], []];
+  // A name typed in Devanagari, Kannada, etc. is compared with Latin names by sound ("हरीश गौड़ा" is "Harish Gowda").
+  const needleIndic = hasIndicScript(needleRaw);
+  const needleKeys = soundKeys(needleRaw);
   for (const item of items) {
     const name = norm(item.name);
     if (name === needle) tiers[0]!.push(item);
@@ -301,6 +313,10 @@ export function matchByName<T extends { name: string }>(needleRaw: string, items
         editDistance(name, needle) <= limit ||
         tokens.every((token) => nameTokens.some((nt) => editDistance(nt, token) <= Math.max(1, Math.floor(token.length / 4))));
       if (close) tiers[3]!.push(item);
+      else if (needleKeys.length > 0 && (needleIndic || hasIndicScript(item.name))) {
+        const itemKeys = soundKeys(item.name);
+        if (needleKeys.every((key) => itemKeys.includes(key))) tiers[4]!.push(item);
+      }
     }
   }
   const hit = tiers.find((tier) => tier.length > 0);
@@ -351,7 +367,7 @@ export function resolveOrderStatus(input: string): string | null {
 }
 
 /** Phrases for orders where the customer has not paid yet: both choose-payment and UPI draft. */
-const WAITING_FOR_PAYMENT = new Set(["waiting for payment", "payment pending", "pending payment", "unpaid", "awaiting payment"]);
+const WAITING_FOR_PAYMENT = new Set(["waiting for payment", "payment pending", "pending payment", "unpaid", "awaiting payment", "pending", "pending orders", "all pending"]);
 const WAITING_FOR_PAYMENT_STATUSES = ["awaiting_payment_choice", "upi_draft"];
 
 /** Status keys a list_orders filter matches. Empty list means all orders, null means unknown text. */
@@ -561,8 +577,9 @@ export async function customerHistoryTool(shopId: string, args: Record<string, u
     return result({
       ambiguous: true,
       candidates,
+      candidate_count: candidates.length,
       question: `Which customer do you mean: ${candidates.map((c) => c.name + (c.phone_last4 ? ` (phone ending ${c.phone_last4})` : "")).join(", ")}?`,
-      summary_sentence: `${candidates.length} customers match "${needle}".`,
+      summary_sentence: `More than one customer matches "${needle}". Ask which one.`,
     });
   }
   const customer = match.item;
@@ -956,8 +973,9 @@ export function ambiguousCustomerResult(needle: string, customers: UdhaarCustome
   return result({
     ambiguous: true,
     candidates,
+    candidate_count: candidates.length,
     question: `Which customer do you mean: ${candidates.map((c) => c.name + (c.phone_last4 ? ` (phone ending ${c.phone_last4})` : "")).join(", ")}?`,
-    summary_sentence: `${candidates.length} customers match "${needle}".`,
+    summary_sentence: `More than one customer matches "${needle}". Ask which one.`,
   });
 }
 

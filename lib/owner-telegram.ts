@@ -23,7 +23,7 @@ import { OWNER_TOOL_GROUPS } from "./owner-ai-tools-catalogue";
 import { OWNER_AI_DEFAULT_FAVORITES } from "./owner-ai-favorites";
 import { applyProductPlan, planProductImport, type ProductPlan } from "./connectors/product-import";
 import { MAX_FILE_BYTES, parseUpload } from "./connectors/sheet";
-import { undoLastCatalogueChange } from "./products";
+import { previewUndoLastCatalogueChange, undoLastCatalogueChange } from "./products";
 import { attachExportFiles } from "./owner-telegram-files";
 import { createProgressReporter } from "./owner-telegram-progress";
 import { ownerTgText } from "./owner-telegram-text";
@@ -77,6 +77,8 @@ type StoredPending = {
   action: PendingOwnerAction | null;
   import?: PendingImport | null;
   undo?: boolean;
+  /** The action_log row the owner saw in the confirm text. Confirm refuses if the newest change is a different one. */
+  undo_action_id?: string;
   message_id: number | null;
 };
 
@@ -120,7 +122,10 @@ function asPending(value: unknown): StoredPending | null {
   const message_id = typeof row.message_id === "number" ? row.message_id : null;
   const action = parsePendingAction(row.action);
   if (action) return { nonce: row.nonce, action, message_id };
-  if (row.undo === true) return { nonce: row.nonce, action: null, undo: true, message_id };
+  if (row.undo === true) {
+    const undo_action_id = typeof row.undo_action_id === "string" ? row.undo_action_id : undefined;
+    return { nonce: row.nonce, action: null, undo: true, undo_action_id, message_id };
+  }
   const imp = row.import as Record<string, unknown> | null | undefined;
   if (imp && typeof imp === "object" && typeof imp.file_id === "string" && typeof imp.name === "string") {
     return {
@@ -575,7 +580,7 @@ async function sendScheduled(stored: StoredSession): Promise<void> {
 }
 
 /** Stores a Confirm/Cancel prompt and sends it. The write only happens when Confirm is claimed. */
-async function askConfirm(stored: StoredSession, text: string, kind: { import?: PendingImport; undo?: boolean }): Promise<void> {
+async function askConfirm(stored: StoredSession, text: string, kind: { import?: PendingImport; undo?: boolean; undo_action_id?: string }): Promise<void> {
   await retirePendingButtons(stored);
   const nonce = randomBytes(6).toString("hex");
   const messageId = await sendOwnerMessage(stored.chatId, text, confirmKeyboard(nonce));
@@ -586,8 +591,14 @@ async function askConfirm(stored: StoredSession, text: string, kind: { import?: 
 /** /undo is a write, so it asks first. Confirm runs the same undo_last_change tool the website chip uses. */
 async function askUndo(stored: StoredSession): Promise<void> {
   try {
-    await askConfirm(stored, ownerTgText(await replyLanguage(stored.shopId), "undoAsk"), { undo: true });
+    const lang = await replyLanguage(stored.shopId);
+    const plan = await previewUndoLastCatalogueChange(stored.shopId);
+    await askConfirm(stored, `${plan.summary}\n${ownerTgText(lang, "undoAsk")}`, { undo: true, undo_action_id: plan.action_id });
   } catch (err) {
+    if (err instanceof HttpError && (err.status === 404 || err.status === 409)) {
+      await sendOwnerMessage(stored.chatId, err.status === 404 ? ownerTgText(await replyLanguage(stored.shopId), "undoNothing") : err.message);
+      return;
+    }
     await replyError(stored.chatId, err);
   }
 }
@@ -721,10 +732,11 @@ async function runDecision(stored: StoredSession, pending: StoredPending, confir
       const lang = await replyLanguage(stored.shopId);
       await quietly(saveSession(stored));
       try {
-        const undone = await undoLastCatalogueChange(stored.shopId);
+        const undone = await undoLastCatalogueChange(stored.shopId, { actionId: pending.undo_action_id });
         await sendOwnerMessage(stored.chatId, ownerTgText(lang, "undoDone", { summary: String(undone.summary ?? "") }));
       } catch (err) {
         if (err instanceof HttpError && err.status === 404) await sendOwnerMessage(stored.chatId, ownerTgText(lang, "undoNothing"));
+        else if (err instanceof HttpError && err.status === 409) await sendOwnerMessage(stored.chatId, err.message);
         else await replyError(stored.chatId, err, true);
       }
       return;

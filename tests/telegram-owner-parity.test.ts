@@ -8,7 +8,7 @@ const login = vi.hoisted(() => ({ accepts: vi.fn() }));
 const imp = vi.hoisted(() => ({ plan: vi.fn(), apply: vi.fn() }));
 const gen = vi.hoisted(() => ({ generate: vi.fn(), verify: vi.fn() }));
 const lang = vi.hoisted(() => ({ state: { language: "hinglish", locked: false } as { language: string; locked: boolean } }));
-const prod = vi.hoisted(() => ({ undo: vi.fn() }));
+const prod = vi.hoisted(() => ({ undo: vi.fn(), preview: vi.fn() }));
 const brief = vi.hoisted(() => ({ settings: vi.fn(), last: vi.fn() }));
 
 vi.mock("../lib/db", () => ({
@@ -67,7 +67,7 @@ vi.mock("../lib/orders", () => ({
 vi.mock("../lib/chat-language-store", () => ({ loadOwnerLanguageState: async () => lang.state }));
 vi.mock("../lib/daily-brief-settings", () => ({ getBriefSettings: brief.settings, getLastBriefSend: brief.last }));
 vi.mock("../lib/connectors/product-import", () => ({ planProductImport: imp.plan, applyProductPlan: imp.apply }));
-vi.mock("../lib/products", () => ({ undoLastCatalogueChange: prod.undo }));
+vi.mock("../lib/products", () => ({ undoLastCatalogueChange: prod.undo, previewUndoLastCatalogueChange: prod.preview }));
 vi.mock("../lib/connectors/generate", () => ({ generate: gen.generate, verifyDownloadToken: gen.verify }));
 
 import { resetRateLimits } from "../lib/rate-limit";
@@ -155,6 +155,8 @@ beforeEach(() => {
   imp.apply.mockResolvedValue({ added: 1, updated: 1, failed: [] });
   gen.generate.mockReset();
   prod.undo.mockReset();
+  prod.preview.mockReset();
+  prod.preview.mockResolvedValue({ action_id: "act-1", summary: "Undo on Parle-G (BISCUIT): price ₹12.00 → ₹10.00" });
   prod.undo.mockResolvedValue({ summary: "Deactivated A-1" });
   gen.verify.mockReset();
   brief.settings.mockReset();
@@ -429,7 +431,8 @@ describe("chip commands", () => {
     const kb = lastKeyboard();
     await tap(kb.ok);
     expect(assistant.run).not.toHaveBeenCalled();
-    expect(prod.undo).toHaveBeenCalledWith("shop-1");
+    expect(sentTexts().join("\n")).toContain("price ₹12.00 → ₹10.00");
+    expect(prod.undo).toHaveBeenCalledWith("shop-1", { actionId: "act-1" });
     expect(sentTexts().join("\n")).toContain("Deactivated A-1");
   });
 

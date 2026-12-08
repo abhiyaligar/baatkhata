@@ -254,9 +254,22 @@ export async function searchProducts(shopId: string, query: string, opts: Search
   }
 
   const ranked = [...hits.values()].sort((a, b) => b.score - a.score || a.product.sku.localeCompare(b.product.sku));
-  const ambiguous = isAmbiguous(text, latin, ranked);
+  const typed = typedSkuCode(text, ranked);
+  if (typed > 0) ranked.unshift(...ranked.splice(typed, 1));
+  const ambiguous = typed >= 0 ? false : isAmbiguous(text, latin, ranked);
   const results = ranked.slice(0, limit).map(toRow);
   return { query: text, count: ranked.length, results, ambiguous, degraded };
+}
+
+/**
+ * Index in `ranked` of the SKU whose code the owner typed verbatim inside the query, or -1. The match is case sensitive
+ * ("BISCUIT ka stock 40 kar do" names the SKU BISCUIT; lowercase "biscuit" is a category word and stays a search), and
+ * only fires when exactly one ranked SKU carries that code.
+ */
+function typedSkuCode(query: string, ranked: Hit[]): number {
+  const tokens = new Set(query.split(/\s+/).map((token) => token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean));
+  const found = ranked.map((hit, index) => (tokens.has(hit.product.sku) ? index : -1)).filter((index) => index >= 0);
+  return found.length === 1 ? found[0]! : -1;
 }
 
 /** How many ranked SKUs have a name or SKU code that equals the query (case and punctuation ignored). */

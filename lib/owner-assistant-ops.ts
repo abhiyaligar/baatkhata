@@ -15,7 +15,7 @@ import { sendDailySummary } from "./daily-summary";
 import { runApproveOrdersStep } from "./owner-assistant-orders";
 import { runUdhaarStep } from "./owner-assistant-udhaar";
 import { runVendorPayablesStep } from "./owner-assistant-vendor-payables";
-import { getProductBySku, listProducts, updateProduct } from "./products";
+import { getProductBySku, listProducts, previewUndoLastCatalogueChange, undoLastCatalogueChange, updateProduct } from "./products";
 
 export type OwnerSessionMemory = {
   last_sku: string | null;
@@ -33,6 +33,7 @@ export type StockPick = { delta: number; rest: Array<{ sku: string; delta: numbe
 
 export type PendingOwnerStepTool =
   | "adjust_stock"
+  | "undo_last_change"
   | "restock_sku"
   | "create_po"
   | "update_sku_price"
@@ -99,6 +100,7 @@ export type OwnerReplyCard = {
 
 const STEP_TOOLS = new Set<string>([
   "adjust_stock",
+  "undo_last_change",
   "restock_sku",
   "create_po",
   "update_sku_price",
@@ -400,6 +402,31 @@ async function resolveVendor(
   throw new HttpError(400, "supplier_id or vendor_name is required");
 }
 
+/** Undo is confirm-then-act: this only previews what would be restored. Nothing changes until Confirm. */
+export async function proposeUndoLastChange(
+  shopId: string,
+  args: Record<string, unknown>,
+): Promise<OpsToolResult> {
+  const only = args.change_type === "price" ? "price" : undefined;
+  try {
+    const plan = await previewUndoLastCatalogueChange(shopId, { only });
+    const summary = plan.summary;
+    const pending = makePending("undo_last_change", summary, { action_id: plan.action_id, only: only ?? null });
+    return {
+      ok: true,
+      content: JSON.stringify({ needs_confirmation: true, plan: pending, changes: plan.changes, warnings: plan.warnings }),
+      summary: `Awaiting confirm: ${summary}`,
+      pending,
+      session_patch: plan.sku ? { last_sku: plan.sku } : undefined,
+    };
+  } catch (err) {
+    if (err instanceof HttpError && (err.status === 404 || err.status === 409)) {
+      return { ok: false, content: JSON.stringify({ error: err.message }), summary: err.message };
+    }
+    throw err;
+  }
+}
+
 export async function proposeAdjustStock(
   shopId: string,
   args: Record<string, unknown>,
@@ -509,6 +536,23 @@ export async function proposeRestockSku(
   args: Record<string, unknown>,
   session: OwnerSessionMemory,
 ): Promise<OpsToolResult> {
+  // "restock to 20" is a target level, not a quantity: order the gap between the level and what is on hand.
+  const toLevel = positiveQty(args.to_level);
+  if (toLevel != null && positiveQty(args.qty) == null) {
+    const sku = await resolveSku(shopId, args.sku, session);
+    const product = await getProductBySku(shopId, sku);
+    const onHand = Number(product.on_hand ?? 0);
+    const gap = Math.ceil(toLevel - onHand);
+    if (gap <= 0) {
+      return {
+        ok: false,
+        content: JSON.stringify({ error: `${sku} already has ${onHand} on hand, at or above ${toLevel}. Nothing to order.`, sku, on_hand: onHand }),
+        summary: `${sku} already at ${onHand}`,
+        session_patch: { last_sku: sku },
+      };
+    }
+    return proposeCreatePurchaseOrder(shopId, { ...args, sku, qty: gap }, session);
+  }
   // An explicit quantity from the owner always wins over the suggested one.
   if (positiveQty(args.qty) != null) return proposeCreatePurchaseOrder(shopId, args, session);
   const sku = await resolveSku(shopId, args.sku, session);
@@ -922,16 +966,17 @@ export async function draftVendorEmailTool(
 ): Promise<OpsToolResult> {
   const sku = await resolveSku(shopId, args.sku, session);
   const product = await getProductBySku(shopId, sku);
-  const supplierId =
-    typeof args.supplier_id === "string" && args.supplier_id.trim()
-      ? args.supplier_id.trim()
-      : typeof product.supplier_id === "string"
-        ? product.supplier_id
-        : undefined;
   const vendorName =
     typeof args.vendor_name === "string" && args.vendor_name.trim()
       ? args.vendor_name.trim()
       : undefined;
+  // A vendor the owner named beats the SKU's linked vendor. The linked vendor is only the default.
+  const supplierId =
+    typeof args.supplier_id === "string" && args.supplier_id.trim()
+      ? args.supplier_id.trim()
+      : !vendorName && typeof product.supplier_id === "string"
+        ? product.supplier_id
+        : undefined;
   const vendor = await resolveVendor(shopId, supplierId, vendorName, session);
 
   const analytics = await getOwnerAnalytics(shopId);
@@ -992,6 +1037,9 @@ export async function draftVendorEmailTool(
           vendor_id: vendor.id,
           vendor_name: vendor.name,
         },
+        ...(vendorName && typeof product.supplier_id === "string" && product.supplier_id !== vendor.id
+          ? { note: `Drafted for ${vendor.name} as the owner asked, not the vendor linked to ${product.sku}.` }
+          : {}),
         mail_configured: mailEnv().outboundReady === true,
         tip: "Show the draft to the owner. Call again with send=true only after they ask to send; that still needs confirm-then-act.",
       }),
@@ -1062,6 +1110,25 @@ async function executeSingleStep(
         activity_line: line,
         session_patch: { last_sku: String(product.sku) },
       };
+    }
+    case "undo_last_change": {
+      const actionId = typeof step.args.action_id === "string" ? step.args.action_id : undefined;
+      if (!actionId) {
+        return { ok: false, content: JSON.stringify({ error: "Invalid undo plan" }), summary: "Invalid undo plan" };
+      }
+      try {
+        const undone = await undoLastCatalogueChange(shopId, {
+          actionId,
+          only: step.args.only === "price" ? "price" : undefined,
+        });
+        const line = String(undone.summary ?? "Undone");
+        return { ok: true, content: JSON.stringify({ undone }), summary: line, activity_line: line };
+      } catch (err) {
+        if (err instanceof HttpError && (err.status === 404 || err.status === 409)) {
+          return { ok: false, content: JSON.stringify({ error: err.message }), summary: err.message };
+        }
+        throw err;
+      }
     }
     case "add_udhaar":
     case "record_udhaar_payment":

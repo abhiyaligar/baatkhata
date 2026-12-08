@@ -20,6 +20,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 /** Most orders one Confirm can approve. Bigger piles are approved in rounds. */
 export const APPROVE_ORDERS_CAP = 100;
 const NAMES_SHOWN = 5;
+const APPROVABLE_STATUSES = ["held_for_counter", "upi_draft"];
+/** Status words that mean "whatever is pending" rather than one status. */
+const ANY_PENDING = new Set(["pending", "all pending", "pending orders", "all", "any"]);
 
 export const OWNER_ORDER_TOOLS: ChatToolDefinition[] = [
   {
@@ -27,7 +30,7 @@ export const OWNER_ORDER_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "approve_orders",
       description:
-        "Approve (Confirm) customer orders, the same as the Confirm button on the Incoming tab: held at counter and UPI draft orders become confirmed and the customer is told. Use for 'approve all', 'confirm these orders', 'approve the orders pending at the counter'. Pass order_ids, or from_listing=true for the orders from the last list_orders result, or status (default 'held at counter') for every order in that status. Only plans: nothing changes until the owner presses Confirm. If the owner's meaning is unclear, ask one short question instead of calling it.",
+        "Approve (Confirm) customer orders, the same as the Confirm button on the Incoming tab: held at counter and UPI draft orders become confirmed and the customer is told. Use for 'approve all', 'confirm these orders', 'approve the orders pending at the counter'. Pass order_ids, or from_listing=true for the orders from the last list_orders result, or status for every order in that status. With no status it approves every approvable order (held at counter and UPI draft), the same pile list_orders calls pending. Only plans: nothing changes until the owner presses Confirm. If the owner's meaning is unclear, ask one short question instead of calling it.",
       parameters: {
         type: "object",
         properties: {
@@ -43,7 +46,7 @@ export const OWNER_ORDER_TOOLS: ChatToolDefinition[] = [
 
 export const ORDER_TOOL_NAMES: readonly string[] = OWNER_ORDER_TOOLS.map((tool) => tool.function.name);
 
-export const ORDER_SYSTEM_ADDON = `Order approval: approve_orders approves orders like the Confirm button on the Incoming tab (held at counter and UPI draft only). After list_orders, "approve all" means from_listing=true; "approve all pending at the counter" means status "held at counter". It only proposes a plan with the count, total and names; nothing changes until the owner confirms. Never say orders were approved before the confirm result. If you are not sure which orders or which action the owner means, ask one short question.`;
+export const ORDER_SYSTEM_ADDON = `Order approval: approve_orders approves orders like the Confirm button on the Incoming tab (held at counter and UPI draft only). After list_orders, "approve all" means from_listing=true; "approve all pending at the counter" means status "held at counter"; "approve all pending orders" with no listing means no status at all, which covers both. It only proposes a plan with the count, total and names; nothing changes until the owner confirms. Never say orders were approved before the confirm result. If you are not sure which orders or which action the owner means, ask one short question.`;
 
 function fail(error: string): OpsToolResult {
   return { ok: false, content: JSON.stringify({ error, summary_sentence: error }), summary: error };
@@ -88,8 +91,12 @@ export async function approveOrdersTool(
     ids = session.order_ids ?? [];
     if (ids.length === 0) return fail("No order list is in memory. Ask the owner which orders to approve, or offer all held at counter.");
   } else {
-    const statusText = typeof args.status === "string" && args.status.trim() ? args.status : "held at counter";
-    const keys = resolveOrderStatusKeys(statusText);
+    // No status, or "pending", means every order the owner can approve: held at counter and UPI draft, the same
+    // pile list_orders shows as pending. A named status stays exact so "counter orders" never approves UPI drafts.
+    const statusText = typeof args.status === "string" ? args.status.trim() : "";
+    const keys = !statusText || ANY_PENDING.has(statusText.toLowerCase().replace(/[^a-z ]/g, "").trim())
+      ? [...APPROVABLE_STATUSES]
+      : resolveOrderStatusKeys(statusText);
     if (keys == null) return fail(`Unknown status "${statusText.trim()}". Orders can be approved from held at counter or UPI draft.`);
     const approvable = keys.filter((key) => canOwnerAct(key, "confirm"));
     if (approvable.length === 0) return fail("Only held at counter and UPI draft orders can be approved. Ask the owner which of those they mean.");
@@ -98,6 +105,16 @@ export async function approveOrdersTool(
       [shopId, approvable, APPROVE_ORDERS_CAP + 1],
     );
     ids = res.rows.map((row) => String(row.id));
+    if (ids.length === 0 && approvable.length < APPROVABLE_STATUSES.length) {
+      const other = APPROVABLE_STATUSES.filter((key) => !approvable.includes(key));
+      const waiting = await getPool().query(`SELECT count(*)::int AS n FROM orders WHERE shop_id = $1 AND status = ANY($2::text[])`, [shopId, other]);
+      const n = Number(waiting.rows[0]?.n ?? 0);
+      if (n > 0) {
+        return fail(
+          `No orders are in that status, but ${n} other order${n === 1 ? " is" : "s are"} waiting for approval (${other.map(orderStatusLabel).join(", ")}). Tell the owner and offer to approve those.`,
+        );
+      }
+    }
     if (ids.length > APPROVE_ORDERS_CAP) {
       ids = ids.slice(0, APPROVE_ORDERS_CAP);
       truncated = true;
