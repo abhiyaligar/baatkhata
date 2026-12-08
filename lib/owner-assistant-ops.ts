@@ -15,7 +15,7 @@ import { sendDailySummary } from "./daily-summary";
 import { runApproveOrdersStep } from "./owner-assistant-orders";
 import { runUdhaarStep } from "./owner-assistant-udhaar";
 import { runVendorPayablesStep } from "./owner-assistant-vendor-payables";
-import { getProductBySku, listProducts, updateProduct } from "./products";
+import { getProductBySku, listProducts, previewUndoLastCatalogueChange, undoLastCatalogueChange, updateProduct } from "./products";
 
 export type OwnerSessionMemory = {
   last_sku: string | null;
@@ -33,6 +33,7 @@ export type StockPick = { delta: number; rest: Array<{ sku: string; delta: numbe
 
 export type PendingOwnerStepTool =
   | "adjust_stock"
+  | "undo_last_change"
   | "restock_sku"
   | "create_po"
   | "update_sku_price"
@@ -99,6 +100,7 @@ export type OwnerReplyCard = {
 
 const STEP_TOOLS = new Set<string>([
   "adjust_stock",
+  "undo_last_change",
   "restock_sku",
   "create_po",
   "update_sku_price",
@@ -398,6 +400,31 @@ async function resolveVendor(
     }
   }
   throw new HttpError(400, "supplier_id or vendor_name is required");
+}
+
+/** Undo is confirm-then-act: this only previews what would be restored. Nothing changes until Confirm. */
+export async function proposeUndoLastChange(
+  shopId: string,
+  args: Record<string, unknown>,
+): Promise<OpsToolResult> {
+  const only = args.change_type === "price" ? "price" : undefined;
+  try {
+    const plan = await previewUndoLastCatalogueChange(shopId, { only });
+    const summary = plan.summary;
+    const pending = makePending("undo_last_change", summary, { action_id: plan.action_id, only: only ?? null });
+    return {
+      ok: true,
+      content: JSON.stringify({ needs_confirmation: true, plan: pending, changes: plan.changes, warnings: plan.warnings }),
+      summary: `Awaiting confirm: ${summary}`,
+      pending,
+      session_patch: plan.sku ? { last_sku: plan.sku } : undefined,
+    };
+  } catch (err) {
+    if (err instanceof HttpError && (err.status === 404 || err.status === 409)) {
+      return { ok: false, content: JSON.stringify({ error: err.message }), summary: err.message };
+    }
+    throw err;
+  }
 }
 
 export async function proposeAdjustStock(
@@ -1062,6 +1089,25 @@ async function executeSingleStep(
         activity_line: line,
         session_patch: { last_sku: String(product.sku) },
       };
+    }
+    case "undo_last_change": {
+      const actionId = typeof step.args.action_id === "string" ? step.args.action_id : undefined;
+      if (!actionId) {
+        return { ok: false, content: JSON.stringify({ error: "Invalid undo plan" }), summary: "Invalid undo plan" };
+      }
+      try {
+        const undone = await undoLastCatalogueChange(shopId, {
+          actionId,
+          only: step.args.only === "price" ? "price" : undefined,
+        });
+        const line = String(undone.summary ?? "Undone");
+        return { ok: true, content: JSON.stringify({ undone }), summary: line, activity_line: line };
+      } catch (err) {
+        if (err instanceof HttpError && (err.status === 404 || err.status === 409)) {
+          return { ok: false, content: JSON.stringify({ error: err.message }), summary: err.message };
+        }
+        throw err;
+      }
     }
     case "add_udhaar":
     case "record_udhaar_payment":

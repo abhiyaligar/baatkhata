@@ -48,6 +48,7 @@ import {
   parseMakeItOnHand,
   parsePendingAction,
   proposeAdjustStock,
+  proposeUndoLastChange,
   proposeBulkPriceChange,
   proposePriceUpdate,
   proposeCreatePurchaseOrder,
@@ -94,7 +95,6 @@ import {
   getProductBySku,
   listProducts,
   missingCreateFields,
-  undoLastCatalogueChange,
   updateProduct,
   type BulkImportItem,
   type ProductInput,
@@ -355,10 +355,12 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "undo_last_change",
       description:
-        "Undo the most recent catalogue write (create, update, bulk import, or vendor link). Prefer this when the owner says undo, revert, or take that back.",
+        "Preview undoing the most recent catalogue write or stock change (confirm-then-act: the owner sees the product, field and values, and nothing changes until Confirm). Prefer this when the owner says undo, revert, or take that back. If the owner asks to revert a price change, pass change_type price so only a price change is considered. Changes older than 24 hours are refused.",
       parameters: {
         type: "object",
-        properties: {},
+        properties: {
+          change_type: { type: "string", enum: ["any", "price"], description: "price when the owner asked to undo or revert a price change; otherwise any" },
+        },
         additionalProperties: false,
       },
     },
@@ -1306,15 +1308,8 @@ async function runTool(
           },
         };
       }
-      case "undo_last_change": {
-        const undone = await undoLastCatalogueChange(shopId);
-        return {
-          ok: true,
-          content: JSON.stringify({ undone }),
-          summary: String(undone.summary ?? "Undone"),
-          activity_line: String(undone.summary ?? "Undone"),
-        };
-      }
+      case "undo_last_change":
+        return proposeUndoLastChange(shopId, args);
       case "adjust_stock":
         return proposeAdjustStock(shopId, args, session);
       case "create_purchase_order":

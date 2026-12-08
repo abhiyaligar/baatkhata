@@ -622,33 +622,193 @@ export async function bulkSetSubstituteGroups(
   return { updated, errors };
 }
 
-export async function undoLastCatalogueChange(shopId: string): Promise<Record<string, unknown>> {
+/** Changes older than this are never undone automatically; the owner edits the product by hand instead. */
+export const UNDO_MAX_AGE_HOURS = 24;
+
+const UNDO_FIELDS = ["sku", "name", "aliases", "unit", "price_paise", "safety_days", "supplier_id", "active", "substitute_group"] as const;
+
+export type UndoOptions = {
+  /** "price" limits undo to the newest price change. Omit for the newest change of any kind. */
+  only?: "price";
+  /** The action the owner saw in the confirm text. Undo refuses if the newest candidate is a different one. */
+  actionId?: string;
+};
+
+export type UndoChange = { field: string; current: unknown; restored: unknown };
+
+export type UndoPlan = {
+  action_id: string;
+  action: string;
+  kind: string;
+  sku: string | null;
+  summary: string;
+  changes: UndoChange[];
+  warnings: string[];
+  /** Fields passed to updateProduct when the plan runs (sku_updated only). */
+  patch: ProductInput;
+};
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+function showUndoValue(field: string, value: unknown): string {
+  if (field === "price_paise") return `₹${(Number(value) / 100).toFixed(2)}`;
+  if (field === "on_hand") return String(value);
+  if (Array.isArray(value)) return value.join(", ") || "none";
+  if (value === null || value === undefined || value === "") return "none";
+  return String(value);
+}
+
+function undoFieldLabel(field: string): string {
+  return field === "price_paise" ? "price" : field === "on_hand" ? "stock" : field.replace(/_/g, " ");
+}
+
+/** Builds what an undo would do right now without changing anything. Throws 404 when nothing qualifies and 409 when the change is too old or already matches. */
+export async function previewUndoLastCatalogueChange(shopId: string, options: UndoOptions = {}): Promise<UndoPlan> {
   assertUuid(shopId, "shop_id");
   const rows = await query(
-    `SELECT id, action, detail
+    `SELECT id, action, detail, created_at
      FROM action_log
      WHERE shop_id = $1
        AND action IN ('sku_created', 'sku_updated', 'sku_linked', 'sku_bulk_import')
        AND coalesce((detail->>'undone')::boolean, false) = false
        AND detail ? 'undo'
      ORDER BY created_at DESC
-     LIMIT 1`,
+     LIMIT 50`,
     [shopId],
   );
-  if (rows.length === 0) throw new HttpError(404, "Nothing to undo");
 
-  const actionId = String(rows[0]!.id);
-  const action = String(rows[0]!.action);
-  const detail = (rows[0]!.detail ?? {}) as Record<string, unknown>;
-  const undo = (detail.undo ?? {}) as Record<string, unknown>;
-  const kind = typeof undo.kind === "string" ? undo.kind : action;
+  for (const row of rows) {
+    const action = String(row.action);
+    const detail = (row.detail ?? {}) as Record<string, unknown>;
+    const undo = (detail.undo ?? {}) as Record<string, unknown>;
+    const kind = typeof undo.kind === "string" ? undo.kind : action;
+    const patchDetail = (detail.patch ?? {}) as Record<string, unknown>;
+    const touched = UNDO_FIELDS.filter((field) => field in patchDetail);
+    const stockDelta = typeof patchDetail.on_hand_delta === "number" ? patchDetail.on_hand_delta : null;
 
-  let summary = "";
-  let restored: Record<string, unknown> | null = null;
+    if (kind === "sku_updated") {
+      // Rows from before patches were logged cannot say which fields they touched, so they are not undone.
+      const fields = options.only === "price" ? touched.filter((field) => field === "price_paise") : touched;
+      const withStock = options.only === "price" ? null : stockDelta;
+      if (fields.length === 0 && (withStock == null || withStock === 0)) continue;
+      return planUpdatedUndo(shopId, row, detail, undo, fields, withStock);
+    }
+    if (options.only === "price") continue;
+    return planStructuralUndo(row, detail, undo, kind);
+  }
+  throw new HttpError(404, options.only === "price" ? "No price change to undo" : "Nothing to undo");
+}
 
+function assertUndoAge(row: Row): void {
+  const created = new Date(row.created_at as string | Date).getTime();
+  if (Number.isFinite(created) && Date.now() - created > UNDO_MAX_AGE_HOURS * 3_600_000) {
+    throw new HttpError(
+      409,
+      `The last change is more than ${UNDO_MAX_AGE_HOURS} hours old, so I will not undo it automatically. Edit the product directly instead.`,
+    );
+  }
+}
+
+function planStructuralUndo(row: Row, detail: Record<string, unknown>, undo: Record<string, unknown>, kind: string): UndoPlan {
+  assertUndoAge(row);
+  const base = { action_id: String(row.id), action: String(row.action), kind, changes: [], warnings: [], patch: {} as ProductInput };
   if (kind === "sku_created") {
     const sku = String(undo.sku ?? detail.sku ?? "").trim();
     if (!sku) throw new HttpError(400, "Undo snapshot is missing sku");
+    return { ...base, sku, summary: `Deactivate the SKU ${sku} that was just created` };
+  }
+  if (kind === "sku_bulk_import") {
+    const count = Array.isArray(undo.skus) ? undo.skus.length : 0;
+    return { ...base, sku: null, summary: `Deactivate ${count} SKUs from the last bulk import` };
+  }
+  if (kind === "sku_linked") {
+    const sku = String(undo.sku ?? "").trim();
+    if (!sku || !String(undo.previous_supplier_id ?? "").trim()) throw new HttpError(400, "Undo snapshot is missing vendor link details");
+    return { ...base, sku, summary: `Move ${sku} back to its previous vendor` };
+  }
+  throw new HttpError(400, `Cannot undo action kind ${kind}`);
+}
+
+async function planUpdatedUndo(
+  shopId: string,
+  row: Row,
+  detail: Record<string, unknown>,
+  undo: Record<string, unknown>,
+  fields: readonly (typeof UNDO_FIELDS)[number][],
+  stockDelta: number | null,
+): Promise<UndoPlan> {
+  assertUndoAge(row);
+  const before = (undo.before ?? {}) as Record<string, unknown>;
+  const patchDetail = (detail.patch ?? {}) as Record<string, unknown>;
+  const currentSku = String(undo.sku ?? detail.sku ?? "").trim();
+  if (!currentSku) throw new HttpError(400, "Undo snapshot is missing sku");
+  const current = await getProductBySku(shopId, currentSku);
+  const changes: UndoChange[] = [];
+  const warnings: string[] = [];
+  const patch: Record<string, unknown> = {};
+
+  for (const field of fields) {
+    const now = field === "aliases" ? textArray(current.aliases) : current[field];
+    const restored = before[field];
+    if (restored === undefined || sameValue(now, restored)) continue;
+    if (!sameValue(now, patchDetail[field])) warnings.push(`${undoFieldLabel(field)} was changed again after that edit`);
+    changes.push({ field, current: now, restored });
+    patch[field] = restored;
+  }
+
+  if (stockDelta != null && stockDelta !== 0) {
+    const onHand = Number(current.on_hand ?? 0);
+    const restoredStock = onHand - stockDelta;
+    if (restoredStock < 0) {
+      throw new HttpError(
+        409,
+        `Stock for ${currentSku} has moved since that change (now ${onHand}), so reversing ${stockDelta > 0 ? "+" : ""}${stockDelta} is not safe. Set the stock directly instead.`,
+      );
+    }
+    if (typeof patchDetail.on_hand === "number" && patchDetail.on_hand !== onHand) {
+      warnings.push(`stock moved since then (was ${patchDetail.on_hand}, now ${onHand}); only the ${stockDelta > 0 ? "+" : ""}${stockDelta} from that change is reversed`);
+    }
+    changes.push({ field: "on_hand", current: onHand, restored: restoredStock });
+    patch.on_hand = restoredStock;
+  }
+
+  if (changes.length === 0) {
+    throw new HttpError(409, `${currentSku} already has the values from before that change, so there is nothing to undo.`);
+  }
+  const name = String(current.name ?? currentSku);
+  const parts = changes.map((c) => `${undoFieldLabel(c.field)} ${showUndoValue(c.field, c.current)} → ${showUndoValue(c.field, c.restored)}`);
+  const summary =
+    `Undo on ${name} (${currentSku}): ${parts.join("; ")}` +
+    (warnings.length > 0 ? `. Note: ${warnings.join("; ")}` : "");
+  return {
+    action_id: String(row.id),
+    action: "sku_updated",
+    kind: "sku_updated",
+    sku: currentSku,
+    summary,
+    changes,
+    warnings,
+    patch: patch as ProductInput,
+  };
+}
+
+export async function undoLastCatalogueChange(shopId: string, options: UndoOptions = {}): Promise<Record<string, unknown>> {
+  const plan = await previewUndoLastCatalogueChange(shopId, options);
+  if (options.actionId && options.actionId !== plan.action_id) {
+    throw new HttpError(409, "The last change is no longer the one you were shown. Ask again to see the current one.");
+  }
+  const rows = await query(`SELECT detail FROM action_log WHERE id = $1`, [plan.action_id]);
+  const detail = (rows[0]?.detail ?? {}) as Record<string, unknown>;
+  const undo = (detail.undo ?? {}) as Record<string, unknown>;
+  const { kind, action_id: actionId, action } = plan;
+
+  let restored: Record<string, unknown> | null = null;
+  let summary = "";
+
+  if (kind === "sku_created") {
+    const sku = plan.sku as string;
     restored = await deactivateSku(shopId, sku);
     summary = restored ? `Deactivated ${sku}` : `SKU ${sku} was already gone`;
   } else if (kind === "sku_bulk_import") {
@@ -661,34 +821,16 @@ export async function undoLastCatalogueChange(shopId: string): Promise<Record<st
     summary = `Deactivated ${deactivated.length} of ${skus.length} bulk SKUs`;
     restored = { skus: deactivated };
   } else if (kind === "sku_updated") {
-    const before = (undo.before ?? {}) as Record<string, unknown>;
-    const currentSku = String(undo.sku ?? detail.sku ?? "").trim();
-    if (!currentSku) throw new HttpError(400, "Undo snapshot is missing sku");
-    const patch: ProductInput = {
-      sku: typeof before.sku === "string" ? before.sku : undefined,
-      name: typeof before.name === "string" ? before.name : undefined,
-      aliases: Array.isArray(before.aliases) ? before.aliases.map((item) => String(item)) : undefined,
-      unit: typeof before.unit === "string" ? before.unit : undefined,
-      price_paise: typeof before.price_paise === "number" ? before.price_paise : undefined,
-      on_hand: typeof before.on_hand === "number" ? before.on_hand : undefined,
-      safety_days: typeof before.safety_days === "number" ? before.safety_days : undefined,
-      supplier_id: typeof before.supplier_id === "string" ? before.supplier_id : undefined,
-      active: typeof before.active === "boolean" ? before.active : undefined,
-      substitute_group:
-        before.substitute_group === null || typeof before.substitute_group === "string"
-          ? (before.substitute_group as string | null)
-          : undefined,
-    };
-    restored = await updateProduct(shopId, currentSku, patch, { source: "catalogue_ai", skipActionLog: true });
-    summary = `Restored ${String(restored.sku)}`;
+    restored = await updateProduct(shopId, plan.sku as string, plan.patch, { source: "catalogue_ai", skipActionLog: true });
+    summary = `Restored ${String(restored.sku)}: ${plan.changes
+      .map((c) => `${undoFieldLabel(c.field)} ${showUndoValue(c.field, c.current)} → ${showUndoValue(c.field, c.restored)}`)
+      .join("; ")}`;
   } else if (kind === "sku_linked") {
-    const sku = String(undo.sku ?? "").trim();
-    const previousSupplierId = String(undo.previous_supplier_id ?? "").trim();
-    if (!sku || !previousSupplierId) throw new HttpError(400, "Undo snapshot is missing vendor link details");
+    const sku = plan.sku as string;
     restored = await updateProduct(
       shopId,
       sku,
-      { supplier_id: previousSupplierId },
+      { supplier_id: String(undo.previous_supplier_id) },
       { source: "catalogue_ai", skipActionLog: true },
     );
     summary = `Relinked ${sku} to previous vendor`;
