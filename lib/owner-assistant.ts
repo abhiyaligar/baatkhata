@@ -881,6 +881,17 @@ function bodyKeepsPlanNumbers(body: string, summary: string): boolean {
   return nums.every((n) => new RegExp(`(?<![\\d.])${n.replace(".", "\\.")}(?![\\d])`).test(body));
 }
 
+/**
+ * True when the reply states a number that is neither in the plan summary nor in what the owner said, for example
+ * "Retire 223 SKUs" over a plan that lists 2. The summary is what Confirm will do, so it is the only source of numbers.
+ */
+export function bodyContradictsPlanNumbers(body: string, summary: string, ownerText: string): boolean {
+  const numbers = (text: string) =>
+    (text.replace(/^\s*\d{1,2}[.)]\s/gm, "").match(/(?<![\w.-])\d+(?:\.\d+)?(?![\w-])/g) ?? []).map((n) => Number(n));
+  const known = new Set([...numbers(summary), ...numbers(ownerText)]);
+  return numbers(body).some((n) => !known.has(n));
+}
+
 /** True when the plan sets a vendor cost but the reply talks about changing the price. */
 function calledCostAPriceChange(body: string, summary: string): boolean {
   return /\bvendor cost\b/i.test(summary) && !/\bprice\b/i.test(summary.replace(/selling price unchanged/gi, "")) && /\bprice\b/i.test(body.replace(/selling price unchanged/gi, ""));
@@ -1651,9 +1662,11 @@ async function runOwnerAssistantInner(
       if (
         pendingAction &&
         body &&
-        (!bodyKeepsPlanNumbers(body, pendingAction.summary) || calledCostAPriceChange(body, pendingAction.summary))
+        (!bodyKeepsPlanNumbers(body, pendingAction.summary) ||
+          bodyContradictsPlanNumbers(body, pendingAction.summary, userText) ||
+          calledCostAPriceChange(body, pendingAction.summary))
       ) {
-        // The model's prose dropped the quantity or vendor, so show the plan's own summary.
+        // The model's prose dropped or changed a number of the plan (quantity, count), so show the plan's own summary.
         body = ownerConfirmHint(language, pendingAction.summary);
       }
       if (pendingAction && body && !/confirm|हाँ|ಹೌದು|haan/i.test(body)) {
