@@ -16,6 +16,7 @@ import {
   rankPhoneticCandidates,
   softNorm,
 } from "./alias-match";
+import { ownerTokens, skuCodesNamedIn } from "../owner-product-ref";
 import { DeadlineError, withDeadline } from "./deadline";
 import { canonicalGenericPhrase } from "./generic-words";
 import { MATCH_CALL, readProduct, type CatalogProduct, type QueryRows } from "./match";
@@ -273,14 +274,9 @@ export async function searchProducts(shopId: string, query: string, opts: Search
  * When the text names several codes, only the ones that also ranked for the query count, and exactly one must remain.
  */
 function typedSkuCode(query: string, ownerText: string, products: SearchProduct[], ranked: Hit[]): SearchProduct | null {
-  const words = (value: string) =>
-    value
-      .split(/\s+/)
-      .map((token) => token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
-      .filter(Boolean);
   // The model's own query may be a lowercase category word ("biscuit"), so only the owner's text matches ignoring case.
-  const exact = new Set(words(query));
-  const folded = new Set(words(ownerText).map((token) => token.toUpperCase()));
+  const exact = new Set(ownerTokens(query));
+  const folded = new Set(skuCodesNamedIn(ownerText, products.map((product) => product.sku)).map((sku) => sku.toUpperCase()));
   const named = products.filter((product) => exact.has(product.sku) || folded.has(product.sku.toUpperCase()));
   if (named.length <= 1) return named[0] ?? null;
   const inRanked = named.filter((product) => ranked.some((hit) => hit.product.id === product.id));

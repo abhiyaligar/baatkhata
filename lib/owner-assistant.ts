@@ -77,6 +77,7 @@ import { calendarPromptBlock, shopCalendar } from "./shop-calendar";
 import { bodyHasSentence, checkReplyNumbers, type VerifiedToolResult } from "./owner-money-check";
 import { OWNER_REPORT_TOOLS, REPORT_SYSTEM_ADDON, tryRunReportTool } from "./owner-assistant-reports";
 import { searchProducts } from "./agent/search";
+import { applyTypedSkuCode } from "./owner-product-ref";
 import { listVendors } from "./owner-ops";
 import {
   proposeBulkAliases,
@@ -1634,7 +1635,11 @@ async function runOwnerAssistantInner(
       if (pendingAction && claimsMutatingOpsSuccess(body) && !hasConfirmedMutation(toolTrace)) {
         body = ownerConfirmHint(language, pendingAction.summary);
       }
-      if (pendingAction && body && !bodyKeepsPlanNumbers(body, pendingAction.summary)) {
+      if (
+        pendingAction &&
+        body &&
+        !bodyKeepsPlanNumbers(body, pendingAction.summary)
+      ) {
         // The model's prose dropped the quantity or vendor, so show the plan's own summary.
         body = ownerConfirmHint(language, pendingAction.summary);
       }
@@ -1662,10 +1667,12 @@ async function runOwnerAssistantInner(
     for (const modelCall of completion.toolCalls) {
       const fix = correctPeriodCall(userText, modelCall, calendar);
       if (fix) periodFix = fix;
-      const call = fix ? fix.call : modelCall;
+      const corrected = fix ? fix.call : modelCall;
+      // A SKU code the owner typed decides the product for every tool, whatever the model passed.
+      const { call, typed } = await applyTypedSkuCode(shopId, corrected, userText, OWNER_ALL_TOOLS);
       options.onStatus?.(ownerToolStatus(call.function.name, servingModel));
       const result =
-        SKU_WRITE_TOOLS.has(call.function.name) && writesAmbiguousSku(call, ambiguousSkus)
+        !typed && SKU_WRITE_TOOLS.has(call.function.name) && writesAmbiguousSku(call, ambiguousSkus)
           ? ambiguousWriteRejected()
           : await runTool(shopId, call, session, userText);
       if (call.function.name === "search_products" && result.ok && result.ambiguous_skus) ambiguousSkus = result.ambiguous_skus;
