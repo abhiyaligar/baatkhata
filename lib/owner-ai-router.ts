@@ -582,6 +582,9 @@ export function routeOwnerQuestion(text: string, ctx: OwnerAiRouteContext = {}):
   if (hasWhyWord(raw)) return toModel("why or how question", 0.1);
   if (isMultiPart(raw)) return toModel("multi-part question", 0.2);
 
+  // "abhi" is the Hindi word for "now" and is skipped as filler below, but "udhaar of Abhi" / "Abhi ka udhaar" names a customer.
+  if (/\b(?:of|for|about)\s+abhi\b/i.test(raw) || /\bAbhi\s+(?:ka|ke|ki)\b/.test(raw)) return toModel("customer named", 0.4);
+
   const { tags, residual } = scan(raw);
   const matched = RULES.filter((rule) => rule.when(tags));
   if (matched.length === 0) return toModel("no known intent", 0);

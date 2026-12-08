@@ -258,6 +258,8 @@ describe("never tier 1", () => {
     ["sales of Parle-G", "product named"],
     ["sales of Amul butter today", "product named"],
     ["udhaar ramesh", "customer named"],
+    ["udhaar of Abhi", "customer named Abhi, not the word 'now'"],
+    ["Abhi ka udhaar", "customer named Abhi, not the word 'now'"],
     ["Ramesh ka udhaar", "customer named"],
     ["vendor dues Sharma traders", "vendor named"],
     ["vendor Sharma ka baaki", "vendor named"],
