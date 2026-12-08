@@ -567,6 +567,26 @@ export function photoPromptFallback(language: OwnerReplyLanguage): string {
   }
 }
 
+/**
+ * The assistant supports no Bengali, Gurmukhi, Gujarati or Odia, so a word in those scripts is a model slip
+ * (a Kannada reply with the Bengali "তুলনায়"). Drop the stray word rather than show a script the owner cannot read.
+ */
+export function stripUnsupportedScripts(text: string): string {
+  const stray = /[\u0980-\u0B7F]/;
+  if (!stray.test(text)) return text;
+  return text
+    .split("\n")
+    .map((line) =>
+      line
+        .split(/(\s+)/)
+        .filter((part) => !stray.test(part))
+        .join("")
+        .replace(/[ \t]{2,}/g, " ")
+        .trimEnd(),
+    )
+    .join("\n");
+}
+
 export function replyLimitMessage(language: OwnerReplyLanguage, wrote: boolean): string {
   if (wrote) {
     switch (language) {

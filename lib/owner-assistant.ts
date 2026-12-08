@@ -27,6 +27,7 @@ import {
   parseDraftMarker,
   photoPromptFallback,
   replyLimitMessage,
+  stripUnsupportedScripts,
   resolveOwnerReplyLanguage,
   type OwnerReplyLanguage,
 } from "./owner-assistant-language";
@@ -1755,7 +1756,7 @@ async function runOwnerAssistantInner(
     }
 
     if (completion.toolCalls.length === 0) {
-      let body = stripAssistantMarkdown(completion.content.trim());
+      let body = stripUnsupportedScripts(stripAssistantMarkdown(completion.content.trim()));
       if (listedSkuCount !== null) body = correctSkuCount(body, listedSkuCount);
       body = checkReplyNumbers(body, verifiedResults, userText, language);
       if (periodFix) body = withRange(body, periodFix);

@@ -22,3 +22,12 @@ describe("tool-limit fallback is neutral (QA row 156: 'approve Abhi's order')", 
     expect(replyLimitMessage("kn", false)).not.toMatch(/[\u0980-\u09FF]/);
   });
 });
+
+describe("stray Bengali-script words are dropped from replies (QA row 35)", () => {
+  it("removes the Bengali word from the Kannada compare-sales reply and keeps the rest", async () => {
+    const { stripUnsupportedScripts } = await import("../lib/owner-assistant-language");
+    const reply = "ಇವತ್ತು ನಿನ್ನೆಯ তুলনায় 46 units ಕಡಿಮೆ ಮಾರಾಟವಾಗಿದೆ.";
+    expect(stripUnsupportedScripts(reply)).toBe("ಇವತ್ತು ನಿನ್ನೆಯ 46 units ಕಡಿಮೆ ಮಾರಾಟವಾಗಿದೆ.");
+    expect(stripUnsupportedScripts("Atta ₹240\nಮಾರಾಟ 5")).toBe("Atta ₹240\nಮಾರಾಟ 5");
+  });
+});
