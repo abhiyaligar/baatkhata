@@ -77,7 +77,16 @@ import { calendarPromptBlock, shopCalendar } from "./shop-calendar";
 import { bodyHasSentence, checkReplyNumbers, type VerifiedToolResult } from "./owner-money-check";
 import { OWNER_REPORT_TOOLS, REPORT_SYSTEM_ADDON, tryRunReportTool } from "./owner-assistant-reports";
 import { searchProducts } from "./agent/search";
-import { assignSku, listVendors } from "./owner-ops";
+import { listVendors } from "./owner-ops";
+import {
+  proposeBulkAliases,
+  proposeBulkImport,
+  proposeBulkRetire,
+  proposeBulkSubstituteGroups,
+  proposeCreateSku,
+  proposeLinkVendor,
+  proposeUpdateSku,
+} from "./owner-assistant-catalogue";
 import { runFastPath } from "./owner-ai-fast-path";
 import { recordRouting, type RoutingTier } from "./owner-ai-metrics";
 import { hasWriteVerb, routeOwnerQuestion } from "./owner-ai-router";
@@ -210,13 +219,19 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "update_sku",
       description:
-        "Update an existing SKU. Pass sku to find it, then any fields to change (name, aliases, price_rupees, on_hand, supplier_id, active, unit, safety_days, substitute_group, or a new sku code).",
+        "Propose an update to an existing SKU; the owner must Confirm before anything is saved. Pass sku to find it, then any fields to change (name, aliases, price_rupees, on_hand, supplier_id, active, unit, safety_days, substitute_group, or a new sku code).",
       parameters: {
         type: "object",
         properties: {
           sku: { type: "string", description: "Existing SKU code" },
           name: { type: "string" },
-          aliases: { type: "array", items: { type: "string" } },
+          aliases: {
+            type: "array",
+            items: { type: "string" },
+            description: "REPLACES the whole alias list. Use only when the owner wants the list replaced. To add one name use add_aliases.",
+          },
+          add_aliases: { type: "array", items: { type: "string" }, description: "Names to ADD to the existing aliases. Preferred for 'add alias X'." },
+          remove_aliases: { type: "array", items: { type: "string" }, description: "Names to remove from the existing aliases." },
           unit: { type: "string" },
           price_rupees: { type: "number" },
           price_paise: { type: "number" },
@@ -260,7 +275,7 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "bulk_update_aliases",
       description:
-        "Set aliases on several staple SKUs in one call. Each item needs sku plus aliases array (include the common spoken brand nicknames).",
+        "Change aliases on several staple SKUs in one call. Each item needs sku plus add_aliases (adds to the list) or aliases (REPLACES the whole list, only when the owner asked to replace). Nothing is saved until the owner confirms.",
       parameters: {
         type: "object",
         properties: {
@@ -270,9 +285,11 @@ export const OWNER_SKU_TOOLS: ChatToolDefinition[] = [
               type: "object",
               properties: {
                 sku: { type: "string" },
-                aliases: { type: "array", items: { type: "string" } },
+                aliases: { type: "array", items: { type: "string" }, description: "Replaces the whole alias list" },
+                add_aliases: { type: "array", items: { type: "string" } },
+                remove_aliases: { type: "array", items: { type: "string" } },
               },
-              required: ["sku", "aliases"],
+              required: ["sku"],
               additionalProperties: false,
             },
           },
@@ -542,6 +559,7 @@ When the owner asks to undo or revert, call undo_last_change.
 For "what's low", "reorder", or cover questions, call list_stock_alerts and answer from live on_hand / suggested_qty / reason. It already checks open drafts and purchase orders: only list SKUs marked needs_draft as still to reorder, mention draft_pending (waiting for the owner) and po_open (already ordered) separately, and give confidence as a percent with its one-line reason. The panel shows one-tap buttons, so do not ask the owner to type a confirmation for those.
 For today's sales, call daily_sales. For recent bills, call list_recent_orders and say each bill's status_label as given. confirming_done means the customer is at "Anything else?" and is NOT waiting for payment; only waiting_for_payment=true bills (awaiting_payment_choice, upi_draft) are waiting on payment.
 Purchase order, PO, "order from vendor", "vendor ko order", "mangwa do" -> create_purchase_order with the exact qty the owner said; it never changes on-hand stock until the delivery is received. Direct stock changes ("restock 20", "add 20 to stock", "20 aaya", goods already arrived) use adjust_stock with delta. Always pass the owner's own number (the latest wins); suggested quantities are only for when they gave none. Reorder a low SKU at the suggested quantity with restock_sku. "Restock to 20" or "bring all low items up to 20" is a target level: pass to_level=20 (not qty=20) for each low SKU, so only the gap is ordered. Stock adjusts use adjust_stock. Restock all low matches (e.g. Maggi) with restock_matching; set include_vendor_email or send_email when they also want a vendor PO draft/send — that becomes ONE multi-step plan with a single Confirm.
+Every catalogue write (create_sku, update_sku, bulk_*, link_vendor_sku) only proposes a change and waits for the owner's Confirm. For "add alias X" pass add_aliases (or remove_aliases); pass aliases only when the owner clearly wants the whole list replaced, because it overwrites every existing alias.
 Bulk price moves use bulk_price_change (query + percent or amount_rupees), e.g. raise all oils +5%. Single SKU price via update_sku still confirm-then-act.
 Vendor PO emails: draft_vendor_email for preview; only pass send=true after they ask to send, and still wait for confirm.
 When tools return needs_confirmation, summarize the full plan (all steps) in one short sentence and ask them to Confirm once in the UI or reply yes. Never claim stock/price/restock/vendor-send succeeded until a later confirmed tool result.
@@ -886,6 +904,48 @@ function parseArgs(raw: string): Record<string, unknown> {
   }
 }
 
+/** Every tool the owner AI can call. The model, the guard test and the write list below all read this one array. */
+export const OWNER_ALL_TOOLS: ChatToolDefinition[] = [
+  ...OWNER_SKU_TOOLS,
+  ...OWNER_SALES_TOOLS,
+  ...OWNER_REPORT_TOOLS,
+  ...OWNER_ACTION_TOOLS,
+  ...OWNER_ORDER_TOOLS,
+  ...OWNER_VENDOR_PAYABLES_TOOLS,
+  ...OWNER_PRICING_TOOLS,
+  ...OWNER_BRIEF_TOOLS,
+  ...OWNER_EXPORT_TOOLS,
+];
+
+/**
+ * Tools that change data or send something. Each must only return a pending action; the write
+ * runs in executeConfirmedAction after the owner's Confirm. tests/owner-ai-confirm-all-writes.test.ts
+ * fails when a tool in OWNER_ALL_TOOLS is in neither this list nor the test's read-only list.
+ */
+export const OWNER_WRITE_TOOL_NAMES: readonly string[] = [
+  "create_sku",
+  "update_sku",
+  "bulk_retire_skus",
+  "bulk_update_aliases",
+  "bulk_set_substitute_groups",
+  "bulk_import_skus",
+  "link_vendor_sku",
+  "undo_last_change",
+  "adjust_stock",
+  "restock_sku",
+  "create_purchase_order",
+  "restock_matching",
+  "bulk_price_change",
+  "draft_vendor_email",
+  "send_owner_summary",
+  "add_udhaar",
+  "record_udhaar_payment",
+  "send_udhaar_reminder",
+  "add_vendor_bill",
+  "record_vendor_payment",
+  "approve_orders",
+];
+
 function productInputFromArgs(args: Record<string, unknown>): ProductInput {
   const aliases = Array.isArray(args.aliases)
     ? args.aliases.map((item) => String(item)).filter(Boolean)
@@ -1069,25 +1129,8 @@ async function runTool(
           summary: `Listed ${slim.length} vendors`,
         };
       }
-      case "create_sku": {
-        const input = productInputFromArgs(args);
-        const missing = missingCreateFields(input);
-        if (missing.length > 0) {
-          return {
-            ok: false,
-            content: JSON.stringify({ error: `Missing required fields: ${missing.join(", ")}`, missing }),
-            summary: `Need ${missing.join(", ")}`,
-          };
-        }
-        const product = await createProduct(shopId, input, { source: "catalogue_ai" });
-        return {
-          ok: true,
-          content: JSON.stringify({ created: product }),
-          summary: `Created ${product.sku}`,
-          activity_line: `Created ${product.sku}`,
-          session_patch: { last_sku: String(product.sku) },
-        };
-      }
+      case "create_sku":
+        return proposeCreateSku(shopId, productInputFromArgs(args));
       case "update_sku": {
         const sku =
           typeof args.sku === "string" && args.sku.trim()
@@ -1100,6 +1143,8 @@ async function runTool(
           (typeof args.price_rupees === "number" || typeof args.price_paise === "number") &&
           args.name == null &&
           args.aliases == null &&
+          args.add_aliases == null &&
+          args.remove_aliases == null &&
           args.unit == null &&
           args.on_hand == null &&
           args.safety_days == null &&
@@ -1107,199 +1152,17 @@ async function runTool(
           args.active == null &&
           args.substitute_group == null &&
           args.new_sku == null;
-        if (priceOnly) {
-          return proposePriceUpdate(shopId, sku, args);
-        }
-        const patch = productInputFromArgs(args);
-        if (typeof args.new_sku === "string" && args.new_sku.trim()) {
-          patch.sku = args.new_sku.trim();
-        } else {
-          delete patch.sku;
-        }
-        // Price changes still go through confirm-then-act even when bundled.
-        if (typeof args.price_rupees === "number" || typeof args.price_paise === "number") {
-          const pricePlan = await proposePriceUpdate(shopId, sku, args);
-          if (pricePlan.pending) {
-            delete patch.price_paise;
-            delete patch.price_rupees;
-            const otherKeys = Object.keys(patch).filter((key) => patch[key as keyof ProductInput] !== undefined);
-            if (otherKeys.length === 0) return pricePlan;
-            const product = await updateProduct(shopId, sku, patch, { source: "catalogue_ai" });
-            return {
-              ok: true,
-              content: JSON.stringify({
-                updated_without_price: product,
-                price_plan: JSON.parse(pricePlan.content),
-              }),
-              summary: `Updated ${product.sku}; ${pricePlan.summary}`,
-              pending: pricePlan.pending,
-              activity_line: `Updated ${product.sku}`,
-              session_patch: { last_sku: String(product.sku) },
-            };
-          }
-        }
-        const product = await updateProduct(shopId, sku, patch, { source: "catalogue_ai" });
-        return {
-          ok: true,
-          content: JSON.stringify({ updated: product }),
-          summary: `Updated ${product.sku}`,
-          activity_line: `Updated ${product.sku}`,
-          session_patch: { last_sku: String(product.sku) },
-        };
+        if (priceOnly) return proposePriceUpdate(shopId, sku, args);
+        return proposeUpdateSku(shopId, sku, args);
       }
-
-      case "bulk_retire_skus": {
-        const raw = Array.isArray(args.skus) ? args.skus : [];
-        const skus = [...new Set(raw.map((item) => String(item).trim()).filter(Boolean))];
-        if (skus.length === 0) {
-          return { ok: false, content: JSON.stringify({ error: "skus is required" }), summary: "Missing skus" };
-        }
-        if (skus.length > 40) {
-          return {
-            ok: false,
-            content: JSON.stringify({ error: "Retire at most 40 SKUs per call" }),
-            summary: "Too many skus",
-          };
-        }
-        const retired: string[] = [];
-        const errors: Array<{ sku: string; error: string }> = [];
-        for (const sku of skus) {
-          try {
-            await updateProduct(shopId, sku, { active: false }, { source: "catalogue_ai" });
-            retired.push(sku);
-          } catch (err) {
-            errors.push({ sku, error: err instanceof Error ? err.message : "failed" });
-          }
-        }
-        return {
-          ok: retired.length > 0,
-          content: JSON.stringify({ retired, errors }),
-          summary:
-            retired.length > 0
-              ? `Retired ${retired.length} SKU${retired.length === 1 ? "" : "s"}`
-              : errors[0]?.error || "Retire failed",
-        };
-      }
-      case "bulk_set_substitute_groups": {
-        const raw = Array.isArray(args.updates) ? args.updates : [];
-        if (raw.length === 0) {
-          return {
-            ok: false,
-            content: JSON.stringify({ error: "updates is required" }),
-            summary: "Missing updates",
-          };
-        }
-        if (raw.length > 40) {
-          return {
-            ok: false,
-            content: JSON.stringify({ error: "Update at most 40 SKUs per call" }),
-            summary: "Too many updates",
-          };
-        }
-        const updates = raw.map((item) => {
-          const row = asRecord(item);
-          return {
-            sku: typeof row.sku === "string" ? row.sku : "",
-            substitute_group:
-              typeof row.substitute_group === "string" && row.substitute_group.trim()
-                ? row.substitute_group
-                : null,
-          };
-        });
-        const result = await bulkSetSubstituteGroups(shopId, updates);
-        return {
-          ok: result.updated.length > 0,
-          content: JSON.stringify(result),
-          summary:
-            result.updated.length > 0
-              ? `Set substitute groups on ${result.updated.length} SKU${result.updated.length === 1 ? "" : "s"}`
-              : result.errors[0]?.error || "Substitute group update failed",
-        };
-      }
-
-      case "bulk_update_aliases": {
-        const raw = Array.isArray(args.updates) ? args.updates : [];
-        if (raw.length === 0) {
-          return {
-            ok: false,
-            content: JSON.stringify({ error: "updates is required" }),
-            summary: "Missing updates",
-          };
-        }
-        if (raw.length > 20) {
-          return {
-            ok: false,
-            content: JSON.stringify({ error: "Update at most 20 SKUs per call" }),
-            summary: "Too many updates",
-          };
-        }
-        const updated: string[] = [];
-        const errors: Array<{ sku: string; error: string }> = [];
-        for (const row of raw) {
-          const item = asRecord(row);
-          const sku = typeof item.sku === "string" ? item.sku.trim() : "";
-          const aliases = Array.isArray(item.aliases)
-            ? item.aliases.map((alias) => String(alias)).filter(Boolean)
-            : [];
-          if (!sku || aliases.length === 0) {
-            errors.push({ sku: sku || "(missing)", error: "sku and aliases are required" });
-            continue;
-          }
-          try {
-            await updateProduct(shopId, sku, { aliases }, { source: "catalogue_ai" });
-            updated.push(sku);
-          } catch (err) {
-            errors.push({ sku, error: err instanceof Error ? err.message : "failed" });
-          }
-        }
-        return {
-          ok: updated.length > 0,
-          content: JSON.stringify({ updated, errors }),
-          summary:
-            updated.length > 0
-              ? `Updated aliases on ${updated.length} SKU${updated.length === 1 ? "" : "s"}`
-              : errors[0]?.error || "Alias update failed",
-        };
-      }
-      case "bulk_import_skus": {
-        const items = bulkItemsFromArgs(args);
-        if (items.length === 0) {
-          return {
-            ok: false,
-            content: JSON.stringify({ error: "items must be a non-empty array" }),
-            summary: "No items",
-          };
-        }
-        const incomplete: Array<{ sku: string; missing: string[] }> = [];
-        const ready: BulkImportItem[] = [];
-        for (const item of items) {
-          const missing = missingCreateFields(item);
-          if (missing.length > 0) {
-            incomplete.push({
-              sku: typeof item.sku === "string" && item.sku.trim() ? item.sku.trim() : "(missing sku)",
-              missing,
-            });
-            continue;
-          }
-          ready.push(item);
-        }
-        if (ready.length === 0) {
-          return {
-            ok: false,
-            content: JSON.stringify({ error: "No complete rows to import", incomplete }),
-            summary: "No complete rows",
-          };
-        }
-        const result = await bulkCreateProducts(shopId, ready);
-        const ok = result.created.length > 0;
-        return {
-          ok,
-          content: JSON.stringify({ ...result, incomplete }),
-          summary: ok
-            ? `Imported ${result.created.length}, failed ${result.failed.length}`
-            : `Import failed for ${result.failed.length} rows`,
-        };
-      }
+      case "bulk_retire_skus":
+        return proposeBulkRetire(shopId, args);
+      case "bulk_set_substitute_groups":
+        return proposeBulkSubstituteGroups(shopId, args);
+      case "bulk_update_aliases":
+        return proposeBulkAliases(shopId, args);
+      case "bulk_import_skus":
+        return proposeBulkImport(bulkItemsFromArgs(args));
       case "link_vendor_sku": {
         const sku =
           typeof args.sku === "string" && args.sku.trim()
@@ -1317,24 +1180,7 @@ async function runTool(
             ? args.vendor_name.trim()
             : undefined;
         const vendorId = await resolveVendorId(shopId, supplierId, vendorName);
-        const linked = await assignSku(vendorId, sku);
-        const vendors = await listVendors(shopId);
-        const vendor = vendors.find((row) => String(row.id) === vendorId);
-        return {
-          ok: true,
-          content: JSON.stringify({ linked }),
-          summary: linked.unchanged
-            ? `${linked.sku} already on that vendor`
-            : `Linked ${linked.sku} to vendor`,
-          activity_line: linked.unchanged
-            ? `${linked.sku} already on that vendor`
-            : `Linked ${linked.sku} to vendor`,
-          session_patch: {
-            last_sku: String(linked.sku),
-            last_vendor_id: vendorId,
-            last_vendor_name: vendor ? String(vendor.name) : null,
-          },
-        };
+        return proposeLinkVendor(shopId, sku, vendorId);
       }
       case "undo_last_change":
         return proposeUndoLastChange(shopId, args);
@@ -1742,7 +1588,7 @@ async function runOwnerAssistantInner(
         temperature: 0.2,
         max_tokens: 700,
         messages,
-        tools: [...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS, ...OWNER_REPORT_TOOLS, ...OWNER_ACTION_TOOLS, ...OWNER_ORDER_TOOLS, ...OWNER_VENDOR_PAYABLES_TOOLS, ...OWNER_PRICING_TOOLS, ...OWNER_BRIEF_TOOLS, ...OWNER_EXPORT_TOOLS],
+        tools: OWNER_ALL_TOOLS,
         tool_choice: "auto" as const,
     };
     let completion: Awaited<ReturnType<typeof chat>>;
