@@ -38,3 +38,11 @@ describe("ambiguous customer sentence cannot be misread as a number (QA rows 91,
     });
   }
 });
+
+describe("udhaar prompt tells the model to use a named customer (QA row 88)", () => {
+  it("'Abhi ke khate me 200 rupaye likh do' is covered by the add_udhaar guidance", async () => {
+    const { ACTION_SYSTEM_ADDON } = await import("../lib/owner-assistant-actions");
+    expect(ACTION_SYSTEM_ADDON).toContain("Abhi ke khate me 200 rupaye likh do");
+    expect(ACTION_SYSTEM_ADDON).toMatch(/call add_udhaar with that name straight away/);
+  });
+});
