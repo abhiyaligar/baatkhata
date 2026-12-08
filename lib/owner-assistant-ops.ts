@@ -949,16 +949,17 @@ export async function draftVendorEmailTool(
 ): Promise<OpsToolResult> {
   const sku = await resolveSku(shopId, args.sku, session);
   const product = await getProductBySku(shopId, sku);
-  const supplierId =
-    typeof args.supplier_id === "string" && args.supplier_id.trim()
-      ? args.supplier_id.trim()
-      : typeof product.supplier_id === "string"
-        ? product.supplier_id
-        : undefined;
   const vendorName =
     typeof args.vendor_name === "string" && args.vendor_name.trim()
       ? args.vendor_name.trim()
       : undefined;
+  // A vendor the owner named beats the SKU's linked vendor. The linked vendor is only the default.
+  const supplierId =
+    typeof args.supplier_id === "string" && args.supplier_id.trim()
+      ? args.supplier_id.trim()
+      : !vendorName && typeof product.supplier_id === "string"
+        ? product.supplier_id
+        : undefined;
   const vendor = await resolveVendor(shopId, supplierId, vendorName, session);
 
   const analytics = await getOwnerAnalytics(shopId);
@@ -1019,6 +1020,9 @@ export async function draftVendorEmailTool(
           vendor_id: vendor.id,
           vendor_name: vendor.name,
         },
+        ...(vendorName && typeof product.supplier_id === "string" && product.supplier_id !== vendor.id
+          ? { note: `Drafted for ${vendor.name} as the owner asked, not the vendor linked to ${product.sku}.` }
+          : {}),
         mail_configured: mailEnv().outboundReady === true,
         tip: "Show the draft to the owner. Call again with send=true only after they ask to send; that still needs confirm-then-act.",
       }),
