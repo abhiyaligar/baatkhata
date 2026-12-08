@@ -7,6 +7,7 @@ import { CHAT_LANGUAGE_PREFERENCE_IDS, type ChatLanguagePreference } from "./cha
 import { detectMessageLanguage } from "./reply-language";
 import {
   detectLanguage,
+  latinMix,
   nativeTag,
   type LanguageId,
 } from "./languages";
@@ -67,6 +68,8 @@ function isWeakOwnerLatinTurn(text: string, detected: LanguageId | "unknown"): b
   const trimmed = text.trim();
   if (!trimmed) return true;
   if (WEAK_OWNER_OPS.test(trimmed)) return true;
+  // Placeholders such as "[photo]" carry no language.
+  if (/^\[[^\]]*\]$/.test(trimmed)) return true;
   if (detected !== "hinglish") return false;
   // Generic Latin without Hinglish markers — keep prior kn/kanglish/hi context.
   return !/\b(hai|hain|chahiye|kitn[ae]|nahi|karo|bhej|dekho|wala|wali|kripya|please)\b/i.test(trimmed);
@@ -93,6 +96,46 @@ function isClearEnglish(text: string): boolean {
   return known >= 3 && known / tokens.length >= 0.6;
 }
 
+const OWNER_HINGLISH_MARKERS = new Set([
+  "aaj", "kal", "abhi", "kitna", "kitne", "kitni", "kya", "kaun", "kaunsa", "kaunse", "kab", "kahan", "kyun", "kyu", "kaise",
+  "hai", "hain", "hui", "hua", "hue", "tha", "thi", "ka", "ki", "ke", "ko", "se", "mein", "nahi", "nhi", "bhi", "aur",
+  "tak", "liye", "batao", "bata", "dikhao", "dikha", "dekho", "bhejo", "bhej", "karo", "karna", "karein", "dena", "chahiye",
+  "wala", "wale", "wali", "udhaar", "udhar", "baki", "bikri", "hisab", "hisaab", "kharcha", "maal", "dukaan", "paisa",
+  "paise", "sab", "sabse", "ye", "yeh", "wo", "woh", "mera", "meri", "mere", "humara", "apna", "apni", "bhai", "rupaye",
+  "gaya", "gayi", "raha", "rahi", "rahe", "lao", "mangao", "zyada", "jyada", "thoda", "bahut", "becha", "kharidi", "bik",
+]);
+
+const OWNER_KANGLISH_MARKERS = new Set([
+  "ivattu", "ivatthu", "indu", "nale", "nalle", "estu", "yestu", "aagide", "agide", "aagi", "ide", "idhe", "ittu",
+  "ittide", "bandide", "aagilla", "agilla", "beku", "yaake", "yaava", "yaavudu", "enu", "yenu", "hege", "helu",
+  "thorisu", "torisu", "kodi", "nodi", "alli", "yestide", "estide", "ellaru", "hatra", "saaku", "sakku",
+  "nange", "illa", "ella",
+]);
+
+/**
+ * Like detectLanguage, but plain Latin text is English unless it carries Hinglish or Kanglish words
+ * ("list vendors", "yesterday sales" stay English; "ivattu sale estu aagide?" is Kanglish).
+ */
+function detectOwnerTurnLanguage(text: string): LanguageId | "unknown" {
+  const detected = detectLanguage(text);
+  if (
+    detected !== "hinglish" ||
+    /[^\x00-\x7f]/.test(text) ||
+    (text.match(/[A-Za-z]/g) ?? []).length < 3 ||
+    latinMix(text) !== null
+  ) {
+    return detected;
+  }
+  const tokens = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  const hinglish = tokens.filter((token) => OWNER_HINGLISH_MARKERS.has(token)).length;
+  const kanglish = tokens.filter((token) => OWNER_KANGLISH_MARKERS.has(token)).length;
+  if (kanglish > hinglish) return "kanglish";
+  if (hinglish > 0) return "hinglish";
+  // Bare Kannada verbs ("stock 70 maadi") do not settle the language: let the saved preference decide.
+  if (tokens.some((token) => token === "maadi" || token === "madi")) return detected;
+  return "en";
+}
+
 /** Prefer the latest clear user turn; fall back across history, then Settings. */
 export function resolveOwnerReplyLanguage(
   userText: string,
@@ -103,7 +146,7 @@ export function resolveOwnerReplyLanguage(
 ): OwnerReplyLanguage {
   if (locked && preferred && OWNER_REPLY_IDS.has(preferred)) return preferred;
   if (isClearEnglish(userText)) return "en";
-  const fromUser = detectLanguage(userText);
+  const fromUser = detectOwnerTurnLanguage(userText);
   if (fromUser !== "unknown" && !isWeakOwnerLatinTurn(userText, fromUser)) {
     return toOwnerReplyLanguage(fromUser);
   }
@@ -111,7 +154,7 @@ export function resolveOwnerReplyLanguage(
     const turn = history[i]!;
     if (turn.role !== "user" || !turn.content.trim()) continue;
     if (isClearEnglish(turn.content)) return "en";
-    const detected = detectLanguage(turn.content);
+    const detected = detectOwnerTurnLanguage(turn.content);
     if (detected !== "unknown" && !isWeakOwnerLatinTurn(turn.content, detected)) {
       return toOwnerReplyLanguage(detected);
     }
