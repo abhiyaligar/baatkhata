@@ -649,7 +649,7 @@ export function hasReadAnswer(trace: OwnerAssistantResult["tool_trace"]): boolea
 }
 
 export function asksForConfirmation(text: string): boolean {
-  return /\b(?:please|pls|kindly|to|you (?:must|need to|can|should|may)|do you want to|would you like to|shall i|should i|want me to)\s+confirm\b|\bconfirm\s*(?:karein|kare|karo|karna|kijiye|maadi|cheyyi)\b|\bconfirm\s+(?:this|it|the\s+(?:change|action|plan|update))\b|\bconfirm\s*[?:]|\bconfirm\s*$|कन्फ़र्म|कन्फर्म|पुष्टि|ಕನ್ಫರ್ಮ್|ಖಚಿತ|ದೃಢ|உறுதி|నిర్ధారి|സ്ഥിരീകരി|\b(reply|say|type|write) (yes|haan)\b|ಹೌದು ಬರೆಯಿರಿ|हाँ लिखें/i.test(text);
+  return /\bconfirm\b|कन्फ़र्म|कन्फर्म|पुष्टि|ಕನ್ಫರ್ಮ್|ಖಚಿತ|ದೃಢ|உறுதி|నిర్ధారి|സ്ഥിരീകരി|\b(reply|say|type|write) (yes|haan)\b|ಹೌದು ಬರೆಯಿರಿ|हाँ लिखें/i.test(text);
 }
 
 /** One pending plan (one Confirm) adding each stock-list delta to its SKU. Same SKU twice is summed first. */
