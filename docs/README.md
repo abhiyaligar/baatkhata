@@ -22,6 +22,7 @@ The product docs live in this folder. Application code, schema, UI, and API rout
 12. [connectors.md](connectors.md): imports and exports, Tally, Google Sheets.
 13. [customer-auth.md](customer-auth.md) and [email-trust.md](email-trust.md): counter accounts, receipts and reset notices.
 14. [infrastructure.md](infrastructure.md): Docker on Render, disk, Postgres, environment variables, daily brief scheduling.
+15. [system-evaluation.md](system-evaluation.md) and [questions-grounded-answers.md](questions-grounded-answers.md): live Owner AI results and every question with its grounded answer.
 
 ## Status
 
