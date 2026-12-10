@@ -125,6 +125,8 @@ npm run doctor:sie     # check configured models are served; add -- --warm to pr
 | [docs/architecture.md](docs/architecture.md) | System diagrams, sequences, ER diagram, multilingual design, safety, performance, deployment |
 | [docs/tech-stack.md](docs/tech-stack.md) | Versions and why each was chosen |
 | [docs/evaluation.md](docs/evaluation.md) | Judge script with exact inputs and expected results |
+| [docs/system-evaluation.md](docs/system-evaluation.md) | Live Owner AI results: correctness, grounding, languages, safety, photos, latency |
+| [docs/questions-grounded-answers.md](docs/questions-grounded-answers.md) | Every owner question with the answer, tools and grounding data |
 | [docs/PRD.md](docs/PRD.md) | Product scope |
 | [docs/product-decisions.md](docs/product-decisions.md) | Locked decisions and thresholds |
 | [docs/agent-pipeline.md](docs/agent-pipeline.md) | SIE calls, match rules, stock and reorder rules, Owner AI search |

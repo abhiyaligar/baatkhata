@@ -103,6 +103,10 @@ Under Owner > Channels > Health, the warm-up card and the AI routing counts (how
 | Human approves money | 5 | `lib/owner-assistant-actions.ts` |
 | Proof | 1 and `npm run cases` | `tests/`, `scripts/run-cases.ts` |
 
+## Live Owner AI results
+
+Results from running every owner question against the live deployment are in [system-evaluation.md](system-evaluation.md). The questions, answers and grounding data are in [questions-grounded-answers.md](questions-grounded-answers.md).
+
 ## What is not covered offline
 
 CI mocks SIE. Whether a given model id answers on your SIE account, and how well Whisper turbo reads Kannada or Tamil audio, can only be checked live. Run `npm run doctor:sie` first to see which configured models SIE serves.
