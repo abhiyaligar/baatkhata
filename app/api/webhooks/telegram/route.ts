@@ -69,6 +69,7 @@ export async function POST(request: Request) {
       image: inbound.image,
       messageId: inbound.messageId,
       isPrivate: inbound.isPrivate,
+      contact: inbound.contact ?? null,
     });
     return NextResponse.json({ ok: true, result });
   } catch (err) {

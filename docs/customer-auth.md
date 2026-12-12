@@ -37,4 +37,5 @@ Do **not** commit `.env` or a real `SESSION_SECRET`.
 
 - Owner desk `/owner` still uses `OWNER_PIN` / `bk_owner` (unchanged)
 - Telegram and WhatsApp webhooks map peers to customer rows without a web password
+- Customer Telegram bot login is the "Share my phone number" button (`/start`, `/login`). The contact is accepted only when `contact.user_id` equals the sender's `from.id`. A customer with that phone (last 10 digits) in the shop is linked to the chat, moving it off the anonymous row. Otherwise the phone is saved on the anonymous Telegram customer row. Replies show a masked number only. `/logout` unlinks. There is no password or email OTP step on Telegram.
 - Judge view `/orders/:id` may load that order’s messages with `order_id`

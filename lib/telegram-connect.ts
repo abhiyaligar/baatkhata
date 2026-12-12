@@ -24,7 +24,7 @@ type TgBody = { ok?: boolean; result?: Record<string, unknown>; description?: st
 
 const USER_BOT_COMMANDS = [
   { command: "new", description: "Start a fresh conversation" },
-  { command: "login", description: "Log in to your account" },
+  { command: "login", description: "Log in by sharing your phone number" },
   { command: "logout", description: "Log out of this chat" },
   { command: "language", description: "Change chat language, e.g. /language kannada" },
 ];
