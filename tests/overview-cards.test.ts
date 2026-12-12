@@ -126,3 +126,32 @@ describe("overview UI wiring", () => {
     expect(src).not.toContain("confirm(");
   });
 });
+
+describe("stock alerts days cover", () => {
+  it("shows a unit with the days-cover number and keeps Out", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const { OverviewCard, coverLabel } = await import("../app/owner/OverviewCards");
+    expect(coverLabel("1.40")).toBe("1.40 days left");
+    expect(coverLabel("1")).toBe("1 day left");
+    expect(coverLabel("—")).toBe("—");
+    const html = renderToStaticMarkup(
+      createElement(OverviewCard, {
+        id: "stock_alerts",
+        shopId: null,
+        dataFailed: false,
+        onJump: () => {},
+        data: {
+          total: 2,
+          items: [
+            { sku: "BEV-FANTA", name: "Fanta", reason: "low_cover", days_cover_display: "1.40" },
+            { sku: "ATA-1", name: "Atta", reason: "out_of_stock", days_cover_display: "0" },
+          ],
+        },
+      }),
+    );
+    expect(html).toContain("1.40 days left");
+    expect(html).toContain("Out");
+    expect(html).not.toContain(">0 days left");
+  });
+});

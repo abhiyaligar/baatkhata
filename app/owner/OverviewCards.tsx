@@ -122,6 +122,13 @@ function DailyBriefSummary({ shopId, onJump }: { shopId: string | null; onJump: 
   );
 }
 
+/** "1.40" becomes "1.40 days left" (a cover of exactly 1 reads "1 day left"); a missing value stays as is. */
+export function coverLabel(display: string | undefined): string {
+  const text = (display ?? "").trim();
+  if (!/^\d+(?:\.\d+)?$/.test(text)) return text;
+  return `${text} ${Number(text) === 1 ? "day" : "days"} left`;
+}
+
 export function OverviewCard({ id, shopId, data, dataFailed, onJump }: Props) {
   if (id === "top_skus") return <TopSkusCard shopId={shopId} onJump={onJump} />;
   if (id === "daily_brief") return <DailyBriefSummary shopId={shopId} onJump={onJump} />;
@@ -155,7 +162,7 @@ export function OverviewCard({ id, shopId, data, dataFailed, onJump }: Props) {
       return (
         <Shell id={id} hint={`${data.total ?? 0} need attention`} onJump={onJump}>
           {items.length === 0 ? <Note>All clear. Nothing is running low.</Note> : (
-            <Rows rows={items.map((a) => ({ key: String(a.sku), warn: true, left: <><strong>{a.sku}</strong><span className="hint"> · {a.name}</span></>, right: a.reason === "out_of_stock" ? "Out" : a.days_cover_display }))} />
+            <Rows rows={items.map((a) => ({ key: String(a.sku), warn: true, left: <><strong>{a.sku}</strong><span className="hint"> · {a.name}</span></>, right: a.reason === "out_of_stock" ? "Out" : coverLabel(a.days_cover_display) }))} />
           )}
         </Shell>
       );
