@@ -72,6 +72,7 @@ import { BRIEF_SYSTEM_ADDON, OWNER_BRIEF_TOOLS, tryRunBriefTool } from "./owner-
 import { OWNER_PRICING_TOOLS, PRICING_SYSTEM_ADDON, tryRunPricingTool } from "./owner-assistant-pricing";
 import { EXPORT_SYSTEM_ADDON, OWNER_EXPORT_TOOLS, tryRunExportTool } from "./owner-assistant-exports";
 import { EXPENSE_SYSTEM_ADDON, OWNER_EXPENSE_TOOLS, tryRunExpenseTool } from "./owner-assistant-expenses";
+import { COUNTER_ORDER_SYSTEM_ADDON, OWNER_COUNTER_ORDER_TOOLS, tryRunCounterOrderTool } from "./owner-assistant-counter-order";
 import { COUNTER_PURCHASE_SYSTEM_ADDON, OWNER_COUNTER_PURCHASE_TOOLS, tryRunCounterPurchaseTool } from "./owner-assistant-counter-purchase";
 import { OWNER_VENDOR_PAYABLES_TOOLS, VENDOR_PAYABLES_SYSTEM_ADDON, tryRunVendorPayablesTool } from "./owner-assistant-vendor-payables";
 import { ACTION_SYSTEM_ADDON, OWNER_ACTION_TOOLS, tryRunActionTool } from "./owner-assistant-actions";
@@ -584,6 +585,7 @@ ${ORDER_SYSTEM_ADDON}
 ${VENDOR_PAYABLES_SYSTEM_ADDON}
 ${EXPENSE_SYSTEM_ADDON}
 ${COUNTER_PURCHASE_SYSTEM_ADDON}
+${COUNTER_ORDER_SYSTEM_ADDON}
 ${PRICING_SYSTEM_ADDON}
 ${BRIEF_SYSTEM_ADDON}
 ${EXPORT_SYSTEM_ADDON}
@@ -957,6 +959,7 @@ export const OWNER_ALL_TOOLS: ChatToolDefinition[] = [
   ...OWNER_VENDOR_PAYABLES_TOOLS,
   ...OWNER_EXPENSE_TOOLS,
   ...OWNER_COUNTER_PURCHASE_TOOLS,
+  ...OWNER_COUNTER_ORDER_TOOLS,
   ...OWNER_PRICING_TOOLS,
   ...OWNER_BRIEF_TOOLS,
   ...OWNER_EXPORT_TOOLS,
@@ -990,6 +993,7 @@ export const OWNER_WRITE_TOOL_NAMES: readonly string[] = [
   "record_vendor_payment",
   "add_expense",
   "record_counter_purchase",
+  "create_counter_order",
   "approve_orders",
 ];
 
@@ -1275,6 +1279,8 @@ async function runTool(
         if (expense) return expense;
         const purchase = await tryRunCounterPurchaseTool(shopId, call, ownerText);
         if (purchase) return purchase;
+        const counterOrder = await tryRunCounterOrderTool(shopId, call, ownerText);
+        if (counterOrder) return counterOrder;
         const pricing = await tryRunPricingTool(shopId, call);
         if (pricing) return pricing;
         const brief = await tryRunBriefTool(shopId, call);

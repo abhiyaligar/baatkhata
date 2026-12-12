@@ -18,6 +18,7 @@ import { runUdhaarStep } from "./owner-assistant-udhaar";
 import { runVendorPayablesStep } from "./owner-assistant-vendor-payables";
 import { runExpenseStep } from "./owner-assistant-expenses";
 import { runCounterPurchaseStep } from "./owner-assistant-counter-purchase";
+import { runCounterOrderStep } from "./owner-assistant-counter-order";
 import { getProductBySku, listProducts, previewUndoLastCatalogueChange, undoLastCatalogueChange, updateProduct } from "./products";
 
 export type OwnerSessionMemory = {
@@ -52,6 +53,7 @@ export type PendingOwnerStepTool =
   | "record_vendor_payment"
   | "add_expense"
   | "record_counter_purchase"
+  | "create_counter_order"
   | "approve_orders"
   | "create_sku"
   | "update_sku"
@@ -128,6 +130,7 @@ const STEP_TOOLS = new Set<string>([
   "record_vendor_payment",
   "add_expense",
   "record_counter_purchase",
+  "create_counter_order",
   "approve_orders",
   "create_sku",
   "update_sku",
@@ -1172,6 +1175,8 @@ async function executeSingleStep(
       return runExpenseStep(shopId, step);
     case "record_counter_purchase":
       return runCounterPurchaseStep(shopId, step);
+    case "create_counter_order":
+      return runCounterOrderStep(shopId, step);
     case "send_owner_summary": {
       try {
         const sent = await sendDailySummary(shopId);
@@ -1585,6 +1590,7 @@ export function activityLineForTool(name: string, ok: boolean, summary: string):
     name === "record_vendor_payment" ||
     name === "add_expense" ||
     name === "record_counter_purchase" ||
+    name === "create_counter_order" ||
     name === "approve_orders" ||
     name === "confirm_pending_action"
   ) {

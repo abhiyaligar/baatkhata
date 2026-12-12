@@ -73,6 +73,7 @@ const WRITE_CASES: Record<string, Record<string, unknown>> = {
   record_vendor_payment: { vendor: "Sharma Wholesale", amount_rupees: 100, method: "cash" },
   add_expense: { amount_rupees: 50, category: "tea_snacks", note: "guard chai" },
   record_counter_purchase: { vendor: "Sharma Wholesale", items: [{ product: "BISC-MONACO", qty: 10, total_rupees: 230 }], payment: "credit" },
+  create_counter_order: { customer_name: "Guard Sale", phone: "9876501234", items: [{ product: "BISC-KRACKJACK", qty: 1 }], payment: "paid_cash" },
   approve_orders: { status: "held at counter" },
 };
 

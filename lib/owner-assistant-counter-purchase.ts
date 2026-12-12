@@ -81,7 +81,7 @@ function rupeesToPaise(raw: unknown): number | null {
 type ProductRow = { sku: string; name: string };
 
 /** The one active product a reference names: a SKU the owner typed, an exact SKU, then name or alias. Null result carries the message. */
-async function pickProduct(shopId: string, rawRef: unknown, ownerText: string): Promise<{ product: ProductRow } | { error: string }> {
+export async function pickProduct(shopId: string, rawRef: unknown, ownerText: string): Promise<{ product: ProductRow } | { error: string }> {
   const ref = typeof rawRef === "string" ? rawRef.trim() : "";
   if (!ref) return { error: "Each item needs a product name or SKU." };
   const typed = await skuNamedByOwner(shopId, ownerText, ref);
