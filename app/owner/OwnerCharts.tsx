@@ -85,6 +85,9 @@ function BarList({ rows, format }: { rows: Array<{ key: string; label: string; v
 const humanize = (value: string) => value.replace(/_/g, " ");
 
 /** Charts from the database. Fetches only when mounted, which is when the Analytics tab opens. */
+/** Empty state for the expenses panel, which sits under a profit summary that always has numbers. */
+export const EXPENSES_EMPTY_COPY = "No expenses in the last 30 days.";
+
 export function OwnerCharts({ shopId, refreshKey = 0 }: { shopId: string | null; refreshKey?: number }) {
   const [data, setData] = useState<Charts | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -238,7 +241,7 @@ export function OwnerCharts({ shopId, refreshKey = 0 }: { shopId: string | null;
             </div>
           </div>
         ) : (
-          empty
+          <p className="hint">{EXPENSES_EMPTY_COPY}</p>
         )}
         <h3>Expenses by month</h3>
         <BarList rows={data.expenses.by_month.map((m) => ({ key: m.month, label: m.month, value: m.total_paise }))} format={(v) => formatRupees(v)} />

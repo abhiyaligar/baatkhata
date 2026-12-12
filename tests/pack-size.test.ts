@@ -1,7 +1,7 @@
 /** Pack size in the phrase picks the matching sibling ("ek dozen ande" is one Eggs 12 pack). */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetOrders, startChat } from "./helpers/transcript";
-import { packSizeOfName, packSizeOfPhrase, pickByPackSize } from "../lib/agent/pack-size";
+import { packSizeOfName, packSizeOfPhrase, pickByPackSize, qtyFromPhraseWeight } from "../lib/agent/pack-size";
 import type { CatalogProduct } from "../lib/agent/match";
 
 vi.mock("../lib/db", async () => (await import("./helpers/transcript")).dbMock());
@@ -94,5 +94,20 @@ describe("eggs in a chat", () => {
     expect(turn.status).toBe("needs_clarification");
     expect(turn.reply).toMatch(/Eggs 6 pack/);
     expect(turn.reply).toMatch(/Eggs 12 pack/);
+  });
+});
+
+describe("qtyFromPhraseWeight", () => {
+  it("2 kilo against a 1kg pack is quantity 2", () => {
+    expect(qtyFromPhraseWeight("2 kilo rice", "India Gate Classic Rice 1kg", 1)).toBe(2);
+    expect(qtyFromPhraseWeight("500 ml x 2", "Milk 250ml", 1)).toBe(2);
+  });
+  it("leaves single packs, mismatched sizes, counts and explicit counts alone", () => {
+    expect(qtyFromPhraseWeight("1 kilo rice", "Rice 1kg", 1)).toBe(1);
+    expect(qtyFromPhraseWeight("5 kilo atta", "Atta 5kg", 1)).toBe(1);
+    expect(qtyFromPhraseWeight("2 kilo atta", "Atta 5kg", 1)).toBe(1);
+    expect(qtyFromPhraseWeight("2 kilo rice", "Rice 1kg", 3)).toBe(3);
+    expect(qtyFromPhraseWeight("dozen ande", "Eggs 12 pack", 1)).toBe(1);
+    expect(qtyFromPhraseWeight("2 kilo rice", "Parle-G", 1)).toBe(1);
   });
 });

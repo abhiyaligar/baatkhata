@@ -1,5 +1,5 @@
 import { thresholds } from "./config/thresholds";
-import { pickByPackSize } from "./agent/pack-size";
+import { pickByPackSize, qtyFromPhraseWeight } from "./agent/pack-size";
 import * as dbModule from "./db";
 import * as autonomyRules from "./rules/autonomy";
 import * as reorderRules from "./rules/reorder";
@@ -1760,7 +1760,7 @@ function draftFromMatch(line: ExtractedLine, matched: PhraseMatch): DraftLine {
   }
   return {
     rawPhrase: line.phrase,
-    qty,
+    qty: qtyFromPhraseWeight(line.phrase, matched.product.name, qty),
     fulfilledQty: 0,
     pricePaise: matched.product.pricePaise,
     lineTotalPaise: 0,

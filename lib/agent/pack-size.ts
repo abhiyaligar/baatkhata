@@ -48,6 +48,21 @@ export function packSizeOfPhrase(phrase: string): PackSize | null {
   return weightOrVolume(text);
 }
 
+/**
+ * "2 kilo rice" against a 1kg pack is two packs. Only a stated weight or volume that is a whole multiple (2 or
+ * more) of the matched product's single pack, with no separate count from the customer (qty 1), changes the
+ * quantity. "5 kilo atta" on a 5kg pack, "2 kilo" on a 5kg pack and count phrases stay as they are.
+ */
+export function qtyFromPhraseWeight(phrase: string, productName: string, qty: number): number {
+  if (qty !== 1) return qty;
+  const wanted = packSizeOfPhrase(phrase);
+  const pack = packSizeOfName(productName);
+  if (!wanted || !pack || wanted.kind === "count" || wanted.kind !== pack.kind || pack.value <= 0) return qty;
+  if (wanted.value % pack.value !== 0) return qty;
+  const multiple = wanted.value / pack.value;
+  return multiple >= 2 && multiple <= 100 ? multiple : qty;
+}
+
 function same(a: PackSize, b: PackSize): boolean {
   return a.kind === b.kind && a.value === b.value;
 }
