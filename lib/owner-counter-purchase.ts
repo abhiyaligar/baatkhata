@@ -1,7 +1,8 @@
 /**
  * Counter purchases: stock the owner buys at the counter. One transaction does all of it, so a failure leaves nothing behind:
  *   - on_hand goes up through stock_ledger (reason 'counter_purchase'),
- *   - COST RULE: the latest unit cost replaces products.cost_paise (and clears the placeholder flag). It is not averaged,
+ *   - COST RULE: the latest unit cost replaces products.cost_paise (and clears the placeholder flag). It is not averaged across purchases,
+ *     but a SKU repeated inside one purchase uses total / qty. A zero cost is refused,
  *     so Counter profit on later sales uses what the owner paid most recently,
  *   - the vendor: an existing one, or a typed name that is added to the vendor list only when addToVendorList is true
  *     (otherwise the name stays on the purchase only, with no vendor_id),
@@ -149,6 +150,8 @@ async function resolveVendor(client: PoolClient, shopId: string, input: CounterP
     if (found.rows.length === 0) throw new HttpError(404, "Vendor not found");
     return { id: String(found.rows[0]!.id), name: String(found.rows[0]!.name), created: false };
   }
+  // Serialise purchases that name the same new supplier (suppliers has no unique name index), so only one inserts it.
+  await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`supplier:${shopId}:${input.supplierName.toLowerCase()}`]);
   const same = await client.query(`SELECT id, name FROM suppliers WHERE shop_id = $1 AND lower(name) = lower($2) ORDER BY active DESC, id LIMIT 1`, [shopId, input.supplierName]);
   if (same.rows[0]) return { id: String(same.rows[0].id), name: String(same.rows[0].name), created: false };
   if (!input.addToVendorList) {
@@ -180,8 +183,8 @@ export async function createCounterPurchase(shopId: string, input: CounterPurcha
     const shop = await db.query(`SELECT id FROM shops WHERE id = $1`, [shopId]);
     if (shop.rows.length === 0) throw new HttpError(404, "Shop not found");
 
-    // One line per product: quantities and totals add up, the last unit cost given wins.
-    const merged = new Map<string, { qty: number; unitCostPaise: number; total: number }>();
+    // One line per product: quantities and totals add up, and the unit cost is total / qty (the weighted cost of this purchase).
+    const merged = new Map<string, { qty: number; total: number }>();
     for (const line of input.lines) {
       const qty = parseQty(line.qty);
       if (qty == null) fail(`${line.sku}: quantity must be above 0 (up to 3 decimals)`);
@@ -190,7 +193,7 @@ export async function createCounterPurchase(shopId: string, input: CounterPurcha
       if (!Number.isInteger(total) || total < 0 || total > MAX_ENTRY_PAISE) fail(`${line.sku}: line total is not valid`);
       const key = line.sku.trim().toUpperCase();
       const prior = merged.get(key);
-      merged.set(key, { qty: Math.round(((prior?.qty ?? 0) + qty) * 1000) / 1000, unitCostPaise: line.unitCostPaise, total: (prior?.total ?? 0) + total });
+      merged.set(key, { qty: Math.round(((prior?.qty ?? 0) + qty) * 1000) / 1000, total: (prior?.total ?? 0) + total });
     }
     const skus = [...merged.keys()].sort();
     const products = await db.query(
@@ -202,7 +205,10 @@ export async function createCounterPurchase(shopId: string, input: CounterPurcha
       const product = bySku.get(key);
       if (!product) throw new HttpError(404, `${key} is not in the catalogue`);
       const want = merged.get(key)!;
-      return { productId: String(product.id), sku: String(product.sku), name: String(product.name), qty: want.qty, unit: want.unitCostPaise, total: want.total };
+      const unit = Math.round(want.total / want.qty);
+      // A zero cost would overwrite products.cost_paise with 0 and make Counter profit equal revenue.
+      if (unit <= 0) fail(`${String(product.sku)}: the cost must be above 0`);
+      return { productId: String(product.id), sku: String(product.sku), name: String(product.name), qty: want.qty, unit, total: want.total };
     });
     const total = priced.reduce((sum, line) => sum + line.total, 0);
     if (total <= 0) fail("The purchase total must be above zero");

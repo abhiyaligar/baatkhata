@@ -106,6 +106,12 @@ export function ExpensesPanel({ shopId, refreshKey = 0, onChanged }: { shopId?: 
           <li>
             Actual profit (Counter profit minus all expenses): <strong>{text(profit.actual_profit_display)}</strong>
           </li>
+          <li className="hint">
+            Cost of goods uses each item's latest cost, so a new purchase price also changes profit shown for earlier days.
+            {Number(profit.skus_without_cost) > 0
+              ? ` ${Number(profit.skus_without_cost)} sold item(s) have no cost set. Counter profit leaves them out, but Actual profit takes off all expenses, so Actual profit may read low.`
+              : ""}
+          </li>
           {byCategory.map((row) => (
             <li key={String(row.category)}>
               {text(row.label)}: {formatTotal(row.total_paise)}

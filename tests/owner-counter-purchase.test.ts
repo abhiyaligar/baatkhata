@@ -163,9 +163,27 @@ describe("createCounterPurchase", () => {
     );
     const p = await product("BISC-MONACO");
     expect(p.on_hand).toBe(6);
-    expect(p.cost_paise).toBe(1200);
+    expect(p.cost_paise).toBe(1150);
     expect(done.lines).toHaveLength(1);
+    expect(done.lines[0]!.unit_cost_paise).toBe(1150);
     expect(done.total_paise).toBe(1000 + 3600);
+  });
+
+  it("refuses a zero or rounded-to-zero unit cost and leaves the product cost alone", async () => {
+    const before = (await product("BISC-MONACO")).cost_paise;
+    await expect(createCounterPurchase(SHOP_ID, purchase({ lines: [{ sku: "BISC-MONACO", qty: 1, unitCostPaise: 500 }, { sku: "BISC-KRACKJACK", qty: 2, unitCostPaise: 0 }] }))).rejects.toThrow(/cost must be above 0/);
+    await expect(createCounterPurchase(SHOP_ID, purchase({ lines: [{ sku: "BISC-MONACO", qty: 10, unitCostPaise: 0, lineTotalPaise: 1 }] }))).rejects.toThrow(/cost must be above 0/);
+    expect((await product("BISC-MONACO")).cost_paise).toBe(before);
+    expect(await sql(`SELECT 1 FROM counter_purchases`)).toHaveLength(0);
+  });
+
+  it("locks on the supplier name before looking it up, so concurrent new-supplier purchases cannot both insert", () => {
+    // The test database is one PGlite connection, so a real race cannot run here. Check the lock comes before the lookup and insert.
+    const src = readFileSync(path.join(ROOT, "lib/owner-counter-purchase.ts"), "utf8");
+    const lock = src.indexOf("pg_advisory_xact_lock");
+    expect(lock).toBeGreaterThan(0);
+    expect(lock).toBeLessThan(src.indexOf("lower(name) = lower($2)"));
+    expect(lock).toBeLessThan(src.indexOf("INSERT INTO suppliers"));
   });
 
   it("keeps an exact line total when the unit cost is rounded", async () => {
