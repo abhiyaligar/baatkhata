@@ -6,6 +6,7 @@ import { getPool } from "./db";
 import { HttpError } from "./http-error";
 import { sqlShopToday } from "./shop-time";
 import { addCredit, recordOrderPayment } from "./udhaar";
+import { PHONE_KEY_SQL, maskPhone, phoneKey } from "./phone-key";
 import { sendWelcomeEmailIfDue } from "./welcome-email";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -112,23 +113,24 @@ async function inTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise
   }
 }
 
-/** Last 10 digits of a phone column, same key as the customer directory duplicate check. */
-const PHONE_KEY = `right(regexp_replace(phone, '\\D', '', 'g'), 10)`;
-
-/** Existing customer for this phone (last 10 digits) or email, else a new one. Returns whether it was created. */
+/** Existing customer for this phone (full number with country code) or email, else a new one. Returns whether it was created. */
 async function findOrCreateCustomer(
   client: PoolClient,
   shopId: string,
   input: CounterSaleInput,
-): Promise<{ id: string; created: boolean }> {
-  const tail = input.phone.replace(/\D+/g, "").slice(-10);
+): Promise<{ id: string; created: boolean; emailIgnored: boolean }> {
+  const key = phoneKey(input.phone);
   const byPhone = await client.query(
-    `SELECT id FROM customers
-     WHERE shop_id = $1 AND merged_into IS NULL AND phone IS NOT NULL AND ${PHONE_KEY} = $2
+    `SELECT id, email FROM customers
+     WHERE shop_id = $1 AND merged_into IS NULL AND phone IS NOT NULL AND ${PHONE_KEY_SQL} = $2
      ORDER BY archived_at IS NOT NULL, created_at, id LIMIT 1`,
-    [shopId, tail],
+    [shopId, key],
   );
-  if (byPhone.rows[0]) return { id: String(byPhone.rows[0].id), created: false };
+  if (byPhone.rows[0]) {
+    // An email typed for a customer who already exists is not saved, so tell the owner.
+    const have = typeof byPhone.rows[0].email === "string" ? byPhone.rows[0].email.toLowerCase() : null;
+    return { id: String(byPhone.rows[0].id), created: false, emailIgnored: !!input.email && have !== input.email };
+  }
   if (input.email) {
     const byEmail = await client.query(
       `SELECT id FROM customers
@@ -136,7 +138,7 @@ async function findOrCreateCustomer(
        ORDER BY archived_at IS NOT NULL, created_at, id LIMIT 1`,
       [shopId, input.email],
     );
-    if (byEmail.rows[0]) return { id: String(byEmail.rows[0].id), created: false };
+    if (byEmail.rows[0]) return { id: String(byEmail.rows[0].id), created: false, emailIgnored: false };
   }
   // A customer with an email needs a password hash. This one is random and never revealed, so the
   // owner-created account cannot be logged into until the customer resets or sets a password.
@@ -146,7 +148,7 @@ async function findOrCreateCustomer(
      VALUES ($1, $2, $3, 'hinglish', $4, $5) RETURNING id`,
     [shopId, input.customerName, input.phone, input.email, passwordHash],
   );
-  return { id: String(inserted.rows[0].id), created: true };
+  return { id: String(inserted.rows[0].id), created: true, emailIgnored: false };
 }
 
 export type CounterSaleResult = {
@@ -155,6 +157,10 @@ export type CounterSaleResult = {
   total_paise: number;
   customer_id: string;
   customer_created: boolean;
+  /** Masked number of the customer the order was filed under, so the owner can spot a typo. */
+  customer_phone_masked: string;
+  /** True when an email was typed for an existing customer and was not saved. */
+  email_ignored: boolean;
   welcome_email: "sent" | "not_due" | "failed";
 };
 
@@ -269,7 +275,7 @@ export async function createOwnerCounterSale(shopId: string, input: CounterSaleI
         lines: priced.length,
       }),
     ]);
-    return { id: orderId, status, total_paise: total, customer_id: customer.id, customer_created: customer.created };
+    return { id: orderId, status, total_paise: total, customer_id: customer.id, customer_created: customer.created, customer_phone_masked: maskPhone(input.phone), email_ignored: customer.emailIgnored };
   });
   const welcome = await sendWelcomeEmailIfDue(created.id);
   return { ...created, welcome_email: welcome };

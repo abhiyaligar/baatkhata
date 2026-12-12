@@ -142,6 +142,27 @@ describe("customer telegram phone login", () => {
     expect(h.handleInbound).not.toHaveBeenCalled();
   });
 
+  it("matches on the full number with country code, not the last 10 digits", async () => {
+    h.byPhone = { id: "acc-1", name: "Asha", language: "en" };
+    await send(null, { contact: { phone: "447876543210", userId: "42", fromId: "42" } });
+    const lookup = h.queries.find((q) => q.sql.includes("regexp_replace(phone"));
+    expect(lookup?.params[1]).toBe("447876543210");
+    expect(lookup?.sql).not.toContain("right(");
+  });
+
+  it("keys an Indian number as 91 plus ten digits", async () => {
+    await send(null, { contact: own });
+    const lookup = h.queries.find((q) => q.sql.includes("regexp_replace(phone"));
+    expect(lookup?.params[1]).toBe("919876543210");
+  });
+
+  it("does not treat an anonymous row as logged in just because it exists", async () => {
+    await send("/start");
+    const q = h.queries.find((x) => x.sql.includes("name <>"));
+    expect(q?.sql).toContain("name <> 'Telegram customer'");
+    expect(q?.sql).toContain("email IS NOT NULL");
+  });
+
   it("attaches the phone to the anonymous row when no customer has it", async () => {
     const res = await send(null, { contact: own });
     const update = h.queries.find((q) => q.sql.includes("UPDATE customers SET phone"));

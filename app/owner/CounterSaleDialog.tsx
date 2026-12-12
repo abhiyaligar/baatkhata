@@ -189,12 +189,14 @@ export function CounterSaleDialog({
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; customer_created?: boolean; welcome_email?: string };
+      const data = (await res.json().catch(() => ({}))) as { error?: string; customer_created?: boolean; welcome_email?: string; customer_phone_masked?: string; email_ignored?: boolean };
       if (!res.ok) throw new Error(data.error ?? `Could not save the order (${res.status})`);
       const welcome = data.welcome_email === "sent" ? " Welcome email sent." : "";
       reset();
       onOpenChange(false);
-      onSaved(`Counter sale saved.${welcome}`);
+      const phoneNote = data.customer_phone_masked ? ` Filed under ${data.customer_phone_masked}. Check the number: that phone can log in to this customer's account on Telegram.` : "";
+      const emailNote = data.email_ignored ? " This customer already exists, so the email was not saved." : "";
+      onSaved(`Counter sale saved.${welcome}${emailNote}${phoneNote}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the order");
     } finally {

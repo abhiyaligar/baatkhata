@@ -96,6 +96,28 @@ describe("createOwnerCounterSale", () => {
     expect(byEmail).toMatchObject({ customer_id: first.customer_id, customer_created: false });
   });
 
+  it("keeps a same-last-10-digits number with another country code as a different customer", async () => {
+    const { createOwnerCounterSale, parseCounterSaleBody } = await lib();
+    const p = await product();
+    const lines = [{ sku: p.sku, qty: 1 }];
+    const indian = await createOwnerCounterSale(SHOP_ID, parseCounterSaleBody({ ...base, email: "", lines }));
+    const uk = await createOwnerCounterSale(SHOP_ID, parseCounterSaleBody({ ...base, customer_name: "Tom", phone: "+44 98765 43210", email: "", lines }));
+    expect(uk.customer_created).toBe(true);
+    expect(uk.customer_id).not.toBe(indian.customer_id);
+    await sql(`DELETE FROM customers WHERE id = $1`, [uk.customer_id]).catch(() => undefined);
+  });
+
+  it("returns a masked phone and flags an email typed for an existing customer", async () => {
+    const { createOwnerCounterSale, parseCounterSaleBody } = await lib();
+    const p = await product();
+    const lines = [{ sku: p.sku, qty: 1 }];
+    const first = await createOwnerCounterSale(SHOP_ID, parseCounterSaleBody({ ...base, email: "", lines }));
+    expect(first.customer_phone_masked).toBe("+91******3210");
+    expect(first.email_ignored).toBe(false);
+    const again = await createOwnerCounterSale(SHOP_ID, parseCounterSaleBody({ ...base, lines }));
+    expect(again).toMatchObject({ customer_created: false, email_ignored: true });
+  });
+
   it("refuses short stock and leaves nothing behind", async () => {
     const { createOwnerCounterSale, parseCounterSaleBody } = await lib();
     const p = await product();

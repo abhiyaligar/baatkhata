@@ -31,17 +31,13 @@ export type OpenOrderFinder = (
 
 type Result = Record<string, unknown>;
 
+import { PHONE_KEY_SQL, maskPhone, phoneKey } from "./phone-key";
+export { maskPhone };
+
 const ANON_NAME = "Telegram customer";
 
 function reply(command: string, message: string, extra: Result = {}): Result {
   return { command, status: "ok", message, blocked: false, ...extra };
-}
-
-/** "+919876543210" becomes "+91******3210". Only the country code and last four digits survive. */
-export function maskPhone(e164: string): string {
-  const digits = e164.replace(/\D+/g, "");
-  if (digits.length <= 6) return "******";
-  return `+${digits.slice(0, digits.length - 10 > 0 ? digits.length - 10 : 2)}******${digits.slice(-4)}`;
 }
 
 function shareKeyboard(label: string): Record<string, unknown> {
@@ -172,9 +168,9 @@ async function takeContact(
   const found = await getPool().query(
     `SELECT id, name, language FROM customers
      WHERE shop_id = $1 AND archived_at IS NULL AND merged_into IS NULL AND phone IS NOT NULL
-       AND right(regexp_replace(phone, '\\D', '', 'g'), 10) = $2
+       AND ${PHONE_KEY_SQL} = $2
      ORDER BY (email IS NOT NULL) DESC, created_at ASC LIMIT 1`,
-    [shopId, phone.replace(/\D+/g, "").slice(-10)],
+    [shopId, phoneKey(phone)],
   );
   const account = found.rows[0];
 
