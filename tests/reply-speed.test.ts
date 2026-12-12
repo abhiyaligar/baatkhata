@@ -57,7 +57,7 @@ describe("composeReply skips the chat model", () => {
     chat.mockResolvedValue(safeGuard());
     const reply = await composeReply(payment);
     expect(reply.sent.body).toBe(
-      "1 Parle-G × ₹10.00 = ₹10.00. Total ₹10.00. Counter pe doge ya UPI? Item add/remove, qty badalna, ya \"uske jagah …\" likh do.",
+      "1 Parle-G × ₹10.00 = ₹10.00. Total ₹10.00. Cash on delivery ya UPI? Item add/remove, qty badalna, ya \"uske jagah …\" likh do.",
     );
     expect(reply.sent.blocked).toBe(false);
     expect(chat).toHaveBeenCalledTimes(1);
@@ -76,7 +76,7 @@ describe("composeReply skips the chat model", () => {
   it("keeps the template when the guard times out", async () => {
     chat.mockRejectedValue(new Error("SIE request timed out."));
     const reply = await composeReply(payment);
-    expect(reply.sent.body).toContain("Counter pe doge ya UPI?");
+    expect(reply.sent.body).toContain("Cash on delivery ya UPI?");
     expect(reply.sent.blocked).toBe(false);
     expect(reply.sent.verdict.label).toBe("unavailable");
   });

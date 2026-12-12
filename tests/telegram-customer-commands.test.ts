@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  state: null as null | { shop_id: string; step: string; email: string | null; live: boolean },
   linked: false,
   open: false,
-  accountHash: "",
+  /** Customer row found by phone, or null when the number is new. */
+  byPhone: null as null | { id: string; name: string; language: string },
   queries: [] as Array<{ sql: string; params: unknown[] }>,
   txn: [] as string[],
   handleInbound: vi.fn(),
@@ -15,22 +15,9 @@ vi.mock("../lib/db", () => ({
   getPool: () => ({
     query: async (sql: string, params: unknown[] = []) => {
       h.queries.push({ sql, params });
-      if (sql.includes("INSERT INTO telegram_customer_login_state")) {
-        h.state = { shop_id: String(params[1]), step: String(params[2]), email: (params[3] as string | null) ?? null, live: true };
-        return { rows: [] };
-      }
-      if (sql.includes("DELETE FROM telegram_customer_login_state")) {
-        h.state = null;
-        return { rows: [] };
-      }
-      if (sql.includes("FROM telegram_customer_login_state")) return { rows: h.state ? [h.state] : [] };
       if (sql.includes("SELECT language FROM customers")) return { rows: [{ language: "en" }] };
-      if (sql.includes("email IS NOT NULL LIMIT 1")) return { rows: h.linked ? [{ id: "acc-1", name: "Asha" }] : [] };
-      if (sql.includes("lower(email)")) {
-        return params[1] === "asha@example.com"
-          ? { rows: [{ id: "acc-1", name: "Asha", language: "en", password_hash: h.accountHash }] }
-          : { rows: [] };
-      }
+      if (sql.includes("telegram_chat_id = $2") && sql.includes("name <>")) return { rows: h.linked ? [{ id: "acc-1", name: "Asha" }] : [] };
+      if (sql.includes("regexp_replace(phone")) return { rows: h.byPhone ? [h.byPhone] : [] };
       if (sql.includes("UPDATE customers SET telegram_chat_id = NULL")) {
         h.linked = false;
         return { rows: [] };
@@ -39,10 +26,9 @@ vi.mock("../lib/db", () => ({
       return { rows: [] };
     },
     connect: async () => ({
-      query: async (sql: string, params: unknown[] = []) => {
+      query: async (sql: string) => {
         h.txn.push(sql.trim().split("\n")[0].slice(0, 60));
         if (sql.includes("SET telegram_chat_id = $2")) h.linked = true;
-        void params;
         return { rows: [] };
       },
       release: () => undefined,
@@ -63,14 +49,22 @@ vi.mock("../lib/chats", () => ({
 }));
 
 import { processBotInbound } from "../lib/bot-inbound";
-import { hashPassword } from "../lib/customer-auth";
 import { resetRateLimits } from "../lib/rate-limit";
 import { templatesFor } from "../lib/reply-templates";
 
 let sent: Array<{ method: string; body: Record<string, unknown> }> = [];
-const PASSWORD = "correct-horse-1";
+const PHONE = "919876543210";
 
-function send(text: string | null, extra: { messageId?: number; isPrivate?: boolean; channel?: "telegram" | "whatsapp"; media?: boolean } = {}) {
+function send(
+  text: string | null,
+  extra: {
+    messageId?: number;
+    isPrivate?: boolean;
+    channel?: "telegram" | "whatsapp";
+    media?: boolean;
+    contact?: { phone: string; userId: string | null; fromId: string | null };
+  } = {},
+) {
   return processBotInbound({
     channel: extra.channel ?? "telegram",
     remoteId: "42",
@@ -79,18 +73,18 @@ function send(text: string | null, extra: { messageId?: number; isPrivate?: bool
     image: extra.media ? { bytes: Buffer.from([1]), filename: "p.jpg", mime: "image/jpeg" } : null,
     messageId: extra.messageId ?? 100,
     isPrivate: extra.isPrivate ?? true,
+    contact: extra.contact ?? null,
   });
 }
 
 const replies = () => sent.filter((c) => c.method === "sendMessage").map((c) => String(c.body.text));
 
 beforeEach(() => {
-  h.state = null;
+  h.byPhone = null;
   h.linked = false;
   h.open = false;
   h.queries = [];
   h.txn = [];
-  h.accountHash = hashPassword(PASSWORD);
   h.handleInbound.mockReset();
   h.handleInbound.mockResolvedValue({ message: "ordered" });
   h.createThread.mockReset();
@@ -115,60 +109,99 @@ afterEach(() => {
   delete process.env.WHATSAPP_PHONE_NUMBER_ID;
 });
 
-describe("customer telegram /login", () => {
-  it("links the chat after email and password, and deletes the password message", async () => {
-    await send("/login");
-    expect(h.state?.step).toBe("email");
-    await send("Asha@Example.com", { messageId: 101 });
-    expect(h.state).toMatchObject({ step: "password", email: "asha@example.com" });
-    const done = await send(PASSWORD, { messageId: 102 });
+const own = { phone: PHONE, userId: "42", fromId: "42" };
+const markup = (res: Record<string, unknown>) => res.reply_markup as Record<string, any> | undefined;
 
-    const deletes = sent.filter((c) => c.method === "deleteMessage");
-    expect(deletes).toHaveLength(1);
-    expect(deletes[0].body).toMatchObject({ chat_id: "42", message_id: 102 });
+describe("customer telegram phone login", () => {
+  it("/login offers the share-phone button and never asks for a password or email", async () => {
+    const res = await send("/login");
+    const t = templatesFor("en");
+    expect(res.message).toBe(t.tgAskPhone);
+    expect(markup(res)?.keyboard[0][0]).toEqual({ text: t.tgShareButton, request_contact: true });
+    expect(String(res.message).toLowerCase()).not.toContain("password");
+    const wire = sent.find((c) => c.method === "sendMessage");
+    expect(wire?.body.reply_markup).toBeTruthy();
+  });
+
+  it("/start shows help with the button for a logged-out private chat only", async () => {
+    const res = await send("/start");
+    expect(res.message).toBe(templatesFor("en").tgHelp);
+    expect(markup(res)?.keyboard[0][0].request_contact).toBe(true);
+    h.linked = true;
+    expect(markup(await send("/start"))).toBeUndefined();
+  });
+
+  it("links an existing customer found by phone and moves the chat off the anonymous row", async () => {
+    h.byPhone = { id: "acc-1", name: "Asha", language: "en" };
+    const res = await send(null, { contact: own });
     expect(h.txn.some((q) => q.includes("SET telegram_chat_id = NULL"))).toBe(true);
     expect(h.txn.some((q) => q.includes("SET telegram_chat_id = $2"))).toBe(true);
-    expect(h.state).toBeNull();
-    expect(done.message).toBe(templatesFor("en").tgLoginDone("Asha"));
-    for (const r of replies()) expect(r).not.toContain(PASSWORD);
+    expect(res.message).toBe(templatesFor("en").tgPhoneLinked("Asha", "+91******3210"));
+    expect(res.logged_in).toBe(true);
+    expect(markup(res)).toEqual({ remove_keyboard: true });
     expect(h.handleInbound).not.toHaveBeenCalled();
   });
 
-  it("gives the same reply for a wrong password and an unknown email", async () => {
-    await send("/login");
-    await send("asha@example.com");
-    const wrong = await send("not-the-password");
-    await send("/login");
-    await send("nobody@example.com");
-    const unknown = await send("whatever-pass");
-    expect(wrong.message).toBe(templatesFor("en").tgLoginFailed);
-    expect(unknown.message).toBe(wrong.message);
+  it("matches on the full number with country code, not the last 10 digits", async () => {
+    h.byPhone = { id: "acc-1", name: "Asha", language: "en" };
+    await send(null, { contact: { phone: "447876543210", userId: "42", fromId: "42" } });
+    const lookup = h.queries.find((q) => q.sql.includes("regexp_replace(phone"));
+    expect(lookup?.params[1]).toBe("447876543210");
+    expect(lookup?.sql).not.toContain("right(");
+  });
+
+  it("keys an Indian number as 91 plus ten digits", async () => {
+    await send(null, { contact: own });
+    const lookup = h.queries.find((q) => q.sql.includes("regexp_replace(phone"));
+    expect(lookup?.params[1]).toBe("919876543210");
+  });
+
+  it("does not treat an anonymous row as logged in just because it exists", async () => {
+    await send("/start");
+    const q = h.queries.find((x) => x.sql.includes("name <>"));
+    expect(q?.sql).toContain("name <> 'Telegram customer'");
+    expect(q?.sql).toContain("email IS NOT NULL");
+  });
+
+  it("attaches the phone to the anonymous row when no customer has it", async () => {
+    const res = await send(null, { contact: own });
+    const update = h.queries.find((q) => q.sql.includes("UPDATE customers SET phone"));
+    expect(update?.params).toEqual(["anon-1", "+919876543210"]);
+    expect(h.txn).toHaveLength(0);
+    expect(res.message).toBe(templatesFor("en").tgPhoneSaved("+91******3210"));
+  });
+
+  it("rejects a contact that belongs to someone else", async () => {
+    const res = await send(null, { contact: { phone: PHONE, userId: "99", fromId: "42" } });
+    expect(res.message).toBe(templatesFor("en").tgContactForeign);
+    expect(h.txn).toHaveLength(0);
+    expect(h.queries.some((q) => q.sql.includes("UPDATE customers SET phone"))).toBe(false);
+    expect(h.queries.some((q) => q.sql.includes("regexp_replace(phone"))).toBe(false);
+  });
+
+  it("rejects a contact with no user_id (typed by hand)", async () => {
+    const res = await send(null, { contact: { phone: PHONE, userId: null, fromId: "42" } });
+    expect(res.message).toBe(templatesFor("en").tgContactForeign);
     expect(h.txn).toHaveLength(0);
   });
 
-  it("asks again for an invalid email", async () => {
-    await send("/login");
-    const res = await send("not an email");
-    expect(res.message).toBe(templatesFor("en").tgBadEmail);
-    expect(h.state?.step).toBe("email");
-  });
-
-  it("locks the chat out after too many wrong passwords", async () => {
-    await send("/login");
-    await send("asha@example.com");
-    let last: Record<string, unknown> = {};
-    for (let i = 0; i < 11; i += 1) last = await send(`wrong-pass-${i}`);
-    expect(last.message).toBe(templatesFor("en").tgTooMany(15));
-    // Even the right password is refused while locked.
-    const locked = await send(PASSWORD);
-    expect(locked.message).toBe(templatesFor("en").tgTooMany(15));
-    expect(h.txn).toHaveLength(0);
+  it("never echoes the full phone number", async () => {
+    h.byPhone = { id: "acc-1", name: "Asha", language: "en" };
+    await send(null, { contact: own });
+    h.byPhone = null;
+    await send(null, { contact: own });
+    await send(null, { contact: { phone: PHONE, userId: "99", fromId: "42" } });
+    for (const r of replies()) {
+      expect(r).not.toContain("9876543210");
+      expect(r).not.toContain(PHONE);
+    }
   });
 
   it("is refused outside a private chat", async () => {
     const res = await send("/login", { isPrivate: false });
     expect(res.message).toBe(templatesFor("en").tgPrivateOnly);
-    expect(h.state).toBeNull();
+    const shared = await send(null, { contact: own, isPrivate: false });
+    expect(shared.message).toBe(templatesFor("en").tgPrivateOnly);
   });
 
   it("says so when already logged in", async () => {
@@ -181,22 +214,15 @@ describe("customer telegram /login", () => {
     h.open = true;
     const res = await send("/login");
     expect(res.message).toBe(templatesFor("en").tgBusy);
-    expect(h.state).toBeNull();
+    h.byPhone = { id: "acc-1", name: "Asha", language: "en" };
+    const shared = await send(null, { contact: own });
+    expect(shared.message).toBe(templatesFor("en").tgBusy);
+    expect(h.txn).toHaveLength(0);
   });
 
-  it("is cancelled by another command and ignores voice or photos", async () => {
-    await send("/login");
+  it("ignores voice or photos", async () => {
     await send(null, { media: true });
-    expect(h.state?.step).toBe("email");
-    await send("/cancel");
-    expect(h.state).toBeNull();
-  });
-
-  it("never stores a password", async () => {
-    await send("/login");
-    await send("asha@example.com");
-    await send(PASSWORD);
-    for (const q of h.queries) expect(JSON.stringify(q.params)).not.toContain(PASSWORD);
+    expect(h.queries.some((q) => q.sql.includes("regexp_replace(phone"))).toBe(false);
   });
 });
 
@@ -246,8 +272,7 @@ describe("unchanged paths", () => {
   it("WhatsApp never runs the account commands", async () => {
     const res = await send("/login", { channel: "whatsapp" });
     expect(String(res.message)).toContain("Unknown command");
-    expect(h.queries.some((q) => q.sql.includes("telegram_customer_login_state"))).toBe(false);
-    expect(h.createThread).not.toHaveBeenCalled();
+        expect(h.createThread).not.toHaveBeenCalled();
   });
 });
 
@@ -258,16 +283,34 @@ describe("account templates", () => {
     for (const lang of ELEVEN) {
       const t = templatesFor(lang);
       const all = [
-        t.tgAskEmail, t.tgBadEmail, t.tgAskPassword, t.tgLoginDone("Asha"), t.tgLoginFailed, t.tgTooMany(3), t.tgAlreadyIn,
+        t.tgShareButton, t.tgAskPhone, t.tgContactForeign, t.tgContactBad, t.tgPhoneLinked("Asha", "+91******3210"),
+        t.tgPhoneSaved("+91******3210"), t.tgAlreadyIn,
         t.tgBusy, t.tgPrivateOnly, t.tgLogoutDone, t.tgNotLoggedIn, t.tgNewDone, t.tgNewOpen, t.tgHelp,
       ];
       for (const line of all) {
         expect(line.length).toBeGreaterThan(5);
         expect(line).not.toContain("—");
       }
-      expect(t.tgLoginDone("Asha")).toContain("Asha");
-      expect(t.tgTooMany(3)).toContain("3");
+      expect(t.tgPhoneLinked("Asha", "+91******3210")).toContain("Asha");
+      expect(t.tgPhoneLinked("Asha", "+91******3210")).toContain("3210");
+      expect(t.tgPhoneSaved("+91******3210")).toContain("3210");
       expect(t.tgHelp).toContain("/login");
     }
+  });
+});
+
+describe("telegram contact parsing", () => {
+  it("reads the shared contact with sender and owner ids", async () => {
+    const { describeTelegramUpdate } = await import("../lib/webhooks/telegram");
+    const parsed = describeTelegramUpdate({
+      message: {
+        message_id: 5,
+        chat: { id: 42, type: "private" },
+        from: { id: 42 },
+        contact: { phone_number: "919876543210", user_id: 42 },
+      },
+    });
+    expect(parsed?.contact).toEqual({ phone: "919876543210", userId: "42", fromId: "42" });
+    expect(parsed?.text).toBeNull();
   });
 });

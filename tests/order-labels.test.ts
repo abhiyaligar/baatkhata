@@ -9,10 +9,10 @@ describe("order labels", () => {
   it("humanizes status and pay method", () => {
     expect(orderStatusLabel("confirming_done")).toBe("Anything else?");
     expect(orderStatusLabel("awaiting_payment_choice")).toBe("Choose payment");
-    expect(orderStatusLabel("held_for_counter")).toBe("Held at counter");
+    expect(orderStatusLabel("held_for_counter")).toBe("Cash on delivery (held)");
     expect(orderStatusLabel("upi_draft")).toBe("UPI draft ready");
     expect(payMethodLabel("upi")).toBe("Contactless UPI");
-    expect(payMethodLabel("counter")).toBe("Pay at counter");
+    expect(payMethodLabel("counter")).toBe("Cash on delivery");
     expect(payMethodLabel(null)).toBeNull();
   });
 

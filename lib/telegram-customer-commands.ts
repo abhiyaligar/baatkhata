@@ -1,19 +1,18 @@
 import { createChatThread, ensureDefaultChat, resolveBotPeer } from "./chats";
-import { hashPassword, normalizeEmail, verifyPassword } from "./customer-auth";
 import { getPool } from "./db";
 import { isLanguageId, type LanguageId } from "./languages";
+import { toE164 } from "./owner-counter-sale";
 import { getShop } from "./orders";
 import { clearKey, POLICIES, recordHit } from "./rate-limit";
 import { templatesFor } from "./reply-templates";
-import { deleteTelegramMessage } from "./webhooks/telegram";
 
 /**
  * Account commands on the customer Telegram bot: /new, /login, /logout.
+ * Login is the "Share my phone number" button. Telegram only accepts the contact for the sender's own
+ * number when we compare contact.user_id with from.id, so a forwarded or typed contact is refused.
  * A chat that never logs in keeps its anonymous "Telegram customer" row and orders as before.
- * Passwords are checked and dropped. Only the typed email is kept, for up to 10 minutes.
+ * Nothing but the number on the customer row is stored, and replies only ever show a masked number.
  */
-
-const STATE_TTL_MIN = 10;
 
 export type TelegramCommandInput = {
   remoteId: string;
@@ -21,6 +20,7 @@ export type TelegramCommandInput = {
   hasMedia: boolean;
   messageId?: number | null;
   isPrivate?: boolean;
+  contact?: { phone: string; userId: string | null; fromId: string | null } | null;
 };
 
 export type OpenOrderFinder = (
@@ -30,32 +30,25 @@ export type OpenOrderFinder = (
 ) => Promise<{ id: string; status: string; language: LanguageId } | null>;
 
 type Result = Record<string, unknown>;
-type LoginState = { shopId: string; step: "email" | "password"; email: string | null };
 
-let dummyHash: string | null = null;
+import { PHONE_KEY_SQL, maskPhone, phoneKey } from "./phone-key";
+export { maskPhone };
 
-/** Run one scrypt check against a throwaway hash so an unknown email costs the same as a wrong password. */
-function burnVerify(password: string): void {
-  dummyHash ??= hashPassword("baatkhata-dummy");
-  verifyPassword(password, dummyHash);
-}
-
-/** Check a password against a stored scrypt hash. Never throws on a malformed hash. */
-export function passwordMatches(password: string, stored: string | null): boolean {
-  if (!stored) {
-    burnVerify(password);
-    return false;
-  }
-  try {
-    return verifyPassword(password, stored);
-  } catch {
-    return false;
-  }
-}
+const ANON_NAME = "Telegram customer";
 
 function reply(command: string, message: string, extra: Result = {}): Result {
   return { command, status: "ok", message, blocked: false, ...extra };
 }
+
+function shareKeyboard(label: string): Record<string, unknown> {
+  return {
+    keyboard: [[{ text: label, request_contact: true }]],
+    resize_keyboard: true,
+    one_time_keyboard: true,
+  };
+}
+
+const REMOVE_KEYBOARD = { remove_keyboard: true };
 
 async function chatLanguage(chatId: string): Promise<LanguageId> {
   const res = await getPool().query(
@@ -66,39 +59,10 @@ async function chatLanguage(chatId: string): Promise<LanguageId> {
   return typeof language === "string" && isLanguageId(language) ? language : "hinglish";
 }
 
-async function loadState(chatId: string): Promise<LoginState | null> {
-  const res = await getPool().query(
-    `SELECT shop_id, step, email, expires_at > now() AS live
-     FROM telegram_customer_login_state WHERE chat_id = $1`,
-    [chatId],
-  );
-  const row = res.rows[0];
-  if (!row) return null;
-  if (!row.live) {
-    await clearState(chatId);
-    return null;
-  }
-  return { shopId: String(row.shop_id), step: row.step === "password" ? "password" : "email", email: row.email ?? null };
-}
-
-async function saveState(chatId: string, shopId: string, step: "email" | "password", email: string | null): Promise<void> {
-  await getPool().query(
-    `INSERT INTO telegram_customer_login_state (chat_id, shop_id, step, email, expires_at, updated_at)
-     VALUES ($1, $2, $3, $4, now() + ($5 || ' minutes')::interval, now())
-     ON CONFLICT (chat_id) DO UPDATE
-       SET shop_id = EXCLUDED.shop_id, step = EXCLUDED.step, email = EXCLUDED.email,
-           expires_at = EXCLUDED.expires_at, updated_at = now()`,
-    [chatId, shopId, step, email, String(STATE_TTL_MIN)],
-  );
-}
-
-async function clearState(chatId: string): Promise<void> {
-  await getPool().query(`DELETE FROM telegram_customer_login_state WHERE chat_id = $1`, [chatId]);
-}
-
 async function linkedAccount(shopId: string, chatId: string): Promise<{ id: string; name: string } | null> {
   const res = await getPool().query(
-    `SELECT id, name FROM customers WHERE shop_id = $1 AND telegram_chat_id = $2 AND email IS NOT NULL LIMIT 1`,
+    `SELECT id, name FROM customers
+     WHERE shop_id = $1 AND telegram_chat_id = $2 AND (email IS NOT NULL OR name <> '${ANON_NAME}') LIMIT 1`,
     [shopId, chatId],
   );
   return res.rows[0] ? { id: String(res.rows[0].id), name: String(res.rows[0].name ?? "") } : null;
@@ -131,7 +95,7 @@ async function unlinkChat(shopId: string, chatId: string): Promise<void> {
 }
 
 /**
- * Returns a reply for the commands and login steps handled here, or null so the caller continues
+ * Returns a reply for the commands and the shared contact handled here, or null so the caller continues
  * with the normal ordering path. Only called for the Telegram channel.
  */
 export async function handleTelegramCustomerInput(
@@ -142,96 +106,96 @@ export async function handleTelegramCustomerInput(
   if (input.hasMedia) return null;
   const chatId = input.remoteId;
 
-  if (command === "login") return startLogin(input, findOpenOrder);
+  if (input.contact) return takeContact(input, input.contact, findOpenOrder);
+  if (command === "login") return askPhone(input, findOpenOrder);
   if (command === "logout") return logout(chatId, findOpenOrder);
   if (command === "new") return startNew(chatId, findOpenOrder);
 
-  if (command) {
-    // Any other slash command ends a half-finished login.
-    await clearState(chatId);
-    if (command === "start" || command === "help") {
-      return reply(command, templatesFor(await chatLanguage(chatId)).tgHelp);
+  if (command === "start") {
+    const t = templatesFor(await chatLanguage(chatId));
+    const shop = await getShop(null);
+    const shopId = String(shop.id);
+    // Offer the button only to a private chat that is not logged in yet.
+    if (input.isPrivate && !(await linkedAccount(shopId, chatId))) {
+      return reply(command, t.tgHelp, { reply_markup: shareKeyboard(t.tgShareButton) });
     }
-    return null;
+    return reply(command, t.tgHelp);
   }
-
-  const text = input.text?.trim();
-  if (!text) return null;
-  const state = await loadState(chatId);
-  if (!state) return null;
-  return state.step === "email" ? takeEmail(chatId, state, text) : takePassword(input, state, text, findOpenOrder);
+  if (command === "help") return reply(command, templatesFor(await chatLanguage(chatId)).tgHelp);
+  return null;
 }
 
-async function startLogin(input: TelegramCommandInput, findOpenOrder: OpenOrderFinder): Promise<Result> {
+async function askPhone(input: TelegramCommandInput, findOpenOrder: OpenOrderFinder): Promise<Result> {
   const chatId = input.remoteId;
   const t = templatesFor(await chatLanguage(chatId));
-  await clearState(chatId);
   if (!input.isPrivate) return reply("login", t.tgPrivateOnly);
   const shop = await getShop(null);
   const shopId = String(shop.id);
   if (await linkedAccount(shopId, chatId)) return reply("login", t.tgAlreadyIn);
   const peer = await resolveBotPeer({ shopId, channel: "telegram", remoteId: chatId });
   if (await findOpenOrder(shopId, chatId, peer.customerId)) return reply("login", t.tgBusy);
-  await saveState(chatId, shopId, "email", null);
-  return reply("login", t.tgAskEmail);
+  return reply("login", t.tgAskPhone, { reply_markup: shareKeyboard(t.tgShareButton) });
 }
 
-async function takeEmail(chatId: string, state: LoginState, text: string): Promise<Result> {
-  const t = templatesFor(await chatLanguage(chatId));
-  const email = normalizeEmail(text);
-  if (!email) return reply("login", t.tgBadEmail);
-  await saveState(chatId, state.shopId, "password", email);
-  return reply("login", t.tgAskPassword);
-}
-
-async function takePassword(
+async function takeContact(
   input: TelegramCommandInput,
-  state: LoginState,
-  password: string,
+  contact: NonNullable<TelegramCommandInput["contact"]>,
   findOpenOrder: OpenOrderFinder,
 ): Promise<Result> {
   const chatId = input.remoteId;
   const t = templatesFor(await chatLanguage(chatId));
-  // Take the password out of the chat before anything else. A failed delete is not fatal.
-  if (input.messageId != null) {
-    try {
-      await deleteTelegramMessage(chatId, input.messageId);
-    } catch {
-      // Ignored on purpose.
-    }
+  if (!input.isPrivate) return reply("login", t.tgPrivateOnly);
+
+  // Only the sender's own number counts. A forwarded contact, or one typed by hand (no user_id), is refused.
+  if (!contact.userId || !contact.fromId || contact.userId !== contact.fromId) {
+    return reply("login", t.tgContactForeign, { reply_markup: shareKeyboard(t.tgShareButton) });
   }
 
-  // Per-chat limit, counted before the awaited check so parallel messages cannot beat it.
   const key = `customer-tg:${chatId}`;
   const lockedFor = recordHit(key, POLICIES.customerLogin);
-  if (lockedFor > 0) return reply("login", t.tgTooMany(Math.max(1, Math.ceil(lockedFor / 60))));
+  if (lockedFor > 0) return reply("login", t.tgContactBad);
 
-  const res = await getPool().query(
-    `SELECT id, name, language, password_hash FROM customers WHERE shop_id = $1 AND lower(email) = $2 LIMIT 1`,
-    [state.shopId, state.email ?? ""],
+  const raw = contact.phone.trim();
+  const phone = toE164(raw.startsWith("+") ? raw : `+${raw}`);
+  if (!phone) return reply("login", t.tgContactBad);
+  const masked = maskPhone(phone);
+
+  const shop = await getShop(null);
+  const shopId = String(shop.id);
+  if (await linkedAccount(shopId, chatId)) return reply("login", t.tgAlreadyIn, { reply_markup: REMOVE_KEYBOARD });
+
+  const peer = await resolveBotPeer({ shopId, channel: "telegram", remoteId: chatId });
+  const found = await getPool().query(
+    `SELECT id, name, language FROM customers
+     WHERE shop_id = $1 AND archived_at IS NULL AND merged_into IS NULL AND phone IS NOT NULL
+       AND ${PHONE_KEY_SQL} = $2
+     ORDER BY (email IS NOT NULL) DESC, created_at ASC LIMIT 1`,
+    [shopId, phoneKey(phone)],
   );
-  const account = res.rows[0];
-  const ok = passwordMatches(password, account ? (account.password_hash ?? null) : null);
-  if (!account || !ok) return reply("login", t.tgLoginFailed);
+  const account = found.rows[0];
 
-  const accountId = String(account.id);
-  const peer = await resolveBotPeer({ shopId: state.shopId, channel: "telegram", remoteId: chatId });
-  if (peer.customerId !== accountId && (await findOpenOrder(state.shopId, chatId, peer.customerId))) {
-    await clearState(chatId);
-    return reply("login", t.tgBusy);
+  if (!account || String(account.id) === peer.customerId) {
+    // No existing customer with this number: keep the anonymous row and attach the number to it.
+    await getPool().query(`UPDATE customers SET phone = $2 WHERE id = $1`, [peer.customerId, phone]);
+    clearKey(key);
+    return reply("login", t.tgPhoneSaved(masked), { reply_markup: REMOVE_KEYBOARD, phone_saved: true });
   }
 
+  const accountId = String(account.id);
+  if (await findOpenOrder(shopId, chatId, peer.customerId)) return reply("login", t.tgBusy);
+
   clearKey(key);
-  await linkChatToAccount(state.shopId, chatId, accountId);
-  await ensureDefaultChat(accountId, state.shopId);
-  await clearState(chatId);
+  await linkChatToAccount(shopId, chatId, accountId);
+  await ensureDefaultChat(accountId, shopId);
   const language = typeof account.language === "string" && isLanguageId(account.language) ? account.language : "hinglish";
-  return reply("login", templatesFor(language).tgLoginDone(String(account.name ?? "")), { logged_in: true });
+  return reply("login", templatesFor(language).tgPhoneLinked(String(account.name ?? ""), masked), {
+    reply_markup: REMOVE_KEYBOARD,
+    logged_in: true,
+  });
 }
 
 async function logout(chatId: string, findOpenOrder: OpenOrderFinder): Promise<Result> {
   const t = templatesFor(await chatLanguage(chatId));
-  await clearState(chatId);
   const shop = await getShop(null);
   const shopId = String(shop.id);
   const account = await linkedAccount(shopId, chatId);
@@ -242,7 +206,6 @@ async function logout(chatId: string, findOpenOrder: OpenOrderFinder): Promise<R
 }
 
 async function startNew(chatId: string, findOpenOrder: OpenOrderFinder): Promise<Result> {
-  await clearState(chatId);
   const shop = await getShop(null);
   const shopId = String(shop.id);
   const peer = await resolveBotPeer({ shopId, channel: "telegram", remoteId: chatId });

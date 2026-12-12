@@ -106,6 +106,9 @@ describe("pure helpers", () => {
 
   it("maps status labels to keys", () => {
     expect(resolveOrderStatus("held at counter")).toBe("held_for_counter");
+    expect(resolveOrderStatus("cash on delivery")).toBe("held_for_counter");
+    expect(resolveOrderStatus("COD")).toBe("held_for_counter");
+    expect(resolveOrderStatus("counter")).toBe("held_for_counter");
     expect(resolveOrderStatus("UPI draft")).toBe("upi_draft");
     expect(resolveOrderStatus("choose payment")).toBe("awaiting_payment_choice");
     expect(resolveOrderStatus("Anything else?")).toBe("confirming_done");
@@ -320,11 +323,11 @@ describe("report tools on seeded data", () => {
     const all = await run("list_orders", { period: "today" });
     expect(all.total_orders).toBe(4);
     const counts = Object.fromEntries((all.status_counts as Array<{ status_label: string; count: number }>).map((s) => [s.status_label, s.count]));
-    expect(counts).toMatchObject({ Paid: 1, "Held at counter": 2, "UPI draft ready": 1 });
+    expect(counts).toMatchObject({ Paid: 1, "Cash on delivery (held)": 2, "UPI draft ready": 1 });
 
-    const held = await run("list_orders", { status: "held at counter", period: "today" });
+    const held = await run("list_orders", { status: "cash on delivery", period: "today" });
     expect(held.matching_count).toBe(2);
-    expect((held.orders as Array<{ status_label: string }>).every((o) => o.status_label === "Held at counter")).toBe(true);
+    expect((held.orders as Array<{ status_label: string }>).every((o) => o.status_label === "Cash on delivery (held)")).toBe(true);
     const upi = await run("list_orders", { status: "UPI draft" });
     expect((upi.orders as Array<{ waiting_for_payment: boolean }>)[0]!.waiting_for_payment).toBe(true);
     expect((await run("list_orders", { status: "bogus" }))._ok).toBe(false);

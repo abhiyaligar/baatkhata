@@ -5,7 +5,7 @@ export const ORDER_STATUS_LABEL: Record<string, string> = {
   needs_clarification: "Needs an answer",
   confirming_done: "Anything else?",
   awaiting_payment_choice: "Choose payment",
-  held_for_counter: "Held at counter",
+  held_for_counter: "Cash on delivery (held)",
   upi_draft: "UPI draft ready",
   confirmed: "Confirmed",
   paid: "Paid",
@@ -19,7 +19,7 @@ export const ORDER_STATUS_LABEL: Record<string, string> = {
 export const WAITING_FOR_PAYMENT_STATUSES = ["awaiting_payment_choice", "upi_draft"] as const;
 
 export const PAY_METHOD_LABEL: Record<string, string> = {
-  counter: "Pay at counter",
+  counter: "Cash on delivery",
   upi: "Contactless UPI",
 };
 

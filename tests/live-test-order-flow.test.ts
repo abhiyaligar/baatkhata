@@ -332,7 +332,7 @@ describe("issue 9: payment claims after the bill is held or UPI", () => {
     const turn = await chat.say(claim, { fresh: true });
     expect(turn.status).toBe("held_for_counter");
     expect(turn.orderId).toBe(chat.turns[1]!.orderId);
-    expect(turn.reply).toMatch(/counter pe hold hai/);
+    expect(turn.reply).toMatch(/cash on delivery pe hold hai/);
     expect(turn.reply).not.toMatch(/naam|bulaun/i);
     expect(turn.total).toBe(156);
     expect((await sql(`SELECT count(*)::int AS n FROM orders`))[0]!.n).toBe(before);
@@ -351,7 +351,7 @@ describe("issue 9: payment claims after the bill is held or UPI", () => {
     const turn = await chat.say("payment kar diya", { fresh: true });
     expect(turn.raw.language).toBe("hinglish");
     expect(turn.reply).not.toMatch(/ide|madi/);
-    expect(turn.reply).toMatch(/counter pe hold hai/);
+    expect(turn.reply).toMatch(/cash on delivery pe hold hai/);
   });
 
   it("an English bill is answered in English", async () => {
@@ -361,7 +361,7 @@ describe("issue 9: payment claims after the bill is held or UPI", () => {
     await chat.say("thats it");
     await payOrder(chat.orderId!, "counter");
     const turn = await chat.say("payment kar diya", { fresh: true });
-    expect(turn.reply).toMatch(/held at the counter/);
+    expect(turn.reply).toMatch(/held as cash on delivery/);
   });
 
   it("a UPI draft says the shop will confirm, and never marks the order paid", async () => {
@@ -384,7 +384,7 @@ describe("issue 9: payment claims after the bill is held or UPI", () => {
     await chat.say("bas");
     await payOrder(chat.orderId!, "counter");
     const turn = await chat.say("paid");
-    expect(turn.reply).toMatch(/counter pe hold hai/);
+    expect(turn.reply).toMatch(/cash on delivery pe hold hai/);
   });
 
   it("with no held bill a claim gets a no-bill reply, not a name question or an order", async () => {

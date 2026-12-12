@@ -9,7 +9,12 @@ export type TelegramInbound = {
   image: MediaFile | null;
   messageId: number | null;
   isPrivate: boolean;
+  /** A shared contact (the "Share my phone number" button). Null for every other message. */
+  contact?: TelegramSharedContact | null;
 };
+
+/** `userId` is the Telegram user the number belongs to, `fromId` the sender. Login needs them equal. */
+export type TelegramSharedContact = { phone: string; userId: string | null; fromId: string | null };
 
 export type TelegramFile = { file_id: string; mime_type?: string; file_name?: string; file_size?: number };
 export type TelegramPhoto = { file_id: string; file_size?: number; width?: number; height?: number };
@@ -22,6 +27,8 @@ type TelegramMessage = {
   audio?: TelegramFile;
   photo?: TelegramPhoto[];
   document?: TelegramFile;
+  from?: { id?: number };
+  contact?: { phone_number?: string; user_id?: number };
 };
 
 type TelegramUpdate = {
@@ -82,6 +89,7 @@ export function describeTelegramUpdate(body: unknown): {
   photoFileId: string | null;
   photoMime: string | null;
   photoName: string | null;
+  contact?: TelegramSharedContact | null;
 } | null {
   if (!body || typeof body !== "object") return null;
   const update = body as TelegramUpdate;
@@ -123,6 +131,25 @@ export function describeTelegramUpdate(body: unknown): {
       photoName: null,
     };
   }
+  const shared = message.contact;
+  if (shared && typeof shared.phone_number === "string" && shared.phone_number.trim()) {
+    return {
+      remoteId: String(chatId),
+      messageId,
+      isPrivate,
+      text: null,
+      voiceFileId: null,
+      voiceMime: null,
+      photoFileId: null,
+      photoMime: null,
+      photoName: null,
+      contact: {
+        phone: shared.phone_number.trim(),
+        userId: typeof shared.user_id === "number" ? String(shared.user_id) : null,
+        fromId: typeof message.from?.id === "number" ? String(message.from.id) : null,
+      },
+    };
+  }
   if (!text && !caption) return null;
   return {
     remoteId: String(chatId),
@@ -156,6 +183,9 @@ export async function loadTelegramInbound(body: unknown): Promise<TelegramInboun
     );
     return { remoteId: described.remoteId, text: described.text, audio: null, image, messageId: described.messageId, isPrivate: described.isPrivate };
   }
+  if (described.contact) {
+    return { remoteId: described.remoteId, text: null, audio: null, image: null, messageId: described.messageId, isPrivate: described.isPrivate, contact: described.contact };
+  }
   if (described.text) {
     return { remoteId: described.remoteId, text: described.text, audio: null, image: null, messageId: described.messageId, isPrivate: described.isPrivate };
   }
@@ -185,12 +215,17 @@ export async function downloadTelegramFile(
   return { bytes, filename, mime };
 }
 
-export async function sendTelegramText(chatId: string, text: string, botToken?: string): Promise<void> {
+export async function sendTelegramText(
+  chatId: string,
+  text: string,
+  botToken?: string,
+  replyMarkup?: Record<string, unknown>,
+): Promise<void> {
   const token = await resolveToken(botToken);
   const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4000) }),
+    body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4000), ...(replyMarkup ? { reply_markup: replyMarkup } : {}) }),
   });
   const body = await response.json().catch(() => null);
   if (!response.ok || (body && typeof body === "object" && (body as { ok?: boolean }).ok === false)) {

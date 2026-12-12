@@ -269,7 +269,7 @@ export function OrderCard({
         {status === "confirming_done" ? (
           <span className="bk-order-status-hint">Say if you need anything else</span>
         ) : null}
-        {held ? <span className="bk-order-status-hint">Bag ready at the counter</span> : null}
+        {held ? <span className="bk-order-status-hint">Bag ready, cash on delivery</span> : null}
         {upiReady ? <span className="bk-order-status-hint">Draft link only — not charged</span> : null}
       </div>
 
@@ -392,7 +392,7 @@ export function OrderCard({
       {status === "awaiting_payment_choice" || held || upiReady ? (
         <dl className="bk-pay-explain" aria-label="What the payment choices mean">
           <div className={held ? "is-active" : undefined}>
-            <dt>Hold bill (pay at counter)</dt>
+            <dt>Hold bill (cash on delivery)</dt>
             <dd>The bag is kept ready. You pay in person at the shop. Nothing is charged online.</dd>
           </div>
           <div className={upiReady ? "is-active" : undefined}>

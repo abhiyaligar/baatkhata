@@ -154,7 +154,7 @@ The full click-by-click script is in [docs/evaluation.md](docs/evaluation.md). T
 | Holds back on a rule | Counter reply | `lib/rules/stock.ts` | Ask for 10 toor dal when 4 are on hand (part-fill) and for out-of-stock rice (hold) |
 | Reply in the customer's language | Counter reply | `lib/agent/reply.ts`, `lib/reply-templates.ts` | Each case above replies in the language it was sent in |
 | Guard model checks messages | Reply JSON `guard_verdict` | `lib/agent/reply.ts` | Read `guard_verdict` on `/api/messages` |
-| Money waits for a person | Pay at counter or contactless; Owner AI writes | `lib/orders.ts`, `lib/owner-assistant-actions.ts` | Ask the Owner AI "set Maggi price to 50". It proposes and waits for Confirm |
+| Money waits for a person | Cash on delivery or contactless; Owner AI writes | `lib/orders.ts`, `lib/owner-assistant-actions.ts` | Ask the Owner AI "set Maggi price to 50". It proposes and waits for Confirm |
 | Structured JSON with messages | `/api/messages`, `/api/orders/:id` | `lib/orders.ts` | Each message row carries a `payload` JSON |
 | Owner questions from live data | `/owner` AI chat | `lib/owner-ai-router.ts`, `lib/owner-ai-fast-path.ts`, `lib/owner-assistant.ts` | Ask "aaj ki sales", "kitna udhaar baaki hai", "which items are low on stock", "this week vs last week" |
 

@@ -20,7 +20,7 @@ There is one seeded shop in the demo. There is no signup.
 3. Turn it into typed lines: phrase, quantity, unit. Extract a customer name only if one was said.
 4. Match each phrase to a catalogue SKU and show confidence. If two SKUs are too close, ask. If none is close enough, say so.
 5. Apply stock. Accept, part-fill, or hold the line, and explain why.
-6. Ask whether they will pay at the counter or contactless.
+6. Ask whether they will cash on delivery or contactless.
 7. Save a structured order and the outbound message. Counter payment is `held_for_counter`. Contactless is `upi_draft` plus a mock UPI link. Neither status means paid.
 
 ### Shelf

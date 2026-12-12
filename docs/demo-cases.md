@@ -54,7 +54,7 @@ Transcripts covered by `tests/counter-questions.test.ts`. Questions never change
 3. Out of stock. With Maggi at 0 the answer says it is out of stock and lists in-stock products of the same substitute group. No offer.
 4. Unknown product. Customer: "unobtainium hai kya?" Counter: not in the list. No "doosra naam" loop, the order is untouched.
 5. Mixed. Customer: "2 maggi aur dove hai kya?" Counter adds 2 Maggi, then answers about Dove in the same reply.
-6. Held bill. After the bill is held at the counter, "maggi hai kya?" is answered with no 409, whether or not the old order id is sent.
+6. Held bill. After the bill is held as cash on delivery, "maggi hai kya?" is answered with no 409, whether or not the old order id is sent.
 7. Order status. A customer with two orders asking "mera order kahan hai?" gets the latest one. A second customer asking gets "no order", never the first customer's total.
 8. Kannada. "ಮ್ಯಾಗಿ ಇದೆಯಾ?" is answered in Kannada from the same stock and price in the database.
 

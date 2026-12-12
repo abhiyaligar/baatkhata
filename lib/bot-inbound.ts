@@ -25,6 +25,8 @@ export type BotMessageInput = {
   /** Telegram only: id of the inbound message (so a typed password can be deleted) and whether the chat is private. */
   messageId?: number | null;
   isPrivate?: boolean;
+  /** Telegram only: a contact shared with the "Share my phone number" button. */
+  contact?: { phone: string; userId: string | null; fromId: string | null } | null;
 };
 
 export { paymentMethodFromText } from "./payment-choice";
@@ -65,6 +67,7 @@ export async function processBotInbound(input: BotMessageInput): Promise<Record<
         hasMedia: Boolean(input.audio || input.image),
         messageId: input.messageId,
         isPrivate: input.isPrivate,
+        contact: input.contact ?? null,
       },
       command ? command.command : null,
       (shopId, chatId, customerId) => findOpenPeerOrder(shopId, "telegram", chatId, customerId),
@@ -219,7 +222,7 @@ async function finalizeBotResult(
   let replyError: string | null = null;
   if (reply && !input.skipReply) {
     try {
-      await sendBotReply(input.channel, input.remoteId, reply);
+      await sendBotReply(input.channel, input.remoteId, reply, result.reply_markup as Record<string, unknown> | undefined);
     } catch (err) {
       // Soft-fail delivery after the Counter extract/match/pay path already succeeded,
       // so provider retries do not double-create the order.
@@ -237,9 +240,15 @@ async function finalizeBotResult(
   };
 }
 
-async function sendBotReply(channel: BotChannel, remoteId: string, text: string): Promise<void> {
+async function sendBotReply(
+  channel: BotChannel,
+  remoteId: string,
+  text: string,
+  replyMarkup?: Record<string, unknown>,
+): Promise<void> {
   if (channel === "telegram") {
-    await sendTelegramText(remoteId, text);
+    if (replyMarkup) await sendTelegramText(remoteId, text, undefined, replyMarkup);
+    else await sendTelegramText(remoteId, text);
     return;
   }
   await sendWhatsAppText(remoteId, text);

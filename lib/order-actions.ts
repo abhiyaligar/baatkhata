@@ -9,6 +9,7 @@ import {
   type OwnerOrderAction,
 } from "./rules/order-lifecycle";
 import { sqlShopToday } from "./shop-time";
+import { sendWelcomeEmailIfDue } from "./welcome-email";
 import { addCredit, recordOrderPayment, reverseOrderCredit } from "./udhaar";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -148,7 +149,7 @@ export async function applyOwnerOrderAction(
   options: { reason?: string; method?: "cash" | "upi" } = {},
 ): Promise<{ id: string; status: string; message_sent: boolean }> {
   assertUuid(orderId, "order id");
-  return inTransaction(async (client) => {
+  const outcome = await inTransaction(async (client) => {
     const order = await lockOrder(client, orderId);
     if (!canOwnerAct(order.status, action)) {
       throw new HttpError(409, `Cannot ${action.replace("_", " ")} an order that is ${order.status.replaceAll("_", " ")}`);
@@ -194,6 +195,9 @@ export async function applyOwnerOrderAction(
     const sent = notice ? await postCustomerMessage(client, order, notice, `order_${action}`) : false;
     return { id: order.id, status: ownerActionTarget(action), message_sent: sent };
   });
+  // Mark paid is one of the moments the one-time welcome email can go (it never throws and sends once).
+  if (action === "mark_paid") await sendWelcomeEmailIfDue(outcome.id);
+  return outcome;
 }
 
 /** Owner free-text note into the customer's chat thread for this order. */

@@ -158,7 +158,7 @@ export const OWNER_REPORT_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "list_orders",
       description:
-        "Orders in a period with counts per status label, optionally filtered by status. Status filter accepts the label or key: needs name, needs answer, anything else, choose payment, held at counter, UPI draft, paid, on credit (udhaar), cancelled, rejected. Also waiting_for_payment / unpaid / pending (choose payment and UPI draft together). For pending or unpaid orders pass a wide period such as 30d: they are not limited to today. Say each status_label as given.",
+        "Orders in a period with counts per status label, optionally filtered by status. Status filter accepts the label or key: needs name, needs answer, anything else, choose payment, cash on delivery (also accepts held at counter, counter, COD), UPI draft, paid, on credit (udhaar), cancelled, rejected. Also waiting_for_payment / unpaid / pending (choose payment and UPI draft together). For pending or unpaid orders pass a wide period such as 30d: they are not limited to today. Say each status_label as given.",
       parameters: {
         type: "object",
         properties: {
@@ -348,6 +348,10 @@ export function resolveOrderStatus(input: string): string | null {
     "choose payment": "awaiting_payment_choice",
     "awaiting payment choice": "awaiting_payment_choice",
     "held at counter": "held_for_counter",
+    "cash on delivery": "held_for_counter",
+    "cash on delivery (held)": "held_for_counter",
+    cod: "held_for_counter",
+    counter: "held_for_counter",
     "held for counter": "held_for_counter",
     held: "held_for_counter",
     "upi draft": "upi_draft",
@@ -865,7 +869,7 @@ export async function listOrdersTool(shopId: string, args: Record<string, unknow
   if ("error" in p) return fail(p.error);
   const statusRaw = typeof args.status === "string" ? args.status : "";
   const statusKeys = resolveOrderStatusKeys(statusRaw);
-  if (statusKeys == null) return fail(`Unknown status "${statusRaw.trim()}". Use a label like paid, held at counter, choose payment, UPI draft, waiting for payment, on credit, cancelled.`);
+  if (statusKeys == null) return fail(`Unknown status "${statusRaw.trim()}". Use a label like paid, cash on delivery (held at counter or COD also work), choose payment, UPI draft, waiting for payment, on credit, cancelled.`);
   const status = statusKeys.length === 0 ? "all" : statusKeys.length === 1 ? statusKeys[0]! : "waiting_for_payment";
   const limit = clampInt(args.limit, 15, 1, 30);
   const counts = await query(
