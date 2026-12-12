@@ -6,6 +6,7 @@ import { orderStatusLabel } from "@/lib/order-labels";
 import { availableOwnerActions, type OwnerOrderAction } from "@/lib/rules/order-lifecycle";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CounterSaleDialog } from "./CounterSaleDialog";
 import { Pager } from "./table-view";
 import { useServerPage } from "./use-server-page";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -88,6 +89,7 @@ export function OrdersDesk({
   const orders = useMemo(() => list.rows.filter((order) => order.id), [list.rows]);
   const [working, setWorking] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [saleOpen, setSaleOpen] = useState(false);
   const [messaging, setMessaging] = useState<{ id: string; text: string } | null>(null);
 
   async function call(url: string, body: Record<string, unknown>, done: string, key: string) {
@@ -147,6 +149,18 @@ export function OrdersDesk({
 
   return (
     <section className="grid gap-4" aria-labelledby="orders-heading" aria-busy={loading}>
+      {shopId ? (
+        <CounterSaleDialog
+          shopId={shopId}
+          open={saleOpen}
+          onOpenChange={setSaleOpen}
+          onSaved={(message) => {
+            setNotice(message);
+            list.reload();
+            onChanged?.();
+          }}
+        />
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-3">
         <Card size="sm">
           <CardHeader>
@@ -170,7 +184,17 @@ export function OrdersDesk({
 
       <Card>
         <CardHeader>
-          <CardTitle id="orders-heading">Incoming orders</CardTitle>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle id="orders-heading">Incoming orders</CardTitle>
+            <button
+              type="button"
+              className="bk-btn od-pill"
+              disabled={!shopId}
+              onClick={() => setSaleOpen(true)}
+            >
+              Sell at counter
+            </button>
+          </div>
           <CardDescription>
             {list.total} matching, newest first. The counts above cover the page you are viewing.
           </CardDescription>

@@ -115,7 +115,7 @@ export function pathRequiresOwnerAuth(pathname: string, searchParams: URLSearchP
     return true;
   }
   if (pathname === "/api/owner/counts" || pathname === "/api/owner/overview" || pathname === "/api/owner/overview-layout") return true;
-  if (pathname.startsWith("/api/owner/orders/")) return true;
+  if (pathname === "/api/owner/orders" || pathname.startsWith("/api/owner/orders/")) return true;
   if (pathname === "/api/owner/udhaar" || pathname.startsWith("/api/owner/udhaar/")) return true;
   if (pathname === "/api/owner/connectors" || pathname.startsWith("/api/owner/connectors/")) return true;
   if (pathname === "/api/owner/daily-brief" || pathname.startsWith("/api/owner/daily-brief/")) return true;

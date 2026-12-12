@@ -9,6 +9,9 @@ const TRUST_EMAIL_ACTIONS = new Set([
   "vendor_email_sent",
   "vendor_email_skipped",
   "vendor_email_failed",
+  "welcome_email_sent",
+  "welcome_email_skipped",
+  "welcome_email_failed",
 ]);
 
 const ACTION_LABELS: Record<string, string> = {
@@ -26,6 +29,10 @@ const ACTION_LABELS: Record<string, string> = {
   vendor_email_sent: "Mail · vendor PO sent",
   vendor_email_skipped: "Mail · vendor PO skipped",
   vendor_email_failed: "Mail · vendor PO failed",
+  welcome_email_sent: "Mail · welcome sent",
+  welcome_email_skipped: "Mail · welcome skipped",
+  welcome_email_failed: "Mail · welcome failed",
+  owner_counter_sale: "Order · counter sale",
   reorder_vendor_notified: "Stock · vendor notified",
   reorder_confirmed: "Stock · restock confirmed",
   reorder_rejected: "Stock · restock rejected",
