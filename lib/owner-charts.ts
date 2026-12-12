@@ -1,6 +1,8 @@
 /** Aggregated chart data for the owner Analytics tab. Parameterized SQL, shop-local (Asia/Kolkata) days. */
 import { getPool } from "./db";
 import { HttpError } from "./http-error";
+import { expenseTotals, expensesByMonth } from "./owner-expenses";
+import { periodProfit } from "./owner-profit";
 import { dailySalesValue, soldSkuLines } from "./sales-source";
 import { addDays, shopCalendar } from "./shop-calendar";
 
@@ -29,6 +31,16 @@ export type OwnerCharts = {
   orders_by_channel: Array<{ label: string; count: number }>;
   udhaar: Array<{ day: string; balance_paise: number }>;
   stock: { total: number; out_of_stock: number; in_stock: number };
+  /** Counter expenses for the same 30 days (by day and category) and the last 6 months, with Counter profit next to Actual profit. */
+  expenses: {
+    total_paise: number;
+    by_day: Array<{ day: string; total_paise: number }>;
+    by_category: Array<{ category: string; label: string; total_paise: number }>;
+    by_month: Array<{ month: string; total_paise: number }>;
+    counter_profit_paise: number | null;
+    actual_profit_paise: number | null;
+    estimated_cost_skus: number;
+  };
 };
 
 /** Fill every day in the range so charts show gaps as zero. Pure. */
@@ -57,7 +69,7 @@ export async function getOwnerCharts(shopId: string, now: Date = new Date()): Pr
   const from = addDays(to, -(CHART_DAYS - 1));
   const pool = getPool();
 
-  const [sales, skus, statuses, payments, sources, ledgerOpen, ledgerDays, stock] = await Promise.all([
+  const [sales, skus, statuses, payments, sources, ledgerOpen, ledgerDays, stock, spend, spendByMonth, profit] = await Promise.all([
     dailySalesValue(shopId, from, to),
     soldSkuLines(shopId, from, to),
     pool.query(
@@ -96,6 +108,9 @@ export async function getOwnerCharts(shopId: string, now: Date = new Date()): Pr
        FROM products WHERE shop_id = $1 AND active`,
       [shopId],
     ),
+    expenseTotals(shopId, from, to),
+    expensesByMonth(shopId, 6, now),
+    periodProfit(shopId, from, to),
   ]);
 
   const total = Number(stock.rows[0]?.total ?? 0);
@@ -118,5 +133,14 @@ export async function getOwnerCharts(shopId: string, now: Date = new Date()): Pr
       ledgerDays.rows.map((r) => ({ day: String(r.day), delta: Number(r.delta) })),
     ),
     stock: { total, out_of_stock: out, in_stock: total - out },
+    expenses: {
+      total_paise: spend.total_paise,
+      by_day: fillDays(from, to, spend.by_day, (day) => ({ day, total_paise: 0 })),
+      by_category: spend.by_category.map((c) => ({ category: c.category, label: c.label, total_paise: c.total_paise })),
+      by_month: spendByMonth,
+      counter_profit_paise: profit.counter_profit_paise,
+      actual_profit_paise: profit.actual_profit_paise,
+      estimated_cost_skus: profit.estimated_cost_skus,
+    },
   };
 }

@@ -71,6 +71,8 @@ import {
 import { BRIEF_SYSTEM_ADDON, OWNER_BRIEF_TOOLS, tryRunBriefTool } from "./owner-assistant-brief";
 import { OWNER_PRICING_TOOLS, PRICING_SYSTEM_ADDON, tryRunPricingTool } from "./owner-assistant-pricing";
 import { EXPORT_SYSTEM_ADDON, OWNER_EXPORT_TOOLS, tryRunExportTool } from "./owner-assistant-exports";
+import { EXPENSE_SYSTEM_ADDON, OWNER_EXPENSE_TOOLS, tryRunExpenseTool } from "./owner-assistant-expenses";
+import { COUNTER_PURCHASE_SYSTEM_ADDON, OWNER_COUNTER_PURCHASE_TOOLS, tryRunCounterPurchaseTool } from "./owner-assistant-counter-purchase";
 import { OWNER_VENDOR_PAYABLES_TOOLS, VENDOR_PAYABLES_SYSTEM_ADDON, tryRunVendorPayablesTool } from "./owner-assistant-vendor-payables";
 import { ACTION_SYSTEM_ADDON, OWNER_ACTION_TOOLS, tryRunActionTool } from "./owner-assistant-actions";
 import { ORDER_SYSTEM_ADDON, OWNER_ORDER_TOOLS, tryRunOrderTool } from "./owner-assistant-orders";
@@ -580,11 +582,13 @@ ${REPORT_SYSTEM_ADDON}
 ${ACTION_SYSTEM_ADDON}
 ${ORDER_SYSTEM_ADDON}
 ${VENDOR_PAYABLES_SYSTEM_ADDON}
+${EXPENSE_SYSTEM_ADDON}
+${COUNTER_PURCHASE_SYSTEM_ADDON}
 ${PRICING_SYSTEM_ADDON}
 ${BRIEF_SYSTEM_ADDON}
 ${EXPORT_SYSTEM_ADDON}
 Money and counts: quote the tool's rupee amounts and numbers exactly (when replying in English you may quote summary_sentence as is; in any other language restate its facts in the reply language, because summary_sentence is English and exists for facts, not wording). Never add, multiply or total numbers yourself (selling prices are not costs). If you need a total, call the tool that computes it (estimate_reorder_cost, margin_report, sales_period).
-Triggers: profit, margin, kamaai, munafa, "kitna kamaya" -> margin_report; best customer, top customer -> top_customers; kis time, busiest hour, peak -> sales_by_hour; slow movers, dead stock, "nahi bike" -> slow_movers; lead time, vendor details -> get_vendor; "summary bhejo", send summary -> send_owner_summary; reorder cost, "kitna lagega" -> estimate_reorder_cost; udhaar, udhar, khata, credit, baaki, "dena hai", "paisa lena hai", saala, kadan, appu, kadam -> udhaar_balances (who owes) or customer_udhaar (one customer); "udhaar likho" -> add_udhaar; "ne paise diye" -> record_udhaar_payment; "reminder bhejo" -> send_udhaar_reminder; "vendor ko kitna dena hai", "kis vendor ka baaki", payable, supplier dues -> vendor_dues; one vendor's account -> vendor_account; "vendor ka bill likho" -> add_vendor_bill; "vendor ko paise diye" -> record_vendor_payment; payables vs udhaar -> payables_vs_receivables; "best margin", "zyada munafa", "kis mein margin zyada" -> best_margin_items; "kitne mein bechu", "rate kya rakhu", "price suggest", "price kya rakhna chahiye" -> suggest_price; clearance, "sale lagao", discount, "dead stock offer", "kya sasta karu" -> clearance_suggestions; daily brief, morning brief, \"aaj ka brief\", \"subah ka summary\" -> get_daily_brief (preview only).`;
+Triggers: profit, margin, kamaai, munafa, "kitna kamaya" -> margin_report; best customer, top customer -> top_customers; kis time, busiest hour, peak -> sales_by_hour; slow movers, dead stock, "nahi bike" -> slow_movers; lead time, vendor details -> get_vendor; "summary bhejo", send summary -> send_owner_summary; reorder cost, "kitna lagega" -> estimate_reorder_cost; udhaar, udhar, khata, credit, baaki, "dena hai", "paisa lena hai", saala, kadan, appu, kadam -> udhaar_balances (who owes) or customer_udhaar (one customer); "udhaar likho" -> add_udhaar; "ne paise diye" -> record_udhaar_payment; "reminder bhejo" -> send_udhaar_reminder; "vendor ko kitna dena hai", "kis vendor ka baaki", payable, supplier dues -> vendor_dues; one vendor's account -> vendor_account; "vendor ka bill likho" -> add_vendor_bill; "vendor ko paise diye" -> record_vendor_payment; kharcha, kharch, "chai pe 50 kharcha", "bijli bill diya", expense -> add_expense; "is mahine kitna kharcha hua", expenses this week -> expense_report; profit questions always give Counter profit and Actual profit (margin_report); payables vs udhaar -> payables_vs_receivables; "best margin", "zyada munafa", "kis mein margin zyada" -> best_margin_items; "kitne mein bechu", "rate kya rakhu", "price suggest", "price kya rakhna chahiye" -> suggest_price; clearance, "sale lagao", discount, "dead stock offer", "kya sasta karu" -> clearance_suggestions; daily brief, morning brief, \"aaj ka brief\", \"subah ka summary\" -> get_daily_brief (preview only).`;
 
 /** Tools that actually mutate after a successful (non-pending) result. */
 const WRITE_TOOLS = new Set([
@@ -951,6 +955,8 @@ export const OWNER_ALL_TOOLS: ChatToolDefinition[] = [
   ...OWNER_ACTION_TOOLS,
   ...OWNER_ORDER_TOOLS,
   ...OWNER_VENDOR_PAYABLES_TOOLS,
+  ...OWNER_EXPENSE_TOOLS,
+  ...OWNER_COUNTER_PURCHASE_TOOLS,
   ...OWNER_PRICING_TOOLS,
   ...OWNER_BRIEF_TOOLS,
   ...OWNER_EXPORT_TOOLS,
@@ -982,6 +988,8 @@ export const OWNER_WRITE_TOOL_NAMES: readonly string[] = [
   "send_udhaar_reminder",
   "add_vendor_bill",
   "record_vendor_payment",
+  "add_expense",
+  "record_counter_purchase",
   "approve_orders",
 ];
 
@@ -1263,6 +1271,10 @@ async function runTool(
         if (orderTool) return orderTool;
         const payables = await tryRunVendorPayablesTool(shopId, call);
         if (payables) return payables;
+        const expense = await tryRunExpenseTool(shopId, call);
+        if (expense) return expense;
+        const purchase = await tryRunCounterPurchaseTool(shopId, call, ownerText);
+        if (purchase) return purchase;
         const pricing = await tryRunPricingTool(shopId, call);
         if (pricing) return pricing;
         const brief = await tryRunBriefTool(shopId, call);

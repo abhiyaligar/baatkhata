@@ -44,7 +44,7 @@ const READ_ONLY_TOOLS = [
   "compare_sales_days", "weekly_sku_sales", "explain_sku_sales", "margin_report", "top_customers", "customer_history",
   "sales_by_hour", "sales_period", "slow_movers", "get_vendor", "list_orders", "udhaar_balances", "customer_udhaar",
   "estimate_reorder_cost", "vendor_dues", "vendor_account", "payables_vs_receivables", "best_margin_items",
-  "suggest_price", "clearance_suggestions", "get_daily_brief", "export_data", "export_tally",
+  "suggest_price", "clearance_suggestions", "get_daily_brief", "export_data", "export_tally", "expense_report",
 ];
 
 const VENDOR = "22222222-2222-4222-8222-222222222222";
@@ -71,6 +71,8 @@ const WRITE_CASES: Record<string, Record<string, unknown>> = {
   send_udhaar_reminder: { name: "Guard Customer" },
   add_vendor_bill: { vendor: "Sharma Wholesale", amount_rupees: 500, bill_no: "G-1" },
   record_vendor_payment: { vendor: "Sharma Wholesale", amount_rupees: 100, method: "cash" },
+  add_expense: { amount_rupees: 50, category: "tea_snacks", note: "guard chai" },
+  record_counter_purchase: { vendor: "Sharma Wholesale", items: [{ product: "BISC-MONACO", qty: 10, total_rupees: 230 }], payment: "credit" },
   approve_orders: { status: "held at counter" },
 };
 

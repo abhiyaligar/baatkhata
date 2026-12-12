@@ -15,6 +15,7 @@ const SALES = "is checking sales…";
 const PRODUCTS = "is looking up products…";
 const UDHAAR = "is checking udhaar…";
 const VENDOR_DUES = "is reading vendor dues…";
+const EXPENSES = "is checking expenses…";
 const EXPORT = "is preparing an export…";
 const CHANGE = "is preparing a change…";
 
@@ -52,6 +53,9 @@ export const OWNER_TOOL_PHRASES: Record<string, string> = {
   add_vendor_bill: VENDOR_DUES,
   record_vendor_payment: VENDOR_DUES,
   payables_vs_receivables: VENDOR_DUES,
+  add_expense: EXPENSES,
+  record_counter_purchase: CHANGE,
+  expense_report: EXPENSES,
   export_data: EXPORT,
   export_tally: EXPORT,
   create_sku: CHANGE,

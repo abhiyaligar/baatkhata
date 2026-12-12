@@ -10,8 +10,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-type Option = { sku: string; name: string; pricePaise: number; onHand: number; unit: string };
-type Line = { key: number; search: string; picked: Option | null; qty: string; price: string };
+export type Option = { sku: string; name: string; pricePaise: number; onHand: number; unit: string; costPaise: number | null };
+export type Line = { key: number; search: string; picked: Option | null; qty: string; price: string };
 type Payment = "cash" | "upi" | "cod" | "udhaar";
 
 const MAX_LINES = 50;
@@ -34,7 +34,7 @@ function lineTotal(line: Line): number {
   return Math.round(qty * price);
 }
 
-function ItemSearch({
+export function ItemSearch({
   shopId,
   line,
   disabled,
@@ -70,6 +70,7 @@ function ItemSearch({
               pricePaise: Math.round(Number(row.price_paise ?? 0)),
               onHand: Number(row.on_hand ?? 0),
               unit: String(row.unit ?? ""),
+              costPaise: row.cost_paise == null ? null : Math.round(Number(row.cost_paise)),
             })),
           );
         } catch {

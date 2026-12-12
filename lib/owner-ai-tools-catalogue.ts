@@ -3,7 +3,7 @@
  * Client-safe (no server imports). tests/owner-chat-mode.test.ts checks every tool in the real
  * registries is listed here or in INTERNAL_TOOL_GROUPING, so a new tool cannot be forgotten.
  */
-export type OwnerToolGroupId = "reports" | "stock" | "udhaar" | "payables" | "pricing" | "brief";
+export type OwnerToolGroupId = "reports" | "stock" | "udhaar" | "payables" | "expenses" | "pricing" | "brief";
 
 export type OwnerToolGroup = {
   id: OwnerToolGroupId;
@@ -29,13 +29,13 @@ export const OWNER_TOOL_GROUPS: readonly OwnerToolGroup[] = [
   {
     id: "stock",
     label: "Stock",
-    description: "Find and edit SKUs, adjust or restock with a confirm step, bulk edits, undo, vendor PO drafts and summaries.",
+    description: "Find and edit SKUs, adjust or restock with a confirm step, bulk edits, undo, vendor PO drafts, counter purchases and summaries.",
     example: "what's low?",
     tools: [
       "list_skus", "search_products", "get_sku", "list_vendors", "create_sku", "update_sku", "bulk_retire_skus",
       "bulk_update_aliases", "bulk_set_substitute_groups", "bulk_import_skus", "link_vendor_sku", "undo_last_change",
       "adjust_stock", "restock_sku", "create_purchase_order", "list_stock_alerts", "draft_vendor_email", "restock_matching",
-      "estimate_reorder_cost", "send_owner_summary",
+      "estimate_reorder_cost", "send_owner_summary", "record_counter_purchase",
     ],
   },
   {
@@ -51,6 +51,13 @@ export const OWNER_TOOL_GROUPS: readonly OwnerToolGroup[] = [
     description: "What you owe vendors, one vendor's account, record vendor bills and payments, and payables against udhaar.",
     example: "which vendors do I need to pay, and how much?",
     tools: ["vendor_dues", "vendor_account", "add_vendor_bill", "record_vendor_payment", "payables_vs_receivables"],
+  },
+  {
+    id: "expenses",
+    label: "Expenses",
+    description: "Record counter expenses like tea, transport or rent (asks you to confirm) and see expenses by period, with Counter profit next to Actual profit.",
+    example: "aaj chai pe 50 kharcha",
+    tools: ["add_expense", "expense_report"],
   },
   {
     id: "pricing",

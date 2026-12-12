@@ -13,6 +13,15 @@ type Charts = {
   orders_by_channel: Array<{ label: string; count: number }>;
   udhaar: Array<{ day: string; balance_paise: number }>;
   stock: { total: number; out_of_stock: number; in_stock: number };
+  expenses: {
+    total_paise: number;
+    by_day: Array<{ day: string; total_paise: number }>;
+    by_category: Array<{ category: string; label: string; total_paise: number }>;
+    by_month: Array<{ month: string; total_paise: number }>;
+    counter_profit_paise: number | null;
+    actual_profit_paise: number | null;
+    estimated_cost_skus: number;
+  };
 };
 
 const W = 640;
@@ -192,6 +201,47 @@ export function OwnerCharts({ shopId, refreshKey = 0 }: { shopId: string | null;
         ) : (
           empty
         )}
+      </section>
+
+      <section className="panel" aria-labelledby="expenses-chart-heading">
+        <h2 id="expenses-chart-heading">Expenses and profit (30 days)</h2>
+        <ul className="od-list" aria-label="Profit for the last 30 days">
+          <li>
+            Counter profit (sales minus cost of goods):{" "}
+            <strong>{data.expenses.counter_profit_paise == null ? "Not set" : formatRupees(data.expenses.counter_profit_paise)}</strong>
+          </li>
+          <li>
+            Expenses: <strong>{formatRupees(data.expenses.total_paise)}</strong>
+          </li>
+          <li>
+            Actual profit (Counter profit minus expenses):{" "}
+            <strong>{data.expenses.actual_profit_paise == null ? "Not set" : formatRupees(data.expenses.actual_profit_paise)}</strong>
+          </li>
+        </ul>
+        {data.expenses.estimated_cost_skus > 0 ? (
+          <p className="hint">
+            {data.expenses.estimated_cost_skus} item{data.expenses.estimated_cost_skus === 1 ? " uses" : "s use"} an estimated cost (85% of price), so Counter profit is an estimate.
+          </p>
+        ) : null}
+        {data.expenses.total_paise > 0 ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <h3>Expenses by day</h3>
+              <LineChart points={data.expenses.by_day.map((d) => ({ day: d.day, value: d.total_paise }))} label="Expenses by day, last 30 days" />
+            </div>
+            <div>
+              <h3>Expenses by category</h3>
+              <BarList
+                rows={data.expenses.by_category.map((c) => ({ key: c.category, label: c.label, value: c.total_paise }))}
+                format={(v) => formatRupees(v)}
+              />
+            </div>
+          </div>
+        ) : (
+          empty
+        )}
+        <h3>Expenses by month</h3>
+        <BarList rows={data.expenses.by_month.map((m) => ({ key: m.month, label: m.month, value: m.total_paise }))} format={(v) => formatRupees(v)} />
       </section>
 
       <section className="panel" aria-labelledby="stock-chart-heading">

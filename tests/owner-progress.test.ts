@@ -45,6 +45,8 @@ import { OWNER_PRICING_TOOLS } from "../lib/owner-assistant-pricing";
 import { OWNER_REPORT_TOOLS } from "../lib/owner-assistant-reports";
 import { OWNER_SALES_TOOLS } from "../lib/owner-assistant-sales";
 import { OWNER_VENDOR_PAYABLES_TOOLS } from "../lib/owner-assistant-vendor-payables";
+import { OWNER_EXPENSE_TOOLS } from "../lib/owner-assistant-expenses";
+import { OWNER_COUNTER_PURCHASE_TOOLS } from "../lib/owner-assistant-counter-purchase";
 import { OWNER_SKU_TOOLS } from "../lib/owner-assistant";
 import { composerState, SLOW_AFTER_MS } from "../lib/owner-ai-composer";
 import {
@@ -61,7 +63,7 @@ import { SHOP_ID, resetOrders } from "./helpers/transcript";
 const ROOT = path.join(__dirname, "..");
 const allTools = [
   ...OWNER_SKU_TOOLS, ...OWNER_SALES_TOOLS, ...OWNER_REPORT_TOOLS, ...OWNER_ACTION_TOOLS, ...OWNER_ORDER_TOOLS,
-  ...OWNER_VENDOR_PAYABLES_TOOLS, ...OWNER_PRICING_TOOLS, ...OWNER_BRIEF_TOOLS, ...OWNER_EXPORT_TOOLS,
+  ...OWNER_VENDOR_PAYABLES_TOOLS, ...OWNER_EXPENSE_TOOLS, ...OWNER_COUNTER_PURCHASE_TOOLS, ...OWNER_PRICING_TOOLS, ...OWNER_BRIEF_TOOLS, ...OWNER_EXPORT_TOOLS,
 ].map((tool) => tool.function.name);
 
 const toolCall = (name: string, args = "{}") => ({

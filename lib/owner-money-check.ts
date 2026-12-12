@@ -76,10 +76,12 @@ function localizedSentence(name: string, record: Record<string, unknown>, langua
     const profit = text(record.profit_display);
     const revenue = text(record.revenue_display);
     const cost = text(record.cost_display);
+    const actual = text(record.actual_profit_display);
+    const expenses = text(record.expenses_display);
     const margin = n(record.margin_percent);
     const p = text(asRecord(record.period).label);
-    if (!p || !profit || !revenue || !cost || margin === null || n(record.revenue_paise) === 0) return null;
-    return fillTemplate(dict.profit, { p, profit, margin, revenue, cost });
+    if (!p || !profit || !actual || !expenses || !revenue || !cost || margin === null || n(record.revenue_paise) === 0) return null;
+    return fillTemplate(dict.profit, { p, profit, actual, expenses, margin, revenue, cost });
   }
   return null;
 }

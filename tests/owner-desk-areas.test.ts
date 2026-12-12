@@ -16,6 +16,7 @@ describe("owner desk areas", () => {
       "orders",
       "customers",
       "payables",
+      "expenses",
       "channels",
       "connectors",
     ]);

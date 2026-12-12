@@ -120,6 +120,8 @@ export function pathRequiresOwnerAuth(pathname: string, searchParams: URLSearchP
   if (pathname === "/api/owner/connectors" || pathname.startsWith("/api/owner/connectors/")) return true;
   if (pathname === "/api/owner/daily-brief" || pathname.startsWith("/api/owner/daily-brief/")) return true;
   if (pathname === "/api/owner/vendor-payables" || pathname.startsWith("/api/owner/vendor-payables/")) return true;
+  if (pathname === "/api/owner/expenses" || pathname.startsWith("/api/owner/expenses/")) return true;
+  if (pathname === "/api/owner/counter-purchase" || pathname.startsWith("/api/owner/counter-purchase/")) return true;
   if (pathname === "/owner" || pathname.startsWith("/owner/")) return true;
   if (
     pathname === "/api/ledger" ||

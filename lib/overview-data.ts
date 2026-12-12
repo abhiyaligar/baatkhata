@@ -5,6 +5,9 @@ import { getOwnerAnalytics, listVendorsPage } from "./owner-ops";
 import { isOverviewCardId, type OverviewCardId } from "./overview-cards";
 import { sqlShopDate, sqlShopToday } from "./shop-time";
 import { soldSkuLines } from "./sales-source";
+import { expenseTotals } from "./owner-expenses";
+import { periodProfit } from "./owner-profit";
+import { shopCalendar } from "./shop-calendar";
 import { listBalances } from "./udhaar";
 import { payablesTotals, vendorDues } from "./vendor-payables";
 
@@ -35,8 +38,13 @@ async function salesToday(shopId: string) {
     [shopId],
   );
   const row = orders.rows[0] ?? {};
+  const profit = await periodProfit(shopId, day, day);
   return {
     day,
+    counter_profit_display: profit.counter_profit_display,
+    expenses_display: profit.expenses_display,
+    actual_profit_display: profit.actual_profit_display,
+    profit_estimated: profit.estimated_cost_skus > 0,
     sales_paise: revenue,
     sales_display: formatPaiseDisplay(revenue),
     units,
@@ -120,6 +128,19 @@ export async function overviewCardData(shopId: string, cards: readonly OverviewC
     return {
       total: r.total,
       items: r.items.map((v) => ({ id: String(v.id), name: String(v.name), lead_time_days: Number(v.lead_time_days ?? 0) })),
+    };
+  });
+  run("expenses", async () => {
+    const month = shopCalendar().this_month;
+    const [totals, profit] = await Promise.all([expenseTotals(shopId, month.from, month.to), periodProfit(shopId, month.from, month.to)]);
+    return {
+      month: month.from.slice(0, 7),
+      total: totals.count,
+      total_display: totals.total_display,
+      counter_profit_display: profit.counter_profit_display,
+      actual_profit_display: profit.actual_profit_display,
+      profit_estimated: profit.estimated_cost_skus > 0,
+      items: totals.by_category.slice(0, TOP).map((c) => ({ id: c.category, name: c.label, balance_display: formatPaiseDisplay(c.total_paise) })),
     };
   });
   await Promise.all(jobs);

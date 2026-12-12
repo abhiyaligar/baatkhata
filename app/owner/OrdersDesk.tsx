@@ -6,6 +6,8 @@ import { orderStatusLabel } from "@/lib/order-labels";
 import { availableOwnerActions, type OwnerOrderAction } from "@/lib/rules/order-lifecycle";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { AddExpenseDialog } from "./AddExpenseDialog";
+import { BuyAtCounterDialog } from "./BuyAtCounterDialog";
 import { CounterSaleDialog } from "./CounterSaleDialog";
 import { Pager } from "./table-view";
 import { useServerPage } from "./use-server-page";
@@ -90,6 +92,8 @@ export function OrdersDesk({
   const [working, setWorking] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saleOpen, setSaleOpen] = useState(false);
+  const [expenseOpen, setExpenseOpen] = useState(false);
+  const [buyOpen, setBuyOpen] = useState(false);
   const [messaging, setMessaging] = useState<{ id: string; text: string } | null>(null);
 
   async function call(url: string, body: Record<string, unknown>, done: string, key: string) {
@@ -161,6 +165,28 @@ export function OrdersDesk({
           }}
         />
       ) : null}
+      {shopId ? (
+        <BuyAtCounterDialog
+          shopId={shopId}
+          open={buyOpen}
+          onOpenChange={setBuyOpen}
+          onSaved={(message) => {
+            setNotice(message);
+            onChanged?.();
+          }}
+        />
+      ) : null}
+      {shopId ? (
+        <AddExpenseDialog
+          shopId={shopId}
+          open={expenseOpen}
+          onOpenChange={setExpenseOpen}
+          onSaved={(message) => {
+            setNotice(message);
+            onChanged?.();
+          }}
+        />
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-3">
         <Card size="sm">
           <CardHeader>
@@ -186,14 +212,32 @@ export function OrdersDesk({
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle id="orders-heading">Incoming orders</CardTitle>
-            <button
-              type="button"
-              className="bk-btn od-pill"
-              disabled={!shopId}
-              onClick={() => setSaleOpen(true)}
-            >
-              Sell at counter
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="bk-btn od-pill"
+                disabled={!shopId}
+                onClick={() => setSaleOpen(true)}
+              >
+                Sell at counter
+              </button>
+              <button
+                type="button"
+                className="bk-btn od-pill"
+                disabled={!shopId}
+                onClick={() => setBuyOpen(true)}
+              >
+                Buy at counter
+              </button>
+              <button
+                type="button"
+                className="bk-btn od-pill"
+                disabled={!shopId}
+                onClick={() => setExpenseOpen(true)}
+              >
+                Add expense
+              </button>
+            </div>
           </div>
           <CardDescription>
             {list.total} matching, newest first. The counts above cover the page you are viewing.

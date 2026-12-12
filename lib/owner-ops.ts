@@ -1,4 +1,5 @@
 import { soldSkuLines } from "./sales-source";
+import { expensesTotalPaise, profitPair } from "./owner-expenses";
 import {
   bucketHourlySales,
   buildDailySalesSnapshot,
@@ -401,6 +402,8 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
   const margin = summarizeMargin(
     marginRows.map((row) => ({ revenuePaise: row.revenue_paise, units: row.units, costPaise: row.cost_paise })),
   );
+  // Counter profit = the margin above (sales - cost of goods). Actual profit takes the same 7 days of expenses off it.
+  const profit = profitPair(margin.marginPaise, await expensesTotalPaise(shopId, days[0]!, days[6]!));
 
   return {
     shop_id: shopId,
@@ -429,6 +432,11 @@ export async function getOwnerAnalytics(shopId: string): Promise<Record<string, 
       margin_display: margin.marginDisplay,
       covered_share: margin.coveredShare,
       placeholder_cost_skus: marginRows.filter((row) => row.cost_paise != null && row.cost_is_placeholder).length,
+      counter_profit_display: profit.counter_profit_display,
+      expenses_paise: profit.expenses_paise,
+      expenses_display: profit.expenses_display,
+      actual_profit_paise: profit.actual_profit_paise,
+      actual_profit_display: profit.actual_profit_display,
     },
     sales: {
       window_days: salesSummary.windowDays,

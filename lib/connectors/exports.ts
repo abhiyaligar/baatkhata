@@ -14,7 +14,7 @@ import { MAX_EXPORT_ROWS, moneyCell, type Table } from "./sheet";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const IST_OFFSET_MS = 330 * 60_000;
 
-export const EXPORT_KINDS = ["stock", "sales", "orders", "udhaar", "udhaar-ledger", "vendors", "vendor-ledger"] as const;
+export const EXPORT_KINDS = ["stock", "sales", "orders", "udhaar", "udhaar-ledger", "vendors", "vendor-ledger", "expenses"] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
 export function isExportKind(value: string): value is ExportKind {
@@ -207,6 +207,20 @@ export async function vendorLedgerTable(shopId: string, vendorId?: string | null
   return { name: "Vendor ledger", headers: ["Date", "Vendor", "Type", "Method", "Amount (Rs, bill +, payment -)", "Reference", "Due date", "Flag", "Note"], rows };
 }
 
+/** Counter expenses in a period, oldest first. */
+export async function expensesTable(shopId: string, range: DateRange): Promise<Table> {
+  const result = await getPool().query(
+    `SELECT to_char(spent_on, 'YYYY-MM-DD') AS day, category, amount_paise, paid_by, note, created_by
+     FROM expenses WHERE shop_id = $1 AND spent_on BETWEEN $2::date AND $3::date
+     ORDER BY spent_on ASC, created_at ASC, id ASC
+     LIMIT ${MAX_EXPORT_ROWS + 1}`,
+    [shopId, range.from, range.to],
+  );
+  const rows = result.rows.map((r) => [String(r.day), String(r.category), moneyCell(Number(r.amount_paise)), String(r.paid_by), r.note ? String(r.note) : "", String(r.created_by)]);
+  capRows(rows);
+  return { name: "Expenses", headers: ["Date", "Category", "Amount (Rs)", "Paid by", "Note", "Added via"], rows };
+}
+
 export type ExportParams = { period?: string | null; from?: string | null; to?: string | null; customerId?: string | null; vendorId?: string | null };
 
 /** Build the table for an export kind. Returns the label used in the filename. */
@@ -230,5 +244,9 @@ export async function buildExport(shopId: string, kind: ExportKind, params: Expo
       return { table: await vendorsTable(shopId), label: "" };
     case "vendor-ledger":
       return { table: await vendorLedgerTable(shopId, params.vendorId), label: "" };
+    case "expenses": {
+      const range = resolvePeriod(params.period, params.from, params.to);
+      return { table: await expensesTable(shopId, range), label: range.label };
+    }
   }
 }

@@ -4,6 +4,7 @@
  * Analytics helpers in lib/analytics.ts; every result carries a ready summary_sentence.
  * Owner-only: names are listed in lib/counter-guardrails.ts.
  */
+import { expensesTotalPaise } from "./owner-expenses";
 import { soldSkuLines } from "./sales-source";
 import type { ChatToolCall, ChatToolDefinition } from "./sie";
 import {
@@ -51,7 +52,7 @@ export const OWNER_REPORT_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "margin_report",
       description:
-        "Revenue, cost (products.cost_paise), profit and margin percent for a period, plus best and worst margin SKUs and the SKUs sold that have no cost set. Use for profit / margin questions. Read-only.",
+        "Revenue, cost (products.cost_paise), Counter profit (sales minus cost of goods) and Actual profit (Counter profit minus expenses) side by side, margin percent for a period, plus best and worst margin SKUs and the SKUs sold that have no cost set. Use for any profit / margin question and always give both profit figures. Read-only.",
       parameters: {
         type: "object",
         properties: { period: PERIOD_PROP, from: FROM_PROP, to: TO_PROP },
@@ -209,7 +210,7 @@ export const OWNER_REPORT_TOOLS: ChatToolDefinition[] = [
 
 export const REPORT_TOOL_NAMES: readonly string[] = OWNER_REPORT_TOOLS.map((tool) => tool.function.name);
 
-export const REPORT_SYSTEM_ADDON = `Report tools (read-only): margin_report for profit and margin (say which SKUs have no cost set); top_customers; customer_history; sales_by_hour; sales_period (group_by day or sku; units_total and sales_value_* come from one source, orders and order_value_* are the separate recorded orders, so never pair units with order value); slow_movers(days) for "30 din se nahi bike"; get_vendor; list_orders (say status_label as given, use the counts); udhaar_balances and customer_udhaar for who owes money.
+export const REPORT_SYSTEM_ADDON = `Report tools (read-only): margin_report for profit and margin (always say both Counter profit and Actual profit, and which SKUs have no cost set); top_customers; customer_history; sales_by_hour; sales_period (group_by day or sku; units_total and sales_value_* come from one source, orders and order_value_* are the separate recorded orders, so never pair units with order value); slow_movers(days) for "30 din se nahi bike"; get_vendor; list_orders (say status_label as given, use the counts); udhaar_balances and customer_udhaar for who owes money.
 Quote each result's numbers exactly (summary_sentence carries the facts; in a non-English reply restate them in that language). Never compute your own totals. If a result has ambiguous=true, ask the owner which candidate they mean and do not guess.`;
 
 // ---------------------------------------------------------------------------
@@ -382,7 +383,11 @@ export function resolveOrderStatusKeys(input: string): string[] | null {
   return single === "all" ? [] : [single];
 }
 
-export function buildMarginReport(period: ReportPeriod, lines: MarginSkuLine[]) {
+/**
+ * Counter profit = sales - cost of goods (profit_paise, as before). Actual profit = Counter profit - expenses for the
+ * same period (expensesPaise, from lib/owner-expenses.ts). Both are reported side by side.
+ */
+export function buildMarginReport(period: ReportPeriod, lines: MarginSkuLine[], expensesPaise = 0) {
   const totalRevenue = lines.reduce((sum, line) => sum + line.revenue_paise, 0);
   const summary = summarizeMargin(
     lines.map((line) => ({ revenuePaise: line.revenue_paise, units: line.units, costPaise: line.cost_paise })),
@@ -425,7 +430,12 @@ export function buildMarginReport(period: ReportPeriod, lines: MarginSkuLine[]) 
     if (placeholder.length > 0) {
       sentence += ` ${placeholder.length} SKU${placeholder.length === 1 ? " uses" : "s use"} an estimated cost (85% of price, not entered by the owner), so the margin is an estimate.`;
     }
+    const actual = summary.marginPaise - expensesPaise;
+    sentence += ` Counter profit (sales minus cost of goods) is ${formatPaiseDisplay(summary.marginPaise)}, expenses are ${formatPaiseDisplay(expensesPaise)}, so Actual profit (Counter profit minus expenses) is ${formatPaiseDisplay(actual)}.`;
     sentence += " Revenue is units sold times the current price.";
+  }
+  if (summary.marginPaise == null && expensesPaise > 0) {
+    sentence += ` Expenses in ${period.label} were ${formatPaiseDisplay(expensesPaise)}.`;
   }
   return {
     period,
@@ -436,6 +446,12 @@ export function buildMarginReport(period: ReportPeriod, lines: MarginSkuLine[]) 
     cost_display: formatPaiseDisplay(costPaise),
     profit_paise: summary.marginPaise,
     profit_display: summary.marginDisplay,
+    counter_profit_paise: summary.marginPaise,
+    counter_profit_display: summary.marginDisplay,
+    expenses_paise: expensesPaise,
+    expenses_display: formatPaiseDisplay(expensesPaise),
+    actual_profit_paise: summary.marginPaise == null ? null : summary.marginPaise - expensesPaise,
+    actual_profit_display: summary.marginPaise == null ? null : formatPaiseDisplay(summary.marginPaise - expensesPaise),
     margin_percent: summary.marginPercent,
     covered_share: summary.coveredShare,
     best_margin_skus: best,
@@ -503,7 +519,8 @@ export async function marginReportTool(shopId: string, args: Record<string, unkn
   const p = await periodFrom(args);
   if ("error" in p) return fail(p.error);
   // Sales source: sales_daily units x current price (lib/sales-source.ts), the same as Analytics and best_margin_items.
-  const report = buildMarginReport(p.period, await soldSkuLines(shopId, p.period.from, p.period.to));
+  const [sold, expenses] = await Promise.all([soldSkuLines(shopId, p.period.from, p.period.to), expensesTotalPaise(shopId, p.period.from, p.period.to)]);
+  const report = buildMarginReport(p.period, sold, expenses);
   return result(report);
 }
 

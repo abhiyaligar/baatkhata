@@ -122,7 +122,7 @@ export type AnalyticsView = {
   paidHeld: { paidDisplay: string; paidCount: number; heldDisplay: string; heldCount: number } | null;
   topCustomers: Array<{ customerId: string; name: string; orderCount: number; valueDisplay: string }>;
   hourlySales: Array<{ hour: number; orderCount: number; valuePaise: number }>;
-  margin: { display: string | null; percent: number | null; coveredShare: number; placeholderCostSkus: number } | null;
+  margin: { display: string | null; percent: number | null; coveredShare: number; placeholderCostSkus: number; expensesDisplay: string; actualDisplay: string | null } | null;
   sales: {
     startDay: string;
     endDay: string;
@@ -1660,7 +1660,7 @@ export function AnalyticsPanel({
       <section className="panel" aria-labelledby="paid-held-heading">
         <h2 id="paid-held-heading">Paid and held (7d)</h2>
         <p className="hint">Paid is money received. Held is counter or UPI orders not yet marked paid.</p>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Card size="sm">
             <CardHeader>
               <CardDescription>Paid ({analytics.paidHeld?.paidCount ?? 0} orders)</CardDescription>
@@ -1675,19 +1675,28 @@ export function AnalyticsPanel({
           </Card>
           <Card size="sm">
             <CardHeader>
-              <CardDescription>Margin</CardDescription>
+              <CardDescription>Counter profit (7d)</CardDescription>
               <CardTitle>{analytics.margin?.display ?? "Not set"}</CardTitle>
             </CardHeader>
             {analytics.margin?.display ? (
               <p className="hint">
-                {analytics.margin.percent}% on {Math.round(analytics.margin.coveredShare * 100)}% of sales that have a cost price.
+                Sales minus cost of goods. {analytics.margin.percent}% on {Math.round(analytics.margin.coveredShare * 100)}% of sales that have a cost price.
                 {analytics.margin.placeholderCostSkus > 0
                   ? ` ${analytics.margin.placeholderCostSkus} item${analytics.margin.placeholderCostSkus === 1 ? " uses" : "s use"} an estimated cost (85% of price), so those margins are estimates.`
                   : ""}
               </p>
             ) : (
-              <p className="hint">Set a cost price on items to see margin.</p>
+              <p className="hint">Set a cost price on items to see Counter profit.</p>
             )}
+          </Card>
+          <Card size="sm">
+            <CardHeader>
+              <CardDescription>Actual profit (7d)</CardDescription>
+              <CardTitle>{analytics.margin?.actualDisplay ?? "Not set"}</CardTitle>
+            </CardHeader>
+            <p className="hint">
+              Counter profit minus {analytics.margin?.expensesDisplay ?? "₹0.00"} of expenses in the same 7 days.
+            </p>
           </Card>
         </div>
       </section>

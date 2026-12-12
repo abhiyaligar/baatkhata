@@ -2,7 +2,7 @@
 
 export type OwnerIconKey =
   | "overview" | "stock" | "shelf" | "vendors" | "analytics"
-  | "orders" | "messages" | "activity" | "customers" | "udhaar" | "payables" | "channels" | "autonomy" | "connectors";
+  | "orders" | "messages" | "activity" | "customers" | "udhaar" | "payables" | "expenses" | "channels" | "autonomy" | "connectors";
 
 export type OwnerTab = {
   value: string;
@@ -118,6 +118,19 @@ export const OWNER_AREAS: readonly OwnerArea[] = [
         label: "Vendor dues",
         icon: "payables",
         blurb: "What you owe vendors: bills, payments, and what is overdue.",
+      },
+    ],
+  },
+  {
+    id: "expenses",
+    label: "Expenses",
+    icon: "expenses",
+    tabs: [
+      {
+        value: "expenses",
+        label: "Expenses",
+        icon: "expenses",
+        blurb: "Tea, transport, rent and other counter costs, with Counter profit and Actual profit side by side.",
       },
     ],
   },
