@@ -31,7 +31,8 @@ export type OwnerTgTextKey =
   | "importCounts"
   | "importFailed"
   | "expenseUsage"
-  | "buyUsage";
+  | "buyUsage"
+  | "sellUsage";
 
 type Table = Record<OwnerTgTextKey, string>;
 
@@ -62,6 +63,7 @@ const EN: Table = {
   importFailed: ", {n} failed",
   expenseUsage: "Send the amount and what it was for, like /expense 50 tea. Categories: tea and snacks, transport, electricity, rent, salary, packing, repairs, other. I will ask you to Confirm before saving.",
   buyUsage: "Send what you bought, the price and the supplier, like /buy 10 atta 230 from Sharma, credit. Say if you paid cash or UPI, or bought on credit. I will show the plan and ask you to Confirm before saving.",
+  sellUsage: "Send the customer, items and how they pay, like /sell Ravi 2 Parle-G 1 atta, cash. Payment can be cash, UPI, cash on delivery or udhaar. I will show the sale and ask you to Confirm before saving.",
 };
 
 const HI: Table = {
@@ -92,6 +94,7 @@ const HI: Table = {
   importFailed: ", {n} विफल",
   expenseUsage: "रकम और किस चीज़ का खर्च है, ऐसे भेजें: /expense 50 चाय। श्रेणियाँ: चाय-नाश्ता, ट्रांसपोर्ट, बिजली, किराया, सैलरी, पैकिंग, मरम्मत, अन्य। सेव करने से पहले मैं Confirm पूछूँगा।",
   buyUsage: "क्या खरीदा, कीमत और सप्लायर बताएँ, ऐसे: /buy 10 आटा 230 शर्मा से, उधार। नकद, UPI या उधार भी बताएँ। सेव करने से पहले मैं प्लान दिखाकर Confirm पूछूँगा।",
+  sellUsage: "ग्राहक, सामान और भुगतान कैसे होगा, ऐसे भेजें: /sell रवि 2 पारले-जी 1 आटा, नकद। नकद, UPI, कैश ऑन डिलीवरी या उधार। सेव करने से पहले मैं बिक्री दिखाकर Confirm पूछूँगा।",
 };
 
 const HINGLISH: Table = {
@@ -122,6 +125,7 @@ const HINGLISH: Table = {
   importFailed: ", {n} fail",
   expenseUsage: "Amount aur kis cheez ka kharcha hai, aise bhejo: /expense 50 chai. Categories: tea snacks, transport, electricity, rent, salary, packing, repairs, other. Save karne se pehle main Confirm poochhunga.",
   buyUsage: "Kya kharida, price aur supplier batao, aise: /buy 10 atta 230 Sharma se, udhaar. Cash, UPI ya udhaar bhi batao. Save karne se pehle main plan dikhake Confirm poochhunga.",
+  sellUsage: "Customer, items aur payment kaise hoga batao, aise: /sell Ravi 2 Parle-G 1 atta, cash. Cash, UPI, COD ya udhaar. Save karne se pehle main sale dikhake Confirm poochhunga.",
 };
 
 const KN: Table = {
@@ -140,6 +144,7 @@ const KN: Table = {
   fileSent: "ಇಗೋ ನಿಮ್ಮ ಫೈಲ್.",
   expenseUsage: "ಮೊತ್ತ ಮತ್ತು ಯಾವುದಕ್ಕೆ ಖರ್ಚು ಎಂದು ಕಳುಹಿಸಿ: /expense 50 ಚಹಾ. ವರ್ಗಗಳು: ಚಹಾ ತಿಂಡಿ, ಸಾರಿಗೆ, ವಿದ್ಯುತ್, ಬಾಡಿಗೆ, ಸಂಬಳ, ಪ್ಯಾಕಿಂಗ್, ದುರಸ್ತಿ, ಇತರೆ. ಉಳಿಸುವ ಮೊದಲು Confirm ಕೇಳುತ್ತೇನೆ.",
   buyUsage: "ಏನು ಖರೀದಿಸಿದಿರಿ, ಬೆಲೆ ಮತ್ತು ಪೂರೈಕೆದಾರರನ್ನು ಕಳುಹಿಸಿ: /buy 10 ಅಟ್ಟಾ 230 ಶರ್ಮಾ, ಸಾಲ. ನಗದು, UPI ಅಥವಾ ಸಾಲ ಎಂದೂ ಹೇಳಿ. ಉಳಿಸುವ ಮೊದಲು ಯೋಜನೆ ತೋರಿಸಿ Confirm ಕೇಳುತ್ತೇನೆ.",
+  sellUsage: "ಗ್ರಾಹಕ, ವಸ್ತುಗಳು ಮತ್ತು ಪಾವತಿ ಹೇಗೆ ಎಂದು ಕಳುಹಿಸಿ: /sell ರವಿ 2 ಪಾರ್ಲೆ-ಜಿ 1 ಅಟ್ಟಾ, ನಗದು. ನಗದು, UPI, ಕ್ಯಾಶ್ ಆನ್ ಡೆಲಿವರಿ ಅಥವಾ ಸಾಲ. ಉಳಿಸುವ ಮೊದಲು ಮಾರಾಟ ತೋರಿಸಿ Confirm ಕೇಳುತ್ತೇನೆ.",
 };
 
 const KANGLISH: Table = {
@@ -157,6 +162,7 @@ const KANGLISH: Table = {
   fileSent: "Idu nimma file.",
   expenseUsage: "Mottha mattu yaavudakke kharchu antha kalisi: /expense 50 chaha. Categories: tea snacks, transport, electricity, rent, salary, packing, repairs, other. Save maaduva modalu Confirm keluttene.",
   buyUsage: "Enu kharidi maadidri, bele mattu supplier kalisi: /buy 10 atta 230 Sharma, saala. Cash, UPI athava saala antha heli. Save maaduva modalu plan toriside Confirm keluttene.",
+  sellUsage: "Customer, items mattu payment hege antha kalisi: /sell Ravi 2 Parle-G 1 atta, cash. Cash, UPI, COD athava saala. Save maaduva modalu sale toriside Confirm keluttene.",
 };
 
 export function ownerTgText(language: OwnerReplyLanguage, key: OwnerTgTextKey, vars: Record<string, string | number> = {}): string {

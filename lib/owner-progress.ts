@@ -55,6 +55,7 @@ export const OWNER_TOOL_PHRASES: Record<string, string> = {
   payables_vs_receivables: VENDOR_DUES,
   add_expense: EXPENSES,
   record_counter_purchase: CHANGE,
+  create_counter_order: CHANGE,
   expense_report: EXPENSES,
   export_data: EXPORT,
   export_tally: EXPORT,
