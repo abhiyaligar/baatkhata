@@ -1,5 +1,6 @@
 "use client";
 
+import { emptyClientSession, parseClientSession, type ClientOwnerSession } from "@/lib/owner-session-client";
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { OrdersDesk, mapOrder, type DeskOrder } from "./OrdersDesk";
 import { UdhaarPanel } from "./UdhaarPanel";
@@ -1302,17 +1303,8 @@ export default function OwnerPage() {
   function applyAssistantSession(raw: unknown) {
     const item = asRecord(raw);
     if (!item) return;
-    setAssistantSession({
-      last_sku: typeof item.last_sku === "string" && item.last_sku.trim() ? item.last_sku.trim() : null,
-      last_vendor_id:
-        typeof item.last_vendor_id === "string" && item.last_vendor_id.trim()
-          ? item.last_vendor_id.trim()
-          : null,
-      last_vendor_name:
-        typeof item.last_vendor_name === "string" && item.last_vendor_name.trim()
-          ? item.last_vendor_name.trim()
-          : null,
-    });
+    const parsed = parseClientSession(item);
+    if (parsed) setAssistantSession(parsed);
   }
 
   async function postAssistant(opts: {
@@ -1601,11 +1593,7 @@ export default function OwnerPage() {
   const [assistantTurns, setAssistantTurns] = useState<AssistantTurn[]>([]);
   const [assistantPending, setAssistantPending] = useState<AssistantPendingAction | null>(null);
   const [assistantRecovery, setAssistantRecovery] = useState<AssistantRecovery | null>(null);
-  const [assistantSession, setAssistantSession] = useState<{
-    last_sku: string | null;
-    last_vendor_id: string | null;
-    last_vendor_name: string | null;
-  }>({ last_sku: null, last_vendor_id: null, last_vendor_name: null });
+  const [assistantSession, setAssistantSession] = useState<ClientOwnerSession>(emptyClientSession());
 
   const assistantSessionHint = [
     assistantSession.last_sku ? `Last SKU ${assistantSession.last_sku}` : null,
@@ -1620,7 +1608,7 @@ export default function OwnerPage() {
     setAssistantTurns([]);
     setAssistantPending(null);
     setAssistantRecovery(null);
-    setAssistantSession({ last_sku: null, last_vendor_id: null, last_vendor_name: null });
+    setAssistantSession(emptyClientSession());
   }
 
   function newOwnerChat() {
@@ -1636,7 +1624,7 @@ export default function OwnerPage() {
     setAssistantTurns(restored as AssistantTurn[]);
     setAssistantPending(null);
     setAssistantRecovery(null);
-    setAssistantSession({ last_sku: null, last_vendor_id: null, last_vendor_name: null });
+    setAssistantSession(emptyClientSession());
     setChatView("chat");
     setNavMobileOpen(false);
   }
