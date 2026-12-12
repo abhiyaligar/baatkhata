@@ -73,7 +73,7 @@ type Dict = {
   compareMore: string; // {a} {b} {n} {ua} {ub}
   compareLess: string; // {a} {b} {n} {ua} {ub}
   compareSame: string; // {a} {b} {u}
-  profit: string; // {p} {profit} {margin} {revenue} {cost}
+  profit: string; // {p} {profit} {actual} {expenses} {margin} {revenue} {cost}
   estimateNote: string;
   bestMargin: string; // {p} {name} {pct} {name2} {profit}
   lowStock: string; // {n} {names}
@@ -113,7 +113,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     compareMore: "{a} vs {b}: units sold {ua} vs {ub}. {a} sold {n} more units.",
     compareLess: "{a} vs {b}: units sold {ua} vs {ub}. {a} sold {n} fewer units.",
     compareSame: "{a} vs {b}: both sold {u} units.",
-    profit: "{p}: profit {profit}, margin {margin}%, revenue {revenue}, cost {cost}.",
+    profit: "{p}: Counter profit {profit}, Actual profit {actual} (after expenses {expenses}), margin {margin}%, revenue {revenue}, cost {cost}.",
     estimateNote: "Some costs are estimates.",
     bestMargin: "{p}: best margin is {name} at {pct}%. Most profit: {name2}, {profit}.",
     lowStock: "Stock alerts: {n}. Most urgent: {names}.",
@@ -150,7 +150,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     compareMore: "{a} vs {b}: bike units {ua} vs {ub}. {a} mein {n} units zyada bike.",
     compareLess: "{a} vs {b}: bike units {ua} vs {ub}. {a} mein {n} units kam bike.",
     compareSame: "{a} vs {b}: dono din {u} units bike.",
-    profit: "{p}: munafa {profit}, margin {margin}%, revenue {revenue}, cost {cost}.",
+    profit: "{p}: Counter profit {profit}, Actual profit {actual} (kharcha {expenses} ke baad), margin {margin}%, revenue {revenue}, cost {cost}.",
     estimateNote: "Kuch cost andaza hain.",
     bestMargin: "{p}: sabse achha margin {name} ka hai, {pct}%. Sabse zyada munafa: {name2}, {profit}.",
     lowStock: "Stock alerts: {n}. Sabse zaroori: {names}.",
@@ -187,7 +187,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     compareMore: "{a} बनाम {b}: बिकी यूनिट {ua} बनाम {ub}। {a} में {n} यूनिट ज़्यादा बिकीं।",
     compareLess: "{a} बनाम {b}: बिकी यूनिट {ua} बनाम {ub}। {a} में {n} यूनिट कम बिकीं।",
     compareSame: "{a} बनाम {b}: दोनों दिन {u} यूनिट बिकीं।",
-    profit: "{p}: मुनाफ़ा {profit}, मार्जिन {margin}%, रेवेन्यू {revenue}, लागत {cost}।",
+    profit: "{p}: काउंटर प्रॉफ़िट {profit}, एक्चुअल प्रॉफ़िट {actual} (खर्च {expenses} के बाद), मार्जिन {margin}%, रेवेन्यू {revenue}, लागत {cost}।",
     estimateNote: "कुछ लागत अनुमानित हैं।",
     bestMargin: "{p}: सबसे अच्छा मार्जिन {name} का है, {pct}%। सबसे ज़्यादा मुनाफ़ा: {name2}, {profit}।",
     lowStock: "स्टॉक अलर्ट: {n}। सबसे ज़रूरी: {names}।",
@@ -224,7 +224,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     compareMore: "{a} vs {b}: ಮಾರಾಟವಾದ ಯೂನಿಟ್ {ua} vs {ub}. {a} ರಂದು {n} ಯೂನಿಟ್ ಹೆಚ್ಚು ಮಾರಾಟವಾಯಿತು.",
     compareLess: "{a} vs {b}: ಮಾರಾಟವಾದ ಯೂನಿಟ್ {ua} vs {ub}. {a} ರಂದು {n} ಯೂನಿಟ್ ಕಡಿಮೆ ಮಾರಾಟವಾಯಿತು.",
     compareSame: "{a} vs {b}: ಎರಡೂ ದಿನ {u} ಯೂನಿಟ್ ಮಾರಾಟವಾಯಿತು.",
-    profit: "{p}: ಲಾಭ {profit}, ಮಾರ್ಜಿನ್ {margin}%, ಆದಾಯ {revenue}, ವೆಚ್ಚ {cost}.",
+    profit: "{p}: ಕೌಂಟರ್ ಪ್ರಾಫಿಟ್ {profit}, ಆಕ್ಚುಯಲ್ ಪ್ರಾಫಿಟ್ {actual} (ಖರ್ಚು {expenses} ನಂತರ), ಮಾರ್ಜಿನ್ {margin}%, ಆದಾಯ {revenue}, ವೆಚ್ಚ {cost}.",
     estimateNote: "ಕೆಲವು ವೆಚ್ಚಗಳು ಅಂದಾಜು.",
     bestMargin: "{p}: ಉತ್ತಮ ಮಾರ್ಜಿನ್ {name}, {pct}%. ಹೆಚ್ಚು ಲಾಭ: {name2}, {profit}.",
     lowStock: "ಸ್ಟಾಕ್ ಎಚ್ಚರಿಕೆ: {n}. ತುರ್ತು: {names}.",
@@ -261,7 +261,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     compareMore: "{a} vs {b}: maaraadada units {ua} vs {ub}. {a} ralli {n} units hechchu maaraatavaayitu.",
     compareLess: "{a} vs {b}: maaraadada units {ua} vs {ub}. {a} ralli {n} units kadime maaraatavaayitu.",
     compareSame: "{a} vs {b}: eradu dina {u} units maaraatavaayitu.",
-    profit: "{p}: laabha {profit}, margin {margin}%, revenue {revenue}, kharchu {cost}.",
+    profit: "{p}: Counter profit {profit}, Actual profit {actual} (expenses {expenses} nantara), margin {margin}%, revenue {revenue}, kharchu {cost}.",
     estimateNote: "Kelavu cost andaaju.",
     bestMargin: "{p}: uttama margin {name}, {pct}%. Hechchu laabha: {name2}, {profit}.",
     lowStock: "Stock alerts: {n}. Turtu: {names}.",
@@ -298,7 +298,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     compareMore: "{a} vs {b}: விற்ற யூனிட்கள் {ua} vs {ub}. {a} அன்று {n} யூனிட் அதிகம் விற்றது.",
     compareLess: "{a} vs {b}: விற்ற யூனிட்கள் {ua} vs {ub}. {a} அன்று {n} யூனிட் குறைவாக விற்றது.",
     compareSame: "{a} vs {b}: இரண்டு நாளிலும் {u} யூனிட் விற்றது.",
-    profit: "{p}: லாபம் {profit}, மார்ஜின் {margin}%, வருவாய் {revenue}, செலவு {cost}.",
+    profit: "{p}: கவுண்டர் ப்ராஃபிட் {profit}, ஆக்சுவல் ப்ராஃபிட் {actual} (நடத்தும் செலவுகள் {expenses} பிறகு), மார்ஜின் {margin}%, வருவாய் {revenue}, செலவு {cost}.",
     estimateNote: "சில செலவுகள் மதிப்பீடு.",
     bestMargin: "{p}: சிறந்த மார்ஜின் {name}, {pct}%. அதிக லாபம்: {name2}, {profit}.",
     lowStock: "ஸ்டாக் எச்சரிக்கைகள்: {n}. முக்கியமானவை: {names}.",
@@ -335,7 +335,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     compareMore: "{a} vs {b}: vitra units {ua} vs {ub}. {a} anru {n} units athigam vitrathu.",
     compareLess: "{a} vs {b}: vitra units {ua} vs {ub}. {a} anru {n} units kuraivaaga vitrathu.",
     compareSame: "{a} vs {b}: rendu naalum {u} units vitrathu.",
-    profit: "{p}: laabam {profit}, margin {margin}%, revenue {revenue}, selavu {cost}.",
+    profit: "{p}: Counter profit {profit}, Actual profit {actual} (expenses {expenses} kazhichu), margin {margin}%, revenue {revenue}, selavu {cost}.",
     estimateNote: "Sila cost mathippeedu.",
     bestMargin: "{p}: sirandha margin {name}, {pct}%. Athiga laabam: {name2}, {profit}.",
     lowStock: "Stock alerts: {n}. Mukkiyamaanavai: {names}.",
@@ -372,7 +372,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     compareMore: "{a} vs {b}: అమ్మిన యూనిట్లు {ua} vs {ub}. {a} న {n} యూనిట్లు ఎక్కువ అమ్ముడయ్యాయి.",
     compareLess: "{a} vs {b}: అమ్మిన యూనిట్లు {ua} vs {ub}. {a} న {n} యూనిట్లు తక్కువ అమ్ముడయ్యాయి.",
     compareSame: "{a} vs {b}: రెండు రోజులూ {u} యూనిట్లు అమ్ముడయ్యాయి.",
-    profit: "{p}: లాభం {profit}, మార్జిన్ {margin}%, ఆదాయం {revenue}, ఖర్చు {cost}.",
+    profit: "{p}: కౌంటర్ ప్రాఫిట్ {profit}, యాక్చువల్ ప్రాఫిట్ {actual} (ఖర్చులు {expenses} తర్వాత), మార్జిన్ {margin}%, ఆదాయం {revenue}, ఖర్చు {cost}.",
     estimateNote: "కొన్ని ఖర్చులు అంచనా.",
     bestMargin: "{p}: ఉత్తమ మార్జిన్ {name}, {pct}%. ఎక్కువ లాభం: {name2}, {profit}.",
     lowStock: "స్టాక్ హెచ్చరికలు: {n}. అత్యవసరం: {names}.",
@@ -409,7 +409,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     compareMore: "{a} vs {b}: ammina units {ua} vs {ub}. {a} na {n} units ekkuva ammudayyayi.",
     compareLess: "{a} vs {b}: ammina units {ua} vs {ub}. {a} na {n} units takkuva ammudayyayi.",
     compareSame: "{a} vs {b}: rendu rojulu {u} units ammudayyayi.",
-    profit: "{p}: laabham {profit}, margin {margin}%, revenue {revenue}, kharchu {cost}.",
+    profit: "{p}: Counter profit {profit}, Actual profit {actual} (expenses {expenses} tarvata), margin {margin}%, revenue {revenue}, kharchu {cost}.",
     estimateNote: "Konni costs anchana.",
     bestMargin: "{p}: uttama margin {name}, {pct}%. Ekkuva laabham: {name2}, {profit}.",
     lowStock: "Stock alerts: {n}. Atyavasaram: {names}.",
@@ -446,7 +446,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     compareMore: "{a} vs {b}: വിറ്റ യൂണിറ്റുകൾ {ua} vs {ub}. {a} ൽ {n} യൂണിറ്റ് കൂടുതൽ വിറ്റു.",
     compareLess: "{a} vs {b}: വിറ്റ യൂണിറ്റുകൾ {ua} vs {ub}. {a} ൽ {n} യൂണിറ്റ് കുറവ് വിറ്റു.",
     compareSame: "{a} vs {b}: രണ്ടു ദിവസവും {u} യൂണിറ്റ് വിറ്റു.",
-    profit: "{p}: ലാഭം {profit}, മാർജിൻ {margin}%, വരുമാനം {revenue}, ചെലവ് {cost}.",
+    profit: "{p}: കൗണ്ടർ പ്രോഫിറ്റ് {profit}, ആക്ച്വൽ പ്രോഫിറ്റ് {actual} (ചെലവുകൾ {expenses} കഴിഞ്ഞ്), മാർജിൻ {margin}%, വരുമാനം {revenue}, ചെലവ് {cost}.",
     estimateNote: "ചില ചെലവുകൾ ഏകദേശ കണക്കാണ്.",
     bestMargin: "{p}: മികച്ച മാർജിൻ {name}, {pct}%. കൂടുതൽ ലാഭം: {name2}, {profit}.",
     lowStock: "സ്റ്റോക്ക് മുന്നറിയിപ്പുകൾ: {n}. അടിയന്തരം: {names}.",
@@ -483,7 +483,7 @@ const TEMPLATES: Record<OwnerReplyLanguage, Dict> = {
     compareMore: "{a} vs {b}: vitta units {ua} vs {ub}. {a} il {n} units koodutal vittu.",
     compareLess: "{a} vs {b}: vitta units {ua} vs {ub}. {a} il {n} units kuravu vittu.",
     compareSame: "{a} vs {b}: randu divasavum {u} units vittu.",
-    profit: "{p}: laabham {profit}, margin {margin}%, revenue {revenue}, chilavu {cost}.",
+    profit: "{p}: Counter profit {profit}, Actual profit {actual} (expenses {expenses} kazhinju), margin {margin}%, revenue {revenue}, chilavu {cost}.",
     estimateNote: "Chila chilavukal eakadesham aanu.",
     bestMargin: "{p}: mikacha margin {name}, {pct}%. Koodutal laabham: {name2}, {profit}.",
     lowStock: "Stock alerts: {n}. Adiyanthiram: {names}.",
@@ -639,11 +639,13 @@ async function build(
       const profit = str(json?.profit_display);
       const revenue = str(json?.revenue_display);
       const cost = str(json?.cost_display);
+      const actual = str(json?.actual_profit_display);
+      const expenses = str(json?.expenses_display);
       const margin = num(json?.margin_percent);
       const revenuePaise = num(json?.revenue_paise);
-      if (!json || profit === null || revenue === null || cost === null || margin === null || revenuePaise === null) return null;
+      if (!json || profit === null || actual === null || expenses === null || revenue === null || cost === null || margin === null || revenuePaise === null) return null;
       if (revenuePaise === 0) return finish("margin_report", out, fill(dict.noData, { p }));
-      let message = fill(dict.profit, { p, profit, margin, revenue, cost });
+      let message = fill(dict.profit, { p, profit, actual, expenses, margin, revenue, cost });
       if (arr(json.placeholder_cost_skus).length > 0) message += ` ${dict.estimateNote}`;
       return finish("margin_report", out, message);
     }

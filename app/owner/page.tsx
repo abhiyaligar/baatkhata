@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentProps, type CSS
 import { OrdersDesk, mapOrder, type DeskOrder } from "./OrdersDesk";
 import { UdhaarPanel } from "./UdhaarPanel";
 import { VendorPayablesPanel } from "./VendorPayablesPanel";
+import { ExpensesPanel } from "./ExpensesPanel";
 import { Overview } from "./Overview";
 import { UnmatchedPhrases } from "./UnmatchedPhrases";
 import { OWNER_AREAS, areaIdForTab, tabBlurb, tabTitle } from "./desk-areas";
@@ -76,6 +77,7 @@ import {
   Truck,
   Users,
   HandCoins,
+  Receipt,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -354,6 +356,8 @@ function mapAnalytics(body: unknown): AnalyticsView | null {
           percent: typeof marginRaw.margin_percent === "number" ? marginRaw.margin_percent : null,
           coveredShare: Number(marginRaw.covered_share ?? 0),
           placeholderCostSkus: Number(marginRaw.placeholder_cost_skus ?? 0),
+          expensesDisplay: typeof marginRaw.expenses_display === "string" ? marginRaw.expenses_display : "₹0.00",
+          actualDisplay: typeof marginRaw.actual_profit_display === "string" ? marginRaw.actual_profit_display : null,
         }
       : null,
     sales,
@@ -401,6 +405,7 @@ const OWNER_NAV_ICONS: Record<OwnerIconKey, LucideIcon> = {
   customers: Users,
   udhaar: HandCoins,
   payables: Wallet,
+  expenses: Receipt,
   channels: Radio,
   autonomy: SlidersHorizontal,
   connectors: Plug,
@@ -2133,6 +2138,9 @@ export default function OwnerPage() {
               </TabsContent>
               <TabsContent value="udhaar" data-owner-panel="udhaar">
                 <UdhaarPanel shopId={shopId} refreshKey={refreshKey} onChanged={() => void load()} />
+              </TabsContent>
+              <TabsContent value="expenses" data-owner-panel="expenses">
+                <ExpensesPanel shopId={shopId} refreshKey={refreshKey} onChanged={() => void load()} />
               </TabsContent>
               <TabsContent value="payables" data-owner-panel="payables">
                 <VendorPayablesPanel shopId={shopId} refreshKey={refreshKey} onChanged={() => void load()} />

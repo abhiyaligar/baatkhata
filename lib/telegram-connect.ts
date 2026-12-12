@@ -33,7 +33,8 @@ const USER_BOT_COMMANDS = [
 export const OWNER_BOT_COMMANDS = [
   { command: "low", description: "What stock is running low" },
   { command: "po", description: "Draft a vendor PO for the lowest stock" },
-  { command: "profit", description: "Profit and margin this week" },
+  { command: "profit", description: "Counter profit and Actual profit this week" },
+  { command: "expense", description: "Record a counter expense, e.g. /expense 50 tea" },
   { command: "udhaar", description: "Who owes you money" },
   { command: "tools", description: "What Owner AI can do" },
   { command: "scheduled", description: "Daily brief schedule and last send" },

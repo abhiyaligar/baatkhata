@@ -9,6 +9,7 @@ export const OVERVIEW_CARD_IDS = [
   "vendors",
   "top_skus",
   "daily_brief",
+  "expenses",
 ] as const;
 
 export type OverviewCardId = (typeof OVERVIEW_CARD_IDS)[number];
@@ -31,6 +32,7 @@ export const OVERVIEW_CARD_META: Record<OverviewCardId, { title: string; hint: s
   vendors: { title: "Vendors", hint: "Your vendors", tab: "vendors" },
   top_skus: { title: "Top SKUs", hint: "Best sellers this week", tab: "analytics" },
   daily_brief: { title: "Daily brief", hint: "Morning summary settings", tab: "channels" },
+  expenses: { title: "Expenses", hint: "This month, with Counter profit and Actual profit", tab: "expenses" },
 };
 
 export function isOverviewCardId(value: unknown): value is OverviewCardId {

@@ -12,6 +12,7 @@ import { soldSkuLines } from "./sales-source";
 import { WAITING_FOR_PAYMENT_STATUSES } from "./order-labels";
 import { listUnmatchedPhrases } from "./owner-learning";
 import { getOwnerAnalytics } from "./owner-ops";
+import { expensesTotalPaise } from "./owner-expenses";
 import { listReorders } from "./orders";
 import { buildReorderPriorities, type PriorityAlert } from "./reorder-priority";
 import { shopCalendarDay, sqlShopDate } from "./shop-time";
@@ -40,7 +41,18 @@ export type BriefData = {
     credit_paise: number;
     credit_count: number;
   };
-  margin: { margin_paise: number | null; margin_percent: number | null; skus_without_cost: number; estimated_cost_skus: number };
+  /**
+   * margin_paise is Counter profit (sales - cost of goods). expenses_paise and actual_profit_paise (Counter profit
+   * - expenses) are for the same day; absent in older stored data.
+   */
+  margin: {
+    margin_paise: number | null;
+    margin_percent: number | null;
+    skus_without_cost: number;
+    estimated_cost_skus: number;
+    expenses_paise?: number;
+    actual_profit_paise?: number | null;
+  };
   low_stock: Array<{ name: string; on_hand: number }>;
   low_stock_count: number;
   out_of_stock: Array<{ name: string }>;
@@ -100,6 +112,7 @@ export async function buildBriefData(shopId: string, options: { now?: Date; day?
   const units = lines.rows.reduce((sum, row) => sum + Number(row.units ?? 0), 0);
   const sold = await soldSkuLines(shopId, day, day);
   const margin = summarizeMargin(sold.map((row) => ({ revenuePaise: row.revenue_paise, units: row.units, costPaise: row.cost_paise })));
+  const dayExpenses = await expensesTotalPaise(shopId, day, day);
   const noCost = await pool.query(`SELECT count(*)::int AS n FROM products WHERE shop_id = $1 AND active = true AND cost_paise IS NULL`, [shopId]);
 
   const analytics = await getOwnerAnalytics(shopId);
@@ -165,7 +178,14 @@ export async function buildBriefData(shopId: string, options: { now?: Date; day?
       credit_paise: split.creditPaise,
       credit_count: split.creditCount,
     },
-    margin: { margin_paise: margin.marginPaise, margin_percent: margin.marginPercent, skus_without_cost: Number(noCost.rows[0]?.n ?? 0), estimated_cost_skus: sold.filter((row) => row.cost_paise != null && row.cost_is_placeholder).length },
+    margin: {
+      margin_paise: margin.marginPaise,
+      margin_percent: margin.marginPercent,
+      skus_without_cost: Number(noCost.rows[0]?.n ?? 0),
+      estimated_cost_skus: sold.filter((row) => row.cost_paise != null && row.cost_is_placeholder).length,
+      expenses_paise: dayExpenses,
+      actual_profit_paise: margin.marginPaise == null ? null : margin.marginPaise - dayExpenses,
+    },
     low_stock: low.slice(0, TOP_N).map((alert) => ({ name: alert.name, on_hand: alert.on_hand })),
     low_stock_count: low.length,
     out_of_stock: out.rows.slice(0, TOP_N).map((row) => ({ name: String(row.name) })),
@@ -210,6 +230,9 @@ export function renderBrief(data: BriefData, language: ChatLanguagePreference | 
   if (s.order_count > 0 || s.units > 0) {
     if (data.margin.margin_paise !== null && data.margin.margin_percent !== null) {
       out.push(t.margin(money(data.margin.margin_paise), String(data.margin.margin_percent)));
+      if (data.margin.actual_profit_paise != null) {
+        out.push(t.actualProfit(money(data.margin.expenses_paise ?? 0), money(data.margin.actual_profit_paise)));
+      }
     }
     if (data.margin.skus_without_cost > 0) out.push(t.marginMissing(data.margin.skus_without_cost));
     if (data.margin.estimated_cost_skus > 0) out.push(t.marginEstimated(data.margin.estimated_cost_skus));

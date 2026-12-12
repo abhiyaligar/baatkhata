@@ -18,6 +18,11 @@ export type CardData = {
   orders?: number;
   recorded_orders?: number;
   recorded_display?: string;
+  counter_profit_display?: string | null;
+  actual_profit_display?: string | null;
+  expenses_display?: string;
+  profit_estimated?: boolean;
+  month?: string;
 };
 
 type Props = {
@@ -137,8 +142,12 @@ export function OverviewCard({ id, shopId, data, dataFailed, onJump }: Props) {
               { key: "u", left: <span>Units sold</span>, right: String(data.units ?? 0) },
               { key: "o", left: <span>Orders</span>, right: String(data.orders ?? 0) },
               { key: "r", left: <span>Recorded by you</span>, right: `${data.recorded_orders ?? 0} · ${data.recorded_display ?? "₹0.00"}` },
+              { key: "cp", left: <span>Counter profit</span>, right: data.counter_profit_display ?? "n/a" },
+              { key: "ex", left: <span>Expenses</span>, right: data.expenses_display ?? "₹0.00" },
+              { key: "ap", left: <span>Actual profit</span>, right: data.actual_profit_display ?? "n/a" },
             ]}
           />
+          {data.profit_estimated ? <Note>Counter profit uses an estimated cost for some items.</Note> : null}
           {!data.units && !data.orders ? <Note>No sales yet today.</Note> : null}
         </Shell>
       );
@@ -172,6 +181,22 @@ export function OverviewCard({ id, shopId, data, dataFailed, onJump }: Props) {
           {items.length === 0 ? <Note>You do not owe any vendor.</Note> : (
             <Rows rows={items.map((v) => ({ key: String(v.id), warn: true, left: <strong>{v.name}</strong>, right: v.balance_display }))} />
           )}
+        </Shell>
+      );
+    case "expenses":
+      return (
+        <Shell id={id} hint={`${data.month ?? "This month"}: ${data.total ?? 0} entries`} onJump={onJump}>
+          <Rows
+            rows={[
+              { key: "cp", left: <span>Counter profit</span>, right: data.counter_profit_display ?? "n/a" },
+              { key: "ex", left: <span>Expenses</span>, right: data.total_display ?? "₹0.00", warn: (data.total ?? 0) > 0 },
+              { key: "ap", left: <span>Actual profit</span>, right: data.actual_profit_display ?? "n/a" },
+            ]}
+          />
+          {items.length === 0 ? <Note>No expenses this month.</Note> : (
+            <Rows rows={items.map((c) => ({ key: String(c.id), left: <span>{c.name}</span>, right: c.balance_display }))} />
+          )}
+          {data.profit_estimated ? <Note>Counter profit uses an estimated cost for some items.</Note> : null}
         </Shell>
       );
     case "vendors":

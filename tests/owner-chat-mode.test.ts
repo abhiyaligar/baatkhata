@@ -28,6 +28,7 @@ import { OWNER_REPORT_TOOLS } from "../lib/owner-assistant-reports";
 import { OWNER_ACTION_TOOLS } from "../lib/owner-assistant-actions";
 import { OWNER_EXPORT_TOOLS } from "../lib/owner-assistant-exports";
 import { OWNER_VENDOR_PAYABLES_TOOLS } from "../lib/owner-assistant-vendor-payables";
+import { OWNER_EXPENSE_TOOLS } from "../lib/owner-assistant-expenses";
 import { OWNER_PRICING_TOOLS } from "../lib/owner-assistant-pricing";
 import { OWNER_BRIEF_TOOLS } from "../lib/owner-assistant-brief";
 
@@ -102,6 +103,7 @@ describe("Owner AI tools panel catalogue", () => {
     ...OWNER_REPORT_TOOLS,
     ...OWNER_ACTION_TOOLS,
     ...OWNER_VENDOR_PAYABLES_TOOLS,
+    ...OWNER_EXPENSE_TOOLS,
     ...OWNER_PRICING_TOOLS,
     ...OWNER_BRIEF_TOOLS,
     ...OWNER_EXPORT_TOOLS,
@@ -118,9 +120,9 @@ describe("Owner AI tools panel catalogue", () => {
     expect(new Set(listed).size).toBe(listed.length);
   });
 
-  it("has the six groups, each with a description and an example prompt", () => {
+  it("has the seven groups, each with a description and an example prompt", () => {
     expect(OWNER_TOOL_GROUPS.map((group) => group.label)).toEqual([
-      "Reports", "Stock", "Udhaar", "Payables", "Pricing", "Daily brief",
+      "Reports", "Stock", "Udhaar", "Payables", "Expenses", "Pricing", "Daily brief",
     ]);
     for (const group of OWNER_TOOL_GROUPS) {
       expect(group.description.length).toBeGreaterThan(10);

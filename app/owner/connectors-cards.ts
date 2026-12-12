@@ -58,6 +58,7 @@ export const EXPORT_KIND_OPTIONS: readonly { value: string; label: string; dated
   { value: "udhaar-ledger", label: "Udhaar ledger", dated: true },
   { value: "vendors", label: "Vendor dues", dated: false },
   { value: "vendor-ledger", label: "Vendor ledger", dated: true },
+  { value: "expenses", label: "Expenses", dated: true },
 ];
 
 /** Query string for an export or Tally request. Custom dates are sent only for the custom period. */

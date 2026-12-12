@@ -29,7 +29,8 @@ export type OwnerTgTextKey =
   | "briefUnavailable"
   | "noReminders"
   | "importCounts"
-  | "importFailed";
+  | "importFailed"
+  | "expenseUsage";
 
 type Table = Record<OwnerTgTextKey, string>;
 
@@ -58,6 +59,7 @@ const EN: Table = {
   noReminders: "Udhaar reminders: only when you send them. Nothing goes out automatically.",
   importCounts: "New products: {adds}\nUpdated products: {updates}\nUnchanged: {unchanged}\nRows with problems: {errors}",
   importFailed: ", {n} failed",
+  expenseUsage: "Send the amount and what it was for, like /expense 50 tea. Categories: tea and snacks, transport, electricity, rent, salary, packing, repairs, other. I will ask you to Confirm before saving.",
 };
 
 const HI: Table = {
@@ -86,6 +88,7 @@ const HI: Table = {
   noReminders: "उधार रिमाइंडर: सिर्फ़ जब आप भेजें। अपने आप कुछ नहीं जाता।",
   importCounts: "नए प्रोडक्ट: {adds}\nअपडेट होने वाले: {updates}\nबिना बदलाव: {unchanged}\nसमस्या वाली पंक्तियाँ: {errors}",
   importFailed: ", {n} विफल",
+  expenseUsage: "रकम और किस चीज़ का खर्च है, ऐसे भेजें: /expense 50 चाय। श्रेणियाँ: चाय-नाश्ता, ट्रांसपोर्ट, बिजली, किराया, सैलरी, पैकिंग, मरम्मत, अन्य। सेव करने से पहले मैं Confirm पूछूँगा।",
 };
 
 const HINGLISH: Table = {
@@ -114,6 +117,7 @@ const HINGLISH: Table = {
   noReminders: "Udhaar reminders: sirf jab aap bhejo. Apne aap kuch nahi jaata.",
   importCounts: "Naye products: {adds}\nUpdate hone wale: {updates}\nBina change: {unchanged}\nProblem wali rows: {errors}",
   importFailed: ", {n} fail",
+  expenseUsage: "Amount aur kis cheez ka kharcha hai, aise bhejo: /expense 50 chai. Categories: tea snacks, transport, electricity, rent, salary, packing, repairs, other. Save karne se pehle main Confirm poochhunga.",
 };
 
 const KN: Table = {
@@ -130,6 +134,7 @@ const KN: Table = {
   undoDone: "ಹಿಂತೆಗೆದಿದೆ: {summary}",
   undoNothing: "ಹಿಂತೆಗೆಯಲು ಏನೂ ಇಲ್ಲ.",
   fileSent: "ಇಗೋ ನಿಮ್ಮ ಫೈಲ್.",
+  expenseUsage: "ಮೊತ್ತ ಮತ್ತು ಯಾವುದಕ್ಕೆ ಖರ್ಚು ಎಂದು ಕಳುಹಿಸಿ: /expense 50 ಚಹಾ. ವರ್ಗಗಳು: ಚಹಾ ತಿಂಡಿ, ಸಾರಿಗೆ, ವಿದ್ಯುತ್, ಬಾಡಿಗೆ, ಸಂಬಳ, ಪ್ಯಾಕಿಂಗ್, ದುರಸ್ತಿ, ಇತರೆ. ಉಳಿಸುವ ಮೊದಲು Confirm ಕೇಳುತ್ತೇನೆ.",
 };
 
 const KANGLISH: Table = {
@@ -145,6 +150,7 @@ const KANGLISH: Table = {
   undoDone: "Undo aagide: {summary}",
   undoNothing: "Undo maadalu yenoo illa.",
   fileSent: "Idu nimma file.",
+  expenseUsage: "Mottha mattu yaavudakke kharchu antha kalisi: /expense 50 chaha. Categories: tea snacks, transport, electricity, rent, salary, packing, repairs, other. Save maaduva modalu Confirm keluttene.",
 };
 
 export function ownerTgText(language: OwnerReplyLanguage, key: OwnerTgTextKey, vars: Record<string, string | number> = {}): string {
