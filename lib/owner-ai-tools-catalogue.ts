@@ -29,13 +29,13 @@ export const OWNER_TOOL_GROUPS: readonly OwnerToolGroup[] = [
   {
     id: "stock",
     label: "Stock",
-    description: "Find and edit SKUs, adjust or restock with a confirm step, bulk edits, undo, vendor PO drafts and summaries.",
+    description: "Find and edit SKUs, adjust or restock with a confirm step, bulk edits, undo, vendor PO drafts, counter purchases and summaries.",
     example: "what's low?",
     tools: [
       "list_skus", "search_products", "get_sku", "list_vendors", "create_sku", "update_sku", "bulk_retire_skus",
       "bulk_update_aliases", "bulk_set_substitute_groups", "bulk_import_skus", "link_vendor_sku", "undo_last_change",
       "adjust_stock", "restock_sku", "create_purchase_order", "list_stock_alerts", "draft_vendor_email", "restock_matching",
-      "estimate_reorder_cost", "send_owner_summary",
+      "estimate_reorder_cost", "send_owner_summary", "record_counter_purchase",
     ],
   },
   {

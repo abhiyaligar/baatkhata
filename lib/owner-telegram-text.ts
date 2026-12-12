@@ -30,7 +30,8 @@ export type OwnerTgTextKey =
   | "noReminders"
   | "importCounts"
   | "importFailed"
-  | "expenseUsage";
+  | "expenseUsage"
+  | "buyUsage";
 
 type Table = Record<OwnerTgTextKey, string>;
 
@@ -60,6 +61,7 @@ const EN: Table = {
   importCounts: "New products: {adds}\nUpdated products: {updates}\nUnchanged: {unchanged}\nRows with problems: {errors}",
   importFailed: ", {n} failed",
   expenseUsage: "Send the amount and what it was for, like /expense 50 tea. Categories: tea and snacks, transport, electricity, rent, salary, packing, repairs, other. I will ask you to Confirm before saving.",
+  buyUsage: "Send what you bought, the price and the supplier, like /buy 10 atta 230 from Sharma, credit. Say if you paid cash or UPI, or bought on credit. I will show the plan and ask you to Confirm before saving.",
 };
 
 const HI: Table = {
@@ -89,6 +91,7 @@ const HI: Table = {
   importCounts: "नए प्रोडक्ट: {adds}\nअपडेट होने वाले: {updates}\nबिना बदलाव: {unchanged}\nसमस्या वाली पंक्तियाँ: {errors}",
   importFailed: ", {n} विफल",
   expenseUsage: "रकम और किस चीज़ का खर्च है, ऐसे भेजें: /expense 50 चाय। श्रेणियाँ: चाय-नाश्ता, ट्रांसपोर्ट, बिजली, किराया, सैलरी, पैकिंग, मरम्मत, अन्य। सेव करने से पहले मैं Confirm पूछूँगा।",
+  buyUsage: "क्या खरीदा, कीमत और सप्लायर बताएँ, ऐसे: /buy 10 आटा 230 शर्मा से, उधार। नकद, UPI या उधार भी बताएँ। सेव करने से पहले मैं प्लान दिखाकर Confirm पूछूँगा।",
 };
 
 const HINGLISH: Table = {
@@ -118,6 +121,7 @@ const HINGLISH: Table = {
   importCounts: "Naye products: {adds}\nUpdate hone wale: {updates}\nBina change: {unchanged}\nProblem wali rows: {errors}",
   importFailed: ", {n} fail",
   expenseUsage: "Amount aur kis cheez ka kharcha hai, aise bhejo: /expense 50 chai. Categories: tea snacks, transport, electricity, rent, salary, packing, repairs, other. Save karne se pehle main Confirm poochhunga.",
+  buyUsage: "Kya kharida, price aur supplier batao, aise: /buy 10 atta 230 Sharma se, udhaar. Cash, UPI ya udhaar bhi batao. Save karne se pehle main plan dikhake Confirm poochhunga.",
 };
 
 const KN: Table = {
@@ -135,6 +139,7 @@ const KN: Table = {
   undoNothing: "ಹಿಂತೆಗೆಯಲು ಏನೂ ಇಲ್ಲ.",
   fileSent: "ಇಗೋ ನಿಮ್ಮ ಫೈಲ್.",
   expenseUsage: "ಮೊತ್ತ ಮತ್ತು ಯಾವುದಕ್ಕೆ ಖರ್ಚು ಎಂದು ಕಳುಹಿಸಿ: /expense 50 ಚಹಾ. ವರ್ಗಗಳು: ಚಹಾ ತಿಂಡಿ, ಸಾರಿಗೆ, ವಿದ್ಯುತ್, ಬಾಡಿಗೆ, ಸಂಬಳ, ಪ್ಯಾಕಿಂಗ್, ದುರಸ್ತಿ, ಇತರೆ. ಉಳಿಸುವ ಮೊದಲು Confirm ಕೇಳುತ್ತೇನೆ.",
+  buyUsage: "ಏನು ಖರೀದಿಸಿದಿರಿ, ಬೆಲೆ ಮತ್ತು ಪೂರೈಕೆದಾರರನ್ನು ಕಳುಹಿಸಿ: /buy 10 ಅಟ್ಟಾ 230 ಶರ್ಮಾ, ಸಾಲ. ನಗದು, UPI ಅಥವಾ ಸಾಲ ಎಂದೂ ಹೇಳಿ. ಉಳಿಸುವ ಮೊದಲು ಯೋಜನೆ ತೋರಿಸಿ Confirm ಕೇಳುತ್ತೇನೆ.",
 };
 
 const KANGLISH: Table = {
@@ -151,6 +156,7 @@ const KANGLISH: Table = {
   undoNothing: "Undo maadalu yenoo illa.",
   fileSent: "Idu nimma file.",
   expenseUsage: "Mottha mattu yaavudakke kharchu antha kalisi: /expense 50 chaha. Categories: tea snacks, transport, electricity, rent, salary, packing, repairs, other. Save maaduva modalu Confirm keluttene.",
+  buyUsage: "Enu kharidi maadidri, bele mattu supplier kalisi: /buy 10 atta 230 Sharma, saala. Cash, UPI athava saala antha heli. Save maaduva modalu plan toriside Confirm keluttene.",
 };
 
 export function ownerTgText(language: OwnerReplyLanguage, key: OwnerTgTextKey, vars: Record<string, string | number> = {}): string {

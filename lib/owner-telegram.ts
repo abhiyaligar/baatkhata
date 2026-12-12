@@ -56,7 +56,7 @@ const HELP =
   "Ask Owner AI about stock, orders, udhaar, vendors or prices. You can send text, a voice note or a photo.\n\n" +
   "Changes always ask for Confirm or Cancel first.\n\n" +
   "You can also send a .csv or .xlsx product file. I show a preview first and only import after Confirm. Reports and exports arrive as files.\n\n" +
-  "/low  what stock is low\n/po  draft a vendor PO for the lowest stock\n/profit  Counter profit and Actual profit this week\n/expense  record a counter expense, like /expense 50 tea\n/udhaar  who owes you money\n/tools  what Owner AI can do\n/scheduled  daily brief schedule and last send\n/undo  undo the last catalogue change\n" +
+  "/low  what stock is low\n/po  draft a vendor PO for the lowest stock\n/profit  Counter profit and Actual profit this week\n/expense  record a counter expense, like /expense 50 tea\n/buy  record stock bought at the counter, like /buy 10 atta 230 from Sharma, credit\n/udhaar  who owes you money\n/tools  what Owner AI can do\n/scheduled  daily brief schedule and last send\n/undo  undo the last catalogue change\n" +
   "/new  start a fresh conversation\n/brief  send today's daily brief now\n/link  send the daily brief to this chat\n/language  change chat language, like /language kannada\n/logout  lock this chat\n/help  this message";
 
 /** Slash commands that run the same fixed prompt as the matching quick chip on the website. */
@@ -523,6 +523,15 @@ async function handleUnlockedMessage(stored: StoredSession, event: Extract<Owner
       return;
     }
     text = `Record this counter expense: ${detail}`;
+  }
+  if (cmd === "/buy") {
+    // /buy 10 atta 230 from Sharma, credit goes through the Owner AI, so it shows the plan and asks for Confirm before saving.
+    const detail = (event.text ?? "").replace(/^\/buy(@\S+)?/i, "").trim();
+    if (!detail) {
+      await sendOwnerMessage(stored.chatId, ownerTgText(await replyLanguage(stored.shopId), "buyUsage"));
+      return;
+    }
+    text = `Record this counter purchase: ${detail}`;
   }
   let image: string | null = null;
   let userTurn = text;

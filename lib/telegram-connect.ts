@@ -35,6 +35,7 @@ export const OWNER_BOT_COMMANDS = [
   { command: "po", description: "Draft a vendor PO for the lowest stock" },
   { command: "profit", description: "Counter profit and Actual profit this week" },
   { command: "expense", description: "Record a counter expense, e.g. /expense 50 tea" },
+  { command: "buy", description: "Record stock bought at the counter, e.g. /buy 10 atta 230 Sharma" },
   { command: "udhaar", description: "Who owes you money" },
   { command: "tools", description: "What Owner AI can do" },
   { command: "scheduled", description: "Daily brief schedule and last send" },

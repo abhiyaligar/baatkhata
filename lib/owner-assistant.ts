@@ -72,6 +72,7 @@ import { BRIEF_SYSTEM_ADDON, OWNER_BRIEF_TOOLS, tryRunBriefTool } from "./owner-
 import { OWNER_PRICING_TOOLS, PRICING_SYSTEM_ADDON, tryRunPricingTool } from "./owner-assistant-pricing";
 import { EXPORT_SYSTEM_ADDON, OWNER_EXPORT_TOOLS, tryRunExportTool } from "./owner-assistant-exports";
 import { EXPENSE_SYSTEM_ADDON, OWNER_EXPENSE_TOOLS, tryRunExpenseTool } from "./owner-assistant-expenses";
+import { COUNTER_PURCHASE_SYSTEM_ADDON, OWNER_COUNTER_PURCHASE_TOOLS, tryRunCounterPurchaseTool } from "./owner-assistant-counter-purchase";
 import { OWNER_VENDOR_PAYABLES_TOOLS, VENDOR_PAYABLES_SYSTEM_ADDON, tryRunVendorPayablesTool } from "./owner-assistant-vendor-payables";
 import { ACTION_SYSTEM_ADDON, OWNER_ACTION_TOOLS, tryRunActionTool } from "./owner-assistant-actions";
 import { ORDER_SYSTEM_ADDON, OWNER_ORDER_TOOLS, tryRunOrderTool } from "./owner-assistant-orders";
@@ -582,6 +583,7 @@ ${ACTION_SYSTEM_ADDON}
 ${ORDER_SYSTEM_ADDON}
 ${VENDOR_PAYABLES_SYSTEM_ADDON}
 ${EXPENSE_SYSTEM_ADDON}
+${COUNTER_PURCHASE_SYSTEM_ADDON}
 ${PRICING_SYSTEM_ADDON}
 ${BRIEF_SYSTEM_ADDON}
 ${EXPORT_SYSTEM_ADDON}
@@ -954,6 +956,7 @@ export const OWNER_ALL_TOOLS: ChatToolDefinition[] = [
   ...OWNER_ORDER_TOOLS,
   ...OWNER_VENDOR_PAYABLES_TOOLS,
   ...OWNER_EXPENSE_TOOLS,
+  ...OWNER_COUNTER_PURCHASE_TOOLS,
   ...OWNER_PRICING_TOOLS,
   ...OWNER_BRIEF_TOOLS,
   ...OWNER_EXPORT_TOOLS,
@@ -986,6 +989,7 @@ export const OWNER_WRITE_TOOL_NAMES: readonly string[] = [
   "add_vendor_bill",
   "record_vendor_payment",
   "add_expense",
+  "record_counter_purchase",
   "approve_orders",
 ];
 
@@ -1269,6 +1273,8 @@ async function runTool(
         if (payables) return payables;
         const expense = await tryRunExpenseTool(shopId, call);
         if (expense) return expense;
+        const purchase = await tryRunCounterPurchaseTool(shopId, call, ownerText);
+        if (purchase) return purchase;
         const pricing = await tryRunPricingTool(shopId, call);
         if (pricing) return pricing;
         const brief = await tryRunBriefTool(shopId, call);

@@ -189,11 +189,11 @@ export async function tryRunExpenseTool(shopId: string, call: ChatToolCall): Pro
   return name === "add_expense" ? addExpenseTool(args) : expenseReportTool(shopId, args);
 }
 
-/** Marks add_expense steps of a confirmed plan with the channel the owner confirmed on, so the saved row says where it came from. */
+/** Marks add_expense and record_counter_purchase steps of a confirmed plan with the channel the owner confirmed on, so the saved row says where it came from. */
 export function withExpenseSource(action: PendingOwnerAction | null | undefined, source: "telegram"): PendingOwnerAction | null | undefined {
   if (!action) return action;
-  const mark = (step: PendingOwnerStep): PendingOwnerStep => (step.tool === "add_expense" ? { ...step, args: { ...step.args, source } } : step);
-  return { ...action, args: action.tool === "add_expense" ? { ...action.args, source } : action.args, steps: action.steps.map(mark) };
+  const mark = (step: PendingOwnerStep): PendingOwnerStep => ((step.tool === "add_expense" || step.tool === "record_counter_purchase") ? { ...step, args: { ...step.args, source } } : step);
+  return { ...action, args: (action.tool === "add_expense" || action.tool === "record_counter_purchase") ? { ...action.args, source } : action.args, steps: action.steps.map(mark) };
 }
 
 function bad(message: string): OpsToolResult {

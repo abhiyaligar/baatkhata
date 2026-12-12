@@ -347,6 +347,27 @@ describe("unlocked chat", () => {
     expect(sentTexts()[0]).toContain("/expense 50 tea");
   });
 
+  it("/buy sends the details to the assistant and marks the confirmed purchase as Telegram", async () => {
+    await unlock();
+    const step = { tool: "record_counter_purchase", summary: "x", args: { payment: "credit" } };
+    const action = { id: "b1", tool: "record_counter_purchase", summary: "Record a counter purchase from Sharma", args: step.args, steps: [step] };
+    assistant.run.mockResolvedValueOnce(result({ message: "Save this purchase?", pending_action: action }));
+    await post(textMsg("/buy 10 atta 230 from Sharma, credit"));
+    expect(assistant.run.mock.calls[0][2]).toBe("Record this counter purchase: 10 atta 230 from Sharma, credit");
+    const send = calls.filter((c) => c.method === "sendMessage").at(-1)!;
+    assistant.run.mockResolvedValueOnce(result({ message: "Saved." }));
+    const okData = ((send.body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard[0][0]).callback_data;
+    await post({ callback_query: { id: "cb10", data: okData, message: { message_id: 98, chat: { id: CHAT, type: "private" } } } });
+    expect(assistant.run.mock.calls[1][4].confirm_action.steps[0].args.source).toBe("telegram");
+  });
+
+  it("/buy with no details explains how to use it and calls nothing", async () => {
+    await unlock();
+    await post(textMsg("/buy"));
+    expect(assistant.run).not.toHaveBeenCalled();
+    expect(sentTexts()[0]).toContain("/buy 10 atta 230");
+  });
+
   it("shows Confirm and Cancel for a pending action and confirms via callback", async () => {
     await unlock();
     const action = { id: "a1", tool: "adjust_stock", summary: "Add 5 rice", args: {}, steps: [] };
