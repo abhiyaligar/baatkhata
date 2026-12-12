@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetOrders, sql, startChat, SHOP_ID } from "./helpers/transcript";
 import { renderQuestionAnswer, answerQuestion, type AnswerInput } from "../lib/agent/question-answer";
 import { detectQuestion, splitMixed } from "../lib/agent/question";
+import { detectUdhaarPaidClaim } from "../lib/customer-udhaar";
 import { templatesFor, type TemplateLanguage } from "../lib/reply-templates";
 
 vi.mock("../lib/db", async () => (await import("./helpers/transcript")).dbMock());
@@ -55,6 +56,9 @@ describe("detectQuestion: udhaar balance", () => {
     "నా ఖాతా ఎంత",
     "എന്റെ കണക്ക് എത്ര",
     "ramesh ka udhaar kitna hai",
+    "ನನ್ನ ಉದ್ರಿ ಎಷ್ಟು ಇದೆ?",
+    "nanna udri eshtu?",
+    "ನನ್ನ ಉದಾರಿ ಎಷ್ಟು",
   ];
   for (const text of yes) {
     it(`question: ${text}`, () => {
@@ -85,6 +89,13 @@ describe("detectQuestion: udhaar balance", () => {
       expect(verdict.verdict === "question" && verdict.intent === "udhaar_balance", text).toBe(false);
     });
   }
+
+  it("Kannada udri paid claim and orders keep their meaning", () => {
+    expect(detectUdhaarPaidClaim("ನನ್ನ ಉದ್ರಿ ಕಟ್ಟಿದ್ದೇನೆ")).not.toBeNull();
+    expect(detectUdhaarPaidClaim("nanna udri kattidini")).not.toBeNull();
+    const order = detectQuestion("2 Parle-G beku");
+    expect(order.verdict === "question" && order.intent === "udhaar_balance").toBe(false);
+  });
 
   it("existing intents keep their meaning", () => {
     expect(detectQuestion("maggi hai kya?")).toMatchObject({ verdict: "question", intent: "stock", phrase: "maggi" });

@@ -120,11 +120,11 @@ const TIME_WORDS = new Set([
 const UDHAAR_STRONG = new Set([
   "udhaar", "udhar", "udhari", "udhaari", "uddhar", "khata", "khaata", "khate", "balance", "ledger", "outstanding",
   "उधार", "उधारी", "खाता", "बैलेंस", "बकाया",
-  "ಉದ್ದಾರ್", "ಖಾತೆ", "ಬ್ಯಾಲೆನ್ಸ್", "ಬಾಕಿ",
+  "ಉದ್ದಾರ್", "ಉದ್ದಾರ", "ಉದ್ರಿ", "ಉದಾರಿ", "ಖಾತೆ", "ಬ್ಯಾಲೆನ್ಸ್", "ಬಾಕಿ",
   "கணக்கு", "பேலன்ஸ்", "பாக்கி",
   "ఖాతా", "బ్యాలెన్స్", "బాకీ",
   "കണക്ക്", "ബാലൻസ്", "ബാക്കി",
-  "kanakku", "kanaku", "baaki", "baki", "baakki", "bakki", "pakki", "paakki",
+  "udri", "kanakku", "kanaku", "baaki", "baki", "baakki", "bakki", "pakki", "paakki",
 ]);
 const UDHAAR_WEAK = new Set(["dues", "due", "kadan", "kadam", "appu", "கடன்", "అప్పు", "കടം", "dena", "देना", "देनां"]);
 const SELF_WORDS = new Set([

@@ -13,7 +13,7 @@ export type UdhaarPaidClaim = { amountPaise: number | null };
 
 /** Words that name the credit ledger. A paid claim must mention it, otherwise it is about an order bill. */
 const LEDGER =
-  /\b(?:udhaar|udhar|udhari|udhaari|uddhar|khata|khaata|khate|baaki|baki|baakki|bakki|pakki|paakki|balance|dues?|credit|outstanding|kadan|kadam|appu|kanakku|kanaku)\b|उधार|उधारी|खाता|बकाया|बाकी|ಉದ್ದಾರ್|ಉದ್ದಾರ|ಖಾತೆ|ಬಾಕಿ|கணக்கு|பாக்கி|கடன்|உதார்|ఖాతా|బాకీ|అప్పు|ఉద్దారు|കണക്ക്|ബാക്കി|കടം|ഉധാർ/iu;
+  /\b(?:udhaar|udhar|udhari|udhaari|uddhar|khata|khaata|khate|baaki|baki|baakki|bakki|pakki|paakki|balance|dues?|credit|outstanding|kadan|kadam|appu|kanakku|kanaku|udri)\b|उधार|उधारी|खाता|बकाया|बाकी|ಉದ್ದಾರ್|ಉದ್ದಾರ|ಉದ್ರಿ|ಉದಾರಿ|ಖಾತೆ|ಬಾಕಿ|கணக்கு|பாக்கி|கடன்|உதார்|ఖాతా|బాకీ|అప్పు|ఉద్దారు|കണക്ക്|ബാക്കി|കടം|ഉധാർ/iu;
 
 /** "I paid / cleared / gave". Latin forms are matched as whole words, native forms as substrings. */
 const PAID_LATIN =
