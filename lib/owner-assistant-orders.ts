@@ -30,13 +30,13 @@ export const OWNER_ORDER_TOOLS: ChatToolDefinition[] = [
     function: {
       name: "approve_orders",
       description:
-        "Approve (Confirm) customer orders, the same as the Confirm button on the Incoming tab: held at counter and UPI draft orders become confirmed and the customer is told. Use for 'approve all', 'confirm these orders', 'approve the orders pending at the counter'. Pass order_ids, or from_listing=true for the orders from the last list_orders result, or status for every order in that status. With no status it approves every approvable order (held at counter and UPI draft), the same pile list_orders calls pending. Only plans: nothing changes until the owner presses Confirm. If the owner's meaning is unclear, ask one short question instead of calling it.",
+        "Approve (Confirm) customer orders, the same as the Confirm button on the Incoming tab: cash on delivery (counter, COD, held at counter) and UPI draft orders become confirmed and the customer is told. Use for 'approve all', 'confirm these orders', 'approve the orders pending at the counter', 'approve all COD orders'. Pass order_ids, or from_listing=true for the orders from the last list_orders result, or status for every order in that status. With no status it approves every approvable order (cash on delivery and UPI draft), the same pile list_orders calls pending. Only plans: nothing changes until the owner presses Confirm. If the owner's meaning is unclear, ask one short question instead of calling it.",
       parameters: {
         type: "object",
         properties: {
           order_ids: { type: "array", items: { type: "string" }, description: "Order ids to approve" },
           from_listing: { type: "boolean", description: "Approve the orders from the last list_orders result" },
-          status: { type: "string", description: "Approve every order in this status label, for example held at counter" },
+          status: { type: "string", description: "Approve every order in this status label, for example cash on delivery (counter and COD mean the same)" },
           customer: { type: "string", description: "Only this customer's orders, as the owner said the name (any script). Always pass it for 'approve Abhi's order'." },
         },
         additionalProperties: false,
@@ -47,7 +47,7 @@ export const OWNER_ORDER_TOOLS: ChatToolDefinition[] = [
 
 export const ORDER_TOOL_NAMES: readonly string[] = OWNER_ORDER_TOOLS.map((tool) => tool.function.name);
 
-export const ORDER_SYSTEM_ADDON = `Order approval: approve_orders approves orders like the Confirm button on the Incoming tab (held at counter and UPI draft only). After list_orders, "approve all" means from_listing=true; "approve all pending at the counter" means status "held at counter"; "approve all pending orders" with no listing means no status at all, which covers both. It only proposes a plan with the count, total and names; nothing changes until the owner confirms. When the owner names a customer ("approve Abhi's order"), pass customer so only that customer's orders are planned; never approve everyone's. When the owner picks orders by number or id ("approve order 1 and 3", "#2", "first and third"), still call approve_orders: the app reads the numbers from the owner's words and the last list, so never turn a pick into "approve all". With no list in memory it returns an error: tell the owner to list the orders first. Never say orders were approved before the confirm result. If you are not sure which orders or which action the owner means, ask one short question.`;
+export const ORDER_SYSTEM_ADDON = `Order approval: approve_orders approves orders like the Confirm button on the Incoming tab (cash on delivery, also called counter or COD, and UPI draft only). After list_orders, "approve all" means from_listing=true; "approve all pending at the counter" or "approve all COD" means status "cash on delivery"; "approve all pending orders" with no listing means no status at all, which covers both. It only proposes a plan with the count, total and names; nothing changes until the owner confirms. When the owner names a customer ("approve Abhi's order"), pass customer so only that customer's orders are planned; never approve everyone's. When the owner picks orders by number or id ("approve order 1 and 3", "#2", "first and third"), still call approve_orders: the app reads the numbers from the owner's words and the last list, so never turn a pick into "approve all". With no list in memory it returns an error: tell the owner to list the orders first. Never say orders were approved before the confirm result. If you are not sure which orders or which action the owner means, ask one short question.`;
 
 /** Digits in Devanagari and Kannada become ASCII so "ऑर्डर १ और ३" reads like "order 1 and 3". */
 function asciiDigits(text: string): string {
@@ -171,17 +171,17 @@ export async function approveOrdersTool(
     ids = given;
   } else if (args.from_listing === true) {
     ids = session.order_ids ?? [];
-    if (ids.length === 0) return fail("No order list is in memory. Ask the owner which orders to approve, or offer all held at counter.");
+    if (ids.length === 0) return fail("No order list is in memory. Ask the owner which orders to approve, or offer all cash on delivery orders.");
   } else {
-    // No status, or "pending", means every order the owner can approve: held at counter and UPI draft, the same
+    // No status, or "pending", means every order the owner can approve: cash on delivery and UPI draft, the same
     // pile list_orders shows as pending. A named status stays exact so "counter orders" never approves UPI drafts.
     const statusText = typeof args.status === "string" ? args.status.trim() : "";
     const keys = !statusText || ANY_PENDING.has(statusText.toLowerCase().replace(/[^a-z ]/g, "").trim())
       ? [...APPROVABLE_STATUSES]
       : resolveOrderStatusKeys(statusText);
-    if (keys == null) return fail(`Unknown status "${statusText.trim()}". Orders can be approved from held at counter or UPI draft.`);
+    if (keys == null) return fail(`Unknown status "${statusText.trim()}". Orders can be approved from cash on delivery or UPI draft.`);
     const approvable = keys.filter((key) => canOwnerAct(key, "confirm"));
-    if (approvable.length === 0) return fail("Only held at counter and UPI draft orders can be approved. Ask the owner which of those they mean.");
+    if (approvable.length === 0) return fail("Only cash on delivery and UPI draft orders can be approved. Ask the owner which of those they mean.");
     const res = await getPool().query(
       `SELECT id FROM orders WHERE shop_id = $1 AND status = ANY($2::text[]) ORDER BY created_at DESC, id DESC LIMIT $3`,
       [shopId, approvable, customerText ? 5000 : APPROVE_ORDERS_CAP + 1],

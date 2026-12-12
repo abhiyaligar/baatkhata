@@ -59,7 +59,7 @@ async function logTrustAction(
 }
 
 export function buildOrderReceiptMessage(input: OrderReceiptInput): { subject: string; text: string; html: string } {
-  const methodLabel = input.payMethod === "counter" ? "Pay at counter" : "Contactless (UPI draft)";
+  const methodLabel = input.payMethod === "counter" ? "Cash on delivery" : "Contactless (UPI draft)";
   const lineText = input.lines
     .map((line) => {
       const total = line.lineTotalPaise == null ? "" : ` — ${formatPaise(line.lineTotalPaise)}`;

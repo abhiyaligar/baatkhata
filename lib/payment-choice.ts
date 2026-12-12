@@ -22,7 +22,7 @@ export type PayStepTextIntent =
 
 const UPI_TOKEN =
   String.raw`upi|gpay|google\s*pay|phonepe|paytm|online|contactless|scan`;
-const COUNTER_TOKEN = String.raw`counter|cash|dukaan|shop|store|नकद|कैश|काउंटर`;
+const COUNTER_TOKEN = String.raw`cash\s+on\s+delivery|कैश\s+ऑन\s+डिलीवरी|cod|counter|cash|dukaan|shop|store|नकद|कैश|काउंटर`;
 
 /** Qty / add-shaped follow-ups that should not be treated as a pay-app brand alone. */
 export function looksLikeCartAddText(text: string): boolean {

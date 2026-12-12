@@ -24,7 +24,7 @@ There are no staff accounts. Customers sign up with email + password (`SESSION_S
 - Empty thread greets naturally and offers in-stock SKU chips from `GET /api/shop`. Tapping a chip drafts `1 <name>` in the composer.
 - After a reply that asks a question, the next send includes `order_id`.
 - When lines settle, status is `confirming_done` and chat asks “Anything else?”. Saying no/done closes the bill into `awaiting_payment_choice`.
-- When status is `awaiting_payment_choice`, show two buttons: pay at counter, pay contactless. They call `POST /api/orders/:id/payment`.
+- When status is `awaiting_payment_choice`, show two buttons: cash on delivery, pay contactless. They call `POST /api/orders/:id/payment`.
 - Under the thread, the current order card: each line's phrase, SKU or "no match", confidence, decision, qty, fulfilled qty, price, line total, and the order total. On mobile the Order rail starts minimized so chat fills the viewport.
 - A link to `/orders/[id]` for the raw JSON.
 

@@ -44,10 +44,10 @@ export function PayChoice({
         <p className="bk-pay-prompt">
           {showTotal ? (
             <>
-              Total <strong>{total}</strong>. Use a button below — Hold bill keeps the bag ready and you pay at the counter; Pay / UPI opens a draft payment link (not charged). Chat can still edit the bill.
+              Total <strong>{total}</strong>. Use a button below — Hold bill keeps the bag ready and you pay cash on delivery; Pay / UPI opens a draft payment link (not charged). Chat can still edit the bill.
             </>
           ) : (
-            <>Use a button below — Hold bill keeps the bag ready and you pay at the counter; Pay / UPI opens a draft payment link (not charged). Chat can still edit the bill.</>
+            <>Use a button below — Hold bill keeps the bag ready and you pay cash on delivery; Pay / UPI opens a draft payment link (not charged). Chat can still edit the bill.</>
           )}
         </p>
       </div>
@@ -59,7 +59,7 @@ export function PayChoice({
           data-pay-method="counter"
           onClick={() => onChoose("counter")}
         >
-          {disabled ? "Saving…" : "Hold bill, pay at counter"}
+          {disabled ? "Saving…" : "Hold bill, cash on delivery"}
         </button>
         <button
           type="button"

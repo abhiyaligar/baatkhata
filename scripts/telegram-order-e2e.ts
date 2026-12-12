@@ -115,7 +115,7 @@ async function main(): Promise<void> {
   push(`simulate_order: HTTP ${orderRes.status} status=${orderStatus || "?"} order=${orderId || "?"}`);
   if (!orderRes.ok || orderStatus !== "confirming_done" || !orderId) failed = true;
 
-  // Pay at counter (closes bill from confirming_done, then holds)
+  // Cash on delivery (closes bill from confirming_done, then holds)
   const payRes = await simulate(cookie, remoteId, "counter");
   const payResult = asRecord(asRecord(payRes.json)?.result);
   const payStatus = str(payResult?.status) || str(asRecord(payResult?.order)?.status);

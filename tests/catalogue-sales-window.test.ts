@@ -95,7 +95,7 @@ describe("order status labels", () => {
     expect(orderStatusLabel("confirming_done")).toBe("Anything else?");
     expect(orderStatusLabel("awaiting_payment_choice")).toBe("Choose payment");
     expect(orderStatusLabel("upi_draft")).toBe("UPI draft ready");
-    expect(orderStatusLabel("held_for_counter")).toBe("Held at counter");
+    expect(orderStatusLabel("held_for_counter")).toBe("Cash on delivery (held)");
     expect(orderStatusLabel("needs_name")).toBe("Needs name");
     expect(orderStatusLabel("needs_clarification")).toBe("Needs an answer");
     for (const status of ["paid", "cancelled", "rejected"]) expect(orderStatusLabel(status).toLowerCase()).toBe(status === "paid" ? "paid" : status === "cancelled" ? "cancelled" : "rejected");

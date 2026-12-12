@@ -1437,7 +1437,7 @@ export default function CounterPage() {
                             </div>
                             {payState === "held" ? (
                               <p className="bk-order-state is-held" role="status">
-                                Held at counter — bag ready
+                                Cash on delivery, bag ready
                               </p>
                             ) : null}
                             {payState === "upi" ? (

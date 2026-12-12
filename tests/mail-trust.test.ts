@@ -132,7 +132,7 @@ describe("receipt and reset copy", () => {
       lines: [{ name: "Maggi", qty: 1, lineTotalPaise: 4800 }],
     });
     expect(message.subject).toContain("receipt");
-    expect(message.text).toContain("Pay at counter");
+    expect(message.text).toContain("Cash on delivery");
     expect(message.text).toContain("₹48.00");
     expect(message.text).toContain("Maggi");
     expect(message.html).toContain("Maggi");
