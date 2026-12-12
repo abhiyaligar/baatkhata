@@ -85,3 +85,10 @@ describe("listOwnerMessagesPage", () => {
     expect(last.items.map((m) => m.body)).toEqual(["note 0"]);
   });
 });
+
+describe("expenses empty state", () => {
+  it("does not reuse the shared no-data copy", async () => {
+    const { EXPENSES_EMPTY_COPY } = await import("../app/owner/OwnerCharts");
+    expect(EXPENSES_EMPTY_COPY).toBe("No expenses in the last 30 days.");
+  });
+});
